@@ -1,0 +1,41 @@
+{
+  "name": "spore",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Real Linux 7.x (aarch64) booting in ~21ms inside a Cloudflare Durable Object via unkernel (Wasm + JSPI).",
+  "homepage": "https://spore.customer0.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/acoyfellow/spore.git"
+  },
+  "keywords": [
+    "cloudflare-workers",
+    "durable-objects",
+    "linux",
+    "wasm",
+    "jspi",
+    "unkernel",
+    "sandbox",
+    "ai-agents"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "prepare:vendor": "node scripts/prepare.mjs",
+    "postinstall": "node scripts/prepare.mjs",
+    "predev": "node scripts/prepare.mjs",
+    "predeploy": "node scripts/prepare.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "unkernel": "0.2.0-261127-3b71fa5"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
