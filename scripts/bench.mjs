@@ -56,10 +56,17 @@ try {
     warmExecs.push(r.data.execMs ?? 0);
   }
 
+  const jqBox = `${prefix}-jq`;
+  boxes.push(jqBox);
+  await timedJson(`/api/exec?box=${jqBox}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ cmd: "true" }),
+  });
   const jqWalls = [];
   const jqExecs = [];
   for (let i = 0; i < 3; i++) {
-    const r = await timedJson(`/api/exec?box=${mainBox}`, {
+    const r = await timedJson(`/api/exec?box=${jqBox}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ cmd: 'echo \'{"nums":[10,20,12]}\' | jq ".nums | add"' }),
@@ -68,10 +75,17 @@ try {
     jqExecs.push(r.data.execMs ?? 0);
   }
 
+  const jsBox = `${prefix}-js`;
+  boxes.push(jsBox);
+  await timedJson(`/api/exec?box=${jsBox}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ cmd: "true" }),
+  });
   const jsWalls = [];
   const jsExecs = [];
   for (let i = 0; i < 3; i++) {
-    const r = await timedJson(`/api/js?box=${mainBox}`, {
+    const r = await timedJson(`/api/js?box=${jsBox}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -83,7 +97,14 @@ try {
     jsExecs.push(r.data.execMs ?? 0);
   }
 
-  const sqlCreate = await timedJson(`/api/exec?box=${mainBox}`, {
+  const txBox = `${prefix}-tx`;
+  boxes.push(txBox);
+  await timedJson(`/api/exec?box=${txBox}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ cmd: "echo seed > /workspace/base.txt" }),
+  });
+  const sqlCreate = await timedJson(`/api/exec?box=${txBox}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -92,18 +113,18 @@ try {
   });
   const stepBeforeMut = sqlCreate.data.step;
 
-  const shadowRun = await timedJson(`/api/exec?box=${mainBox}`, {
+  const shadowRun = await timedJson(`/api/exec?box=${txBox}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ cmd: "echo temp > /workspace/tmp.txt && rm /workspace/base.txt", shadow: true }),
   });
 
-  await timedJson(`/api/exec?box=${mainBox}`, {
+  await timedJson(`/api/exec?box=${txBox}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ cmd: "echo mutated > /workspace/extra.txt" }),
   });
-  const rewindRun = await timedJson(`/api/rewind?box=${mainBox}`, {
+  const rewindRun = await timedJson(`/api/rewind?box=${txBox}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ step: stepBeforeMut }),
@@ -114,13 +135,13 @@ try {
     boxes.push(b);
     return { box: b, cmd: `cat /workspace/base.txt && echo branch-${n}` };
   });
-  const forkRun = await timedJson(`/api/fork?box=${mainBox}`, {
+  const forkRun = await timedJson(`/api/fork?box=${txBox}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ targets: forkTargets }),
   });
 
-  const mcpRun = await timedJson(`/mcp?box=${mainBox}`, {
+  const mcpRun = await timedJson(`/mcp?box=${txBox}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({

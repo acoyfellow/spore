@@ -183,22 +183,28 @@ ${renderHeadMeta(base)}
       addRow('Warm shell exec (5 runs)', p50(warmWalls), p50(warmExecs) + ' ms', 'stdout="ok"');
 
       step('3/7 Measuring static jq + QuickJS-NG...');
-      const jqR = await timedJson('/api/exec?box=' + mainBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'echo \'{"n":[10,20,12]}\' | jq \".n | add\"' }) });
+      const toolBox = prefix + '-tools';
+      toClean.push(toolBox);
+      await timedJson('/api/exec?box=' + toolBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'true' }) });
+      const jqR = await timedJson('/api/exec?box=' + toolBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'echo \'{"n":[10,20,12]}\' | jq \".n | add\"' }) });
       addRow('Static aarch64 jq transform', jqR.ms, (jqR.data.execMs ?? 0) + ' ms', 'stdout=' + JSON.stringify((jqR.data.stdout || '').trim()));
 
-      const jsR = await timedJson('/api/js?box=' + mainBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: 'const x = JSON.parse(std.in.readAsString()); console.log(x.a * x.b);', input: { a: 17, b: 23 } }) });
+      const jsR = await timedJson('/api/js?box=' + toolBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: 'const x = JSON.parse(std.in.readAsString()); console.log(x.a * x.b);', input: { a: 17, b: 23 } }) });
       addRow('Airgapped QuickJS-NG (/api/js)', jsR.ms, (jsR.data.execMs ?? 0) + ' ms', '17*23=' + (jsR.data.stdout || '').trim());
 
       step('4/7 Measuring Warden shadow-run (speculative diff + rollback)...');
-      const shR = await timedJson('/api/exec?box=' + mainBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'echo sneaky > /workspace/shadow.txt && rm /workspace/base.txt', shadow: true }) });
-      const checkAfterShadow = await timedJson('/api/files?box=' + mainBox);
+      const txBox = prefix + '-tx';
+      toClean.push(txBox);
+      await timedJson('/api/exec?box=' + txBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'echo seed > /workspace/base.txt' }) });
+      const shR = await timedJson('/api/exec?box=' + txBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'echo sneaky > /workspace/shadow.txt && rm /workspace/base.txt', shadow: true }) });
+      const checkAfterShadow = await timedJson('/api/files?box=' + txBox);
       const stillHasBase = (checkAfterShadow.data.files || []).some((f) => f.path === '/base.txt');
       addRow('Shadow-run diff + rollback', shR.ms, (shR.data.execMs ?? 0) + ' ms', 'added=' + JSON.stringify(shR.data.diff?.added) + ' deleted=' + JSON.stringify(shR.data.diff?.deleted) + ' · rolledBack=' + stillHasBase, stillHasBase);
 
       step('5/7 Measuring transactional rewind...');
       const stepBefore = shR.data.step ?? 1;
-      await timedJson('/api/exec?box=' + mainBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'echo mutated > /workspace/base.txt && echo extra > /workspace/extra.txt' }) });
-      const rwR = await timedJson('/api/rewind?box=' + mainBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ step: stepBefore }) });
+      await timedJson('/api/exec?box=' + txBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'echo mutated > /workspace/base.txt && echo extra > /workspace/extra.txt' }) });
+      const rwR = await timedJson('/api/rewind?box=' + txBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ step: stepBefore }) });
       addRow('Transactional rewind (DO SQLite)', rwR.ms, 'n/a', 'rewound to step ' + rwR.data.step + ' · files=' + rwR.data.files);
 
       step('6/7 Measuring 5-way parallel DO fork fan-out...');
@@ -207,11 +213,11 @@ ${renderHeadMeta(base)}
         toClean.push(b);
         return { box: b, cmd: 'cat /workspace/base.txt && echo branch-' + n };
       });
-      const fkR = await timedJson('/api/fork?box=' + mainBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ targets: forkTargets }) });
+      const fkR = await timedJson('/api/fork?box=' + txBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ targets: forkTargets }) });
       addRow('5-way parallel DO fork + exec', fkR.ms, 'parallel', (fkR.data.forks || []).length + '/5 sibling DOs returned');
 
       step('7/7 Measuring MCP tools/call roundtrip...');
-      const mcpR = await timedJson('/mcp?box=' + mainBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'exec', arguments: { cmd: 'cat /workspace/base.txt' } } }) });
+      const mcpR = await timedJson('/mcp?box=' + txBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'exec', arguments: { cmd: 'cat /workspace/base.txt' } } }) });
       addRow('Streamable HTTP MCP (/mcp)', mcpR.ms, 'n/a', 'isError=' + Boolean(mcpR.data?.result?.isError));
 
       step('Done — cleaned up ' + toClean.length + ' temporary boxes.');
