@@ -84,9 +84,9 @@ ${renderHeadMeta(base)}
     <tbody>
       <tr>
         <td><strong>spore</strong> (this DO)</td>
-        <td class="ok">~100 ms (Wasm+JSPI)</td>
+        <td>~3–4 s fresh DO wall (~200–250 ms warm; 0 container-seconds)</td>
         <td>64 MiB · BusyBox, jq, qjs, sqlite3</td>
-        <td>DO SQLite /workspace · ~1 ms rewind &amp; fork · inline 16 KB Warden</td>
+        <td>DO SQLite /workspace · transactional rewind &amp; fork · inline 16 KB Warden</td>
         <td>Airgapped JS/jq/sqlite transforms, MCP micro-box, shadow-run diffs</td>
       </tr>
       <tr>
@@ -185,11 +185,15 @@ ${renderHeadMeta(base)}
       step('3/7 Measuring static jq + QuickJS-NG...');
       const toolBox = prefix + '-tools';
       toClean.push(toolBox);
+      await timedJson('/api/files/nums.json?box=' + toolBox, { method: 'PUT', body: '{"n":[10,20,12]}' });
       await timedJson('/api/exec?box=' + toolBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'true' }) });
-      const jqR = await timedJson('/api/exec?box=' + toolBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'echo \'{"n":[10,20,12]}\' | jq \".n | add\"' }) });
+      const jqR = await timedJson('/api/exec?box=' + toolBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'jq ".n | add" /workspace/nums.json' }) });
       addRow('Static aarch64 jq transform', jqR.ms, (jqR.data.execMs ?? 0) + ' ms', 'stdout=' + JSON.stringify((jqR.data.stdout || '').trim()));
 
-      const jsR = await timedJson('/api/js?box=' + toolBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: 'const x = JSON.parse(std.in.readAsString()); console.log(x.a * x.b);', input: { a: 17, b: 23 } }) });
+      const jsBox = prefix + '-js';
+      toClean.push(jsBox);
+      await timedJson('/api/exec?box=' + jsBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'true' }) });
+      const jsR = await timedJson('/api/js?box=' + jsBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: 'const x = JSON.parse(std.in.readAsString()); console.log(x.a * x.b);', input: { a: 17, b: 23 } }) });
       addRow('Airgapped QuickJS-NG (/api/js)', jsR.ms, (jsR.data.execMs ?? 0) + ' ms', '17*23=' + (jsR.data.stdout || '').trim());
 
       step('4/7 Measuring Warden shadow-run (speculative diff + rollback)...');
