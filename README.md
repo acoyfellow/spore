@@ -8,6 +8,8 @@ Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to
 
 **Live demo:** [spore.customer0.dev](https://spore.customer0.dev)
 
+![spore running Linux 7.3 aarch64, jq, QuickJS-NG, and persistent /workspace inside a Cloudflare Durable Object](./assets/demo.png)
+
 ---
 
 ## Why spore?
