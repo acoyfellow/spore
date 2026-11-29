@@ -58,6 +58,7 @@ try {
 
   const jqBox = `${prefix}-jq`;
   boxes.push(jqBox);
+  await timedJson(`/api/files/nums.json?box=${jqBox}`, { method: "PUT", body: '{"nums":[10,20,12]}' });
   await timedJson(`/api/exec?box=${jqBox}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -69,22 +70,22 @@ try {
     const r = await timedJson(`/api/exec?box=${jqBox}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ cmd: 'echo \'{"nums":[10,20,12]}\' | jq ".nums | add"' }),
+      body: JSON.stringify({ cmd: 'jq ".nums | add" /workspace/nums.json' }),
     });
     jqWalls.push(r.wallMs);
     jqExecs.push(r.data.execMs ?? 0);
   }
 
-  const jsBox = `${prefix}-js`;
-  boxes.push(jsBox);
-  await timedJson(`/api/exec?box=${jsBox}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ cmd: "true" }),
-  });
   const jsWalls = [];
   const jsExecs = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 2; i++) {
+    const jsBox = `${prefix}-js-${i}`;
+    boxes.push(jsBox);
+    await timedJson(`/api/exec?box=${jsBox}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cmd: "true" }),
+    });
     const r = await timedJson(`/api/js?box=${jsBox}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
