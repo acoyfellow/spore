@@ -291,13 +291,17 @@ const HTML = `<!doctype html>
   function append(cmd, data) {
     const el = document.createElement('div');
     el.className = 'entry';
-    const badge = data.coldBoot ? \`cold boot \${data.bootMs}ms · exec \${data.execMs}ms\` : \`warm · \${data.execMs}ms\`;
+    const badge = data.coldBoot
+      ? (data.bootMs ? \`cold boot \${data.bootMs}ms · exec \${data.execMs}ms\` : \`cold · \${data.execMs}ms\`)
+      : \`warm · \${data.execMs}ms\`;
     const errPart = data.stderr ? \`<div class="err">\${esc(data.stderr)}</div>\` : '';
     const bodyPart = data.ok ? \`<div class="out">\${esc(data.stdout)}</div>\${errPart}\` : \`<div class="err">\${esc(data.error)}</div>\`;
     el.innerHTML = \`<div><span class="cmd">$ \${esc(cmd)}</span><span class="timing">[\${badge} · exit \${data.exitCode ?? '?'}]</span></div>\${bodyPart}\`;
     term.appendChild(el);
     term.scrollTop = term.scrollHeight;
-    meta.textContent = \`box=\${box} · \${data.commandsRun || 0} cmds · boot \${data.bootMs || '?'}ms\`;
+    meta.textContent = data.bootMs
+      ? \`box=\${box} · \${data.commandsRun || 0} cmds · boot \${data.bootMs}ms\`
+      : \`box=\${box} · \${data.commandsRun || 0} cmds\`;
   }
 
   async function run(cmd) {
