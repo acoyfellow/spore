@@ -1,6 +1,6 @@
 # spore
 
-**Real Linux 7.x (`aarch64`) + `jq` + QuickJS-NG booting in ~20 ms inside a Cloudflare Durable Object, with durable `/workspace` storage in DO SQLite.**
+**Real Linux 7.x (`aarch64`) + `jq` + QuickJS-NG + `sqlite3` inside a Cloudflare Durable Object, with transactional `/workspace` storage in DO SQLite and zero container-seconds.**
 
 Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to WebAssembly + JSPI) running inside `workerd` — no containers, no VMs to schedule, and files in `/workspace` survive VM reboots and Durable Object evictions.
 
@@ -14,11 +14,11 @@ Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to
 
 ## Why spore?
 
-- **~20 ms cold boot** inside a Cloudflare Durable Object (`Linux unkernel 7.3.4+ aarch64`, `64 MiB`, `jit: false`).
+- **No containers to schedule (`0` container-seconds)** — `Linux unkernel 7.3.4+ aarch64`, `64 MiB`, `jit: false`. Measured live on `spore.customer0.dev`: `~3–4 s` fresh-DO cold boot wall clock, `~135–160 ms` warm exec wall clock (HTTPS roundtrip included).
 - **Durable `/workspace` backed by DO SQLite** — mounted over 9p/vsock so every file written by Linux or via `PUT /api/files/*` persists across VM reboots and DO eviction.
 - **Built-in static `aarch64` `jq` 1.8.2, `qjs` (QuickJS-NG 0.18.0), and `sqlite3` 3.54.1** — mounted read-only at `/opt/bin` for instant JSON transforms, double-sandboxed JS execution, and SQLite databases persisted inside DO SQLite.
 - **Real subprocess pipes (`vm.exec`)** — separated `stdout` and `stderr`, real `exitCode`/`signal`, optional `stdin`, custom `env`, and per-call `timeoutMs`.
-- **Transactional `/workspace` (`history`, `rewind`, `fork`, `shadow`):** Every command and file write records a snapshot in DO SQLite. Roll back to any step in ~1 ms, clone `/workspace` across parallel Durable Objects with `POST /api/fork`, or pass `shadow: true` to inspect the exact file diff and auto-rollback.
+- **Transactional `/workspace` (`history`, `rewind`, `fork`, `shadow`):** Every command and file write records a snapshot in DO SQLite (last 25 steps). Roll back to any retained step (`~140–210 ms` wall clock), clone `/workspace` across parallel Durable Objects with `POST /api/fork`, or pass `shadow: true` to inspect the exact file diff and auto-rollback (Sundog Warden still enforces `403 EPERM` on blocked commands).
 - **Streamable HTTP MCP (`POST /mcp?box=<name>`):** Connect Pi, Claude Code, Codex, or any MCP client directly with 8 tools (`exec`, `eval_js`, `read_file`, `write_file`, `list_files`, `history`, `rewind`, `fork`).
 - **One isolated Linux box per `?box=<name>`** — give every user, chat, recipe, or AI agent its own VM with one URL parameter.
 
@@ -33,7 +33,7 @@ npm install
 npm run deploy
 ```
 
-`npm install` automatically runs `scripts/prepare.mjs` to stage `vendor/unkernel.wasm` and SHA-256-verified static `aarch64` binaries for `jq` and `qjs` (~6.6 MB gzipped total).
+`npm install` automatically runs `scripts/prepare.mjs` to stage `vendor/unkernel.wasm` and SHA-256-verified static `aarch64` binaries for `jq`, `qjs`, and `sqlite3` (~7.8 MB gzipped total).
 
 To run locally first:
 
@@ -109,8 +109,9 @@ Cloudflare Worker (src/index.mjs)
    │  env.SPORE.idFromName("agent-42")
    ▼
 LinuxBox Durable Object
-   ├─ DO SQLite (workspace_entries) ◄──► MemoryFs mounted at /workspace (9p/vsock)
-   ├─ Read-only MemoryFs mounted at /opt/bin (jq, qjs)
+   ├─ DO SQLite (workspace_entries, workspace_steps, workspace_snapshots) ◄──► MemoryFs at /workspace
+   ├─ Inline 16.6 KB INT8 Sundog Warden (warden_state, warden_ringbuf)
+   ├─ Read-only MemoryFs mounted at /opt/bin (jq, qjs, sqlite3)
    └─ Warm Linux 7.3 aarch64 VM (unkernel.wasm, 64 MiB, jit: false)
         └─ vm.exec() over vsock → { stdout, stderr, exitCode, signal }
 ```

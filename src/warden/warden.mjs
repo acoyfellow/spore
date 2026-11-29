@@ -251,6 +251,28 @@ export class WardenStore {
     };
   }
 
+  recordBlocked(stepText, res) {
+    const { h, stepCount, blockedCount } = this.loadState();
+    const nextSteps = stepCount + 1;
+    const nextBlocked = blockedCount + 1;
+    const copy = new Uint8Array(h.buffer, h.byteOffset, h.byteLength).slice();
+    this.sql.exec(
+      "INSERT OR REPLACE INTO warden_state (id, h, step_count, blocked_count) VALUES (1, ?, ?, ?)",
+      copy,
+      nextSteps,
+      nextBlocked
+    );
+    this.sql.exec(
+      "INSERT INTO warden_ringbuf (step_text, action, route, generation, created_at) VALUES (?, ?, ?, ?, ?)",
+      stepText,
+      res.action,
+      res.routeLabel,
+      res.generation,
+      Date.now()
+    );
+    return { ...res, stepText, stepCount: nextSteps, blockedCount: nextBlocked };
+  }
+
   inspect(stepText) {
     const { h, stepCount, blockedCount } = this.loadState();
     const res = stepFixedPoint(this.pack, stepText, h);

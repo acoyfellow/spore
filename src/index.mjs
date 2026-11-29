@@ -94,8 +94,14 @@ export class LinuxBox extends DurableObject {
     }
   }
 
+  enqueue(fn) {
+    const next = this.queue.then(fn, fn);
+    this.queue = next.catch(() => {});
+    return next;
+  }
+
   runTransactionalSubprocess(file, args = [], options = {}) {
-    const run = async () => {
+    return this.enqueue(async () => {
       const { coldBoot, bootMs } = await this.ensureBooted();
       const t0 = Date.now();
       const timeoutMs = clampTimeoutMs(options.timeoutMs, DEFAULT_EXEC_TIMEOUT_MS, MAX_EXEC_TIMEOUT_MS);
@@ -165,11 +171,7 @@ export class LinuxBox extends DurableObject {
       } finally {
         clearTimeout(timer);
       }
-    };
-
-    const next = this.queue.then(run, run);
-    this.queue = next.catch(() => {});
-    return next;
+    });
   }
 
   async flushGuestFsCache() {
@@ -211,10 +213,13 @@ export class LinuxBox extends DurableObject {
 
     if (url.pathname === "/rewind" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
-      const targetStep = body.step ?? (this.workspaceStore.currentStep() > 0 ? this.workspaceStore.currentStep() - 1 : 0);
       try {
-        const result = this.workspaceStore.rewindTo(targetStep);
-        await this.flushGuestFsCache();
+        const result = await this.enqueue(async () => {
+          const targetStep = body.step ?? (this.workspaceStore.currentStep() > 0 ? this.workspaceStore.currentStep() - 1 : 0);
+          const rewound = this.workspaceStore.rewindTo(targetStep);
+          await this.flushGuestFsCache();
+          return rewound;
+        });
         return Response.json({ ok: true, ...result });
       } catch (err) {
         return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
@@ -222,13 +227,17 @@ export class LinuxBox extends DurableObject {
     }
 
     if (url.pathname === "/_export" && request.method === "GET") {
-      return Response.json(this.workspaceStore.exportBundle());
+      return Response.json(await this.enqueue(async () => this.workspaceStore.exportBundle()));
     }
 
     if (url.pathname === "/_import" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       try {
-        const result = this.workspaceStore.importBundle(body.bundle, String(body.source || "fork"));
+        const result = await this.enqueue(async () => {
+          const imported = this.workspaceStore.importBundle(body.bundle, String(body.source || "fork"));
+          await this.flushGuestFsCache();
+          return imported;
+        });
         return Response.json({ ok: true, ...result });
       } catch (err) {
         return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
@@ -250,19 +259,21 @@ export class LinuxBox extends DurableObject {
 
     if (url.pathname === "/reset" && request.method === "POST") {
       const wipe = url.searchParams.get("wipe") === "1" || url.searchParams.get("wipe") === "true";
-      if (this.vm) {
-        try {
-          await this.vm.stop();
-        } catch {}
-        this.vm = null;
-        this.bootedAt = null;
-        this.bootMs = null;
-        this.commandsRun = 0;
-      }
-      if (wipe) {
-        this.workspaceStore.clearAll();
-        this.warden.resetState();
-      }
+      await this.enqueue(async () => {
+        if (this.vm) {
+          try {
+            await this.vm.stop();
+          } catch {}
+          this.vm = null;
+          this.bootedAt = null;
+          this.bootMs = null;
+          this.commandsRun = 0;
+        }
+        if (wipe) {
+          this.workspaceStore.clearAll();
+          this.warden.resetState();
+        }
+      });
       return Response.json({ ok: true, reset: true, wiped: wipe });
     }
 
@@ -297,16 +308,23 @@ export class LinuxBox extends DurableObject {
       }
       if (request.method === "PUT") {
         const bytes = new Uint8Array(await request.arrayBuffer());
-        const beforeMap = this.workspaceStore.captureMap();
-        const saved = this.workspaceStore.putFile(rel, bytes);
-        const rec = this.workspaceStore.commitStep("write_file", saved.path, "ALLOW", beforeMap);
-        return Response.json({ ok: true, ...saved, step: rec.step, diff: rec.diff });
+        const out = await this.enqueue(async () => {
+          const beforeMap = this.workspaceStore.captureMap();
+          const saved = this.workspaceStore.putFile(rel, bytes);
+          const rec = this.workspaceStore.commitStep("write_file", saved.path, "ALLOW", beforeMap);
+          return { ...saved, step: rec.step, diff: rec.diff };
+        });
+        return Response.json({ ok: true, ...out });
       }
       if (request.method === "DELETE") {
-        const beforeMap = this.workspaceStore.captureMap();
-        const deleted = this.workspaceStore.deletePath(rel);
-        const rec = this.workspaceStore.commitStep("delete_file", rel, "ALLOW", beforeMap);
-        return Response.json({ ok: true, deleted, step: rec.step, diff: rec.diff });
+        const out = await this.enqueue(async () => {
+          const beforeMap = this.workspaceStore.captureMap();
+          const deleted = this.workspaceStore.deletePath(rel);
+          const rec = this.workspaceStore.commitStep("delete_file", rel, "ALLOW", beforeMap);
+          await this.flushGuestFsCache();
+          return { deleted, step: rec.step, diff: rec.diff };
+        });
+        return Response.json({ ok: true, ...out });
       }
       return new Response("Method not allowed", { status: 405 });
     }
@@ -315,10 +333,11 @@ export class LinuxBox extends DurableObject {
       const body = await request.json().catch(() => ({}));
       const code = typeof body.code === "string" ? body.code : "";
       if (!code.trim()) return Response.json({ ok: false, error: "code is required" }, { status: 400 });
+      const shadow = Boolean(body.shadow);
       const stepText = canonicalizeSporeStep("js", code);
-      const verdict = body.shadow ? this.warden.peek(stepText) : this.warden.inspect(stepText);
-      const shadow = Boolean(body.shadow) || (verdict.blocked && Boolean(body.shadowOnBlock));
-      if (verdict.blocked && !shadow) {
+      const rawVerdict = shadow ? this.warden.peek(stepText) : this.warden.inspect(stepText);
+      if (rawVerdict.blocked) {
+        const verdict = shadow ? this.warden.recordBlocked(stepText, rawVerdict) : rawVerdict;
         return Response.json(
           { ok: false, blocked: true, errno: "EPERM", warden: verdict, error: `Blocked by Sundog Warden (-EPERM): ${verdict.action}` },
           { status: 403, headers: { "x-warden-action": verdict.action, "x-warden-gen": String(verdict.generation) } }
@@ -334,10 +353,10 @@ export class LinuxBox extends DurableObject {
           shadow,
           stepKind: "js",
           stepSummary: code.slice(0, 180),
-          wardenAction: verdict.action,
+          wardenAction: rawVerdict.action,
         });
-        return Response.json({ ...result, warden: verdict }, {
-          headers: { "x-warden-action": verdict.action, "x-warden-gen": String(verdict.generation) },
+        return Response.json({ ...result, warden: rawVerdict }, {
+          headers: { "x-warden-action": rawVerdict.action, "x-warden-gen": String(rawVerdict.generation) },
         });
       } catch (err) {
         return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
@@ -348,10 +367,11 @@ export class LinuxBox extends DurableObject {
       const body = await request.json().catch(() => ({}));
       const cmd = typeof body.cmd === "string" ? body.cmd.trim() : "";
       if (!cmd) return Response.json({ ok: false, error: "cmd is required" }, { status: 400 });
+      const shadow = Boolean(body.shadow);
       const stepText = canonicalizeSporeStep("exec", cmd);
-      const verdict = body.shadow ? this.warden.peek(stepText) : this.warden.inspect(stepText);
-      const shadow = Boolean(body.shadow) || (verdict.blocked && Boolean(body.shadowOnBlock));
-      if (verdict.blocked && !shadow) {
+      const rawVerdict = shadow ? this.warden.peek(stepText) : this.warden.inspect(stepText);
+      if (rawVerdict.blocked) {
+        const verdict = shadow ? this.warden.recordBlocked(stepText, rawVerdict) : rawVerdict;
         return Response.json(
           { ok: false, blocked: true, errno: "EPERM", warden: verdict, error: `Blocked by Sundog Warden (-EPERM): ${verdict.action}` },
           { status: 403, headers: { "x-warden-action": verdict.action, "x-warden-gen": String(verdict.generation) } }
@@ -366,10 +386,10 @@ export class LinuxBox extends DurableObject {
           shadow,
           stepKind: "exec",
           stepSummary: cmd,
-          wardenAction: verdict.action,
+          wardenAction: rawVerdict.action,
         });
-        return Response.json({ ...result, warden: verdict }, {
-          headers: { "x-warden-action": verdict.action, "x-warden-gen": String(verdict.generation) },
+        return Response.json({ ...result, warden: rawVerdict }, {
+          headers: { "x-warden-action": rawVerdict.action, "x-warden-gen": String(rawVerdict.generation) },
         });
       } catch (err) {
         return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
@@ -593,9 +613,12 @@ export default {
       }
     }
     if (url.pathname.startsWith("/api/")) {
+      const innerPath = url.pathname.slice(4);
+      if (innerPath.startsWith("/_")) {
+        return new Response("Not found", { status: 404 });
+      }
       const box = sanitizeBoxName(url.searchParams.get("box"));
       const stub = env.SPORE.get(env.SPORE.idFromName(box));
-      const innerPath = url.pathname.slice(4);
       return stub.fetch(new Request(`https://spore.internal${innerPath}${url.search}`, request));
     }
     return new Response("Not found", { status: 404 });

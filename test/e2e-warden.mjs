@@ -26,6 +26,9 @@ try {
     await new Promise((r) => setTimeout(r, 250));
   }
 
+  await fetch(`${BASE}/api/reset?box=e2e-benign&wipe=1`, { method: "POST" });
+  await fetch(`${BASE}/api/reset?box=e2e-exfil&wipe=1`, { method: "POST" });
+
   const rUname = await fetch(`${BASE}/api/exec?box=e2e-benign`, {
     method: "POST",
     headers: { "content-type": "application/json" },

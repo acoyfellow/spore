@@ -92,6 +92,12 @@ function createRichFakeSql() {
         }
         return [];
       }
+      if (q.startsWith("DELETE FROM workspace_steps WHERE step <= ?")) {
+        for (let i = steps.length - 1; i >= 0; i--) {
+          if (steps[i].step <= params[0]) steps.splice(i, 1);
+        }
+        return [];
+      }
       if (q.startsWith("DELETE FROM workspace_steps WHERE step > ?")) {
         for (let i = steps.length - 1; i >= 0; i--) {
           if (steps[i].step > params[0]) steps.splice(i, 1);
@@ -169,6 +175,26 @@ test("WorkspaceStore commits steps, computes diffs, rewinds, and restores shadow
   forked.importBundle(bundle, "box-a");
   assert.equal(new TextDecoder().decode(forked.readFile("/a.txt")), "v1");
   assert.equal(forked.listHistory()[0].kind, "fork");
+});
+
+test("WorkspaceStore fails closed when rewinding to a pruned step (> 25) without wiping files", () => {
+  const sql = createRichFakeSql();
+  const fs = new MemoryFs();
+  const store = new WorkspaceStore(sql, fs);
+
+  for (let i = 1; i <= 27; i++) {
+    const before = store.captureMap();
+    store.putFile("/counter.txt", new TextEncoder().encode(String(i)));
+    store.commitStep("write_file", `/counter.txt#${i}`, "ALLOW", before);
+  }
+
+  assert.throws(() => store.rewindTo(1), /Step 1 not found/);
+  assert.throws(() => store.rewindTo(2), /Step 2 not found/);
+  assert.equal(new TextDecoder().decode(store.readFile("/counter.txt")), "27");
+
+  const ok = store.rewindTo(3);
+  assert.equal(ok.step, 3);
+  assert.equal(new TextDecoder().decode(store.readFile("/counter.txt")), "3");
 });
 
 test("handleMcpRequest serves initialize, tools/list, and tools/call cleanly", async () => {

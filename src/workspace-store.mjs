@@ -222,6 +222,7 @@ export class WorkspaceStore {
     const cutoff = step - MAX_RETAINED_STEPS;
     if (cutoff > 0) {
       this.sql.exec("DELETE FROM workspace_snapshots WHERE step <= ?", cutoff);
+      this.sql.exec("DELETE FROM workspace_steps WHERE step <= ?", cutoff);
     }
     return { step, diff };
   }
