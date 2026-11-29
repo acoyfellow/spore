@@ -158,29 +158,29 @@ ${renderHeadMeta(base)}
     const toClean = [];
     const step = (msg) => { statusEl.textContent = msg; };
     try {
-      step('1/7 Measuring cold boot + uname (3 fresh DOs)...');
+      step('1/7 Measuring cold boot + uname (2 fresh DOs)...');
       const coldWalls = [], coldExecs = [];
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 2; i++) {
         const b = prefix + '-c' + i;
         toClean.push(b);
         const r = await timedJson('/api/exec?box=' + b, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'uname -m' }) });
         coldWalls.push(r.ms);
         coldExecs.push(r.data.execMs ?? 0);
       }
-      addRow('Cold boot + uname (3 fresh DOs)', p50(coldWalls), p50(coldExecs) + ' ms', 'aarch64 · coldBoot=true');
+      addRow('Cold boot + uname (2 fresh DOs)', p50(coldWalls), p50(coldExecs) + ' ms', 'aarch64 · coldBoot=true');
 
       const mainBox = prefix + '-main';
       toClean.push(mainBox);
       await timedJson('/api/exec?box=' + mainBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'echo seed > /workspace/base.txt' }) });
 
-      step('2/7 Measuring warm exec (5 runs)...');
+      step('2/7 Measuring warm exec (3 runs)...');
       const warmWalls = [], warmExecs = [];
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 3; i++) {
         const r = await timedJson('/api/exec?box=' + mainBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'echo ok' }) });
         warmWalls.push(r.ms);
         warmExecs.push(r.data.execMs ?? 0);
       }
-      addRow('Warm shell exec (5 runs)', p50(warmWalls), p50(warmExecs) + ' ms', 'stdout="ok"');
+      addRow('Warm shell exec (3 runs)', p50(warmWalls), p50(warmExecs) + ' ms', 'stdout="ok"');
 
       step('3/7 Measuring static jq + QuickJS-NG...');
       const toolBox = prefix + '-tools';

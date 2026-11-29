@@ -158,6 +158,7 @@ export class LinuxBox extends DurableObject {
           await this.flushGuestFsCache();
         }
         if (controller.signal.aborted) {
+          await this.resetVm();
           throw new Error(`Command timed out after ${timeoutMs}ms`);
         }
         throw err;
