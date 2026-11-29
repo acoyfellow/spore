@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import kernelMod from "../vendor/unkernel.wasm";
 import jqBin from "../vendor/bin/jq.bin";
 import qjsBin from "../vendor/bin/qjs.bin";
+import sqlite3Bin from "../vendor/bin/sqlite3.bin";
 import { createKernel, MemoryFs } from "../vendor/web.mjs";
 import obelMonoWoff2 from "./fonts/ObelMono-VF.woff2";
 import icon192Png from "./assets/icon-192.png";
@@ -17,12 +18,13 @@ const MEMORY_MIB = 64;
 const DEFAULT_EXEC_TIMEOUT_MS = 15000;
 const MAX_EXEC_TIMEOUT_MS = 30000;
 const DEFAULT_PATH = "/opt/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
-const BUILTIN_TOOLS = ["jq", "qjs"];
+const BUILTIN_TOOLS = ["jq", "qjs", "sqlite3"];
 
 function createToolsFs() {
   const fs = new MemoryFs();
   fs.writeFile("/jq", new Uint8Array(jqBin), { mode: 0o755 });
   fs.writeFile("/qjs", new Uint8Array(qjsBin), { mode: 0o755 });
+  fs.writeFile("/sqlite3", new Uint8Array(sqlite3Bin), { mode: 0o755 });
   return fs;
 }
 
@@ -328,6 +330,7 @@ ${renderHeadMeta(origin)}
   <button data-cmd="uname -a">uname -a</button>
   <button data-cmd="echo '{&quot;nums&quot;:[10,20,12]}' | jq '.nums | add'">jq add</button>
   <button data-cmd="qjs -e 'console.log(17 * 23)'">qjs 17*23</button>
+  <button data-cmd="sqlite3 /workspace/nested.db 'CREATE TABLE IF NOT EXISTS layers(n INT, name TEXT); DELETE FROM layers; INSERT INTO layers VALUES (1,&quot;DO SQLite&quot;),(2,&quot;9p MemoryFs&quot;),(3,&quot;Linux 7.3 Wasm&quot;),(4,&quot;SQLite in /workspace&quot;); SELECT * FROM layers;'">sqlite-in-sqlite</button>
   <button data-cmd="echo durable-sqlite > /workspace/proof.txt && cat /workspace/proof.txt">write /workspace</button>
   <button data-cmd="ls -la /workspace">ls /workspace</button>
 </div>

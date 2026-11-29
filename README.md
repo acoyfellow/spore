@@ -16,7 +16,7 @@ Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to
 
 - **~20 ms cold boot** inside a Cloudflare Durable Object (`Linux unkernel 7.3.4+ aarch64`, `64 MiB`, `jit: false`).
 - **Durable `/workspace` backed by DO SQLite** — mounted over 9p/vsock so every file written by Linux or via `PUT /api/files/*` persists across VM reboots and DO eviction.
-- **Built-in static `aarch64` `jq` 1.8.2 & `qjs` (QuickJS-NG 0.18.0)** — mounted read-only at `/opt/bin` for instant JSON transforms and **double-sandboxed JavaScript execution** (QuickJS inside an airgapped Linux kernel inside Wasm).
+- **Built-in static `aarch64` `jq` 1.8.2, `qjs` (QuickJS-NG 0.18.0), and `sqlite3` 3.54.1** — mounted read-only at `/opt/bin` for instant JSON transforms, double-sandboxed JS execution, and SQLite databases persisted inside DO SQLite.
 - **Real subprocess pipes (`vm.exec`)** — separated `stdout` and `stderr`, real `exitCode`/`signal`, optional `stdin`, custom `env`, and per-call `timeoutMs`.
 - **One isolated Linux box per `?box=<name>`** — give every user, chat, recipe, or AI agent its own VM with one URL parameter.
 

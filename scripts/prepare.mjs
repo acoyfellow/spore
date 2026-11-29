@@ -19,6 +19,11 @@ const STATIC_TOOLS = [
     url: "https://github.com/quickjs-ng/quickjs/releases/download/v0.18.0/qjs-linux-aarch64",
     sha256: "2c005c7171424a598d31c53c8dc4a0ae2e4958eb6fbb37908c885a307c78187c",
   },
+  {
+    name: "sqlite3",
+    url: "https://github.com/acoyfellow/spore/releases/download/tools-sqlite-3.54.1/sqlite3-3.54.1-linux-aarch64",
+    sha256: "5ead45cc16821d60b85c1ac1375a67b5ff1f87b10a45365f1417fb261ac2d87a",
+  },
 ];
 
 function sha256Of(buf) {
@@ -62,4 +67,4 @@ const web = readFileSync(join(src, "web.mjs"), "utf8").replaceAll(
 writeFileSync(join(dst, "web.mjs"), web);
 
 await Promise.all(STATIC_TOOLS.map(ensureStaticTool));
-console.log("prepared vendor/ from unkernel + static aarch64 tools (jq, qjs)");
+console.log("prepared vendor/ from unkernel + static aarch64 tools (jq, qjs, sqlite3)");
