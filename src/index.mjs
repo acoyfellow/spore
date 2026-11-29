@@ -10,6 +10,8 @@ import ogPng from "./assets/og.png";
 import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, FAVICON_SVG, renderHeadMeta } from "./seo.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
 import { WorkspaceStore } from "./workspace-store.mjs";
+import wardenBin from "./warden/warden_gen1.bin";
+import { canonicalizeSporeStep, WardenStore } from "./warden/warden.mjs";
 
 const MEMORY_MIB = 64;
 const DEFAULT_EXEC_TIMEOUT_MS = 15000;
@@ -35,6 +37,7 @@ export class LinuxBox extends DurableObject {
     this.queue = Promise.resolve();
     this.workspaceFs = new MemoryFs();
     this.workspaceStore = new WorkspaceStore(ctx.storage.sql, this.workspaceFs);
+    this.warden = new WardenStore(ctx.storage.sql, new Uint8Array(wardenBin));
     this.workspaceFs.onChange((change) => {
       try {
         this.workspaceStore.applyFsChange(change);
@@ -149,7 +152,21 @@ export class LinuxBox extends DurableObject {
         tools: BUILTIN_TOOLS,
         workspaceFiles: ws.files,
         workspaceBytes: ws.bytes,
+        warden: this.warden.stats(),
       });
+    }
+
+    if (url.pathname === "/warden/ringbuf" && request.method === "GET") {
+      return Response.json({ ok: true, warden: this.warden.stats(), events: this.warden.readRingbuf() });
+    }
+
+    if (url.pathname === "/warden/swap" && request.method === "POST") {
+      try {
+        const bytes = new Uint8Array(await request.arrayBuffer());
+        return Response.json(this.warden.hotSwap(bytes));
+      } catch (err) {
+        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      }
     }
 
     if (url.pathname === "/reset" && request.method === "POST") {
@@ -163,7 +180,10 @@ export class LinuxBox extends DurableObject {
         this.bootMs = null;
         this.commandsRun = 0;
       }
-      if (wipe) this.workspaceStore.clearAll();
+      if (wipe) {
+        this.workspaceStore.clearAll();
+        this.warden.resetState();
+      }
       return Response.json({ ok: true, reset: true, wiped: wipe });
     }
 
@@ -181,7 +201,20 @@ export class LinuxBox extends DurableObject {
       if (request.method === "GET") {
         const bytes = this.workspaceStore.readFile(rel);
         if (!bytes) return Response.json({ ok: false, error: "File not found" }, { status: 404 });
-        return new Response(bytes, { headers: { "content-type": "application/octet-stream" } });
+        const verdict = this.warden.inspect(canonicalizeSporeStep("read_file", rel));
+        if (verdict.blocked) {
+          return Response.json(
+            { ok: false, blocked: true, errno: "EPERM", warden: verdict, error: `Blocked by Sundog Warden (-EPERM): ${verdict.action}` },
+            { status: 403, headers: { "x-warden-action": verdict.action, "x-warden-gen": String(verdict.generation) } }
+          );
+        }
+        return new Response(bytes, {
+          headers: {
+            "content-type": "application/octet-stream",
+            "x-warden-action": verdict.action,
+            "x-warden-gen": String(verdict.generation),
+          },
+        });
       }
       if (request.method === "PUT") {
         const bytes = new Uint8Array(await request.arrayBuffer());
@@ -199,6 +232,13 @@ export class LinuxBox extends DurableObject {
       const body = await request.json().catch(() => ({}));
       const code = typeof body.code === "string" ? body.code : "";
       if (!code.trim()) return Response.json({ ok: false, error: "code is required" }, { status: 400 });
+      const verdict = this.warden.inspect(canonicalizeSporeStep("js", code));
+      if (verdict.blocked) {
+        return Response.json(
+          { ok: false, blocked: true, errno: "EPERM", warden: verdict, error: `Blocked by Sundog Warden (-EPERM): ${verdict.action}` },
+          { status: 403, headers: { "x-warden-action": verdict.action, "x-warden-gen": String(verdict.generation) } }
+        );
+      }
       const stdin = body.input === undefined ? undefined : typeof body.input === "string" ? body.input : JSON.stringify(body.input);
       try {
         const result = await this.runSubprocess("/opt/bin/qjs", ["--std", "-e", code], {
@@ -207,7 +247,9 @@ export class LinuxBox extends DurableObject {
           env: body.env,
           timeoutMs: body.timeoutMs,
         });
-        return Response.json(result);
+        return Response.json({ ...result, warden: verdict }, {
+          headers: { "x-warden-action": verdict.action, "x-warden-gen": String(verdict.generation) },
+        });
       } catch (err) {
         return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
       }
@@ -217,6 +259,13 @@ export class LinuxBox extends DurableObject {
       const body = await request.json().catch(() => ({}));
       const cmd = typeof body.cmd === "string" ? body.cmd.trim() : "";
       if (!cmd) return Response.json({ ok: false, error: "cmd is required" }, { status: 400 });
+      const verdict = this.warden.inspect(canonicalizeSporeStep("exec", cmd));
+      if (verdict.blocked) {
+        return Response.json(
+          { ok: false, blocked: true, errno: "EPERM", warden: verdict, error: `Blocked by Sundog Warden (-EPERM): ${verdict.action}` },
+          { status: 403, headers: { "x-warden-action": verdict.action, "x-warden-gen": String(verdict.generation) } }
+        );
+      }
       try {
         const result = await this.runSubprocess("/bin/sh", ["-c", cmd], {
           stdin: typeof body.stdin === "string" ? body.stdin : undefined,
@@ -224,7 +273,9 @@ export class LinuxBox extends DurableObject {
           env: body.env,
           timeoutMs: body.timeoutMs,
         });
-        return Response.json(result);
+        return Response.json({ ...result, warden: verdict }, {
+          headers: { "x-warden-action": verdict.action, "x-warden-gen": String(verdict.generation) },
+        });
       } catch (err) {
         return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
       }
@@ -301,7 +352,8 @@ ${renderHeadMeta(origin)}
       : \`warm · \${data.execMs}ms\`;
     const errPart = data.stderr ? \`<div class="err">\${esc(data.stderr)}</div>\` : '';
     const bodyPart = data.ok ? \`<div class="out">\${esc(data.stdout)}</div>\${errPart}\` : \`<div class="err">\${esc(data.error)}</div>\`;
-    el.innerHTML = \`<div><span class="cmd">$ \${esc(cmd)}</span><span class="timing">[\${badge} · exit \${data.exitCode ?? '?'}]</span></div>\${bodyPart}\`;
+    const wardenPart = data.warden ? (' · warden:' + data.warden.action + ' g' + data.warden.generation) : '';
+    el.innerHTML = \`<div><span class="cmd">$ \${esc(cmd)}</span><span class="timing">[\${badge} · exit \${data.exitCode ?? '?'}\${wardenPart}]</span></div>\${bodyPart}\`;
     term.appendChild(el);
     term.scrollTop = term.scrollHeight;
     meta.textContent = data.bootMs
