@@ -240,6 +240,17 @@ export class WardenStore {
     };
   }
 
+  peek(stepText) {
+    const { h, stepCount, blockedCount } = this.loadState();
+    const res = stepFixedPoint(this.pack, stepText, new Int8Array(h));
+    return {
+      ...res,
+      stepText,
+      stepCount,
+      blockedCount,
+    };
+  }
+
   inspect(stepText) {
     const { h, stepCount, blockedCount } = this.loadState();
     const res = stepFixedPoint(this.pack, stepText, h);

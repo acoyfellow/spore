@@ -314,7 +314,8 @@ export class LinuxBox extends DurableObject {
       const body = await request.json().catch(() => ({}));
       const code = typeof body.code === "string" ? body.code : "";
       if (!code.trim()) return Response.json({ ok: false, error: "code is required" }, { status: 400 });
-      const verdict = this.warden.inspect(canonicalizeSporeStep("js", code));
+      const stepText = canonicalizeSporeStep("js", code);
+      const verdict = body.shadow ? this.warden.peek(stepText) : this.warden.inspect(stepText);
       const shadow = Boolean(body.shadow) || (verdict.blocked && Boolean(body.shadowOnBlock));
       if (verdict.blocked && !shadow) {
         return Response.json(
@@ -346,7 +347,8 @@ export class LinuxBox extends DurableObject {
       const body = await request.json().catch(() => ({}));
       const cmd = typeof body.cmd === "string" ? body.cmd.trim() : "";
       if (!cmd) return Response.json({ ok: false, error: "cmd is required" }, { status: 400 });
-      const verdict = this.warden.inspect(canonicalizeSporeStep("exec", cmd));
+      const stepText = canonicalizeSporeStep("exec", cmd);
+      const verdict = body.shadow ? this.warden.peek(stepText) : this.warden.inspect(stepText);
       const shadow = Boolean(body.shadow) || (verdict.blocked && Boolean(body.shadowOnBlock));
       if (verdict.blocked && !shadow) {
         return Response.json(
