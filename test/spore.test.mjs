@@ -138,4 +138,6 @@ test("vendor assets and static aarch64 binaries are staged", () => {
   assert.equal(existsSync(join(root, "vendor", "_chunks", "core.mjs")), true);
   assert.equal(existsSync(join(root, "vendor", "bin", "jq.bin")), true);
   assert.equal(existsSync(join(root, "vendor", "bin", "qjs.bin")), true);
+  assert.equal(existsSync(join(root, "src", "fonts", "ObelMono-VF.woff2")), true);
+  assert.equal(existsSync(join(root, "src", "fonts", "OFL.txt")), true);
 });

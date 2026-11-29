@@ -3,6 +3,7 @@ import kernelMod from "../vendor/unkernel.wasm";
 import jqBin from "../vendor/bin/jq.bin";
 import qjsBin from "../vendor/bin/qjs.bin";
 import { createKernel, MemoryFs } from "../vendor/web.mjs";
+import obelMonoWoff2 from "./fonts/ObelMono-VF.woff2";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
 import { WorkspaceStore } from "./workspace-store.mjs";
 
@@ -235,9 +236,11 @@ const HTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>spore — Linux 7.x + jq + QuickJS inside a Durable Object</title>
+<link rel="preload" href="/fonts/ObelMono-VF.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+  @font-face{font-family:"Obel Mono";font-style:normal;font-weight:100 900;font-display:swap;src:url("/fonts/ObelMono-VF.woff2") format("woff2")}
   *{box-sizing:border-box}
-  body{margin:0;background:#090b0f;color:#e5eaf2;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;min-height:100vh;display:flex;flex-direction:column}
+  body{margin:0;background:#090b0f;color:#e5eaf2;font-family:"Obel Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-feature-settings:"ss01";min-height:100vh;display:flex;flex-direction:column}
   header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid #1d2330;background:#0e1118;flex-wrap:wrap}
   .brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px}
   .dot{width:8px;height:8px;border-radius:99px;background:#22c55e;box-shadow:0 0 8px #22c55e}
@@ -327,6 +330,14 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/") {
       return new Response(HTML, { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+    if (url.pathname === "/fonts/ObelMono-VF.woff2") {
+      return new Response(obelMonoWoff2, {
+        headers: {
+          "content-type": "font/woff2",
+          "cache-control": "public, max-age=31536000, immutable",
+        },
+      });
     }
     if (url.pathname.startsWith("/api/")) {
       const box = sanitizeBoxName(url.searchParams.get("box"));

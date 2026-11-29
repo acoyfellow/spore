@@ -26,7 +26,7 @@
     },
     {
       "type": "Data",
-      "globs": ["**/*.bin"],
+      "globs": ["**/*.bin", "**/*.woff2"],
       "fallthrough": false
     }
   ]

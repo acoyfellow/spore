@@ -152,4 +152,5 @@ LinuxBox Durable Object
 - Built on [`unkernel`](https://github.com/pithings/unkernel) by Pooya Parsa (`MIT AND GPL-2.0-only`).
 - Also see [`oscartbeaumont/unkernel-rust-workers`](https://github.com/oscartbeaumont/unkernel-rust-workers) for running compiled Rust + Axum services inside `unkernel` on Cloudflare Workers.
 - Bundles upstream static `aarch64` releases of [`jqlang/jq`](https://github.com/jqlang/jq) (`MIT`) and [`quickjs-ng/quickjs`](https://github.com/quickjs-ng/quickjs) (`MIT`) at install time with SHA-256 verification.
+- Web terminal typeset in [Obel Mono](https://typographic.systems/obel-mono) (`SIL OFL 1.1`, self-hosted with `ss01` secret masking enabled).
 - `spore` wrapper code is licensed under [MIT](./LICENSE).
