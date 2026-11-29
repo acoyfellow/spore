@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -5,12 +6,50 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const src = join(root, "node_modules", "unkernel", "dist");
 const dst = join(root, "vendor");
+const binDst = join(dst, "bin");
+
+const STATIC_TOOLS = [
+  {
+    name: "jq",
+    url: "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-arm64",
+    sha256: "8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309",
+  },
+  {
+    name: "qjs",
+    url: "https://github.com/quickjs-ng/quickjs/releases/download/v0.18.0/qjs-linux-aarch64",
+    sha256: "2c005c7171424a598d31c53c8dc4a0ae2e4958eb6fbb37908c885a307c78187c",
+  },
+];
+
+function sha256Of(buf) {
+  return createHash("sha256").update(buf).digest("hex");
+}
+
+async function ensureStaticTool(tool) {
+  const target = join(binDst, `${tool.name}.bin`);
+  if (existsSync(target) && sha256Of(readFileSync(target)) === tool.sha256) {
+    return;
+  }
+  const res = await fetch(tool.url, { redirect: "follow" });
+  if (!res.ok) {
+    throw new Error(`Failed to download ${tool.name} (${res.status} ${res.statusText})`);
+  }
+  const bytes = Buffer.from(await res.arrayBuffer());
+  const actual = sha256Of(bytes);
+  if (actual !== tool.sha256) {
+    throw new Error(`SHA-256 mismatch for ${tool.name}: expected ${tool.sha256}, got ${actual}`);
+  }
+  writeFileSync(target, bytes, { mode: 0o755 });
+  console.log(`staged vendor/bin/${tool.name}.bin (${bytes.length} bytes)`);
+}
 
 if (!existsSync(join(src, "unkernel.wasm"))) {
   throw new Error("Missing node_modules/unkernel/dist/unkernel.wasm — run npm install first.");
 }
 
 mkdirSync(join(dst, "_chunks"), { recursive: true });
+mkdirSync(binDst, { recursive: true });
+
 copyFileSync(join(src, "unkernel.wasm"), join(dst, "unkernel.wasm"));
 for (const chunk of ["core.mjs", "vk-host.mjs", "vk-shader.mjs"]) {
   copyFileSync(join(src, "_chunks", chunk), join(dst, "_chunks", chunk));
@@ -21,4 +60,6 @@ const web = readFileSync(join(src, "web.mjs"), "utf8").replaceAll(
   '"https://spore.local/"',
 );
 writeFileSync(join(dst, "web.mjs"), web);
-console.log("prepared vendor/ from unkernel");
+
+await Promise.all(STATIC_TOOLS.map(ensureStaticTool));
+console.log("prepared vendor/ from unkernel + static aarch64 tools (jq, qjs)");

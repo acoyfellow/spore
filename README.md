@@ -1,8 +1,8 @@
 # spore
 
-**Real Linux 7.x (`aarch64`) booting in ~21 ms inside a Cloudflare Durable Object.**
+**Real Linux 7.x (`aarch64`) + `jq` + QuickJS-NG booting in ~20 ms inside a Cloudflare Durable Object, with durable `/workspace` storage in DO SQLite.**
 
-Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to WebAssembly + JSPI) running inside `workerd` — no containers, no VMs to schedule, and state stays warm in memory across requests.
+Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to WebAssembly + JSPI) running inside `workerd` — no containers, no VMs to schedule, and files in `/workspace` survive VM reboots and Durable Object evictions.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/acoyfellow/spore)
 
@@ -12,11 +12,11 @@ Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to
 
 ## Why spore?
 
-- **~21 ms cold boot to `/init`** inside a single Cloudflare Durable Object (`Linux unkernel 7.3.4+ aarch64`).
-- **Warm persistence across requests** — files written to `/tmp` stay alive while the Durable Object stays warm.
-- **One isolated Linux box per `?box=<name>`** — give every user, chat session, or AI agent its own VM with a single URL parameter.
-- **No dynamic Wasm compilation** — runs inside `workerd` with `memoryMiB: 64` and `jit: false`.
-- **Tiny codebase** — ~250 lines of plain ESM (`src/index.mjs` + `src/shell.mjs`), zero framework dependencies.
+- **~20 ms cold boot** inside a Cloudflare Durable Object (`Linux unkernel 7.3.4+ aarch64`, `64 MiB`, `jit: false`).
+- **Durable `/workspace` backed by DO SQLite** — mounted over 9p/vsock so every file written by Linux or via `PUT /api/files/*` persists across VM reboots and DO eviction.
+- **Built-in static `aarch64` `jq` 1.8.2 & `qjs` (QuickJS-NG 0.18.0)** — mounted read-only at `/opt/bin` for instant JSON transforms and **double-sandboxed JavaScript execution** (QuickJS inside an airgapped Linux kernel inside Wasm).
+- **Real subprocess pipes (`vm.exec`)** — separated `stdout` and `stderr`, real `exitCode`/`signal`, optional `stdin`, custom `env`, and per-call `timeoutMs`.
+- **One isolated Linux box per `?box=<name>`** — give every user, chat, recipe, or AI agent its own VM with one URL parameter.
 
 ---
 
@@ -29,7 +29,7 @@ npm install
 npm run deploy
 ```
 
-`npm install` automatically runs `scripts/prepare.mjs` to stage `vendor/unkernel.wasm` (11.3 MB raw / 4.4 MB gzipped) and its JS glue for `wrangler`.
+`npm install` automatically runs `scripts/prepare.mjs` to stage `vendor/unkernel.wasm` and SHA-256-verified static `aarch64` binaries for `jq` and `qjs` (~6.6 MB gzipped total).
 
 To run locally first:
 
@@ -46,37 +46,28 @@ Replace `URL` with your deployed `*.workers.dev` URL (or `https://spore.customer
 ```bash
 URL="https://spore.customer0.dev"
 
-# 1. Cold boot and check kernel version
+# 1. Upload a file into /workspace before the VM even boots
+curl -s -X PUT "$URL/api/files/data.json?box=demo" \
+  -d '{"nums":[10,20,12]}'
+
+# 2. Cold boot and run jq against /workspace/data.json
 curl -s -X POST "$URL/api/exec?box=demo" \
   -H 'content-type: application/json' \
-  -d '{"cmd":"uname -a"}'
+  -d '{"cmd":"uname -m && jq \".nums | add\" /workspace/data.json"}'
 
-# 2. Write a file in the warm VM
+# 3. Execute untrusted JS inside QuickJS-NG in the airgapped Linux kernel
+curl -s -X POST "$URL/api/js?box=demo" \
+  -H 'content-type: application/json' \
+  -d '{"code":"const x = JSON.parse(std.in.readAsString()); console.log(JSON.stringify({ product: x.a * x.b }));","input":{"a":17,"b":23}}'
+
+# 4. Write from Linux, reboot the VM, and prove /workspace survives
 curl -s -X POST "$URL/api/exec?box=demo" \
   -H 'content-type: application/json' \
-  -d '{"cmd":"echo spore-edge > /tmp/proof && cat /tmp/proof"}'
-
-# 3. Read it back on the next request + check VM uptime
+  -d '{"cmd":"echo durable-edge > /workspace/proof.txt"}'
+curl -s -X POST "$URL/api/reset?box=demo"
 curl -s -X POST "$URL/api/exec?box=demo" \
   -H 'content-type: application/json' \
-  -d '{"cmd":"cat /tmp/proof && cat /proc/uptime"}'
-
-# 4. Inspect Durable Object VM status
-curl -s "$URL/api/status?box=demo"
-```
-
-Observed output on Cloudflare's edge:
-
-```json
-{
-  "ok": true,
-  "exitCode": 0,
-  "stdout": "Linux unkernel 7.3.4+ #61333373f687 Tue Nov 24 17:43:08 UTC 2026 aarch64 Linux\n",
-  "execMs": 0,
-  "coldBoot": true,
-  "bootMs": 21,
-  "commandsRun": 1
-}
+  -d '{"cmd":"cat /workspace/proof.txt"}'
 ```
 
 ---
@@ -84,17 +75,22 @@ Observed output on Cloudflare's edge:
 ## Use from JavaScript / AI Agents
 
 ```js
-async function execInBox(baseUrl, box, cmd) {
-  const res = await fetch(`${baseUrl}/api/exec?box=${encodeURIComponent(box)}`, {
+async function runSandboxedJs(baseUrl, box, code, input) {
+  const res = await fetch(`${baseUrl}/api/js?box=${encodeURIComponent(box)}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ cmd }),
+    body: JSON.stringify({ code, input }),
   });
   return res.json();
 }
 
-const out = await execInBox("https://spore.customer0.dev", "agent-42", "ls -la /");
-console.log(out.stdout);
+const out = await runSandboxedJs(
+  "https://spore.customer0.dev",
+  "recipe-1",
+  "const x = JSON.parse(std.in.readAsString()); console.log(x.a * x.b);",
+  { a: 17, b: 23 },
+);
+console.log(out.stdout); // "391\n"
 ```
 
 ---
@@ -109,10 +105,10 @@ Cloudflare Worker (src/index.mjs)
    │  env.SPORE.idFromName("agent-42")
    ▼
 LinuxBox Durable Object
-   │  createKernel({ kernel: unkernel.wasm, memoryMiB: 64, jit: false })
-   ▼
-Warm Linux 7.3 aarch64 VM in DO memory
-   └─ Serialized command queue → stdout + exitCode JSON
+   ├─ DO SQLite (workspace_entries) ◄──► MemoryFs mounted at /workspace (9p/vsock)
+   ├─ Read-only MemoryFs mounted at /opt/bin (jq, qjs)
+   └─ Warm Linux 7.3 aarch64 VM (unkernel.wasm, 64 MiB, jit: false)
+        └─ vm.exec() over vsock → { stdout, stderr, exitCode, signal }
 ```
 
 ---
@@ -122,19 +118,24 @@ Warm Linux 7.3 aarch64 VM in DO memory
 | Method | Path | Body / Params | Description |
 | --- | --- | --- | --- |
 | `GET` | `/` | `?box=name` | Built-in web terminal UI |
-| `POST` | `/api/exec` | `?box=name`, `{"cmd":"..."}` | Run a shell command in the warm VM; boots on first call |
-| `GET` | `/api/status` | `?box=name` | Return `{ booted, bootMs, uptimeMs, commandsRun, memoryMiB }` |
-| `POST` | `/api/reset` | `?box=name` | Power off and reset the Durable Object VM |
+| `POST` | `/api/exec` | `?box=name`, `{ cmd, stdin?, cwd?, env?, timeoutMs? }` | Run a shell command in `/workspace`; returns separated `stdout`, `stderr`, `exitCode` |
+| `POST` | `/api/js` | `?box=name`, `{ code, input?, timeoutMs? }` | Run JavaScript inside QuickJS-NG (`qjs --std`) in the Linux guest |
+| `GET` | `/api/files` | `?box=name` | List persisted entries in `/workspace` |
+| `GET` | `/api/files/<path>` | `?box=name` | Download raw file bytes from `/workspace/<path>` |
+| `PUT` | `/api/files/<path>` | `?box=name`, raw body | Write a file into `/workspace/<path>` and persist to DO SQLite |
+| `DELETE` | `/api/files/<path>` | `?box=name` | Delete a file or directory from `/workspace` |
+| `GET` | `/api/status` | `?box=name` | Return `{ booted, bootMs, uptimeMs, commandsRun, memoryMiB, tools, workspaceFiles, workspaceBytes }` |
+| `POST` | `/api/reset` | `?box=name` (`&wipe=1` optional) | Reboot the VM; keeps `/workspace` unless `wipe=1` is passed |
 
 ---
 
 ## Requirements & Limits
 
-- **Cloudflare Workers Paid plan** is required for Durable Objects with SQLite storage and the 4.4 MB gzipped Wasm bundle.
+- **Cloudflare Workers Paid plan** is required for Durable Objects with SQLite storage and the ~6.6 MB gzipped Worker bundle.
 - **64 MiB guest RAM** (`MEMORY_MIB = 64` in `src/index.mjs`).
-- **15 s command timeout** per `/api/exec` call (`EXEC_TIMEOUT_MS = 15000`).
-- **Ephemeral filesystem** — state persists across warm requests inside the same Durable Object, and resets on `POST /api/reset` or DO eviction.
-- **No outbound guest networking** inside the Wasm Linux VM by default.
+- **Up to 30 s per command** (default `15 s`, configurable per request via `timeoutMs`).
+- **Only `/workspace` is persisted to DO SQLite** — `/tmp` and rootfs changes reset on reboot or DO eviction.
+- **Airgapped by default** — no outbound guest network inside the Wasm Linux VM.
 - **No built-in auth** — put Cloudflare Access, a bearer token, or your own Worker middleware in front before exposing publicly.
 
 ---
@@ -142,4 +143,5 @@ Warm Linux 7.3 aarch64 VM in DO memory
 ## Credits & License
 
 - Built on [`unkernel`](https://github.com/pithings/unkernel) by Pooya Parsa (`MIT AND GPL-2.0-only`).
+- Bundles upstream static `aarch64` releases of [`jqlang/jq`](https://github.com/jqlang/jq) (`MIT`) and [`quickjs-ng/quickjs`](https://github.com/quickjs-ng/quickjs) (`MIT`) at install time with SHA-256 verification.
 - `spore` wrapper code is licensed under [MIT](./LICENSE).

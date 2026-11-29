@@ -1,11 +1,23 @@
 import { DurableObject } from "cloudflare:workers";
 import kernelMod from "../vendor/unkernel.wasm";
-import { createKernel } from "../vendor/web.mjs";
-import { buildExecMarkers, buildExecScript, parseExecOutput, sanitizeBoxName } from "./shell.mjs";
+import jqBin from "../vendor/bin/jq.bin";
+import qjsBin from "../vendor/bin/qjs.bin";
+import { createKernel, MemoryFs } from "../vendor/web.mjs";
+import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
+import { WorkspaceStore } from "./workspace-store.mjs";
 
 const MEMORY_MIB = 64;
-const BOOT_TIMEOUT_MS = 12000;
-const EXEC_TIMEOUT_MS = 15000;
+const DEFAULT_EXEC_TIMEOUT_MS = 15000;
+const MAX_EXEC_TIMEOUT_MS = 30000;
+const DEFAULT_PATH = "/opt/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+const BUILTIN_TOOLS = ["jq", "qjs"];
+
+function createToolsFs() {
+  const fs = new MemoryFs();
+  fs.writeFile("/jq", new Uint8Array(jqBin), { mode: 0o755 });
+  fs.writeFile("/qjs", new Uint8Array(qjsBin), { mode: 0o755 });
+  return fs;
+}
 
 export class LinuxBox extends DurableObject {
   constructor(ctx, env) {
@@ -16,8 +28,15 @@ export class LinuxBox extends DurableObject {
     this.bootMs = null;
     this.commandsRun = 0;
     this.queue = Promise.resolve();
-    this.decoder = new TextDecoder();
-    this.onChunk = null;
+    this.workspaceFs = new MemoryFs();
+    this.workspaceStore = new WorkspaceStore(ctx.storage.sql, this.workspaceFs);
+    this.workspaceFs.onChange((change) => {
+      try {
+        this.workspaceStore.applyFsChange(change);
+      } catch (err) {
+        console.error("workspace_sync_error", String(err));
+      }
+    });
   }
 
   async ensureBooted() {
@@ -33,45 +52,12 @@ export class LinuxBox extends DurableObject {
         kernel: kernelMod,
         memoryMiB: MEMORY_MIB,
         jit: false,
-      });
-
-      let bootBuf = "";
-      let readyResolve;
-      const ready = new Promise((resolve, reject) => {
-        readyResolve = resolve;
-        setTimeout(() => reject(new Error("Linux boot timed out")), BOOT_TIMEOUT_MS);
-      });
-
-      vm.onOutput((bytes) => {
-        const text = this.decoder.decode(bytes, { stream: true });
-        if (this.onChunk) {
-          this.onChunk(text);
-        } else {
-          bootBuf += text;
-          if (bootBuf.includes("# ")) {
-            readyResolve();
-          }
-        }
-      });
-
-      await ready;
-      await new Promise((resolve) => {
-        let buf = "";
-        const nonce = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-        const marker = `__SPORE_INIT_${nonce}__`;
-        const timer = setTimeout(() => {
-          this.onChunk = null;
-          resolve();
-        }, 5000);
-        this.onChunk = (chunk) => {
-          buf += chunk;
-          if (buf.includes(marker)) {
-            clearTimeout(timer);
-            this.onChunk = null;
-            resolve();
-          }
-        };
-        vm.write(`stty -echo 2>/dev/null; PS1=''; printf '__SPORE_''INIT_%s__\\n' ${nonce}\n`);
+        vsock: true,
+        mounts: {
+          "/workspace": this.workspaceFs,
+          "/opt/bin": { fs: createToolsFs(), readOnly: true },
+        },
+        log: () => {},
       });
 
       this.vm = vm;
@@ -96,47 +82,48 @@ export class LinuxBox extends DurableObject {
     }
   }
 
-  runCommand(cmd) {
+  runSubprocess(file, args = [], options = {}) {
     const run = async () => {
       const { coldBoot, bootMs } = await this.ensureBooted();
       const t0 = Date.now();
-      const id = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-      const { startMark, endMark } = buildExecMarkers(id);
+      const timeoutMs = clampTimeoutMs(options.timeoutMs, DEFAULT_EXEC_TIMEOUT_MS, MAX_EXEC_TIMEOUT_MS);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-      let raw = "";
-      let exitCode = 0;
-
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          this.onChunk = null;
-          reject(new Error(`Command timed out after ${EXEC_TIMEOUT_MS}ms`));
-        }, EXEC_TIMEOUT_MS);
-
-        this.onChunk = (chunk) => {
-          raw += chunk;
-          const m = raw.match(new RegExp(`${endMark}:(\\d+)\\r?\\n`));
-          if (m) {
-            exitCode = Number(m[1]);
-            clearTimeout(timer);
-            this.onChunk = null;
-            resolve();
-          }
-        };
-
-        this.vm.write(buildExecScript(cmd, startMark, endMark));
-      });
-
-      const clean = parseExecOutput(raw, startMark, endMark);
-      this.commandsRun += 1;
-      return {
-        ok: true,
-        exitCode,
-        stdout: clean,
-        execMs: Date.now() - t0,
-        coldBoot,
-        bootMs,
-        commandsRun: this.commandsRun,
+      const env = {
+        PATH: DEFAULT_PATH,
+        HOME: "/workspace",
+        ...(options.env && typeof options.env === "object" ? options.env : {}),
       };
+
+      try {
+        const res = await this.vm.exec(file, args, {
+          cwd: typeof options.cwd === "string" && options.cwd.trim() ? options.cwd.trim() : "/workspace",
+          env,
+          input: options.stdin,
+          signal: controller.signal,
+          timeout: timeoutMs,
+        });
+        this.commandsRun += 1;
+        return {
+          ok: true,
+          exitCode: res.exitCode ?? 0,
+          signal: res.signal ?? null,
+          stdout: res.stdout,
+          stderr: res.stderr,
+          execMs: Date.now() - t0,
+          coldBoot,
+          bootMs,
+          commandsRun: this.commandsRun,
+        };
+      } catch (err) {
+        if (controller.signal.aborted) {
+          throw new Error(`Command timed out after ${timeoutMs}ms`);
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
     };
 
     const next = this.queue.then(run, run);
@@ -147,24 +134,78 @@ export class LinuxBox extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === "/status") {
+      const ws = this.workspaceStore.stats();
       return Response.json({
         booted: Boolean(this.vm),
         bootMs: this.bootMs,
         uptimeMs: this.bootedAt ? Date.now() - this.bootedAt : 0,
         commandsRun: this.commandsRun,
         memoryMiB: MEMORY_MIB,
+        tools: BUILTIN_TOOLS,
+        workspaceFiles: ws.files,
+        workspaceBytes: ws.bytes,
       });
     }
 
     if (url.pathname === "/reset" && request.method === "POST") {
+      const wipe = url.searchParams.get("wipe") === "1" || url.searchParams.get("wipe") === "true";
       if (this.vm) {
-        try { this.vm.write("poweroff -f\n"); } catch {}
+        try {
+          await this.vm.stop();
+        } catch {}
         this.vm = null;
         this.bootedAt = null;
         this.bootMs = null;
         this.commandsRun = 0;
       }
-      return Response.json({ ok: true, reset: true });
+      if (wipe) this.workspaceStore.clearAll();
+      return Response.json({ ok: true, reset: true, wiped: wipe });
+    }
+
+    if (url.pathname === "/files" && request.method === "GET") {
+      return Response.json({ ok: true, files: this.workspaceStore.listFiles() });
+    }
+
+    if (url.pathname.startsWith("/files/")) {
+      const rel = decodeURIComponent(url.pathname.slice("/files".length));
+      try {
+        normalizeWorkspacePath(rel);
+      } catch (err) {
+        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      }
+      if (request.method === "GET") {
+        const bytes = this.workspaceStore.readFile(rel);
+        if (!bytes) return Response.json({ ok: false, error: "File not found" }, { status: 404 });
+        return new Response(bytes, { headers: { "content-type": "application/octet-stream" } });
+      }
+      if (request.method === "PUT") {
+        const bytes = new Uint8Array(await request.arrayBuffer());
+        const saved = this.workspaceStore.putFile(rel, bytes);
+        return Response.json({ ok: true, ...saved });
+      }
+      if (request.method === "DELETE") {
+        const deleted = this.workspaceStore.deletePath(rel);
+        return Response.json({ ok: true, deleted });
+      }
+      return new Response("Method not allowed", { status: 405 });
+    }
+
+    if (url.pathname === "/js" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const code = typeof body.code === "string" ? body.code : "";
+      if (!code.trim()) return Response.json({ ok: false, error: "code is required" }, { status: 400 });
+      const stdin = body.input === undefined ? undefined : typeof body.input === "string" ? body.input : JSON.stringify(body.input);
+      try {
+        const result = await this.runSubprocess("/opt/bin/qjs", ["--std", "-e", code], {
+          stdin,
+          cwd: body.cwd,
+          env: body.env,
+          timeoutMs: body.timeoutMs,
+        });
+        return Response.json(result);
+      } catch (err) {
+        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+      }
     }
 
     if (url.pathname === "/exec" && request.method === "POST") {
@@ -172,7 +213,12 @@ export class LinuxBox extends DurableObject {
       const cmd = typeof body.cmd === "string" ? body.cmd.trim() : "";
       if (!cmd) return Response.json({ ok: false, error: "cmd is required" }, { status: 400 });
       try {
-        const result = await this.runCommand(cmd);
+        const result = await this.runSubprocess("/bin/sh", ["-c", cmd], {
+          stdin: typeof body.stdin === "string" ? body.stdin : undefined,
+          cwd: body.cwd,
+          env: body.env,
+          timeoutMs: body.timeoutMs,
+        });
         return Response.json(result);
       } catch (err) {
         return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
@@ -188,7 +234,7 @@ const HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>spore — Linux 7.x inside a Durable Object</title>
+<title>spore — Linux 7.x + jq + QuickJS inside a Durable Object</title>
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:#090b0f;color:#e5eaf2;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;min-height:100vh;display:flex;flex-direction:column}
@@ -205,7 +251,7 @@ const HTML = `<!doctype html>
   .cmd{color:#93c5fd}
   .timing{color:#64748b;font-size:11px;margin-left:8px}
   .out{color:#d1d9e6;margin-top:2px}
-  .err{color:#f87171}
+  .err{color:#f87171;margin-top:2px}
   form{display:flex;gap:8px;padding:12px 16px;border-top:1px solid #1d2330;background:#0e1118}
   input{flex:1;background:#090b0f;border:1px solid #283245;border-radius:8px;padding:8px 10px;color:#fff;font:inherit;font-size:13px;outline:none}
   input:focus{border-color:#3b82f6}
@@ -213,21 +259,22 @@ const HTML = `<!doctype html>
 </head>
 <body>
 <header>
-  <div class="brand"><span class="dot"></span><span>spore</span><span class="meta" id="meta">Linux 7.x in a Durable Object · 64 MB Wasm+JSPI</span></div>
+  <div class="brand"><span class="dot"></span><span>spore</span><span class="meta" id="meta">Linux 7.x · jq · QuickJS · durable /workspace</span></div>
   <div class="controls">
-    <button type="button" id="reset">Reset VM</button>
+    <button type="button" id="reset">Reboot VM</button>
+    <button type="button" id="wipe">Wipe /workspace</button>
   </div>
 </header>
 <div class="presets">
   <button data-cmd="uname -a">uname -a</button>
-  <button data-cmd="free -m">free -m</button>
-  <button data-cmd="ls -la /">ls -la /</button>
-  <button data-cmd="echo hello > /tmp/hi && cat /tmp/hi">persist /tmp/hi</button>
-  <button data-cmd="cat /proc/uptime">uptime</button>
+  <button data-cmd="echo '{&quot;nums&quot;:[10,20,12]}' | jq '.nums | add'">jq add</button>
+  <button data-cmd="qjs -e 'console.log(17 * 23)'">qjs 17*23</button>
+  <button data-cmd="echo durable-sqlite > /workspace/proof.txt && cat /workspace/proof.txt">write /workspace</button>
+  <button data-cmd="ls -la /workspace">ls /workspace</button>
 </div>
 <main id="term"></main>
 <form id="form">
-  <input id="input" placeholder="Run a Linux command inside this Durable Object…" autocomplete="off" autofocus />
+  <input id="input" placeholder="Run sh, jq, or qjs inside /workspace…" autocomplete="off" autofocus />
   <button type="submit">Run</button>
 </form>
 <script>
@@ -236,11 +283,15 @@ const HTML = `<!doctype html>
   const input = document.getElementById('input');
   const meta = document.getElementById('meta');
 
+  function esc(s) { return String(s ?? '').replace(/</g, '&lt;'); }
+
   function append(cmd, data) {
     const el = document.createElement('div');
     el.className = 'entry';
     const badge = data.coldBoot ? \`cold boot \${data.bootMs}ms · exec \${data.execMs}ms\` : \`warm · \${data.execMs}ms\`;
-    el.innerHTML = \`<div><span class="cmd">$ \${cmd.replace(/</g,'&lt;')}</span><span class="timing">[\${badge} · exit \${data.exitCode ?? '?'}]</span></div><div class="\${data.ok ? 'out' : 'err'}">\${String(data.stdout ?? data.error ?? '').replace(/</g,'&lt;')}</div>\`;
+    const errPart = data.stderr ? \`<div class="err">\${esc(data.stderr)}</div>\` : '';
+    const bodyPart = data.ok ? \`<div class="out">\${esc(data.stdout)}</div>\${errPart}\` : \`<div class="err">\${esc(data.error)}</div>\`;
+    el.innerHTML = \`<div><span class="cmd">$ \${esc(cmd)}</span><span class="timing">[\${badge} · exit \${data.exitCode ?? '?'}]</span></div>\${bodyPart}\`;
     term.appendChild(el);
     term.scrollTop = term.scrollHeight;
     meta.textContent = \`box=\${box} · \${data.commandsRun || 0} cmds · boot \${data.bootMs || '?'}ms\`;
@@ -261,7 +312,11 @@ const HTML = `<!doctype html>
   document.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => run(b.dataset.cmd)));
   document.getElementById('reset').addEventListener('click', async () => {
     await fetch(\`/api/reset?box=\${encodeURIComponent(box)}\`, { method: 'POST' });
-    meta.textContent = \`box=\${box} · reset\`;
+    meta.textContent = \`box=\${box} · rebooted (/workspace kept)\`;
+  });
+  document.getElementById('wipe').addEventListener('click', async () => {
+    await fetch(\`/api/reset?box=\${encodeURIComponent(box)}&wipe=1\`, { method: 'POST' });
+    meta.textContent = \`box=\${box} · wiped\`;
   });
 </script>
 </body>
@@ -277,7 +332,7 @@ export default {
       const box = sanitizeBoxName(url.searchParams.get("box"));
       const stub = env.SPORE.get(env.SPORE.idFromName(box));
       const innerPath = url.pathname.slice(4);
-      return stub.fetch(new Request(`https://spore.internal${innerPath}`, request));
+      return stub.fetch(new Request(`https://spore.internal${innerPath}${url.search}`, request));
     }
     return new Response("Not found", { status: 404 });
   },

@@ -23,6 +23,11 @@
       "type": "CompiledWasm",
       "globs": ["**/*.wasm"],
       "fallthrough": false
+    },
+    {
+      "type": "Data",
+      "globs": ["**/*.bin"],
+      "fallthrough": false
     }
   ]
 }

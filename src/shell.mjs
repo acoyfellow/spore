@@ -9,6 +9,25 @@ export function sanitizeBoxName(raw) {
   return trimmed || "default";
 }
 
+export function normalizeWorkspacePath(raw) {
+  const input = String(raw ?? "").replace(/\\/g, "/");
+  const segments = [];
+  for (const part of input.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      throw new Error("Path traversal is not allowed");
+    }
+    segments.push(part);
+  }
+  return segments.length ? `/${segments.join("/")}` : "/";
+}
+
+export function clampTimeoutMs(raw, fallbackMs, maxMs = 30000) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return fallbackMs;
+  return Math.min(Math.max(100, Math.floor(n)), maxMs);
+}
+
 export function buildExecMarkers(id) {
   return {
     startMark: `__SPORE_S_${id}__`,
