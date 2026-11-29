@@ -140,8 +140,16 @@ LinuxBox Durable Object
 
 ---
 
-## Credits & License
+## spore vs. Cloudflare Sandbox SDK
+
+- **Need Docker images, Git, Node/Python, builds, or >64 MiB RAM?** Use [`cloudflare/sandbox-sdk`](https://github.com/cloudflare/sandbox-sdk) on Cloudflare Containers.
+- **Want an experimental, zero-container micro-box inside a Durable Object?** `spore` boots an airgapped 64 MiB Linux 7.x Wasm VM in milliseconds for shell transforms, `jq`, and sandboxed QuickJS-NG snippets with durable DO SQLite `/workspace` storage.
+
+---
+
+## Credits & Related Work
 
 - Built on [`unkernel`](https://github.com/pithings/unkernel) by Pooya Parsa (`MIT AND GPL-2.0-only`).
+- Also see [`oscartbeaumont/unkernel-rust-workers`](https://github.com/oscartbeaumont/unkernel-rust-workers) for running compiled Rust + Axum services inside `unkernel` on Cloudflare Workers.
 - Bundles upstream static `aarch64` releases of [`jqlang/jq`](https://github.com/jqlang/jq) (`MIT`) and [`quickjs-ng/quickjs`](https://github.com/quickjs-ng/quickjs) (`MIT`) at install time with SHA-256 verification.
 - `spore` wrapper code is licensed under [MIT](./LICENSE).
