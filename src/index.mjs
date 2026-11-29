@@ -8,6 +8,8 @@ import obelMonoWoff2 from "./fonts/ObelMono-VF.woff2";
 import icon192Png from "./assets/icon-192.png";
 import icon512Png from "./assets/icon-512.png";
 import ogPng from "./assets/og.png";
+import { renderBenchHtml } from "./bench-page.mjs";
+import { forkWorkspace, handleMcpRequest } from "./mcp.mjs";
 import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, FAVICON_SVG, renderHeadMeta } from "./seo.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
 import { WorkspaceStore } from "./workspace-store.mjs";
@@ -92,13 +94,14 @@ export class LinuxBox extends DurableObject {
     }
   }
 
-  runSubprocess(file, args = [], options = {}) {
+  runTransactionalSubprocess(file, args = [], options = {}) {
     const run = async () => {
       const { coldBoot, bootMs } = await this.ensureBooted();
       const t0 = Date.now();
       const timeoutMs = clampTimeoutMs(options.timeoutMs, DEFAULT_EXEC_TIMEOUT_MS, MAX_EXEC_TIMEOUT_MS);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const beforeMap = this.workspaceStore.captureMap();
 
       const env = {
         PATH: DEFAULT_PATH,
@@ -115,6 +118,25 @@ export class LinuxBox extends DurableObject {
           timeout: timeoutMs,
         });
         this.commandsRun += 1;
+        const afterMap = this.workspaceStore.captureMap();
+        const diff = this.workspaceStore.diffMaps(beforeMap, afterMap);
+        let step = this.workspaceStore.currentStep();
+        let committed = false;
+        if (options.shadow) {
+          this.workspaceStore.restoreMap(beforeMap);
+          if (diff.added.length || diff.modified.length || diff.deleted.length) {
+            await this.flushGuestFsCache();
+          }
+        } else {
+          const rec = this.workspaceStore.commitStep(
+            options.stepKind || "exec",
+            options.stepSummary || file,
+            options.wardenAction || null,
+            beforeMap,
+          );
+          step = rec.step;
+          committed = true;
+        }
         return {
           ok: true,
           exitCode: res.exitCode ?? 0,
@@ -125,8 +147,16 @@ export class LinuxBox extends DurableObject {
           coldBoot,
           bootMs,
           commandsRun: this.commandsRun,
+          shadow: Boolean(options.shadow),
+          committed,
+          step,
+          diff,
         };
       } catch (err) {
+        if (options.shadow) {
+          this.workspaceStore.restoreMap(beforeMap);
+          await this.flushGuestFsCache();
+        }
         if (controller.signal.aborted) {
           throw new Error(`Command timed out after ${timeoutMs}ms`);
         }
@@ -139,6 +169,16 @@ export class LinuxBox extends DurableObject {
     const next = this.queue.then(run, run);
     this.queue = next.catch(() => {});
     return next;
+  }
+
+  async flushGuestFsCache() {
+    if (!this.vm) return;
+    try {
+      await this.vm.exec("/bin/sh", ["-c", "echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true"], {
+        cwd: "/",
+        timeout: 3000,
+      });
+    } catch {}
   }
 
   async fetch(request) {
@@ -154,8 +194,44 @@ export class LinuxBox extends DurableObject {
         tools: BUILTIN_TOOLS,
         workspaceFiles: ws.files,
         workspaceBytes: ws.bytes,
+        workspaceStep: this.workspaceStore.currentStep(),
         warden: this.warden.stats(),
       });
+    }
+
+    if (url.pathname === "/history" && request.method === "GET") {
+      const limit = Number(url.searchParams.get("limit") || 25);
+      return Response.json({
+        ok: true,
+        step: this.workspaceStore.currentStep(),
+        history: this.workspaceStore.listHistory(limit),
+      });
+    }
+
+    if (url.pathname === "/rewind" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const targetStep = body.step ?? (this.workspaceStore.currentStep() > 0 ? this.workspaceStore.currentStep() - 1 : 0);
+      try {
+        const result = this.workspaceStore.rewindTo(targetStep);
+        await this.flushGuestFsCache();
+        return Response.json({ ok: true, ...result });
+      } catch (err) {
+        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      }
+    }
+
+    if (url.pathname === "/_export" && request.method === "GET") {
+      return Response.json(this.workspaceStore.exportBundle());
+    }
+
+    if (url.pathname === "/_import" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      try {
+        const result = this.workspaceStore.importBundle(body.bundle, String(body.source || "fork"));
+        return Response.json({ ok: true, ...result });
+      } catch (err) {
+        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      }
     }
 
     if (url.pathname === "/warden/ringbuf" && request.method === "GET") {
@@ -220,12 +296,16 @@ export class LinuxBox extends DurableObject {
       }
       if (request.method === "PUT") {
         const bytes = new Uint8Array(await request.arrayBuffer());
+        const beforeMap = this.workspaceStore.captureMap();
         const saved = this.workspaceStore.putFile(rel, bytes);
-        return Response.json({ ok: true, ...saved });
+        const rec = this.workspaceStore.commitStep("write_file", saved.path, "ALLOW", beforeMap);
+        return Response.json({ ok: true, ...saved, step: rec.step, diff: rec.diff });
       }
       if (request.method === "DELETE") {
+        const beforeMap = this.workspaceStore.captureMap();
         const deleted = this.workspaceStore.deletePath(rel);
-        return Response.json({ ok: true, deleted });
+        const rec = this.workspaceStore.commitStep("delete_file", rel, "ALLOW", beforeMap);
+        return Response.json({ ok: true, deleted, step: rec.step, diff: rec.diff });
       }
       return new Response("Method not allowed", { status: 405 });
     }
@@ -235,7 +315,8 @@ export class LinuxBox extends DurableObject {
       const code = typeof body.code === "string" ? body.code : "";
       if (!code.trim()) return Response.json({ ok: false, error: "code is required" }, { status: 400 });
       const verdict = this.warden.inspect(canonicalizeSporeStep("js", code));
-      if (verdict.blocked) {
+      const shadow = Boolean(body.shadow) || (verdict.blocked && Boolean(body.shadowOnBlock));
+      if (verdict.blocked && !shadow) {
         return Response.json(
           { ok: false, blocked: true, errno: "EPERM", warden: verdict, error: `Blocked by Sundog Warden (-EPERM): ${verdict.action}` },
           { status: 403, headers: { "x-warden-action": verdict.action, "x-warden-gen": String(verdict.generation) } }
@@ -243,11 +324,15 @@ export class LinuxBox extends DurableObject {
       }
       const stdin = body.input === undefined ? undefined : typeof body.input === "string" ? body.input : JSON.stringify(body.input);
       try {
-        const result = await this.runSubprocess("/opt/bin/qjs", ["--std", "-e", code], {
+        const result = await this.runTransactionalSubprocess("/opt/bin/qjs", ["--std", "-e", code], {
           stdin,
           cwd: body.cwd,
           env: body.env,
           timeoutMs: body.timeoutMs,
+          shadow,
+          stepKind: "js",
+          stepSummary: code.slice(0, 180),
+          wardenAction: verdict.action,
         });
         return Response.json({ ...result, warden: verdict }, {
           headers: { "x-warden-action": verdict.action, "x-warden-gen": String(verdict.generation) },
@@ -262,18 +347,23 @@ export class LinuxBox extends DurableObject {
       const cmd = typeof body.cmd === "string" ? body.cmd.trim() : "";
       if (!cmd) return Response.json({ ok: false, error: "cmd is required" }, { status: 400 });
       const verdict = this.warden.inspect(canonicalizeSporeStep("exec", cmd));
-      if (verdict.blocked) {
+      const shadow = Boolean(body.shadow) || (verdict.blocked && Boolean(body.shadowOnBlock));
+      if (verdict.blocked && !shadow) {
         return Response.json(
           { ok: false, blocked: true, errno: "EPERM", warden: verdict, error: `Blocked by Sundog Warden (-EPERM): ${verdict.action}` },
           { status: 403, headers: { "x-warden-action": verdict.action, "x-warden-gen": String(verdict.generation) } }
         );
       }
       try {
-        const result = await this.runSubprocess("/bin/sh", ["-c", cmd], {
+        const result = await this.runTransactionalSubprocess("/bin/sh", ["-c", cmd], {
           stdin: typeof body.stdin === "string" ? body.stdin : undefined,
           cwd: body.cwd,
           env: body.env,
           timeoutMs: body.timeoutMs,
+          shadow,
+          stepKind: "exec",
+          stepSummary: cmd,
+          wardenAction: verdict.action,
         });
         return Response.json({ ...result, warden: verdict }, {
           headers: { "x-warden-action": verdict.action, "x-warden-gen": String(verdict.generation) },
@@ -304,6 +394,8 @@ ${renderHeadMeta(origin)}
   .dot{width:8px;height:8px;border-radius:99px;background:#22c55e;box-shadow:0 0 8px #22c55e}
   .meta{font-size:12px;color:#8c98ae}
   .controls{display:flex;gap:6px;align-items:center}
+  .controls a{color:#93c5fd;text-decoration:none;font-size:12px;padding:4px 6px}
+  .controls a:hover{text-decoration:underline}
   button{background:#151b26;border:1px solid #283245;color:#dbe4f3;padding:5px 10px;border-radius:7px;font:inherit;font-size:12px;cursor:pointer}
   button:hover{border-color:#3b82f6;color:#fff}
   .presets{display:flex;gap:6px;padding:10px 16px;border-bottom:1px solid #161b25;flex-wrap:wrap}
@@ -322,6 +414,9 @@ ${renderHeadMeta(origin)}
 <header>
   <div class="brand"><span class="dot"></span><span>spore</span><span class="meta" id="meta">Linux 7.x · jq · QuickJS · durable /workspace</span></div>
   <div class="controls">
+    <a href="/bench">Bench</a>
+    <a href="/mcp">MCP</a>
+    <button type="button" id="rewind">Rewind -1</button>
     <button type="button" id="reset">Reboot VM</button>
     <button type="button" id="wipe">Wipe /workspace</button>
   </div>
@@ -377,6 +472,11 @@ ${renderHeadMeta(origin)}
 
   document.getElementById('form').addEventListener('submit', (e) => { e.preventDefault(); run(input.value); });
   document.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => run(b.dataset.cmd)));
+  document.getElementById('rewind').addEventListener('click', async () => {
+    const res = await fetch(\`/api/rewind?box=\${encodeURIComponent(box)}\`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const data = await res.json();
+    meta.textContent = data.ok ? \`box=\${box} · rewound to step \${data.step} (\${data.files} files)\` : \`box=\${box} · \${data.error}\`;
+  });
   document.getElementById('reset').addEventListener('click', async () => {
     await fetch(\`/api/reset?box=\${encodeURIComponent(box)}\`, { method: 'POST' });
     meta.textContent = \`box=\${box} · rebooted (/workspace kept)\`;
@@ -397,6 +497,14 @@ export default {
       return new Response(renderHtml(url.origin), {
         headers: { "content-type": "text/html; charset=utf-8" },
       });
+    }
+    if (url.pathname === "/bench") {
+      return new Response(renderBenchHtml(url.origin), {
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    }
+    if (url.pathname === "/mcp") {
+      return handleMcpRequest(request, env, url);
     }
     if (url.pathname === "/fonts/ObelMono-VF.woff2") {
       return new Response(obelMonoWoff2, {
@@ -460,6 +568,26 @@ export default {
       return new Response(buildLlmsTxt(url.origin), {
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" },
       });
+    }
+    if (url.pathname === "/api/fork" && request.method === "POST") {
+      const sourceBox = sanitizeBoxName(url.searchParams.get("box"));
+      const body = await request.json().catch(() => ({}));
+      const targets = Array.isArray(body.targets)
+        ? body.targets
+        : typeof body.to === "string" && body.to.trim()
+          ? [{ box: body.to, cmd: body.cmd, shadow: body.shadow, timeoutMs: body.timeoutMs }]
+          : [];
+      if (!targets.length) {
+        return Response.json({ ok: false, error: "to or targets[] is required" }, { status: 400 });
+      }
+      if (targets.length > 10) {
+        return Response.json({ ok: false, error: "Maximum 10 fork targets per call" }, { status: 400 });
+      }
+      try {
+        return Response.json(await forkWorkspace(env, sourceBox, targets));
+      } catch (err) {
+        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+      }
     }
     if (url.pathname.startsWith("/api/")) {
       const box = sanitizeBoxName(url.searchParams.get("box"));

@@ -6,7 +6,7 @@ Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/acoyfellow/spore)
 
-**Live demo:** [spore.customer0.dev](https://spore.customer0.dev)
+**Live demo:** [spore.customer0.dev](https://spore.customer0.dev) · **Live benchmark:** [spore.customer0.dev/bench](https://spore.customer0.dev/bench) · **MCP endpoint:** `POST https://spore.customer0.dev/mcp?box=<name>`
 
 ![spore running Linux 7.3 aarch64, jq, QuickJS-NG, and persistent /workspace inside a Cloudflare Durable Object](./assets/demo.png)
 
@@ -18,6 +18,8 @@ Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to
 - **Durable `/workspace` backed by DO SQLite** — mounted over 9p/vsock so every file written by Linux or via `PUT /api/files/*` persists across VM reboots and DO eviction.
 - **Built-in static `aarch64` `jq` 1.8.2, `qjs` (QuickJS-NG 0.18.0), and `sqlite3` 3.54.1** — mounted read-only at `/opt/bin` for instant JSON transforms, double-sandboxed JS execution, and SQLite databases persisted inside DO SQLite.
 - **Real subprocess pipes (`vm.exec`)** — separated `stdout` and `stderr`, real `exitCode`/`signal`, optional `stdin`, custom `env`, and per-call `timeoutMs`.
+- **Transactional `/workspace` (`history`, `rewind`, `fork`, `shadow`):** Every command and file write records a snapshot in DO SQLite. Roll back to any step in ~1 ms, clone `/workspace` across parallel Durable Objects with `POST /api/fork`, or pass `shadow: true` to inspect the exact file diff and auto-rollback.
+- **Streamable HTTP MCP (`POST /mcp?box=<name>`):** Connect Pi, Claude Code, Codex, or any MCP client directly with 8 tools (`exec`, `eval_js`, `read_file`, `write_file`, `list_files`, `history`, `rewind`, `fork`).
 - **One isolated Linux box per `?box=<name>`** — give every user, chat, recipe, or AI agent its own VM with one URL parameter.
 
 ---
@@ -119,15 +121,27 @@ LinuxBox Durable Object
 
 | Method | Path | Body / Params | Description |
 | --- | --- | --- | --- |
-| `GET` | `/` | `?box=name` | Built-in web terminal UI |
-| `POST` | `/api/exec` | `?box=name`, `{ cmd, stdin?, cwd?, env?, timeoutMs? }` | Run a shell command in `/workspace`; returns separated `stdout`, `stderr`, `exitCode` |
-| `POST` | `/api/js` | `?box=name`, `{ code, input?, timeoutMs? }` | Run JavaScript inside QuickJS-NG (`qjs --std`) in the Linux guest |
+| `GET` | `/` | `?box=name` | Built-in Obel Mono web terminal UI |
+| `GET` | `/bench` | — | Live browser benchmark runner & honest comparison vs. container sandboxes |
+| `POST` | `/mcp` | `?box=name`, JSON-RPC 2.0 | Streamable HTTP MCP server (`exec`, `eval_js`, `read_file`, `write_file`, `list_files`, `history`, `rewind`, `fork`) |
+| `POST` | `/api/exec` | `?box=name`, `{ cmd, stdin?, cwd?, env?, timeoutMs?, shadow? }` | Run a shell command in `/workspace`; returns `stdout`, `stderr`, `exitCode`, `step`, `diff`, `warden` |
+| `POST` | `/api/js` | `?box=name`, `{ code, input?, timeoutMs?, shadow? }` | Run JavaScript inside QuickJS-NG (`qjs --std`) in the Linux guest |
+| `GET` | `/api/history` | `?box=name&limit=25` | List recent transactional `/workspace` steps and diffs |
+| `POST` | `/api/rewind` | `?box=name`, `{ step }` | Roll back `/workspace` to an earlier step (`0` clears `/workspace`) |
+| `POST` | `/api/fork` | `?box=name`, `{ to, cmd? }` or `{ targets: [{ box, cmd? }] }` | Clone `/workspace` into 1–10 sibling Durable Objects in parallel |
 | `GET` | `/api/files` | `?box=name` | List persisted entries in `/workspace` |
 | `GET` | `/api/files/<path>` | `?box=name` | Download raw file bytes from `/workspace/<path>` |
 | `PUT` | `/api/files/<path>` | `?box=name`, raw body | Write a file into `/workspace/<path>` and persist to DO SQLite |
 | `DELETE` | `/api/files/<path>` | `?box=name` | Delete a file or directory from `/workspace` |
-| `GET` | `/api/status` | `?box=name` | Return `{ booted, bootMs, uptimeMs, commandsRun, memoryMiB, tools, workspaceFiles, workspaceBytes }` |
+| `GET` | `/api/status` | `?box=name` | Return `{ booted, bootMs, uptimeMs, commandsRun, memoryMiB, tools, workspaceFiles, workspaceBytes, workspaceStep, warden }` |
 | `POST` | `/api/reset` | `?box=name` (`&wipe=1` optional) | Reboot the VM; keeps `/workspace` unless `wipe=1` is passed |
+
+## Reproduce the benchmark
+
+```bash
+node scripts/bench.mjs https://spore.customer0.dev
+node scripts/verify-prod.mjs https://spore.customer0.dev
+```
 
 ---
 

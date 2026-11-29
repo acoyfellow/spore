@@ -66,7 +66,7 @@ export function buildRobotsTxt(origin) {
 
 export function buildSitemapXml(origin) {
   const base = String(origin || "https://spore.customer0.dev").replace(/\/+$/, "");
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${base}/</loc></url>\n</urlset>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${base}/</loc></url>\n  <url><loc>${base}/bench</loc></url>\n</urlset>\n`;
 }
 
 export function buildLlmsTxt(origin) {
@@ -77,17 +77,22 @@ export function buildLlmsTxt(origin) {
     SITE_DESCRIPTION,
     "",
     `Live UI: ${base}/`,
+    `Live Benchmark: ${base}/bench`,
+    `MCP Endpoint: POST ${base}/mcp?box=<name>`,
     "Source: https://github.com/acoyfellow/spore",
     "",
     "## HTTP API (pass ?box=<name> to select an isolated Durable Object)",
-    `- POST ${base}/api/exec?box=demo  body: {"cmd":"uname -a"}`,
-    `- POST ${base}/api/js?box=demo    body: {"code":"console.log(17*23)","input":{}}`,
+    `- POST ${base}/api/exec?box=demo     body: {"cmd":"uname -a","shadow":false}`,
+    `- POST ${base}/api/js?box=demo       body: {"code":"console.log(17*23)","input":{}}`,
+    `- GET  ${base}/api/history?box=demo`,
+    `- POST ${base}/api/rewind?box=demo   body: {"step":1}`,
+    `- POST ${base}/api/fork?box=demo     body: {"to":"branch-1","cmd":"ls /workspace"}`,
     `- GET  ${base}/api/files?box=demo`,
     `- PUT  ${base}/api/files/<path>?box=demo`,
     `- GET  ${base}/api/files/<path>?box=demo`,
     `- DELETE ${base}/api/files/<path>?box=demo`,
     `- GET  ${base}/api/status?box=demo`,
-    `- POST ${base}/api/reset?box=demo  (add &wipe=1 to clear /workspace)`,
+    `- POST ${base}/api/reset?box=demo    (add &wipe=1 to clear /workspace)`,
     "",
   ].join("\n");
 }
