@@ -4,6 +4,10 @@ import jqBin from "../vendor/bin/jq.bin";
 import qjsBin from "../vendor/bin/qjs.bin";
 import { createKernel, MemoryFs } from "../vendor/web.mjs";
 import obelMonoWoff2 from "./fonts/ObelMono-VF.woff2";
+import icon192Png from "./assets/icon-192.png";
+import icon512Png from "./assets/icon-512.png";
+import ogPng from "./assets/og.png";
+import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, FAVICON_SVG, renderHeadMeta } from "./seo.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
 import { WorkspaceStore } from "./workspace-store.mjs";
 
@@ -230,12 +234,13 @@ export class LinuxBox extends DurableObject {
   }
 }
 
-const HTML = `<!doctype html>
+function renderHtml(origin) {
+  return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>spore — Linux 7.x + jq + QuickJS inside a Durable Object</title>
+${renderHeadMeta(origin)}
 <link rel="preload" href="/fonts/ObelMono-VF.woff2" as="font" type="font/woff2" crossorigin>
 <style>
   @font-face{font-family:"Obel Mono";font-style:normal;font-weight:100 900;font-display:swap;src:url("/fonts/ObelMono-VF.woff2") format("woff2")}
@@ -328,12 +333,15 @@ const HTML = `<!doctype html>
 </script>
 </body>
 </html>`;
+}
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/") {
-      return new Response(HTML, { headers: { "content-type": "text/html; charset=utf-8" } });
+      return new Response(renderHtml(url.origin), {
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
     }
     if (url.pathname === "/fonts/ObelMono-VF.woff2") {
       return new Response(obelMonoWoff2, {
@@ -341,6 +349,61 @@ export default {
           "content-type": "font/woff2",
           "cache-control": "public, max-age=31536000, immutable",
         },
+      });
+    }
+    if (url.pathname === "/og.png") {
+      return new Response(ogPng, {
+        headers: {
+          "content-type": "image/png",
+          "cache-control": "public, max-age=86400",
+        },
+      });
+    }
+    if (url.pathname === "/icon-192.png") {
+      return new Response(icon192Png, {
+        headers: {
+          "content-type": "image/png",
+          "cache-control": "public, max-age=31536000, immutable",
+        },
+      });
+    }
+    if (url.pathname === "/icon-512.png") {
+      return new Response(icon512Png, {
+        headers: {
+          "content-type": "image/png",
+          "cache-control": "public, max-age=31536000, immutable",
+        },
+      });
+    }
+    if (url.pathname === "/favicon.svg" || url.pathname === "/favicon.ico") {
+      return new Response(FAVICON_SVG, {
+        headers: {
+          "content-type": "image/svg+xml; charset=utf-8",
+          "cache-control": "public, max-age=31536000, immutable",
+        },
+      });
+    }
+    if (url.pathname === "/manifest.webmanifest") {
+      return new Response(JSON.stringify(buildManifest(), null, 2), {
+        headers: {
+          "content-type": "application/manifest+json; charset=utf-8",
+          "cache-control": "public, max-age=86400",
+        },
+      });
+    }
+    if (url.pathname === "/robots.txt") {
+      return new Response(buildRobotsTxt(url.origin), {
+        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" },
+      });
+    }
+    if (url.pathname === "/sitemap.xml") {
+      return new Response(buildSitemapXml(url.origin), {
+        headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=86400" },
+      });
+    }
+    if (url.pathname === "/llms.txt") {
+      return new Response(buildLlmsTxt(url.origin), {
+        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" },
       });
     }
     if (url.pathname.startsWith("/api/")) {
