@@ -108,13 +108,30 @@ jobs:
           key: downloads-${{ hashFiles('kernel/tools/env.sh', 'kernel/build.sh', 'guest/**/pins.sh') }}
           restore-keys: downloads-
 
+      - name: Restore kernel tree
+        id: linux-src
+        uses: actions/cache/restore@v4
+        with:
+          path: vendor/src/linux-wasm-kernel
+          key: linux-src-${{ steps.keys.outputs.linux }}-${{ hashFiles('kernel/patches/linux/**') }}
+
       - name: Build kwemu
         run: zig build -Dkwemu-jit=true -Dcpu=baseline
 
       - name: Build UP kernel, datadisk, and base bundle
         env:
           KWEMU: ${{ github.workspace }}/zig-out/lib/libkwemu.a
-        run: kernel/build.sh kernel datadisk base
+        run: |
+          kernel/build.sh kernel
+          kernel/build.sh datadisk
+          kernel/build.sh base
+
+      - name: Save kernel tree cache
+        if: steps.linux-src.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: vendor/src/linux-wasm-kernel
+          key: ${{ steps.linux-src.outputs.cache-primary-key }}
 
       - name: Save downloads cache
         if: steps.downloads.outputs.cache-hit != 'true'
