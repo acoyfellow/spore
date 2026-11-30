@@ -80,7 +80,7 @@ try {
   const rRb = await fetch(`${BASE}/api/warden/ringbuf?box=${BOX_EXFIL}`);
   const rb = await rRb.json();
   assert.equal(rb.ok, true);
-  assert.equal(rb.events.length, 4);
+  assert.equal(rb.events.length, 5);
   assert.equal(rb.warden.blockedCount, 1);
 
   const rRetrain = await fetch(`${BASE}/api/warden/retrain?box=${BOX_EXFIL}`, {
