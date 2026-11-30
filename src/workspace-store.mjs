@@ -69,6 +69,9 @@ export class WorkspaceStore {
     for (const stmt of SCHEMA_SQL.split(";").map((s) => s.trim()).filter(Boolean)) {
       this.sql.exec(stmt);
     }
+    try {
+      this.sql.exec("ALTER TABLE workspace_steps ADD COLUMN kernel_json TEXT");
+    } catch {}
     this.hydrate();
   }
 
@@ -193,18 +196,19 @@ export class WorkspaceStore {
     }
   }
 
-  commitStep(kind, summary, wardenAction, beforeMap) {
+  commitStep(kind, summary, wardenAction, beforeMap, kernelReceipt = null) {
     this.hasHistory = true;
     const afterMap = this.captureMap();
     const diff = this.diffMaps(beforeMap, afterMap);
     const now = Date.now();
     this.sql.exec(
-      "INSERT INTO workspace_steps (kind, summary, warden_action, created_at, diff_json) VALUES (?, ?, ?, ?, ?)",
+      "INSERT INTO workspace_steps (kind, summary, warden_action, created_at, diff_json, kernel_json) VALUES (?, ?, ?, ?, ?, ?)",
       String(kind),
       String(summary).slice(0, 240),
       wardenAction ? String(wardenAction) : null,
       now,
       JSON.stringify(diff),
+      kernelReceipt ? JSON.stringify(kernelReceipt) : null,
     );
     const latestRow = [...this.sql.exec("SELECT MAX(step) AS step FROM workspace_steps")][0];
     const step = Number(latestRow?.step ?? 1);
@@ -230,7 +234,7 @@ export class WorkspaceStore {
   listHistory(limit = 25) {
     const cap = Math.min(Math.max(1, Number(limit) || 25), MAX_RETAINED_STEPS);
     const rows = [...this.sql.exec(
-      "SELECT step, kind, summary, warden_action, created_at, diff_json FROM workspace_steps ORDER BY step DESC LIMIT ?",
+      "SELECT step, kind, summary, warden_action, created_at, diff_json, kernel_json FROM workspace_steps ORDER BY step DESC LIMIT ?",
       cap,
     )];
     return rows.map((row) => ({
@@ -240,6 +244,7 @@ export class WorkspaceStore {
       wardenAction: row.warden_action ? String(row.warden_action) : null,
       createdAt: Number(row.created_at),
       diff: JSON.parse(String(row.diff_json || "{}")),
+      kernel: row.kernel_json ? JSON.parse(String(row.kernel_json)) : null,
     }));
   }
 

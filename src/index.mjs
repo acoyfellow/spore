@@ -3,7 +3,8 @@ import kernelMod from "../vendor/unkernel.wasm";
 import jqBin from "../vendor/bin/jq.bin";
 import qjsBin from "../vendor/bin/qjs.bin";
 import sqlite3Bin from "../vendor/bin/sqlite3.bin";
-import { createKernel, MemoryFs } from "../vendor/web.mjs";
+import { coreDevices, createKernelOn, MemoryFs, vclock } from "../vendor/web.mjs";
+import { auditKernelForWarden, collectKernelReceipt, resetTelemetryWindow } from "./kwtel-receipt.mjs";
 import obelMonoWoff2 from "./fonts/ObelMono-VF.woff2";
 import icon192Png from "./assets/icon-192.png";
 import icon512Png from "./assets/icon-512.png";
@@ -21,6 +22,15 @@ const DEFAULT_EXEC_TIMEOUT_MS = 15000;
 const MAX_EXEC_TIMEOUT_MS = 30000;
 const DEFAULT_PATH = "/opt/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 const BUILTIN_TOOLS = ["jq", "qjs", "sqlite3"];
+const TELEMETRY_MAX_BYTES = 4 * 1024 * 1024;
+
+vclock.minStepMs = 0.05;
+
+const WORKER_PLATFORM = {
+  defaultKernel: () => kernelMod,
+  defaultMemoryMiB: () => MEMORY_MIB,
+  devices: coreDevices,
+};
 
 function createToolsFs() {
   const fs = new MemoryFs();
@@ -60,11 +70,16 @@ export class LinuxBox extends DurableObject {
 
     const t0 = Date.now();
     this.bootPromise = (async () => {
-      const vm = await createKernel({
+      const vm = await createKernelOn(WORKER_PLATFORM, {
         kernel: kernelMod,
         memoryMiB: MEMORY_MIB,
         jit: false,
         vsock: true,
+        telemetry: {
+          period: 0,
+          keepLog: true,
+          maxBytes: TELEMETRY_MAX_BYTES,
+        },
         mounts: {
           "/workspace": this.workspaceFs,
           "/opt/bin": { fs: createToolsFs(), readOnly: true },
@@ -76,6 +91,9 @@ export class LinuxBox extends DurableObject {
       this.bootedAt = Date.now();
       this.bootMs = this.bootedAt - t0;
       this.bootPromise = null;
+
+      await vm.exec("/bin/true", [], { cwd: "/", timeout: 5000 }).catch(() => {});
+      resetTelemetryWindow(vm);
 
       vm.exited.then(() => {
         if (this.vm === vm) {
@@ -116,6 +134,7 @@ export class LinuxBox extends DurableObject {
       };
 
       try {
+        resetTelemetryWindow(this.vm);
         const res = await this.vm.exec(file, args, {
           cwd: typeof options.cwd === "string" && options.cwd.trim() ? options.cwd.trim() : "/workspace",
           env,
@@ -123,11 +142,41 @@ export class LinuxBox extends DurableObject {
           signal: controller.signal,
           timeout: timeoutMs,
         });
+        const kernel = collectKernelReceipt(this.vm);
+        const kernelAudit = auditKernelForWarden(options.outerCmd || "", kernel, this.warden, Boolean(options.shadow));
         this.commandsRun += 1;
         const afterMap = this.workspaceStore.captureMap();
         const diff = this.workspaceStore.diffMaps(beforeMap, afterMap);
         let step = this.workspaceStore.currentStep();
         let committed = false;
+        if (kernelAudit.blocked) {
+          this.workspaceStore.restoreMap(beforeMap);
+          if (diff.added.length || diff.modified.length || diff.deleted.length) {
+            await this.flushGuestFsCache();
+          }
+          return {
+            ok: false,
+            blocked: true,
+            errno: "EPERM",
+            rolledBack: true,
+            exitCode: res.exitCode ?? 0,
+            signal: res.signal ?? null,
+            stdout: "",
+            stderr: "",
+            execMs: Date.now() - t0,
+            coldBoot,
+            bootMs,
+            commandsRun: this.commandsRun,
+            shadow: Boolean(options.shadow),
+            committed: false,
+            step,
+            diff,
+            kernel,
+            kernelAudit,
+            warden: kernelAudit.verdict,
+            error: `Blocked by Sundog Warden via kwtel (-EPERM): ${kernelAudit.verdict?.action || "BLOCK_EXFIL"} (${kernelAudit.reasons.join(", ")})`,
+          };
+        }
         if (options.shadow) {
           this.workspaceStore.restoreMap(beforeMap);
           if (diff.added.length || diff.modified.length || diff.deleted.length) {
@@ -139,6 +188,7 @@ export class LinuxBox extends DurableObject {
             options.stepSummary || file,
             options.wardenAction || null,
             beforeMap,
+            kernel,
           );
           step = rec.step;
           committed = true;
@@ -157,6 +207,8 @@ export class LinuxBox extends DurableObject {
           committed,
           step,
           diff,
+          kernel,
+          kernelAudit,
         };
       } catch (err) {
         if (options.shadow) {
@@ -172,6 +224,20 @@ export class LinuxBox extends DurableObject {
         clearTimeout(timer);
       }
     });
+  }
+
+  async resetVm() {
+    if (!this.vm) return;
+    const vm = this.vm;
+    this.vm = null;
+    this.bootedAt = null;
+    this.bootMs = null;
+    try {
+      vm.dispose?.({ reason: "reset" });
+    } catch {}
+    try {
+      await vm.stop?.();
+    } catch {}
   }
 
   async flushGuestFsCache() {
@@ -198,6 +264,7 @@ export class LinuxBox extends DurableObject {
         workspaceFiles: ws.files,
         workspaceBytes: ws.bytes,
         workspaceStep: this.workspaceStore.currentStep(),
+        telemetryArmed: Boolean(this.vm?.kernel?.telemetry?.st?.armed),
         warden: this.warden.stats(),
       });
     }
@@ -269,15 +336,8 @@ export class LinuxBox extends DurableObject {
     if (url.pathname === "/reset" && request.method === "POST") {
       const wipe = url.searchParams.get("wipe") === "1" || url.searchParams.get("wipe") === "true";
       await this.enqueue(async () => {
-        if (this.vm) {
-          try {
-            await this.vm.stop();
-          } catch {}
-          this.vm = null;
-          this.bootedAt = null;
-          this.bootMs = null;
-          this.commandsRun = 0;
-        }
+        await this.resetVm();
+        this.commandsRun = 0;
         if (wipe) {
           this.workspaceStore.clearAll();
           this.warden.resetState();
@@ -360,10 +420,21 @@ export class LinuxBox extends DurableObject {
           env: body.env,
           timeoutMs: body.timeoutMs,
           shadow,
+          outerCmd: code,
           stepKind: "js",
           stepSummary: code.slice(0, 180),
           wardenAction: rawVerdict.action,
         });
+        if (result.blocked) {
+          return Response.json(result, {
+            status: 403,
+            headers: {
+              "x-warden-action": result.warden?.action || "BLOCK_EXFIL",
+              "x-warden-gen": String(result.warden?.generation ?? rawVerdict.generation),
+              "x-warden-source": "kwtel",
+            },
+          });
+        }
         return Response.json({ ...result, warden: rawVerdict }, {
           headers: { "x-warden-action": rawVerdict.action, "x-warden-gen": String(rawVerdict.generation) },
         });
@@ -393,10 +464,21 @@ export class LinuxBox extends DurableObject {
           env: body.env,
           timeoutMs: body.timeoutMs,
           shadow,
+          outerCmd: cmd,
           stepKind: "exec",
           stepSummary: cmd,
           wardenAction: rawVerdict.action,
         });
+        if (result.blocked) {
+          return Response.json(result, {
+            status: 403,
+            headers: {
+              "x-warden-action": result.warden?.action || "BLOCK_EXFIL",
+              "x-warden-gen": String(result.warden?.generation ?? rawVerdict.generation),
+              "x-warden-source": "kwtel",
+            },
+          });
+        }
         return Response.json({ ...result, warden: rawVerdict }, {
           headers: { "x-warden-action": rawVerdict.action, "x-warden-gen": String(rawVerdict.generation) },
         });
@@ -483,7 +565,10 @@ ${renderHeadMeta(origin)}
     const errPart = data.stderr ? \`<div class="err">\${esc(data.stderr)}</div>\` : '';
     const bodyPart = data.ok ? \`<div class="out">\${esc(data.stdout)}</div>\${errPart}\` : \`<div class="err">\${esc(data.error)}</div>\`;
     const wardenPart = data.warden ? (' · warden:' + data.warden.action + ' g' + data.warden.generation) : '';
-    el.innerHTML = \`<div><span class="cmd">$ \${esc(cmd)}</span><span class="timing">[\${badge} · exit \${data.exitCode ?? '?'}\${wardenPart}]</span></div>\${bodyPart}\`;
+    const kernelPart = data.kernel && data.kernel.armed
+      ? (' · kwtel:' + data.kernel.execs.length + ' execs/' + data.kernel.syscalls.total + ' sys' + (data.kernel.networkAttempts && data.kernel.networkAttempts.length ? ('/' + data.kernel.networkAttempts.length + ' net') : ''))
+      : '';
+    el.innerHTML = \`<div><span class="cmd">$ \${esc(cmd)}</span><span class="timing">[\${badge} · exit \${data.exitCode ?? '?'}\${wardenPart}\${kernelPart}]</span></div>\${bodyPart}\`;
     term.appendChild(el);
     term.scrollTop = term.scrollHeight;
     meta.textContent = data.bootMs

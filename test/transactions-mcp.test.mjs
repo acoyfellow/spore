@@ -14,7 +14,7 @@ function createRichFakeSql() {
   return {
     exec(sql, ...params) {
       const q = sql.trim();
-      if (q.startsWith("CREATE TABLE")) return [];
+      if (q.startsWith("CREATE TABLE") || q.startsWith("ALTER TABLE")) return [];
       if (q.startsWith("SELECT path, kind, mode, data, target FROM workspace_entries")) {
         return [...entries.values()].sort((a, b) => a.path.length - b.path.length || a.path.localeCompare(b.path));
       }
@@ -50,6 +50,7 @@ function createRichFakeSql() {
           warden_action: params[2],
           created_at: params[3],
           diff_json: params[4],
+          kernel_json: params[5] ?? null,
         };
         steps.push(row);
         return [];
@@ -60,7 +61,7 @@ function createRichFakeSql() {
       if (q.startsWith("SELECT step FROM workspace_steps WHERE step = ?")) {
         return steps.filter((s) => s.step === params[0]).map((s) => ({ step: s.step }));
       }
-      if (q.startsWith("SELECT step, kind, summary, warden_action, created_at, diff_json FROM workspace_steps")) {
+      if (q.startsWith("SELECT step, kind, summary, warden_action, created_at, diff_json")) {
         return [...steps].reverse().slice(0, Number(params[0] || 25));
       }
       if (q.startsWith("INSERT OR REPLACE INTO workspace_snapshots")) {

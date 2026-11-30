@@ -1,12 +1,21 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const src = join(root, "node_modules", "unkernel", "dist");
 const dst = join(root, "vendor");
 const binDst = join(dst, "bin");
+const cacheDir = join(root, ".cache");
+
+const KERNEL_ASSET = {
+  url: "https://github.com/ivarvong/unkernel/releases/download/worker-kernel-b32c4f42/unkernel.wasm",
+  sha256: "b32c4f426b8bed2e2e62ce06f1c95352bfb744219dad0b3bf3fcfcf4f04aef80",
+};
+
+const SDK_COMMIT = "eeaa82477108b0471b883192b189ea43ffd7054a";
+const SDK_TARBALL_URL = `https://github.com/ivarvong/unkernel/archive/${SDK_COMMIT}.tar.gz`;
 
 const STATIC_TOOLS = [
   {
@@ -30,41 +39,70 @@ function sha256Of(buf) {
   return createHash("sha256").update(buf).digest("hex");
 }
 
-async function ensureStaticTool(tool) {
-  const target = join(binDst, `${tool.name}.bin`);
-  if (existsSync(target) && sha256Of(readFileSync(target)) === tool.sha256) {
+async function downloadVerified(url, expectedSha256, target, label) {
+  if (existsSync(target) && sha256Of(readFileSync(target)) === expectedSha256) {
     return;
   }
-  const res = await fetch(tool.url, { redirect: "follow" });
+  const res = await fetch(url, { redirect: "follow" });
   if (!res.ok) {
-    throw new Error(`Failed to download ${tool.name} (${res.status} ${res.statusText})`);
+    throw new Error(`Failed to download ${label} (${res.status} ${res.statusText})`);
   }
   const bytes = Buffer.from(await res.arrayBuffer());
   const actual = sha256Of(bytes);
-  if (actual !== tool.sha256) {
-    throw new Error(`SHA-256 mismatch for ${tool.name}: expected ${tool.sha256}, got ${actual}`);
+  if (actual !== expectedSha256) {
+    throw new Error(`SHA-256 mismatch for ${label}: expected ${expectedSha256}, got ${actual}`);
   }
-  writeFileSync(target, bytes, { mode: 0o755 });
-  console.log(`staged vendor/bin/${tool.name}.bin (${bytes.length} bytes)`);
+  writeFileSync(target, bytes);
+  console.log(`staged ${target} (${bytes.length} bytes)`);
 }
 
-if (!existsSync(join(src, "unkernel.wasm"))) {
-  throw new Error("Missing node_modules/unkernel/dist/unkernel.wasm — run npm install first.");
+async function ensureSdkBundle() {
+  const sdkDir = join(cacheDir, `unkernel-${SDK_COMMIT}`);
+  const entryFile = join(sdkDir, "spore-entry.ts");
+  const outFile = join(dst, "web.mjs");
+  if (!existsSync(join(sdkDir, "js", "core", "instance.ts"))) {
+    mkdirSync(cacheDir, { recursive: true });
+    const tarball = join(cacheDir, `unkernel-${SDK_COMMIT}.tar.gz`);
+    if (!existsSync(tarball)) {
+      const res = await fetch(SDK_TARBALL_URL, { redirect: "follow" });
+      if (!res.ok) {
+        throw new Error(`Failed to download unkernel SDK (${res.status} ${res.statusText})`);
+      }
+      writeFileSync(tarball, Buffer.from(await res.arrayBuffer()));
+    }
+    execFileSync("tar", ["-xzf", tarball, "-C", cacheDir]);
+  }
+  writeFileSync(
+    entryFile,
+    [
+      'export { createKernelOn } from "./js/core/instance.ts";',
+      'export { coreDevices } from "./js/core/devices.ts";',
+      'export { MemoryFs } from "./js/core/memfs.ts";',
+      'export { vclock } from "./js/core/wasi.ts";',
+      'export { TEL } from "./js/core/telemetry.ts";',
+      "",
+    ].join("\n"),
+  );
+  const esbuildBin = join(root, "node_modules", ".bin", "esbuild");
+  execFileSync(esbuildBin, [
+    entryFile,
+    "--bundle",
+    "--minify",
+    "--format=esm",
+    "--platform=neutral",
+    "--target=es2022",
+    `--outfile=${outFile}`,
+  ]);
 }
 
-mkdirSync(join(dst, "_chunks"), { recursive: true });
 mkdirSync(binDst, { recursive: true });
 
-copyFileSync(join(src, "unkernel.wasm"), join(dst, "unkernel.wasm"));
-for (const chunk of ["core.mjs", "vk-host.mjs", "vk-shader.mjs"]) {
-  copyFileSync(join(src, "_chunks", chunk), join(dst, "_chunks", chunk));
-}
+await Promise.all([
+  downloadVerified(KERNEL_ASSET.url, KERNEL_ASSET.sha256, join(dst, "unkernel.wasm"), "ivarvong/unkernel.wasm"),
+  ensureSdkBundle(),
+  ...STATIC_TOOLS.map((tool) =>
+    downloadVerified(tool.url, tool.sha256, join(binDst, `${tool.name}.bin`), tool.name),
+  ),
+]);
 
-const web = readFileSync(join(src, "web.mjs"), "utf8").replaceAll(
-  "import.meta.url",
-  '"https://spore.local/"',
-);
-writeFileSync(join(dst, "web.mjs"), web);
-
-await Promise.all(STATIC_TOOLS.map(ensureStaticTool));
-console.log("prepared vendor/ from unkernel + static aarch64 tools (jq, qjs, sqlite3)");
+console.log("prepared vendor/ from ivarvong/unkernel (kwtel + swap + workerd fixes) + static aarch64 tools");
