@@ -79,7 +79,7 @@ async function ensureSdkBundle() {
       'export { coreDevices } from "./js/core/devices.ts";',
       'export { MemoryFs } from "./js/core/memfs.ts";',
       'export { vclock } from "./js/core/wasi.ts";',
-      'export { TEL } from "./js/core/telemetry.ts";',
+      'export { TEL, Telemetry } from "./js/core/telemetry.ts";',
       "",
     ].join("\n"),
   );
