@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -135,7 +135,10 @@ test("WorkspaceStore persists files across MemoryFs re-hydration and handles gue
 test("vendor assets and static aarch64 binaries are staged", () => {
   assert.equal(existsSync(join(root, "vendor", "unkernel.wasm")), true);
   assert.equal(existsSync(join(root, "vendor", "web.mjs")), true);
-  assert.equal(existsSync(join(root, "vendor", "_chunks", "core.mjs")), true);
+  const webBundle = readFileSync(join(root, "vendor", "web.mjs"), "utf8");
+  assert.equal(webBundle.includes("createKernelOn"), true);
+  assert.equal(webBundle.includes("MemoryFs"), true);
+  assert.equal(webBundle.includes("Telemetry"), true);
   assert.equal(existsSync(join(root, "vendor", "bin", "jq.bin")), true);
   assert.equal(existsSync(join(root, "vendor", "bin", "qjs.bin")), true);
   assert.equal(existsSync(join(root, "src", "fonts", "ObelMono-VF.woff2")), true);
