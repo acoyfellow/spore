@@ -1,0 +1,159 @@
+name: Build kwtel v2 Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: Source unkernel repository
+        type: string
+        default: ivarvong/unkernel
+      ref:
+        description: Source branch or commit
+        type: string
+        default: kotel
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-kwtel-v2-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build UP unkernel.wasm with kwtel v2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      KW_RELEASE: "1"
+      KW_SMP: "0"
+    steps:
+      - name: Checkout unkernel fork
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repo || 'ivarvong/unkernel' }}
+          ref: ${{ inputs.ref || 'kotel' }}
+          persist-credentials: false
+
+      - name: Record source commit
+        id: src
+        run: |
+          SHA="$(git rev-parse --short=8 HEAD)"
+          FULL_SHA="$(git rev-parse HEAD)"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "full_sha=$FULL_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Install clang 22 and build tools
+        run: |
+          sudo install -d -m 0755 /etc/apt/keyrings
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/keyrings/apt.llvm.org.asc >/dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] http://apt.llvm.org/noble/ llvm-toolchain-noble-22 main" | sudo tee /etc/apt/sources.list.d/llvm-22.list >/dev/null
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            clang-22 lld-22 llvm-22 cmake ninja-build flex bison bc m4 e2fsprogs patch meson pkg-config
+          echo /usr/lib/llvm-22/bin >> "$GITHUB_PATH"
+
+      - name: Setup Zig 0.16.0
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - name: Setup Node 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      - name: Check prerequisites
+        run: ./setup.sh --check
+
+      - name: Compute cache keys
+        id: keys
+        run: |
+          {
+            echo "linux=$(sed -n 's/^LINUX_BASE=//p' kernel/build.sh)"
+            echo "llvm=$(sed -n 's/^LLVM_COMMIT=//p' kernel/build.sh)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore patched wasm-ld toolchain
+        id: toolchain
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            vendor/build/lld22/bin/lld
+            vendor/toolchain/bin
+          key: toolchain-${{ runner.os }}-${{ steps.keys.outputs.llvm }}-${{ hashFiles('kernel/patches/llvm/**') }}
+
+      - name: Build patched wasm-ld
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: kernel/build.sh toolchain
+
+      - name: Save patched wasm-ld toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            vendor/build/lld22/bin/lld
+            vendor/toolchain/bin
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
+
+      - name: Restore downloads
+        id: downloads
+        uses: actions/cache/restore@v4
+        with:
+          path: vendor/downloads
+          key: downloads-${{ hashFiles('kernel/tools/env.sh', 'kernel/build.sh', 'guest/**/pins.sh') }}
+          restore-keys: downloads-
+
+      - name: Build kwemu
+        run: zig build -Dkwemu-jit=true -Dcpu=baseline
+
+      - name: Build UP kernel, datadisk, and base bundle
+        env:
+          KWEMU: ${{ github.workspace }}/zig-out/lib/libkwemu.a
+        run: kernel/build.sh kernel datadisk base
+
+      - name: Save downloads cache
+        if: steps.downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: vendor/downloads
+          key: ${{ steps.downloads.outputs.cache-primary-key }}
+
+      - name: Verify kwtel v2 export and checksum
+        id: verify
+        run: |
+          BUNDLE="vendor/build/bundle/unkernel.wasm"
+          test -f "$BUNDLE"
+          SHA256="$(sha256sum "$BUNDLE" | cut -d' ' -f1)"
+          BYTES="$(stat -c %s "$BUNDLE")"
+          echo "$SHA256  unkernel.wasm" > vendor/build/bundle/unkernel.wasm.sha256
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "bytes=$BYTES" >> "$GITHUB_OUTPUT"
+          echo "Built unkernel.wasm: $BYTES bytes, sha256=$SHA256"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: unkernel-kwtel-v2-${{ steps.src.outputs.sha }}
+          path: |
+            vendor/build/bundle/unkernel.wasm
+            vendor/build/bundle/unkernel.wasm.sha256
+
+      - name: Publish GitHub release on spore
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="kernel-kwtel-v2-${{ steps.src.outputs.sha }}"
+          NOTES="Built from ${{ inputs.repo || 'ivarvong/unkernel' }}@${{ steps.src.outputs.full_sha }} with KW_SMP=0 kernel/build.sh kernel datadisk base. Size: ${{ steps.verify.outputs.bytes }} bytes. SHA-256: ${{ steps.verify.outputs.sha256 }}."
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" vendor/build/bundle/unkernel.wasm vendor/build/bundle/unkernel.wasm.sha256 --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" vendor/build/bundle/unkernel.wasm vendor/build/bundle/unkernel.wasm.sha256 \
+              --repo "${{ github.repository }}" \
+              --title "unkernel.wasm (kwtel v2 @ ${{ steps.src.outputs.sha }})" \
+              --notes "$NOTES"
+          fi
