@@ -24,6 +24,7 @@ const REC = {
 const FAULT_MAJOR_BIT = 0x10;
 const WRAPPER_COMMS = new Set(["sh", "ash", "dash", "qjs", "busybox"]);
 const SENSITIVE_PATH_RE = /(?:^|\/)(?:\.env(?:\.|$)|\.dev\.vars$|id_ed25519$|id_rsa$|passwd$|shadow$|default\.toml$|credentials)/i;
+const NOISY_PATH_RE = /^(?:\/proc\/|\/sys\/|\/dev\/|\/lib\/|\/usr\/lib\/|\/etc\/ld\.so|\/etc\/localtime|pipe:|socket:|anon_inode:)/;
 
 const SOCK_OPS = {
   1: "accept",
@@ -232,7 +233,7 @@ export function decodeKwtelChunks(chunks) {
         const pathlen = dv.getUint32(b + 12, true);
         const safePathLen = Math.min(pathlen, Math.max(0, len - HDR_BYTES - 16));
         const path = readUtf8(dv, b + 16, safePathLen);
-        if (path && files.length < 64) {
+        if (path && (!NOISY_PATH_RE.test(path) || SENSITIVE_PATH_RE.test(path)) && files.length < 64) {
           const key = `${pid}:${syscallName(nr)}:${path}`;
           if (!fileSeen.has(key)) {
             fileSeen.add(key);

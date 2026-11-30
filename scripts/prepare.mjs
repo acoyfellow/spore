@@ -10,11 +10,11 @@ const binDst = join(dst, "bin");
 const cacheDir = join(root, ".cache");
 
 const KERNEL_ASSET = {
-  url: "https://github.com/ivarvong/unkernel/releases/download/worker-kernel-b32c4f42/unkernel.wasm",
-  sha256: "b32c4f426b8bed2e2e62ce06f1c95352bfb744219dad0b3bf3fcfcf4f04aef80",
+  url: "https://github.com/acoyfellow/spore/releases/download/kernel-kwtel-v2-f96a75b6/unkernel.wasm",
+  sha256: "c87af795992c6a1bc61d2a2bdc0d50fb77f98d985f70812b3f392ec99f2c072b",
 };
 
-const SDK_COMMIT = "eeaa82477108b0471b883192b189ea43ffd7054a";
+const SDK_COMMIT = "f96a75b6b47e3fbaf9b184f32e960801c2b1c91f";
 const SDK_TARBALL_URL = `https://github.com/ivarvong/unkernel/archive/${SDK_COMMIT}.tar.gz`;
 
 const STATIC_TOOLS = [
@@ -105,4 +105,4 @@ await Promise.all([
   ),
 ]);
 
-console.log("prepared vendor/ from ivarvong/unkernel (kwtel + swap + workerd fixes) + static aarch64 tools");
+console.log("prepared vendor/ from kwtel v2 kernel + ivarvong/unkernel@kotel SDK + static aarch64 tools");

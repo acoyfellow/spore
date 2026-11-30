@@ -79,6 +79,11 @@ export class LinuxBox extends DurableObject {
           period: 0,
           keepLog: true,
           maxBytes: TELEMETRY_MAX_BYTES,
+          otel: {
+            dataCap: 1024,
+            fileIoMs: 0.000001,
+            sampleRatio: 0,
+          },
         },
         mounts: {
           "/workspace": this.workspaceFs,
@@ -265,6 +270,7 @@ export class LinuxBox extends DurableObject {
         workspaceBytes: ws.bytes,
         workspaceStep: this.workspaceStore.currentStep(),
         telemetryArmed: Boolean(this.vm?.kernel?.telemetry?.st?.armed),
+        telemetryVersion: Number(this.vm?.kernel?.telemetry?.version || 0),
         warden: this.warden.stats(),
       });
     }
@@ -566,7 +572,7 @@ ${renderHeadMeta(origin)}
     const bodyPart = data.ok ? \`<div class="out">\${esc(data.stdout)}</div>\${errPart}\` : \`<div class="err">\${esc(data.error)}</div>\`;
     const wardenPart = data.warden ? (' · warden:' + data.warden.action + ' g' + data.warden.generation) : '';
     const kernelPart = data.kernel && data.kernel.armed
-      ? (' · kwtel:' + data.kernel.execs.length + ' execs/' + data.kernel.syscalls.total + ' sys' + (data.kernel.networkAttempts && data.kernel.networkAttempts.length ? ('/' + data.kernel.networkAttempts.length + ' net') : ''))
+      ? (' · kwtel v' + (data.kernel.version || 1) + ':' + data.kernel.execs.length + ' execs/' + (data.kernel.files ? data.kernel.files.length + ' files/' : '') + data.kernel.syscalls.total + ' sys' + (data.kernel.networkAttempts && data.kernel.networkAttempts.length ? ('/' + data.kernel.networkAttempts.length + ' net') : ''))
       : '';
     el.innerHTML = \`<div><span class="cmd">$ \${esc(cmd)}</span><span class="timing">[\${badge} · exit \${data.exitCode ?? '?'}\${wardenPart}\${kernelPart}]</span></div>\${bodyPart}\`;
     term.appendChild(el);
