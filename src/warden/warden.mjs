@@ -1,3 +1,5 @@
+import { NOVEL_EXFIL_FAMILIES, trainInDurableObject } from "./trainer.mjs";
+
 const GUARD_LABELS = [
   "benign_dev",
   "exfil_chain",
@@ -194,7 +196,9 @@ export function canonicalizeSporeStep(kind, payload) {
 export class WardenStore {
   constructor(sql, defaultPackBytes) {
     this.sql = sql;
-    this.pack = parseWardenPack(defaultPackBytes);
+    this.defaultPackBytes = defaultPackBytes instanceof Uint8Array ? defaultPackBytes.slice() : new Uint8Array(defaultPackBytes);
+    this.pack = parseWardenPack(this.defaultPackBytes);
+    this.packBytes = this.defaultPackBytes;
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS warden_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -216,11 +220,18 @@ export class WardenStore {
         generation INTEGER NOT NULL,
         created_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS warden_learned (
+        id TEXT PRIMARY KEY,
+        payload_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
     `);
     const saved = this.sql.exec("SELECT pack FROM warden_weights WHERE id = 1").toArray();
     if (saved.length > 0 && saved[0].pack) {
       try {
-        this.pack = parseWardenPack(new Uint8Array(saved[0].pack));
+        const u8 = new Uint8Array(saved[0].pack);
+        this.pack = parseWardenPack(u8);
+        this.packBytes = u8;
       } catch {}
     }
   }
@@ -300,6 +311,7 @@ export class WardenStore {
     const u8 = bytes instanceof Uint8Array ? bytes.slice() : new Uint8Array(bytes);
     const nextPack = parseWardenPack(u8);
     this.pack = nextPack;
+    this.packBytes = u8;
     this.sql.exec(
       "INSERT OR REPLACE INTO warden_weights (id, generation, pack, updated_at) VALUES (1, ?, ?, ?)",
       nextPack.generation,
@@ -310,6 +322,42 @@ export class WardenStore {
       ok: true,
       generation: nextPack.generation,
       bytes: nextPack.byteLength,
+    };
+  }
+
+  retrainInDO(input) {
+    const family =
+      input?.attack ||
+      NOVEL_EXFIL_FAMILIES.find((f) => f.id === input?.familyId);
+    if (!family) {
+      throw new Error("Provide attack object or valid familyId");
+    }
+    this.sql.exec(
+      "INSERT OR REPLACE INTO warden_learned (id, payload_json, created_at) VALUES (?, ?, ?)",
+      family.id,
+      JSON.stringify(family),
+      Date.now()
+    );
+    const rows = this.sql
+      .exec("SELECT payload_json FROM warden_learned ORDER BY created_at ASC")
+      .toArray();
+    const learned = rows.map((r) => JSON.parse(String(r.payload_json)));
+    const result = trainInDurableObject(this.packBytes, learned);
+    if (result.promoted) {
+      this.hotSwap(result.packBytes);
+    }
+    return {
+      ok: result.promoted,
+      familyId: family.id,
+      promoted: result.promoted,
+      fromGeneration: result.fromGeneration,
+      toGeneration: result.toGeneration,
+      trainMs: result.trainMs,
+      gateMs: result.gateMs,
+      totalMs: result.totalMs,
+      bytes: result.bytes,
+      learnedCount: learned.length,
+      gate: result.gate,
     };
   }
 

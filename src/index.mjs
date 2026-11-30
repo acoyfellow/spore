@@ -257,6 +257,15 @@ export class LinuxBox extends DurableObject {
       }
     }
 
+    if (url.pathname === "/warden/retrain" && request.method === "POST") {
+      try {
+        const body = await request.json().catch(() => ({}));
+        return Response.json(this.warden.retrainInDO(body));
+      } catch (err) {
+        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      }
+    }
+
     if (url.pathname === "/reset" && request.method === "POST") {
       const wipe = url.searchParams.get("wipe") === "1" || url.searchParams.get("wipe") === "true";
       await this.enqueue(async () => {
