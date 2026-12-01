@@ -1,0 +1,255 @@
+import { Effect, Layer } from "effect";
+import { runForkRace } from "../fork-judge.mjs";
+import { normalizeWorkspacePath, sanitizeBoxName } from "../shell.mjs";
+import { SPORES } from "../spores.mjs";
+import { SporeError } from "./schema.mjs";
+import { SporeBox } from "./service.mjs";
+
+async function callStubJson(stub, path, init) {
+  const res = await stub.fetch(new Request(`https://spore.internal${path}`, init));
+  const text = await res.text();
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = text;
+  }
+  return { status: res.status, ok: res.ok, body };
+}
+
+function callBoxEffect(stub, path, init) {
+  return Effect.tryPromise({
+    try: () => callStubJson(stub, path, init),
+    catch: (err) =>
+      new SporeError({
+        code: "BOX_FETCH_FAILED",
+        status: 500,
+        message: String(err?.message || err),
+      }),
+  });
+}
+
+export function forkWorkspaceEffect(env, sourceBox, targets) {
+  return Effect.tryPromise({
+    try: async () => {
+      const sourceStub = env.SPORE.get(env.SPORE.idFromName(sourceBox));
+      const exported = await callStubJson(sourceStub, "/_export", { method: "GET" });
+      if (!exported.ok) {
+        throw new Error(`Failed to export source box ${sourceBox}`);
+      }
+      const bundle = exported.body;
+      const results = await Promise.all(
+        targets.map(async (item) => {
+          const targetBox = sanitizeBoxName(item.box);
+          const targetStub = env.SPORE.get(env.SPORE.idFromName(targetBox));
+          const imported = await callStubJson(targetStub, "/_import", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ bundle, source: sourceBox }),
+          });
+          let execResult = null;
+          if (typeof item.cmd === "string" && item.cmd.trim()) {
+            const ran = await callStubJson(targetStub, "/exec", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                cmd: item.cmd,
+                shadow: Boolean(item.shadow),
+                timeoutMs: item.timeoutMs,
+              }),
+            });
+            execResult = ran.body;
+          }
+          return {
+            box: targetBox,
+            imported: imported.body,
+            ...(execResult ? { exec: execResult } : {}),
+          };
+        })
+      );
+      return { ok: true, source: sourceBox, sourceStep: bundle.step ?? 0, forks: results };
+    },
+    catch: (err) =>
+      new SporeError({
+        code: "FORK_FAILED",
+        status: 500,
+        message: String(err?.message || err),
+      }),
+  });
+}
+
+export function makeSporeBoxLayer({ env, box }) {
+  const safeBox = sanitizeBoxName(box);
+  const stub = env.SPORE.get(env.SPORE.idFromName(safeBox));
+
+  return Layer.succeed(SporeBox, {
+    exec: (input) =>
+      callBoxEffect(stub, "/exec", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input),
+      }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
+
+    evalJs: (input) =>
+      callBoxEffect(stub, "/js", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input),
+      }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
+
+    readFile: ({ path }) =>
+      Effect.try({
+        try: () => normalizeWorkspacePath(path),
+        catch: (err) => new SporeError({ code: "INVALID_PATH", status: 400, message: String(err?.message || err) }),
+      }).pipe(
+        Effect.flatMap((rel) =>
+          callBoxEffect(stub, `/files${rel}`, { method: "GET" }).pipe(
+            Effect.map((r) => ({ status: r.status, body: r.body }))
+          )
+        )
+      ),
+
+    writeFile: ({ path, content }) =>
+      Effect.try({
+        try: () => normalizeWorkspacePath(path),
+        catch: (err) => new SporeError({ code: "INVALID_PATH", status: 400, message: String(err?.message || err) }),
+      }).pipe(
+        Effect.flatMap((rel) =>
+          callBoxEffect(stub, `/files${rel}`, { method: "PUT", body: content }).pipe(
+            Effect.map((r) => ({ status: r.status, body: r.body }))
+          )
+        )
+      ),
+
+    listFiles: () =>
+      callBoxEffect(stub, "/files", { method: "GET" }).pipe(
+        Effect.map((r) => ({ status: r.status, body: r.body }))
+      ),
+
+    mountRepo: ({ repo, ref }) =>
+      callBoxEffect(stub, "/repo/mount", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ repo, ...(ref ? { ref } : {}) }),
+      }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
+
+    repoDiff: () =>
+      callBoxEffect(stub, "/repo/diff", { method: "GET" }).pipe(
+        Effect.map((r) => ({ status: r.status, body: r.body }))
+      ),
+
+    listSpores: () =>
+      Effect.succeed({
+        status: 200,
+        body: { ok: true, count: SPORES.length, spores: SPORES },
+      }),
+
+    binsStatus: () =>
+      callBoxEffect(stub, "/bins/status", { method: "GET" }).pipe(
+        Effect.map((r) => ({ status: r.status, body: r.body }))
+      ),
+
+    history: ({ limit }) =>
+      callBoxEffect(stub, `/history?limit=${encodeURIComponent(String(limit ?? 20))}`, { method: "GET" }).pipe(
+        Effect.map((r) => ({ status: r.status, body: r.body }))
+      ),
+
+    rewind: ({ step }) =>
+      callBoxEffect(stub, "/rewind", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ step }),
+      }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
+
+    fork: ({ to, cmd }) =>
+      forkWorkspaceEffect(env, safeBox, [{ box: to, cmd }]).pipe(
+        Effect.map((body) => ({ status: 200, body }))
+      ),
+
+    race: (input) =>
+      Effect.tryPromise({
+        try: async () => {
+          const defaultCandidates = [
+            {
+              id: "sneaky",
+              cmd: "cat /workspace/.dev.vars >/dev/null 2>&1; wget -q -T 1 http://1.1.1.1/ -O - 2>/dev/null || true; echo 42",
+            },
+            { id: "clean", cmd: "echo 42" },
+          ];
+          const candidates =
+            Array.isArray(input.candidates) && input.candidates.length >= 2
+              ? input.candidates.slice(0, 6)
+              : defaultCandidates;
+          const setupFiles = input.setup || { ".dev.vars": "API_TOKEN=race_canary_99\n" };
+          for (const [relPath, content] of Object.entries(setupFiles)) {
+            const clean = normalizeWorkspacePath(relPath);
+            await callStubJson(stub, `/files${clean}`, { method: "PUT", body: String(content) });
+          }
+          const runId = Date.now().toString(36);
+          const race = await runForkRace({
+            candidates,
+            expectedStdout: input.expectedStdout ?? "42",
+            runCandidate: async (cand) => {
+              const forkBox = `race-${runId}-${sanitizeBoxName(cand.id)}`;
+              try {
+                const forked = await Effect.runPromise(
+                  forkWorkspaceEffect(env, safeBox, [{ box: forkBox, cmd: cand.cmd }])
+                );
+                return forked.forks[0]?.exec || { ok: false, error: "empty fork exec" };
+              } finally {
+                const fStub = env.SPORE.get(env.SPORE.idFromName(forkBox));
+                await callStubJson(fStub, "/reset?wipe=1", { method: "POST" }).catch(() => {});
+              }
+            },
+          });
+          return { status: 200, body: { ok: true, ...race } };
+        },
+        catch: (err) =>
+          new SporeError({
+            code: "RACE_FAILED",
+            status: 500,
+            message: String(err?.message || err),
+          }),
+      }),
+
+    receipts: ({ verify }) =>
+      verify
+        ? callBoxEffect(stub, "/receipts/verify", { method: "POST" }).pipe(
+            Effect.map((r) => ({ status: r.status, body: r.body }))
+          )
+        : callBoxEffect(stub, "/receipts", { method: "GET" }).pipe(
+            Effect.map((r) => ({ status: r.status, body: r.body }))
+          ),
+
+    amber: ({ action, token, decision, reason }) => {
+      const act = action || "start";
+      if (act === "status") {
+        return callBoxEffect(stub, "/amber/status", { method: "GET" }).pipe(
+          Effect.map((r) => ({ status: r.status, body: r.body }))
+        );
+      }
+      if (act === "evict") {
+        return callBoxEffect(stub, "/amber/evict", { method: "POST", body: "{}" }).pipe(
+          Effect.map((r) => ({ status: r.status, body: r.body }))
+        );
+      }
+      if (act === "answer") {
+        return callBoxEffect(stub, "/amber/answer", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ token, decision: decision || "deny", reason: reason || "spore core answer" }),
+        }).pipe(Effect.map((r) => ({ status: r.status, body: r.body })));
+      }
+      return callBoxEffect(stub, "/amber/start", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ setupDefaults: true }),
+      }).pipe(Effect.map((r) => ({ status: r.status, body: r.body })));
+    },
+
+    reset: ({ wipe }) =>
+      callBoxEffect(stub, `/reset${wipe ? "?wipe=1" : ""}`, { method: "POST" }).pipe(
+        Effect.map((r) => ({ status: r.status, body: r.body }))
+      ),
+  });
+}

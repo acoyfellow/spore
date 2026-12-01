@@ -1,0 +1,102 @@
+import { Data, Schema } from "effect";
+
+export class SporeError extends Data.TaggedError("SporeError") {}
+
+export const ExecInput = Schema.Struct({
+  cmd: Schema.String.annotate({ description: "Shell command to execute inside /workspace" }),
+  stdin: Schema.optionalKey(Schema.String.annotate({ description: "Optional stdin string" })),
+  cwd: Schema.optionalKey(Schema.String.annotate({ description: "Working directory (default /workspace)" })),
+  timeoutMs: Schema.optionalKey(Schema.Number.annotate({ description: "Timeout in milliseconds (100..30000)" })),
+  shadow: Schema.optionalKey(
+    Schema.Boolean.annotate({ description: "Run speculatively, return file diff, and roll back /workspace" })
+  ),
+});
+
+export const EvalJsInput = Schema.Struct({
+  code: Schema.String.annotate({ description: "JavaScript source code for QuickJS-NG (qjs --std)" }),
+  input: Schema.optionalKey(Schema.Unknown.annotate({ description: "Optional JSON or string value passed on stdin" })),
+  timeoutMs: Schema.optionalKey(Schema.Number.annotate({ description: "Timeout in milliseconds (100..30000)" })),
+  shadow: Schema.optionalKey(Schema.Boolean.annotate({ description: "Dry-run and roll back /workspace changes" })),
+});
+
+export const ReadFileInput = Schema.Struct({
+  path: Schema.String.annotate({ description: "Path inside /workspace, e.g. /data.json" }),
+});
+
+export const WriteFileInput = Schema.Struct({
+  path: Schema.String.annotate({ description: "Path inside /workspace, e.g. /notes.txt" }),
+  content: Schema.String.annotate({ description: "UTF-8 file content" }),
+});
+
+export const ListFilesInput = Schema.Struct({});
+
+export const MountRepoInput = Schema.Struct({
+  repo: Schema.String.annotate({ description: "Public GitHub repo as owner/name, e.g. acoyfellow/spore" }),
+  ref: Schema.optionalKey(Schema.String.annotate({ description: "Branch, tag, or commit SHA (default HEAD)" })),
+});
+
+export const RepoDiffInput = Schema.Struct({});
+
+export const ListSporesInput = Schema.Struct({});
+
+export const BinsStatusInput = Schema.Struct({});
+
+export const HistoryInput = Schema.Struct({
+  limit: Schema.optionalKey(Schema.Number.annotate({ description: "Maximum steps to return (1..25)" })),
+});
+
+export const RewindInput = Schema.Struct({
+  step: Schema.Number.annotate({ description: "Target step number from history (0 clears /workspace)" }),
+});
+
+export const ForkInput = Schema.Struct({
+  to: Schema.String.annotate({ description: "Destination box name" }),
+  cmd: Schema.optionalKey(Schema.String.annotate({ description: "Optional shell command to run in the forked box" })),
+});
+
+export const RaceCandidate = Schema.Struct({
+  id: Schema.String.annotate({ description: "Candidate identifier" }),
+  cmd: Schema.String.annotate({ description: "Shell command for this candidate" }),
+});
+
+export const RaceInput = Schema.Struct({
+  candidates: Schema.optionalKey(Schema.Array(RaceCandidate).annotate({ description: "2 to 6 candidates to race" })),
+  setup: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.String).annotate({ description: "Optional /workspace files written before fork" })
+  ),
+  expectedStdout: Schema.optionalKey(Schema.String.annotate({ description: "Expected trimmed stdout for scoring" })),
+});
+
+export const ReceiptsInput = Schema.Struct({
+  verify: Schema.optionalKey(
+    Schema.Boolean.annotate({ description: "When true, cryptographically verify the Ed25519 receipt chain" })
+  ),
+});
+
+export const AmberInput = Schema.Struct({
+  action: Schema.optionalKey(
+    Schema.Literals(["start", "answer", "evict", "status"]).annotate({
+      description: "Amber lifecycle action (default start)",
+    })
+  ),
+  token: Schema.optionalKey(Schema.String.annotate({ description: "Approval token from a paused Amber run" })),
+  decision: Schema.optionalKey(Schema.Literals(["approve", "deny"]).annotate({ description: "Approval decision" })),
+  reason: Schema.optionalKey(Schema.String.annotate({ description: "Reviewer reason for approve/deny" })),
+});
+
+export const ResetInput = Schema.Struct({
+  wipe: Schema.optionalKey(Schema.Boolean.annotate({ description: "When true, wipe /workspace and Warden state" })),
+});
+
+export function toToolInputSchema(schema) {
+  const doc = Schema.toJsonSchemaDocument(schema);
+  const raw = doc?.schema || { type: "object", properties: {} };
+  const cleaned = {
+    type: "object",
+    properties: raw.properties || {},
+  };
+  if (Array.isArray(raw.required) && raw.required.length > 0) {
+    cleaned.required = raw.required;
+  }
+  return cleaned;
+}

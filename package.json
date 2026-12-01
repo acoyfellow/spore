@@ -20,6 +20,9 @@
     "sandbox",
     "ai-agents"
   ],
+  "bin": {
+    "spore": "./bin/spore.mjs"
+  },
   "engines": {
     "node": ">=20"
   },
@@ -35,10 +38,10 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
+    "effect": "https://pkg.pr.new/Effect-TS/effect/effect@4641c9c",
     "unkernel": "0.2.0-261127-3b71fa5"
   },
   "devDependencies": {
-    "effect": "^4.1.6",
     "wrangler": "^4.0.0"
   }
 }

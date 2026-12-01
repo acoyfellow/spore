@@ -53,6 +53,9 @@ const FALLBACK_SPORES: readonly SporeProfile[] = [
 const Theme = Schema.Literals(["light", "dark"]);
 type Theme = typeof Theme.Type;
 
+const DoorTab = Schema.Literals(["browser", "api", "mcp", "ssh"]);
+type DoorTab = typeof DoorTab.Type;
+
 const AppProps = Schema.Struct({
   initialTheme: Theme,
   initialSpore: Schema.NullOr(Schema.String),
@@ -69,6 +72,7 @@ const AppModel = Schema.Struct({
   commandsRun: Schema.Number,
   bootMs: Schema.NullOr(Schema.Number),
   showUpcoming: Schema.Boolean,
+  activeDoor: DoorTab,
   resetFeedback: Schema.NullOr(Schema.Literals(["rebooting", "rebooted", "wiping", "wiped"])),
 });
 
@@ -82,6 +86,7 @@ const AppMessage = UiSchema.TaggedEnum({
   ExitedSpore: {},
   ToggledTheme: {},
   ToggledUpcoming: {},
+  SelectedDoor: { door: DoorTab },
   RanStarter: { cmd: Schema.String },
   RebootedBox: { wipe: Schema.Boolean },
   ResetCompleted: { wipe: Schema.Boolean },
@@ -214,12 +219,49 @@ const themeToggleButton = (h: Html.H<AppMessage>, theme: Theme) =>
     .on("click", AppMessage.ToggledTheme())
     .children(theme === "dark" ? "light" : "dark");
 
+const HERO_SPECS = [
+  { metric: "26 ms boot", detail: "Linux 7.3 Wasm · 0 containers" },
+  { metric: "0 B until exec", detail: "R2 + GitHub over async 9p" },
+  { metric: "-EPERM in kernel", detail: "16.6 KB guard · Ed25519 trace" },
+  { metric: "SQLite rewind", detail: "shadow runs · instant DO fork" },
+] as const;
+
+const STORY_PILLARS = [
+  {
+    title: "No waiting, no babysitting",
+    body: "Wakes up faster than a blink, remembers your files when you come back, and sleeps when you leave. No servers to patch, no idle meters ticking.",
+  },
+  {
+    title: "Carry nothing until you use it",
+    body: "Point it at any public GitHub repo or pick Python, C, Valkey, NATS, or Typst. Nothing downloads until you open a file or run a command.",
+  },
+  {
+    title: "Safe to try things",
+    body: "Test a command in a shadow run, undo any file change one step at a time, or let the built-in guard stop secret theft before it leaves the box.",
+  },
+] as const;
+
+const STORY_QA = [
+  {
+    q: "Is this real Linux, or a fake JavaScript shell?",
+    a: "Real Linux 7.3 compiled to WebAssembly. That is why real binaries above — C compiler, Valkey, NATS, Typst, OPA — run without rewrites.",
+  },
+  {
+    q: "What is it not good for?",
+    a: "Heavy builds, big memory jobs, or open internet servers. Each box runs in 64 MB of RAM, runs slower than bare metal, and blocks outbound internet on purpose.",
+  },
+  {
+    q: "What if I or an AI agent break something?",
+    a: "Nothing outside the box can be touched. Every edit is saved as a step you can rewind, and clicking wipe clears your workspace in milliseconds.",
+  },
+] as const;
+
 const bootloaderView = (h: Html.H<AppMessage>, model: AppModel) => {
   const live = readySpores(model.spores);
   const upcoming = model.spores.filter((s) => !s.ready);
 
   return h.div
-    .class("min-h-screen flex flex-col justify-between max-w-2xl mx-auto px-5 py-8 sm:py-12 outline-none")
+    .class("min-h-screen flex flex-col justify-between max-w-2xl mx-auto px-5 py-7 sm:py-10 outline-none")
     .attr("tabindex", "0")
     .on(
       "keydown",
@@ -236,7 +278,7 @@ const bootloaderView = (h: Html.H<AppMessage>, model: AppModel) => {
     )
     .children(
       h.div
-        .class("flex flex-col gap-8")
+        .class("flex flex-col gap-6")
         .children(
           h.header
             .class("flex items-center justify-between gap-4")
@@ -245,14 +287,17 @@ const bootloaderView = (h: Html.H<AppMessage>, model: AppModel) => {
                 .class("flex items-center gap-2.5")
                 .children(
                   h.span.class("inline-block h-2.5 w-2.5 rounded-full bg-emerald-500 shadow-[0_0_10px_#10b981]"),
-                  h.span.class("text-sm font-semibold tracking-tight").children("spore"),
-                  h.span
-                    .class("hidden sm:inline text-xs text-stone-500 dark:text-slate-400")
-                    .children("linux 7.3 wasm · 26 ms boot · 0 containers")
+                  h.span.class("text-sm font-semibold tracking-tight").children("spore")
                 ),
               h.div
                 .class("flex items-center gap-2")
                 .children(
+                  h.a
+                    .attr("href", "/api")
+                    .class(
+                      "rounded-md border border-stone-300 dark:border-slate-700/80 px-2.5 py-1 text-xs text-stone-600 dark:text-slate-300 hover:border-stone-500 dark:hover:border-slate-500 transition-colors"
+                    )
+                    .children("api"),
                   h.a
                     .attr("href", "/mcp")
                     .class(
@@ -263,11 +308,46 @@ const bootloaderView = (h: Html.H<AppMessage>, model: AppModel) => {
                 )
             ),
           h.section
-            .class("flex flex-col gap-3")
+            .class("flex flex-col gap-4")
+            .children(
+              h.div
+                .class("flex flex-col gap-2")
+                .children(
+                  h.h1
+                    .class("text-xl sm:text-2xl font-semibold tracking-tight leading-snug text-stone-900 dark:text-slate-100")
+                    .children("Linux 7.3 inside a Cloudflare Durable Object."),
+                  h.p
+                    .class("text-xs sm:text-sm text-stone-600 dark:text-slate-400 leading-relaxed")
+                    .children(
+                      "No containers. No VMs. A real aarch64 Linux kernel compiled to WebAssembly that boots in 26 ms, persists to SQLite, and lazy-mounts any GitHub repo or static toolchain over 9p — fetching 0 bytes until you run it."
+                    )
+                ),
+              h.div
+                .class("grid grid-cols-2 sm:grid-cols-4 gap-2")
+                .children(
+                  ...HERO_SPECS.map((spec) =>
+                    h.div
+                      .key(spec.metric)
+                      .class(
+                        "rounded-lg border border-stone-200 dark:border-slate-800 bg-white/80 dark:bg-[#0e1118] px-3 py-2 flex flex-col gap-0.5"
+                      )
+                      .children(
+                        h.span
+                          .class("text-xs font-semibold text-stone-900 dark:text-slate-100")
+                          .children(spec.metric),
+                        h.span
+                          .class("text-[11px] text-stone-500 dark:text-slate-400 leading-tight")
+                          .children(spec.detail)
+                      )
+                  )
+                )
+            ),
+          h.section
+            .class("flex flex-col gap-2.5")
             .children(
               h.p
                 .class("text-xs uppercase tracking-wider text-stone-500 dark:text-slate-400")
-                .children("Select a spore to germinate"),
+                .children(`${live.length} live spores — pick one to boot`),
               h.div
                 .class(
                   "rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#0e1118] divide-y divide-stone-200 dark:divide-slate-800/80 overflow-hidden shadow-xs"
@@ -281,8 +361,8 @@ const bootloaderView = (h: Html.H<AppMessage>, model: AppModel) => {
                       .attr("data-spore", spore.id)
                       .class(
                         selected
-                          ? "w-full text-left px-4 py-3.5 flex items-start justify-between gap-4 bg-emerald-500/8 dark:bg-emerald-400/10 cursor-pointer transition-colors"
-                          : "w-full text-left px-4 py-3.5 flex items-start justify-between gap-4 hover:bg-stone-100/80 dark:hover:bg-slate-800/40 cursor-pointer transition-colors"
+                          ? "w-full text-left px-4 py-2.5 flex items-start justify-between gap-4 bg-emerald-500/8 dark:bg-emerald-400/10 cursor-pointer transition-colors"
+                          : "w-full text-left px-4 py-2.5 flex items-start justify-between gap-4 hover:bg-stone-100/80 dark:hover:bg-slate-800/40 cursor-pointer transition-colors"
                       )
                       .on("pointerenter", AppMessage.HoveredSpore({ index: idx }))
                       .on("click", AppMessage.EnteredSpore({ id: spore.id }))
@@ -316,12 +396,193 @@ const bootloaderView = (h: Html.H<AppMessage>, model: AppModel) => {
                               )
                           ),
                         h.span
+                          .attr("aria-hidden", "true")
                           .class(
-                            "shrink-0 text-[11px] rounded-full px-2 py-0.5 border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                            selected
+                              ? "shrink-0 self-center text-sm text-emerald-600 dark:text-emerald-400 translate-x-0.5 transition-all"
+                              : "shrink-0 self-center text-sm text-stone-400 dark:text-slate-600 transition-all"
                           )
-                          .children("boot")
+                          .children("→")
                       );
                   })
+                )
+            ),
+          h.article
+            .class("mt-4 pt-10 border-t border-stone-200 dark:border-slate-800/80 flex flex-col gap-10")
+            .children(
+              h.section
+                .class("flex flex-col gap-3")
+                .children(
+                  h.p
+                    .class("text-[11px] uppercase tracking-widest text-emerald-700 dark:text-emerald-400")
+                    .children("Field notes"),
+                  h.h2
+                    .class("text-lg sm:text-xl font-semibold tracking-tight text-stone-900 dark:text-slate-100 leading-snug")
+                    .children("A tiny Linux computer that wakes up in a blink."),
+                  h.p
+                    .class("text-xs sm:text-sm text-stone-600 dark:text-slate-400 leading-relaxed")
+                    .children(
+                      "Imagine giving every person, every browser tab, or every AI task its own small Linux box — one that opens in 26 ms, keeps its files between visits, and disappears when nobody is using it."
+                    ),
+                  h.p
+                    .class("text-xs sm:text-sm text-stone-600 dark:text-slate-400 leading-relaxed")
+                    .children(
+                      "If you have tried building sandboxes before, it was not just you. Containers are great for long-running apps, but they feel heavy when you just want to peek at a repo, run one script, or let an agent test an idea without crossing your fingers."
+                    )
+                ),
+              h.section
+                .class("grid grid-cols-1 sm:grid-cols-3 gap-3")
+                .children(
+                  ...STORY_PILLARS.map((item) =>
+                    h.div
+                      .key(item.title)
+                      .class(
+                        "rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#0e1118] p-4 flex flex-col gap-2"
+                      )
+                      .children(
+                        h.h3
+                          .class("text-xs font-semibold text-stone-900 dark:text-slate-100")
+                          .children(item.title),
+                        h.p
+                          .class("text-xs text-stone-600 dark:text-slate-400 leading-relaxed")
+                          .children(item.body)
+                      )
+                  )
+                ),
+              h.section
+                .class("flex flex-col gap-3")
+                .children(
+                  h.p
+                    .class("text-[11px] uppercase tracking-widest text-stone-500 dark:text-slate-400")
+                    .children("Fair questions, honest answers"),
+                  h.div
+                    .class(
+                      "rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#0e1118] divide-y divide-stone-200 dark:divide-slate-800/80"
+                    )
+                    .children(
+                      ...STORY_QA.map((item) =>
+                        h.div
+                          .key(item.q)
+                          .class("p-4 flex flex-col gap-1.5")
+                          .children(
+                            h.p
+                              .class("text-xs font-semibold text-stone-900 dark:text-slate-100")
+                              .children(item.q),
+                            h.p
+                              .class("text-xs text-stone-600 dark:text-slate-400 leading-relaxed")
+                              .children(item.a)
+                          )
+                      )
+                    )
+                ),
+              h.section
+                .class(
+                  "rounded-xl border border-stone-200 dark:border-slate-800 bg-stone-100/70 dark:bg-[#0e1118] p-5 flex flex-col gap-3.5"
+                )
+                .children(
+                  h.div
+                    .class("flex flex-col gap-1")
+                    .children(
+                      h.p
+                        .class("text-sm font-semibold text-stone-900 dark:text-slate-100")
+                        .children("Try it for 30 seconds — pick your front door."),
+                      h.p
+                        .class("text-xs text-stone-600 dark:text-slate-400 leading-relaxed")
+                        .children(
+                          "Every door hits the same Effect v4 SporeBox core. If it fits what you are building, keep going. If not, close the tab — nothing was installed."
+                        )
+                    ),
+                  h.div
+                    .class("flex items-center gap-1.5 flex-wrap")
+                    .children(
+                      ...(["browser", "api", "mcp", "ssh"] as const).map((door) =>
+                        h.button
+                          .key(door)
+                          .attr("type", "button")
+                          .attr("data-door", door)
+                          .class(
+                            model.activeDoor === door
+                              ? "rounded-md bg-stone-900 dark:bg-emerald-500 text-stone-50 dark:text-slate-950 px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                              : "rounded-md border border-stone-300 dark:border-slate-700 px-2.5 py-1 text-xs text-stone-600 dark:text-slate-300 hover:border-stone-500 dark:hover:border-slate-500 cursor-pointer"
+                          )
+                          .on("click", AppMessage.SelectedDoor({ door }))
+                          .children(door === "ssh" ? "ssh / cli" : door)
+                      )
+                    ),
+                  model.activeDoor === "browser"
+                    ? h.div
+                        .class("flex items-center flex-wrap gap-2")
+                        .children(
+                          h.button
+                            .attr("type", "button")
+                            .class(
+                              "rounded-md bg-stone-900 dark:bg-emerald-500 text-stone-50 dark:text-slate-950 px-3 py-1.5 text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+                            )
+                            .on("click", AppMessage.EnteredSpore({ id: "unix-js" }))
+                            .children("Open unix-js →"),
+                          h.a
+                            .attr("href", "https://github.com/acoyfellow/spore")
+                            .attr("target", "_blank")
+                            .attr("rel", "noopener noreferrer")
+                            .class(
+                              "rounded-md border border-stone-300 dark:border-slate-700 px-3 py-1.5 text-xs text-stone-700 dark:text-slate-300 hover:border-stone-500 dark:hover:border-slate-500 transition-colors"
+                            )
+                            .children("Read the code")
+                        )
+                    : model.activeDoor === "api"
+                      ? h.div
+                          .class("flex flex-col gap-2")
+                          .children(
+                            h.pre
+                              .class(
+                                "rounded-lg border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#090b0f] p-3 text-[11px] overflow-x-auto text-stone-800 dark:text-slate-200"
+                              )
+                              .children(
+                                `curl -sS -X POST "${location.origin}/api/exec?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"cmd":"micropython -c \\"print(6*7)\\""}'`
+                              ),
+                            h.div
+                              .class("flex items-center gap-2 text-xs")
+                              .children(
+                                h.a
+                                  .attr("href", "/openapi.json")
+                                  .class("underline text-stone-700 dark:text-slate-300")
+                                  .children("openapi.json"),
+                                h.span.class("text-stone-400").children("·"),
+                                h.a
+                                  .attr("href", "/api")
+                                  .class("underline text-stone-700 dark:text-slate-300")
+                                  .children("all doors JSON")
+                              )
+                          )
+                      : model.activeDoor === "mcp"
+                        ? h.div
+                            .class("flex flex-col gap-2")
+                            .children(
+                              h.pre
+                                .class(
+                                  "rounded-lg border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#090b0f] p-3 text-[11px] overflow-x-auto text-stone-800 dark:text-slate-200"
+                                )
+                                .children(
+                                  `{\n  "mcpServers": {\n    "spore": { "url": "${location.origin}/mcp?box=demo" }\n  }\n}`
+                                ),
+                              h.p
+                                .class("text-[11px] text-stone-500 dark:text-slate-400")
+                                .children("16 tools: exec, eval_js, files, mount_repo, repo_diff, list_spores, bins_status, history, rewind, fork, race, receipts, amber, reset.")
+                            )
+                        : h.div
+                            .class("flex flex-col gap-2")
+                            .children(
+                              h.pre
+                                .class(
+                                  "rounded-lg border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#090b0f] p-3 text-[11px] overflow-x-auto text-stone-800 dark:text-slate-200"
+                                )
+                                .children(
+                                  `node bin/spore.mjs ssh demo --url ${location.origin}\n# or raw WebSocket shell:\nwebsocat "${location.origin.replace(/^http/, "ws")}/ws?box=demo&format=raw"`
+                                ),
+                              h.p
+                                .class("text-[11px] text-stone-500 dark:text-slate-400")
+                                .children("Interactive WebSocket terminal into the Durable Object over the same Effect v4 core.")
+                            )
                 )
             ),
           upcoming.length > 0
@@ -506,6 +767,7 @@ const SporeApp = Html.component({
       commandsRun: 0,
       bootMs: null,
       showUpcoming: false,
+      activeDoor: "browser",
       resetFeedback: null,
     }).run(LoadSpores.make());
   },
@@ -556,6 +818,7 @@ const SporeApp = Html.component({
         return $.set({ ...$.model, theme: next }).run(ApplyTheme.make({ theme: next }));
       },
       ToggledUpcoming: () => $.set({ ...$.model, showUpcoming: !$.model.showUpcoming }),
+      SelectedDoor: ({ door }) => $.set({ ...$.model, activeDoor: door }),
       RanStarter: ({ cmd }) => {
         if (!$.model.activeSporeId) return $;
         const key = `${$.model.activeSporeId}:${$.model.box}:${$.model.sessionEpoch}`;

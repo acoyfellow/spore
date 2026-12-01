@@ -19,6 +19,8 @@ import { AmberSporeBridge, DEFAULT_AMBER_CODE, DEFAULT_AMBER_FILES } from "./amb
 import { renderBenchHtml } from "./bench-page.mjs";
 import { createGitHubLazyFs, GitLazyFs } from "./git-lazy-fs.mjs";
 import { createSporeBinsFs, loadManifestEntries } from "./bin-lazy-fs.mjs";
+import { buildDoorsDiscovery, buildOpenApiSpec } from "./core/openapi.mjs";
+import { handleWsUpgrade } from "./doors/ws-ssh.mjs";
 import { SPORES } from "./spores.mjs";
 import { forkWorkspace, handleMcpRequest } from "./mcp.mjs";
 import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, FAVICON_SVG, renderHeadMeta } from "./seo.mjs";
@@ -940,6 +942,19 @@ export default {
       return new Response(buildLlmsTxt(url.origin), {
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" },
       });
+    }
+    if (url.pathname === "/openapi.json") {
+      return Response.json(buildOpenApiSpec(url.origin), {
+        headers: { "access-control-allow-origin": "*", "cache-control": "public, max-age=300" },
+      });
+    }
+    if (url.pathname === "/api" || url.pathname === "/api/") {
+      return Response.json(buildDoorsDiscovery(url.origin), {
+        headers: { "access-control-allow-origin": "*" },
+      });
+    }
+    if (url.pathname === "/ws") {
+      return handleWsUpgrade(request, env, url);
     }
     if (url.pathname === "/api/race" && request.method === "POST") {
       const parentBox = sanitizeBoxName(url.searchParams.get("box"));

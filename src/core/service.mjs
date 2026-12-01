@@ -1,0 +1,175 @@
+import { Context, Effect, Schema } from "effect";
+import {
+  AmberInput,
+  BinsStatusInput,
+  EvalJsInput,
+  ExecInput,
+  ForkInput,
+  HistoryInput,
+  ListFilesInput,
+  ListSporesInput,
+  MountRepoInput,
+  RaceInput,
+  ReadFileInput,
+  ReceiptsInput,
+  RepoDiffInput,
+  ResetInput,
+  RewindInput,
+  SporeError,
+  toToolInputSchema,
+  WriteFileInput,
+} from "./schema.mjs";
+
+export const SporeBox = Context.Service("spore/SporeBox");
+
+export const SPORE_OPERATIONS = [
+  {
+    name: "exec",
+    method: "exec",
+    description:
+      "Run a shell command in /workspace inside Linux 7.3 (aarch64 Wasm, 64 MiB). Has BusyBox, jq, qjs, sqlite3, plus lazy R2 binaries in /opt/spore (micropython, rg, esbuild, tcc, mlr, valkey-server, valkey-cli, nats-server, nats, typst, cadical, opa) and any mounted GitHub repo at /repo. Set shadow=true to dry-run and roll back.",
+    schema: ExecInput,
+  },
+  {
+    name: "eval_js",
+    description:
+      "Execute JavaScript inside QuickJS-NG (qjs --std) running inside the airgapped Linux kernel. Optional JSON/string input is passed on stdin.",
+    method: "evalJs",
+    schema: EvalJsInput,
+  },
+  {
+    name: "read_file",
+    description: "Read a UTF-8 file from durable /workspace storage (backed by Durable Object SQLite).",
+    method: "readFile",
+    schema: ReadFileInput,
+  },
+  {
+    name: "write_file",
+    description: "Write a UTF-8 file into durable /workspace storage (persisted in SQLite and recorded in history).",
+    method: "writeFile",
+    schema: WriteFileInput,
+  },
+  {
+    name: "list_files",
+    description: "List all persisted files and directories in /workspace.",
+    method: "listFiles",
+    schema: ListFilesInput,
+  },
+  {
+    name: "mount_repo",
+    description:
+      "Lazy-mount any public GitHub repository at /repo via async 9p without cloning. Fetches 0 blob bytes until a file is actually read.",
+    method: "mountRepo",
+    schema: MountRepoInput,
+  },
+  {
+    name: "repo_diff",
+    description: "Inspect copy-on-write edits made inside /repo along with lazy 9p fetch statistics.",
+    method: "repoDiff",
+    schema: RepoDiffInput,
+  },
+  {
+    name: "list_spores",
+    description: "List all 11 available spore stacks, their lazy-loaded toolchains, and verified starter commands.",
+    method: "listSpores",
+    schema: ListSporesInput,
+  },
+  {
+    name: "bins_status",
+    description: "Inspect the lazy R2 /opt/spore 9p mount: available static aarch64 binaries, fetch count, and bytes fetched.",
+    method: "binsStatus",
+    schema: BinsStatusInput,
+  },
+  {
+    name: "history",
+    description: "List recent transactional /workspace steps with file diffs and Sundog Warden verdicts.",
+    method: "history",
+    schema: HistoryInput,
+  },
+  {
+    name: "rewind",
+    description: "Roll back /workspace to an earlier transactional step number (0 clears /workspace).",
+    method: "rewind",
+    schema: RewindInput,
+  },
+  {
+    name: "fork",
+    description: "Clone this box's /workspace into a new Durable Object box and optionally run a command there.",
+    method: "fork",
+    schema: ForkInput,
+  },
+  {
+    name: "race",
+    description:
+      "Fork parallel Durable Object boxes to race candidate commands and grade them by real kwtel kernel trace and stdout.",
+    method: "race",
+    schema: RaceInput,
+  },
+  {
+    name: "receipts",
+    description:
+      "Read the Ed25519 hash-chained kernel execution receipts for this box, or pass verify=true to cryptographically verify the chain.",
+    method: "receipts",
+    schema: ReceiptsInput,
+  },
+  {
+    name: "amber",
+    description:
+      "Drive durable Amber dq.wasm approval gates (action: start, answer, evict, status) paused by the Linux kernel.",
+    method: "amber",
+    schema: AmberInput,
+  },
+  {
+    name: "reset",
+    description: "Reboot the Linux 7.3 VM cleanly. Pass wipe=true to also clear /workspace and Warden state.",
+    method: "reset",
+    schema: ResetInput,
+  },
+];
+
+const OPERATION_MAP = new Map(SPORE_OPERATIONS.map((op) => [op.name, op]));
+
+export function getOperationDefinitions() {
+  return SPORE_OPERATIONS.map((op) => ({
+    name: op.name,
+    description: op.description,
+    inputSchema: toToolInputSchema(op.schema),
+  }));
+}
+
+export function runSporeOperation(name, rawInput = {}) {
+  return Effect.gen(function* () {
+    const op = OPERATION_MAP.get(name);
+    if (!op) {
+      return yield* Effect.fail(
+        new SporeError({
+          code: "UNKNOWN_OPERATION",
+          status: 404,
+          message: `Unknown spore operation: ${name}`,
+        })
+      );
+    }
+    const decoded = yield* Schema.decodeUnknownEffect(op.schema)(rawInput ?? {}).pipe(
+      Effect.mapError(
+        (cause) =>
+          new SporeError({
+            code: "INVALID_INPUT",
+            status: 400,
+            message: `Invalid arguments for ${name}: ${String(cause?.message || cause)}`,
+          })
+      )
+    );
+    const box = yield* SporeBox;
+    const fn = box[op.method];
+    if (typeof fn !== "function") {
+      return yield* Effect.fail(
+        new SporeError({
+          code: "UNIMPLEMENTED",
+          status: 501,
+          message: `SporeBox service missing method: ${op.method}`,
+        })
+      );
+    }
+    return yield* fn(decoded);
+  });
+}

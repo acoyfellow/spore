@@ -6,7 +6,7 @@ Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/acoyfellow/spore)
 
-**Live demo:** [spore.customer0.dev](https://spore.customer0.dev) · **Live benchmark:** [spore.customer0.dev/bench](https://spore.customer0.dev/bench) · **MCP endpoint:** `POST https://spore.customer0.dev/mcp?box=<name>`
+**Live demo:** [spore.customer0.dev](https://spore.customer0.dev) · **Front doors & OpenAPI:** [`/api`](https://spore.customer0.dev/api) · [`/openapi.json`](https://spore.customer0.dev/openapi.json) · **MCP (16 tools):** `POST https://spore.customer0.dev/mcp?box=<name>` · **Guide:** [docs/FRONT-DOORS.md](./docs/FRONT-DOORS.md)
 
 ![spore running Linux 7.3 aarch64, jq, QuickJS-NG, and persistent /workspace inside a Cloudflare Durable Object](./assets/demo.png)
 
@@ -19,7 +19,8 @@ Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to
 - **Built-in static `aarch64` `jq` 1.8.2, `qjs` (QuickJS-NG 0.18.0), and `sqlite3` 3.54.1** — mounted read-only at `/opt/bin` for instant JSON transforms, double-sandboxed JS execution, and SQLite databases persisted inside DO SQLite.
 - **Real subprocess pipes (`vm.exec`)** — separated `stdout` and `stderr`, real `exitCode`/`signal`, optional `stdin`, custom `env`, and per-call `timeoutMs`.
 - **Transactional `/workspace` (`history`, `rewind`, `fork`, `shadow`):** Every command and file write records a snapshot in DO SQLite (last 25 steps). Roll back to any retained step (`~140–210 ms` wall clock), clone `/workspace` across parallel Durable Objects with `POST /api/fork`, or pass `shadow: true` to inspect the exact file diff and auto-rollback (Sundog Warden still enforces `403 EPERM` on blocked commands).
-- **Streamable HTTP MCP (`POST /mcp?box=<name>`):** Connect Pi, Claude Code, Codex, or any MCP client directly with 8 tools (`exec`, `eval_js`, `read_file`, `write_file`, `list_files`, `history`, `rewind`, `fork`).
+- **One Effect v4 core (`src/core/`), 5 thin front doors ([docs/FRONT-DOORS.md](./docs/FRONT-DOORS.md)):** Browser (`effect/ui` + `cloudterm`), HTTP REST + OpenAPI 3.1 (`/openapi.json`), complete Streamable HTTP MCP (`/mcp`, all 16 tools), WebSocket interactive shell (`/ws`), and CLI/SSH (`bin/spore.mjs`).
+- **11 live spores lazy-mounted over async 9p (`/opt/spore` from R2 + `/repo` from any public GitHub repo):** `unix-js`, `git-9p`, `warden`, `python` (`micropython` + `rg`), `node-lite` (`esbuild` + `qjs`), `tiny-c` (`tcc` + `musl`), `data` (`mlr` + `sqlite3`), `redis` (`valkey`), `broker` (`nats`), `docs` (`typst`), and `judge` (`cadical` + `opa`) — fetching 0 bytes until executed.
 - **One isolated Linux box per `?box=<name>`** — give every user, chat, recipe, or AI agent its own VM with one URL parameter.
 
 ---
