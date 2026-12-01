@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>spore — Linux 7.3 in a Cloudflare Durable Object</title>
+<meta name="description" content="Real Linux 7.3 (aarch64 Wasm) booting in ~26 ms inside a Cloudflare Durable Object with 0 containers, async 9p Git mounts, and pre-syscall kw_warden.">
+<meta name="theme-color" content="#fafaf9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#090b0f" media="(prefers-color-scheme: dark)">
+<link rel="preload" href="/fonts/ObelMono-VF.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png" type="image/png">
+<meta property="og:title" content="spore — Linux 7.3 in a Cloudflare Durable Object">
+<meta property="og:description" content="Pick a Linux-in-DO spore and drop into a real 26 ms cloudterm terminal.">
+<meta property="og:image" content="/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<script>
+  try {
+    const saved = localStorage.getItem('spore-theme');
+    const prefersDark = matchMedia('(prefers-color-scheme: dark)').matches;
+    if (saved === 'dark' || (!saved && prefersDark)) {
+      document.documentElement.classList.add('dark');
+    }
+  } catch {}
+</script>
+</head>
+<body class="bg-stone-50 text-stone-900 dark:bg-[#090b0f] dark:text-slate-100 font-mono antialiased selection:bg-emerald-500/20">
+<div id="root"></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

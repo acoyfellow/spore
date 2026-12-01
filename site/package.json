@@ -1,0 +1,20 @@
+{
+  "name": "spore-site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "cloudterm": "0.0.17",
+    "effect": "https://pkg.pr.new/Effect-TS/effect/effect@4641c9c"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.2.2",
+    "tailwindcss": "4.2.2",
+    "typescript": "5.9.3",
+    "vite": "8.3.5"
+  }
+}

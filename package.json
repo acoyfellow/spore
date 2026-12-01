@@ -25,9 +25,11 @@
   },
   "scripts": {
     "prepare:vendor": "node scripts/prepare.mjs",
+    "site:build": "npm --prefix site run build",
+    "site:typecheck": "npm --prefix site run typecheck",
     "postinstall": "node scripts/prepare.mjs",
-    "predev": "node scripts/prepare.mjs",
-    "predeploy": "node scripts/prepare.mjs",
+    "predev": "node scripts/prepare.mjs && npm --prefix site run build",
+    "predeploy": "node scripts/prepare.mjs && npm --prefix site run build",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "node --test test/*.test.mjs"

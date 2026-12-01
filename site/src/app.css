@@ -1,0 +1,38 @@
+@import "tailwindcss";
+@import "cloudterm/style.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@font-face {
+  font-family: "Obel Mono";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/ObelMono-VF.woff2") format("woff2");
+}
+
+@theme {
+  --font-mono: "Obel Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:root {
+  color-scheme: light;
+}
+
+.dark {
+  color-scheme: dark;
+}
+
+.cloudterm {
+  --ct-bg: #fafaf9;
+  --ct-fg: #1c1917;
+  --ct-cursor: #059669;
+  --ct-font: "Obel Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ct-font-size: 13px;
+}
+
+.dark .cloudterm {
+  --ct-bg: #090b0f;
+  --ct-fg: #e2e8f0;
+  --ct-cursor: #34d399;
+}

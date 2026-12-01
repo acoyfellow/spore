@@ -2,6 +2,8 @@ node_modules/
 .wrangler/
 .cache/
 vendor/
+site/dist/
+site/node_modules/
 .DS_Store
 *.log
 

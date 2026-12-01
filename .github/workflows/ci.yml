@@ -16,4 +16,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: npm --prefix site ci
+      - run: npm --prefix site run typecheck
+      - run: npm --prefix site run build
       - run: npx wrangler deploy --dry-run
