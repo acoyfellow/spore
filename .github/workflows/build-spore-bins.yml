@@ -2,6 +2,11 @@ name: Build Spore Static AArch64 Bins
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: Comma-separated subset (empty = all)
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -13,9 +18,11 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build static aarch64 musl binaries inside Alpine
+        env:
+          BUILD_ONLY: ${{ github.event.inputs.only }}
         run: |
           chmod +x scripts/build-spore-bins.sh
-          docker run --rm -v "$GITHUB_WORKSPACE:/work" alpine:3.21 sh /work/scripts/build-spore-bins.sh
+          docker run --rm -e BUILD_ONLY="$BUILD_ONLY" -v "$GITHUB_WORKSPACE:/work" alpine:3.21 sh /work/scripts/build-spore-bins.sh
 
       - name: Publish spore-bins-v1 GitHub Release
         uses: softprops/action-gh-release@v2

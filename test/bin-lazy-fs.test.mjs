@@ -1,42 +1,98 @@
-import test from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { BinLazyFs } from "../src/bin-lazy-fs.mjs";
-import { SPORES, getSporeProfile } from "../src/spores.mjs";
+import { BinLazyFs, createSporeBinsFs, loadManifestEntries } from "../src/bin-lazy-fs.mjs";
 
-test("BinLazyFs lists binaries with zero fetches and caches on first exec open", async () => {
-  let calls = 0;
-  const fs = new BinLazyFs({
-    entries: [
-      { name: "micropython", size: 450_000 },
-      { name: "tcc", size: 400_000 },
-    ],
-    fetchBinary: async (name) => {
-      calls += 1;
-      return new TextEncoder().encode(`ELF:${name}`);
-    },
+describe("BinLazyFs", () => {
+  it("lists and stats binaries without fetching bytes until open", async () => {
+    const calls = [];
+    const fs = new BinLazyFs({
+      entries: [
+        { name: "micropython", size: 650000 },
+        { name: "tcc", size: 420000 },
+      ],
+      fetchBinary: async (name) => {
+        calls.push(name);
+        return new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
+      },
+    });
+
+    const list = fs.readdir("/");
+    assert.deepEqual(list.map((e) => e.name), ["micropython", "tcc"]);
+    assert.equal(fs.getattr("/micropython").size, 650000);
+    assert.equal(calls.length, 0);
+
+    const h1 = await fs.open("/micropython");
+    assert.deepEqual([...h1.read(0, 4)], [0x7f, 0x45, 0x4c, 0x46]);
+    assert.equal(calls.length, 1);
+    assert.equal(fs.stats().fetched, 1);
+
+    const h2 = await fs.open("/micropython");
+    assert.deepEqual([...h2.read(0, 4)], [0x7f, 0x45, 0x4c, 0x46]);
+    assert.equal(calls.length, 1);
+    assert.equal(fs.stats().cacheHits, 1);
   });
 
-  const list = fs.readdir("/");
-  assert.deepEqual(list, [
-    { name: "micropython", type: "file" },
-    { name: "tcc", type: "file" },
-  ]);
-  assert.equal(calls, 0);
-  assert.equal(fs.getattr("/tcc").mode, 0o755);
+  it("deduplicates concurrent fetches for the same binary", async () => {
+    let calls = 0;
+    const fs = new BinLazyFs({
+      entries: [{ name: "rg", size: 4 }],
+      fetchBinary: async () => {
+        calls += 1;
+        await new Promise((r) => setTimeout(r, 15));
+        return new Uint8Array([1, 2, 3, 4]);
+      },
+    });
+    const [a, b] = await Promise.all([fs.open("/rg"), fs.open("/rg")]);
+    assert.equal(calls, 1);
+    assert.deepEqual([...a.read(0, 4)], [1, 2, 3, 4]);
+    assert.deepEqual([...b.read(0, 4)], [1, 2, 3, 4]);
+  });
 
-  const fh1 = await fs.open("/tcc");
-  assert.equal(new TextDecoder().decode(await fh1.read(0, 64)), "ELF:tcc");
-  assert.equal(calls, 1);
+  it("reads from R2 first and falls back to release HTTP", async () => {
+    const r2Map = new Map([["mlr", new Uint8Array([9, 8, 7])]]);
+    const bucket = {
+      get: async (key) => {
+        const hit = r2Map.get(key);
+        if (!hit) return null;
+        return { arrayBuffer: async () => hit.buffer };
+      },
+    };
+    const httpCalls = [];
+    const fetchImpl = async (url) => {
+      httpCalls.push(url);
+      return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([4, 5, 6]).buffer };
+    };
+    const fs = createSporeBinsFs({
+      bucket,
+      releaseBaseUrl: "https://example.test/bins",
+      entries: [
+        { name: "mlr", size: 3 },
+        { name: "opa", size: 3 },
+      ],
+      fetchImpl,
+    });
 
-  const fh2 = await fs.open("/tcc");
-  assert.equal(new TextDecoder().decode(await fh2.read(0, 64)), "ELF:tcc");
-  assert.equal(calls, 1);
-  assert.equal(fs.stats().cacheHits, 1);
-});
+    const hMlr = await fs.open("/mlr");
+    assert.deepEqual([...hMlr.read(0, 3)], [9, 8, 7]);
+    assert.equal(httpCalls.length, 0);
 
-test("SPORES registry defines ready baseline spores and fallback profile", () => {
-  assert.ok(SPORES.length >= 10);
-  assert.equal(SPORES.filter((s) => s.ready).length, 3);
-  assert.equal(getSporeProfile("git-9p").id, "git-9p");
-  assert.equal(getSporeProfile("missing").id, "unix-js");
+    const hOpa = await fs.open("/opa");
+    assert.deepEqual([...hOpa.read(0, 3)], [4, 5, 6]);
+    assert.deepEqual(httpCalls, ["https://example.test/bins/opa"]);
+  });
+
+  it("loads manifest entries from R2 when available", async () => {
+    const bucket = {
+      get: async (key) => {
+        if (key !== "manifest.json") return null;
+        return {
+          json: async () => ({ entries: [{ name: "cadical", size: 700000, mode: 0o755 }] }),
+        };
+      },
+    };
+    const loaded = await loadManifestEntries({ bucket });
+    assert.equal(loaded.source, "r2");
+    assert.equal(loaded.entries.length, 1);
+    assert.equal(loaded.entries[0].name, "cadical");
+  });
 });

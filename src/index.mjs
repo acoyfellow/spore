@@ -18,6 +18,7 @@ import ogPng from "./assets/og.png";
 import { AmberSporeBridge, DEFAULT_AMBER_CODE, DEFAULT_AMBER_FILES } from "./amber-bridge.mjs";
 import { renderBenchHtml } from "./bench-page.mjs";
 import { createGitHubLazyFs, GitLazyFs } from "./git-lazy-fs.mjs";
+import { createSporeBinsFs, loadManifestEntries } from "./bin-lazy-fs.mjs";
 import { SPORES } from "./spores.mjs";
 import { forkWorkspace, handleMcpRequest } from "./mcp.mjs";
 import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, FAVICON_SVG, renderHeadMeta } from "./seo.mjs";
@@ -29,7 +30,7 @@ import { canonicalizeSporeStep, WardenStore } from "./warden/warden.mjs";
 const MEMORY_MIB = 64;
 const DEFAULT_EXEC_TIMEOUT_MS = 15000;
 const MAX_EXEC_TIMEOUT_MS = 30000;
-const DEFAULT_PATH = "/opt/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+const DEFAULT_PATH = "/opt/spore:/opt/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 const BUILTIN_TOOLS = ["jq", "qjs", "sqlite3"];
 const TELEMETRY_MAX_BYTES = 4 * 1024 * 1024;
 
@@ -55,6 +56,9 @@ export class LinuxBox extends DurableObject {
     this.vm = null;
     this.repoFs = null;
     this.repoMount = null;
+    this.binsFs = createSporeBinsFs({ bucket: env?.SPORE_BINS || null });
+    this.binsManifestLoaded = false;
+    this.binsSource = "default";
     this.bootPromise = null;
     this.bootedAt = null;
     this.bootMs = null;
@@ -125,6 +129,12 @@ export class LinuxBox extends DurableObject {
 
     const t0 = Date.now();
     this.bootPromise = (async () => {
+      if (!this.binsManifestLoaded) {
+        const loaded = await loadManifestEntries({ bucket: this.env?.SPORE_BINS || null });
+        this.binsSource = loaded.source;
+        this.binsFs.setEntries(loaded.entries);
+        this.binsManifestLoaded = true;
+      }
       this.kwWarden.arm(false);
       const vm = await createKernelOn(WORKER_PLATFORM, {
         kernel: kernelMod,
@@ -145,6 +155,7 @@ export class LinuxBox extends DurableObject {
         mounts: {
           "/workspace": this.workspaceFs,
           "/opt/bin": { fs: createToolsFs(), readOnly: true },
+          "/opt/spore": { fs: this.binsFs, readOnly: true },
         },
         log: () => {},
       });
@@ -643,6 +654,20 @@ export class LinuxBox extends DurableObject {
         }
       });
       return Response.json({ ok: true, reset: true, wiped: wipe });
+    }
+
+    if (url.pathname === "/bins/status" && request.method === "GET") {
+      if (!this.binsManifestLoaded) {
+        const loaded = await loadManifestEntries({ bucket: this.env?.SPORE_BINS || null });
+        this.binsSource = loaded.source;
+        this.binsFs.setEntries(loaded.entries);
+        this.binsManifestLoaded = true;
+      }
+      return Response.json({
+        ok: true,
+        source: this.binsSource,
+        ...this.binsFs.stats(),
+      });
     }
 
     if (url.pathname === "/files" && request.method === "GET") {

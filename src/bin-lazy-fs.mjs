@@ -1,3 +1,23 @@
+export const DEFAULT_SPORE_RELEASE_BASE =
+  "https://github.com/acoyfellow/spore/releases/download/spore-bins-v1";
+
+export const DEFAULT_BIN_NAMES = [
+  "micropython",
+  "rg",
+  "esbuild",
+  "llrt",
+  "tcc",
+  "tcc-sysroot.tar.gz",
+  "mlr",
+  "valkey-server",
+  "valkey-cli",
+  "nats-server",
+  "nats",
+  "typst",
+  "cadical",
+  "opa",
+];
+
 function fsErr(code, message) {
   const err = new Error(message || code);
   err.code = code;
@@ -12,14 +32,20 @@ export class BinLazyFs {
     this.fetchBinary = fetchBinary;
     this.entries = new Map();
     this.cache = new Map();
-    this.statsData = { fetched: 0, bytesFetched: 0, cacheHits: 0 };
+    this.inFlight = new Map();
+    this.statsData = { fetched: 0, bytesFetched: 0, cacheHits: 0, fetchedBins: [] };
+    this.setEntries(entries);
+  }
+
+  setEntries(entries) {
     for (const item of entries) {
       if (!item || typeof item.name !== "string") continue;
       const name = item.name.replace(/^\/+/, "");
+      if (!name) continue;
       this.entries.set(name, {
         name,
         size: Number(item.size || 0),
-        mode: Number(item.mode || 0o755),
+        mode: Number(item.mode || (name.endsWith(".tar.gz") ? 0o644 : 0o755)),
         key: item.key || name,
         sha256: item.sha256 || null,
       });
@@ -48,20 +74,36 @@ export class BinLazyFs {
       .map((name) => ({ name, type: "file" }));
   }
 
+  async loadBytes(clean, meta) {
+    const cached = this.cache.get(clean);
+    if (cached) {
+      this.statsData.cacheHits += 1;
+      return cached;
+    }
+    let pending = this.inFlight.get(clean);
+    if (!pending) {
+      pending = Promise.resolve(this.fetchBinary(clean, meta))
+        .then((raw) => {
+          const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+          this.cache.set(clean, bytes);
+          this.statsData.fetched += 1;
+          this.statsData.bytesFetched += bytes.byteLength;
+          this.statsData.fetchedBins.push({ name: clean, bytes: bytes.byteLength });
+          return bytes;
+        })
+        .finally(() => {
+          this.inFlight.delete(clean);
+        });
+      this.inFlight.set(clean, pending);
+    }
+    return pending;
+  }
+
   async open(rawPath) {
     const clean = String(rawPath || "/").replace(/^\/+/, "");
     const meta = this.entries.get(clean);
     if (!meta) throw fsErr("ENOENT", clean);
-    let bytes = this.cache.get(clean);
-    if (bytes) {
-      this.statsData.cacheHits += 1;
-    } else {
-      const raw = await this.fetchBinary(clean, meta);
-      bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
-      this.cache.set(clean, bytes);
-      this.statsData.fetched += 1;
-      this.statsData.bytesFetched += bytes.byteLength;
-    }
+    const bytes = await this.loadBytes(clean, meta);
     return {
       read: (offset, length) => {
         if (offset >= bytes.byteLength) return new Uint8Array(0);
@@ -75,7 +117,71 @@ export class BinLazyFs {
   stats() {
     return {
       totalBins: this.entries.size,
-      ...this.statsData,
+      available: [...this.entries.keys()].sort(),
+      fetched: this.statsData.fetched,
+      bytesFetched: this.statsData.bytesFetched,
+      cacheHits: this.statsData.cacheHits,
+      fetchedBins: [...this.statsData.fetchedBins],
     };
   }
+}
+
+export async function loadManifestEntries({ bucket = null, releaseBaseUrl = DEFAULT_SPORE_RELEASE_BASE, fetchImpl = fetch } = {}) {
+  if (bucket && typeof bucket.get === "function") {
+    try {
+      const obj = await bucket.get("manifest.json");
+      if (obj) {
+        const parsed = await obj.json();
+        if (Array.isArray(parsed?.entries) && parsed.entries.length > 0) {
+          return { source: "r2", entries: parsed.entries };
+        }
+      }
+    } catch {}
+  }
+  if (releaseBaseUrl && typeof fetchImpl === "function") {
+    try {
+      const res = await fetchImpl(`${releaseBaseUrl.replace(/\/+$/, "")}/manifest.json`, {
+        headers: { "user-agent": "spore-bin-lazy-fs/1.0" },
+      });
+      if (res.ok) {
+        const parsed = await res.json();
+        if (Array.isArray(parsed?.entries) && parsed.entries.length > 0) {
+          return { source: "release", entries: parsed.entries };
+        }
+      }
+    } catch {}
+  }
+  return {
+    source: "default",
+    entries: DEFAULT_BIN_NAMES.map((name) => ({ name, size: 0 })),
+  };
+}
+
+export function createSporeBinsFs({
+  bucket = null,
+  releaseBaseUrl = DEFAULT_SPORE_RELEASE_BASE,
+  entries = DEFAULT_BIN_NAMES.map((name) => ({ name, size: 0 })),
+  fetchImpl = fetch,
+} = {}) {
+  return new BinLazyFs({
+    entries,
+    fetchBinary: async (name, meta) => {
+      const key = meta?.key || name;
+      if (bucket && typeof bucket.get === "function") {
+        const obj = await bucket.get(key);
+        if (obj) {
+          return new Uint8Array(await obj.arrayBuffer());
+        }
+      }
+      if (releaseBaseUrl && typeof fetchImpl === "function") {
+        const url = `${releaseBaseUrl.replace(/\/+$/, "")}/${encodeURIComponent(key)}`;
+        const res = await fetchImpl(url, {
+          headers: { "user-agent": "spore-bin-lazy-fs/1.0" },
+        });
+        if (!res.ok) throw fsErr("ENOENT", `bin fetch failed (${res.status}): ${key}`);
+        return new Uint8Array(await res.arrayBuffer());
+      }
+      throw fsErr("ENOENT", `bin unavailable: ${key}`);
+    },
+  });
 }
