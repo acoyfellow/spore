@@ -511,7 +511,24 @@ const SporeApp = Html.component({
   },
   update: ($, message) =>
     AppMessage.match(message, {
-      LoadedSpores: ({ spores }) => $.set({ ...$.model, spores: [...spores] }),
+      LoadedSpores: ({ spores }) => {
+        const list = [...spores];
+        const requested = $.props.initialSpore;
+        if (
+          !$.model.activeSporeId &&
+          requested &&
+          list.some((s) => s.id === requested && s.ready)
+        ) {
+          return $.set({
+            ...$.model,
+            spores: list,
+            activeSporeId: requested,
+            box: $.props.initialBox || requested,
+            sessionEpoch: $.model.sessionEpoch + 1,
+          });
+        }
+        return $.set({ ...$.model, spores: list });
+      },
       MovedCursor: ({ delta }) => {
         const list = readySpores($.model.spores);
         if (!list.length) return $;

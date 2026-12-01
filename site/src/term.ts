@@ -144,6 +144,7 @@ export function attachSporeTerminal(
           `${ANSI.bold}Built-in spore commands:${ANSI.reset}`,
           "  spore mount [owner/repo]     lazy-mount any public GitHub repo at /repo (0 clone)",
           "  spore diff                   show /repo copy-on-write diff + % bytes avoided",
+          "  spore bins                   inspect lazy R2 /opt/spore binaries & cache",
           "  spore stealth                trigger hidden .dev.vars theft -> kw_warden -EPERM + rollback",
           "  spore amber [evict|deny]     run Amber dq.wasm loop paused by Linux kernel",
           "  spore receipts [verify]      inspect or Ed25519-verify kernel receipt chain",
@@ -184,6 +185,19 @@ export function attachSporeTerminal(
     if (sub === "diff") {
       const r = await apiJson("/api/repo/diff" + q);
       writeLine(JSON.stringify(r.data, null, 2));
+      return;
+    }
+
+    if (sub === "bins") {
+      const r = await apiJson("/api/bins/status" + q);
+      const d = r.data as Record<string, unknown>;
+      const avail = (d.available as string[]) || [];
+      writeLine(
+        `${ANSI.green}/opt/spore${ANSI.reset} ${ANSI.dim}source=${String(d.source || "r2")} · available=${avail.length} · fetched=${String(d.fetched ?? 0)} · bytes=${Number(d.bytesFetched || 0).toLocaleString()} B · cacheHits=${String(d.cacheHits ?? 0)}${ANSI.reset}`
+      );
+      if (avail.length) {
+        writeLine(`  ${avail.join("  ")}`);
+      }
       return;
     }
 

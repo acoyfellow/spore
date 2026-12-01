@@ -99,11 +99,12 @@ test("decodeKwtelChunks extracts exec paths, syscall names, file paths, and IPv4
     ...makeSysRecord(56, 82),
     ...makeSysRecord(203, 83),
     ...makeSockConnectRecord(83, [1, 1, 1, 1], 80, -101),
+    ...makeSockConnectRecord(84, [127, 0, 0, 1], 4222, 0),
     ...makePathRecord(81, 56, "/workspace/.dev.vars"),
   ]);
 
   const decoded = decodeKwtelChunks([chunk]);
-  assert.equal(decoded.records, 7);
+  assert.equal(decoded.records, 8);
   assert.deepEqual(decoded.execs, [
     { pid: 81, comm: "cat", path: "/bin/busybox" },
     { pid: 82, comm: "jq", path: "/opt/bin/jq" },
@@ -111,6 +112,9 @@ test("decodeKwtelChunks extracts exec paths, syscall names, file paths, and IPv4
   assert.equal(decoded.syscalls.total, 3);
   assert.deepEqual(decoded.networkAttempts, [
     { pid: 83, op: "connect", family: "AF_INET", target: "1.1.1.1:80", ret: -101 },
+  ]);
+  assert.deepEqual(decoded.loopbackSockets, [
+    { pid: 84, op: "connect", family: "AF_INET", target: "127.0.0.1:4222", ret: 0 },
   ]);
   assert.deepEqual(decoded.files, [
     { pid: 81, syscall: "openat", path: "/workspace/.dev.vars" },

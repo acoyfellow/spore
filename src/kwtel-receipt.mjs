@@ -140,6 +140,10 @@ function readUtf8(dv, offset, length) {
   return decoder.decode(new Uint8Array(dv.buffer, dv.byteOffset + offset, length));
 }
 
+function isLoopbackIpv4(target) {
+  return typeof target === "string" && target.startsWith("127.");
+}
+
 function formatIpv4(beWord) {
   return [
     beWord & 0xff,
@@ -168,6 +172,7 @@ export function decodeKwtelChunks(chunks) {
   const execSeen = new Set();
   const syscallCounts = new Map();
   const sockets = [];
+  const loopbackSockets = [];
   const networkAttempts = [];
   const files = [];
   const fileSeen = new Set();
@@ -224,7 +229,11 @@ export function decodeKwtelChunks(chunks) {
           const ev = { pid, op, family, target, ret };
           if (sockets.length < 32) sockets.push(ev);
           if (op === "connect") {
-            networkAttempts.push(ev);
+            if (isLoopbackIpv4(target)) {
+              if (loopbackSockets.length < 32) loopbackSockets.push(ev);
+            } else {
+              networkAttempts.push(ev);
+            }
           }
         }
       } else if (type === REC.PATH && p + HDR_BYTES + 16 <= chunk.byteLength) {
@@ -278,6 +287,7 @@ export function decodeKwtelChunks(chunks) {
       top: topSyscalls,
     },
     sockets,
+    loopbackSockets,
     networkAttempts,
   };
 }
