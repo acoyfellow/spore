@@ -36,6 +36,7 @@
     "unkernel": "0.2.0-261127-3b71fa5"
   },
   "devDependencies": {
+    "effect": "^4.1.6",
     "wrangler": "^4.0.0"
   }
 }
