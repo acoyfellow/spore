@@ -1,0 +1,155 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spore <spore@localhost>
+Subject: [PATCH] wasm: kw_warden, host-decided -EPERM before openat, execve
+ and connect
+
+kw_host_allow(op, ptr, len) is a synchronous import from module
+"unkernel". While the exported kw_warden_armed is zero every hook is a
+single load and allows, so boot is unaffected. Once the host arms it,
+do_sys_openat2, do_execveat_common and __sys_connect ask the host and
+return -EPERM when it answers negative, before any lookup or connect.
+---
+diff --git a/arch/wasm/Makefile b/arch/wasm/Makefile
+--- a/arch/wasm/Makefile
++++ b/arch/wasm/Makefile
+@@ -43,6 +43,7 @@ LDFLAGS_vmlinux += --export=_start --export=ret_from_fork --export=kw_resume
+ LDFLAGS_vmlinux += --export=wasm_host_irqs --export=linux_banner
+ LDFLAGS_vmlinux += --export=_end --export=kw_prof
+ LDFLAGS_vmlinux += --export-if-defined=kw_tel
++LDFLAGS_vmlinux += --export-if-defined=kw_warden_armed
+ LDFLAGS_vmlinux += --export-if-defined=kw_secondary_entry
+ LDFLAGS_vmlinux += --export-if-defined=kw_secondary_resume
+ LDFLAGS_vmlinux += --export-if-defined=__wasm_init_memory_flag
+diff --git a/arch/wasm/kernel/Makefile b/arch/wasm/kernel/Makefile
+--- a/arch/wasm/kernel/Makefile
++++ b/arch/wasm/kernel/Makefile
+@@ -11,6 +11,7 @@ obj-$(CONFIG_KW_PARK) += park.o
+ obj-y += process.o
+ obj-y += prof.o
+ obj-y += kwtel.o
++obj-y += kwwarden.o
+ obj-y += ptrace.o
+ obj-y += random.o
+ obj-y += reboot.o
+diff --git a/b/arch/wasm/kernel/kwwarden.c b/arch/wasm/kernel/kwwarden.c
+new file mode 100644
+--- /dev/null
++++ b/arch/wasm/kernel/kwwarden.c
+@@ -0,0 +1,4 @@
++#include <linux/cache.h>
++#include <linux/kw_warden.h>
++
++u32 kw_warden_armed __used __aligned(8);
+diff --git a/fs/exec.c b/fs/exec.c
+--- a/fs/exec.c
++++ b/fs/exec.c
+@@ -78,6 +78,7 @@
+ #include <trace/events/task.h>
+ #include "internal.h"
+ 
++#include <linux/kw_warden.h>
+ #include <trace/events/sched.h>
+ 
+ /* For vma exec functions. */
+@@ -1918,6 +1919,12 @@ static int do_execveat_common(int fd, struct filename *filename,
+ 	 * further execve() calls fail. */
+ 	current->flags &= ~PF_NPROC_EXCEEDED;
+ 
++	if (!IS_ERR(filename)) {
++		retval = kw_warden_check_string(KW_WARDEN_OP_EXECVE, filename->name);
++		if (unlikely(retval))
++			return retval;
++	}
++
+ 	CLASS(bprm, bprm)(fd, filename, flags);
+ 	if (IS_ERR(bprm))
+ 		return PTR_ERR(bprm);
+diff --git a/fs/open.c b/fs/open.c
+--- a/fs/open.c
++++ b/fs/open.c
+@@ -33,6 +33,7 @@
+ #include <linux/compat.h>
+ #include <linux/mnt_idmapping.h>
+ #include <linux/filelock.h>
++#include <linux/kw_warden.h>
+ 
+ #include "internal.h"
+ 
+@@ -1414,6 +1415,11 @@ static int do_sys_openat2(int dfd, const char __user *filename,
+ 		return err;
+ 
+ 	CLASS(filename_flags, name)(filename, op.lookup_flags);
++	if (!IS_ERR(name)) {
++		err = kw_warden_check_string(KW_WARDEN_OP_OPENAT, name->name);
++		if (unlikely(err))
++			return err;
++	}
+ 	return FD_ADD(how->flags, do_file_open(dfd, name, &op));
+ }
+ 
+diff --git a/b/include/linux/kw_warden.h b/include/linux/kw_warden.h
+new file mode 100644
+--- /dev/null
++++ b/include/linux/kw_warden.h
+@@ -0,0 +1,37 @@
++#ifndef _LINUX_KW_WARDEN_H
++#define _LINUX_KW_WARDEN_H
++
++#include <linux/compiler.h>
++#include <linux/errno.h>
++#include <linux/string.h>
++#include <linux/types.h>
++
++#define KW_WARDEN_OP_OPENAT	1
++#define KW_WARDEN_OP_EXECVE	2
++#define KW_WARDEN_OP_CONNECT	3
++
++#ifdef CONFIG_WASM
++extern u32 kw_warden_armed;
++
++int kw_host_allow(u32 op, const void *ptr, unsigned long len)
++	__attribute__((import_module("unkernel"), import_name("kw_host_allow")));
++
++static inline int kw_warden_check(u32 op, const void *ptr, unsigned long len)
++{
++	if (likely(!READ_ONCE(kw_warden_armed)))
++		return 0;
++	return kw_host_allow(op, ptr, len) < 0 ? -EPERM : 0;
++}
++#else
++static inline int kw_warden_check(u32 op, const void *ptr, unsigned long len)
++{
++	return 0;
++}
++#endif
++
++static inline int kw_warden_check_string(u32 op, const char *str)
++{
++	return kw_warden_check(op, str, strlen(str));
++}
++
++#endif
+diff --git a/net/socket.c b/net/socket.c
+--- a/net/socket.c
++++ b/net/socket.c
+@@ -109,6 +109,7 @@
+ #include <net/busy_poll.h>
+ #include <linux/errqueue.h>
+ #include <linux/ptp_clock_kernel.h>
++#include <linux/kw_warden.h>
+ #include <trace/events/sock.h>
+ 
+ #include "core/dev.h"
+@@ -2180,6 +2181,10 @@ int __sys_connect(int fd, struct sockaddr __user *uservaddr, int addrlen)
+ 	if (ret)
+ 		return ret;
+ 
++	ret = kw_warden_check(KW_WARDEN_OP_CONNECT, &address, addrlen);
++	if (unlikely(ret))
++		return ret;
++
+ 	return __sys_connect_file(fd_file(f), &address, addrlen, 0);
+ }
+ 
+-- 
+2.43.0
