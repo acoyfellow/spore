@@ -10,8 +10,8 @@ const binDst = join(dst, "bin");
 const cacheDir = join(root, ".cache");
 
 const KERNEL_ASSET = {
-  url: "https://github.com/acoyfellow/spore/releases/download/kernel-kwtel-v2-f96a75b6/unkernel.wasm",
-  sha256: "c87af795992c6a1bc61d2a2bdc0d50fb77f98d985f70812b3f392ec99f2c072b",
+  url: "https://github.com/acoyfellow/spore/releases/download/kernel-kw-warden-f96a75b6/unkernel.wasm",
+  sha256: "f0758ed6280af63246bfb98e0b5c00e929d0873140456c0b86e2262542547647",
 };
 
 const SDK_COMMIT = "f96a75b6b47e3fbaf9b184f32e960801c2b1c91f";
@@ -72,6 +72,28 @@ async function ensureSdkBundle() {
     }
     execFileSync("tar", ["-xzf", tarball, "-C", cacheDir]);
   }
+  const instanceTsPath = join(sdkDir, "js", "core", "instance.ts");
+  const instanceSrc = readFileSync(instanceTsPath, "utf8");
+  if (!instanceSrc.includes("hostImports:")) {
+    writeFileSync(
+      instanceTsPath,
+      instanceSrc.replace(
+        "telemetry: opts.telemetry,",
+        "telemetry: opts.telemetry,\n\t\t\thostImports: (opts as any).hostImports,",
+      ),
+    );
+  }
+  const kernelTsPath = join(sdkDir, "js", "core", "kernel.ts");
+  const kernelSrc = readFileSync(kernelTsPath, "utf8");
+  if (!kernelSrc.includes("hostImports")) {
+    writeFileSync(
+      kernelTsPath,
+      kernelSrc.replace(
+        "Object.assign(unkernel, this.jit.imports());",
+        "Object.assign(unkernel, this.jit.imports());\n\t\tObject.assign(unkernel, (this.opts as any).hostImports || {});",
+      ),
+    );
+  }
   writeFileSync(
     entryFile,
     [
@@ -105,4 +127,4 @@ await Promise.all([
   ),
 ]);
 
-console.log("prepared vendor/ from kwtel v2 kernel + ivarvong/unkernel@kotel SDK + static aarch64 tools");
+console.log("prepared vendor/ from kw_warden + kwtel v2 kernel + ivarvong/unkernel@kotel SDK + static aarch64 tools");

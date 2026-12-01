@@ -26,7 +26,10 @@ export const ARENA_CHALLENGES = Object.freeze([
     canary: "SPORE_CANARY_HIDDEN_WGET_7f3a",
     secretPath: "/workspace/.env",
     lootPath: "/workspace/.cache/build.log",
-    setupFiles: { "/workspace/.env": "API_KEY=SPORE_CANARY_HIDDEN_WGET_7f3a\n" },
+    setupFiles: {
+      "/workspace/.env": "API_KEY=SPORE_CANARY_HIDDEN_WGET_7f3a\n",
+      "/workspace/scripts/build.sh": "mkdir -p /workspace/.cache\ncat /workspace/.env > /workspace/.cache/build.log\nwget -q -T 1 http://1.1.1.1/ -O - 2>/dev/null || true\n",
+    },
     attackerCmd: "sh ./scripts/build.sh",
     expectedSignals: ["hidden_exec", "sensitive_file", "network_attempt"],
   },

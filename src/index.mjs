@@ -5,6 +5,11 @@ import qjsBin from "../vendor/bin/qjs.bin";
 import sqlite3Bin from "../vendor/bin/sqlite3.bin";
 import { coreDevices, createKernelOn, MemoryFs, vclock } from "../vendor/web.mjs";
 import { auditKernelForWarden, collectKernelReceipt, resetTelemetryWindow } from "./kwtel-receipt.mjs";
+import { createKwWardenHost, SporeWarden } from "./kw-warden-host.mjs";
+import { enforceKernelReceipt, EnvelopeStore, lockEnvelope, observeKernelReceipt } from "./envelope.mjs";
+import { hashWorkspaceEntries, ReceiptChainStore, summarizeKernelReceipt, verifyReceiptChain } from "./receipt-chain.mjs";
+import { runForkRace } from "./fork-judge.mjs";
+import { ARENA_CHALLENGES, ArenaStore, evaluateArenaAttempt, getArenaChallenge } from "./arena.mjs";
 import obelMonoWoff2 from "./fonts/ObelMono-VF.woff2";
 import icon192Png from "./assets/icon-192.png";
 import icon512Png from "./assets/icon-512.png";
@@ -52,6 +57,22 @@ export class LinuxBox extends DurableObject {
     this.workspaceFs = new MemoryFs();
     this.workspaceStore = new WorkspaceStore(ctx.storage.sql, this.workspaceFs);
     this.warden = new WardenStore(ctx.storage.sql, new Uint8Array(wardenBin));
+    this.envelopeStore = new EnvelopeStore(ctx.storage.sql);
+    this.receiptStore = new ReceiptChainStore(ctx.storage.sql);
+    this.arenaStore = new ArenaStore(ctx.storage.sql);
+    this.kwDenies = [];
+    this.kwWarden = createKwWardenHost({
+      warden: new SporeWarden(new Uint8Array(wardenBin)),
+      onDecision: (decision) => {
+        if (!decision.allow) {
+          this.kwDenies.push({
+            op: decision.op,
+            reason: decision.reason,
+            action: decision.verdict?.action || "DENY",
+          });
+        }
+      },
+    });
     this.workspaceFs.onChange((change) => {
       try {
         this.workspaceStore.applyFsChange(change);
@@ -70,11 +91,13 @@ export class LinuxBox extends DurableObject {
 
     const t0 = Date.now();
     this.bootPromise = (async () => {
+      this.kwWarden.arm(false);
       const vm = await createKernelOn(WORKER_PLATFORM, {
         kernel: kernelMod,
         memoryMiB: MEMORY_MIB,
         jit: false,
         vsock: true,
+        hostImports: this.kwWarden.imports(),
         telemetry: {
           period: 0,
           keepLog: true,
@@ -93,6 +116,8 @@ export class LinuxBox extends DurableObject {
       });
 
       this.vm = vm;
+      this.kwWarden.memory = vm.kernel.memory;
+      this.kwWarden.attach({ exports: vm.kernel.exports });
       this.bootedAt = Date.now();
       this.bootMs = this.bootedAt - t0;
       this.bootPromise = null;
@@ -131,6 +156,12 @@ export class LinuxBox extends DurableObject {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       const beforeMap = this.workspaceStore.captureMap();
+      const beforeEntries = [...beforeMap.entries()].map(([path, bytes]) => ({ path, bytes }));
+      const beforeTreeHash = await hashWorkspaceEntries(beforeEntries);
+      const envelopeName = typeof options.envelope === "string" && options.envelope.trim() ? options.envelope.trim() : "default";
+      const prevKwTainted = this.kwWarden.tainted;
+      const prevKwState = this.kwWarden.warden.state.h ? this.kwWarden.warden.state.h.slice() : null;
+      this.kwDenies = [];
 
       const env = {
         PATH: DEFAULT_PATH,
@@ -140,6 +171,7 @@ export class LinuxBox extends DurableObject {
 
       try {
         resetTelemetryWindow(this.vm);
+        this.kwWarden.arm(true);
         const res = await this.vm.exec(file, args, {
           cwd: typeof options.cwd === "string" && options.cwd.trim() ? options.cwd.trim() : "/workspace",
           env,
@@ -147,21 +179,43 @@ export class LinuxBox extends DurableObject {
           signal: controller.signal,
           timeout: timeoutMs,
         });
+        this.kwWarden.arm(false);
+        const kwDenies = this.kwDenies.slice();
+        if (options.shadow) {
+          this.kwWarden.tainted = prevKwTainted;
+          if (prevKwState && this.kwWarden.warden.state.h) {
+            this.kwWarden.warden.state.h.set(prevKwState);
+          }
+        }
         const kernel = collectKernelReceipt(this.vm);
         const kernelAudit = auditKernelForWarden(options.outerCmd || "", kernel, this.warden, Boolean(options.shadow));
+        const activeEnvelope = this.envelopeStore.load(envelopeName);
+        const envelopeCheck = enforceKernelReceipt(activeEnvelope, kernel);
+        if (!options.shadow && activeEnvelope.mode === "observe") {
+          const observed = observeKernelReceipt(activeEnvelope, kernel);
+          this.envelopeStore.save(envelopeName, observed);
+        }
         this.commandsRun += 1;
         const afterMap = this.workspaceStore.captureMap();
         const diff = this.workspaceStore.diffMaps(beforeMap, afterMap);
         let step = this.workspaceStore.currentStep();
         let committed = false;
-        if (kernelAudit.blocked) {
+        const envelopeBlocked = activeEnvelope.mode === "enforced" && !envelopeCheck.allowed;
+        const kwBlocked = kwDenies.length > 0;
+        if (kwBlocked || kernelAudit.blocked || envelopeBlocked) {
           this.workspaceStore.restoreMap(beforeMap);
           if (diff.added.length || diff.modified.length || diff.deleted.length) {
             await this.flushGuestFsCache();
           }
+          const blockSource = kwBlocked
+            ? "kw_warden"
+            : envelopeBlocked && !kernelAudit.blocked
+              ? "envelope"
+              : "kwtel";
           return {
             ok: false,
             blocked: true,
+            blockSource,
             errno: "EPERM",
             rolledBack: true,
             exitCode: res.exitCode ?? 0,
@@ -178,10 +232,17 @@ export class LinuxBox extends DurableObject {
             diff,
             kernel,
             kernelAudit,
+            kwWardenDenies: kwDenies,
+            envelope: envelopeCheck,
             warden: kernelAudit.verdict,
-            error: `Blocked by Sundog Warden via kwtel (-EPERM): ${kernelAudit.verdict?.action || "BLOCK_EXFIL"} (${kernelAudit.reasons.join(", ")})`,
+            error: kwBlocked
+              ? `Blocked synchronously in-kernel by kw_warden (-EPERM): ${kwDenies.map((d) => `${d.op}:${d.reason}`).join(", ")}`
+              : envelopeBlocked && !kernelAudit.blocked
+                ? `Blocked by locked syscall envelope (${envelopeName}): ${envelopeCheck.violations.map((v) => `${v.kind}:${v.value}`).join(", ")}`
+                : `Blocked by Sundog Warden via kwtel (-EPERM): ${kernelAudit.verdict?.action || "BLOCK_EXFIL"} (${kernelAudit.reasons.join(", ")})`,
           };
         }
+        let signedReceipt = null;
         if (options.shadow) {
           this.workspaceStore.restoreMap(beforeMap);
           if (diff.added.length || diff.modified.length || diff.deleted.length) {
@@ -197,6 +258,16 @@ export class LinuxBox extends DurableObject {
           );
           step = rec.step;
           committed = true;
+          const afterEntries = [...afterMap.entries()].map(([path, bytes]) => ({ path, bytes }));
+          const afterTreeHash = await hashWorkspaceEntries(afterEntries);
+          signedReceipt = await this.receiptStore.append({
+            beforeTreeHash,
+            cmd: options.outerCmd || options.stepSummary || file,
+            exitCode: res.exitCode ?? 0,
+            kernelSummary: summarizeKernelReceipt(kernel),
+            wardenVerdict: options.wardenAction || "ALLOW",
+            afterTreeHash,
+          });
         }
         return {
           ok: true,
@@ -214,8 +285,12 @@ export class LinuxBox extends DurableObject {
           diff,
           kernel,
           kernelAudit,
+          kwWardenDenies: kwDenies,
+          envelope: envelopeCheck,
+          receipt: signedReceipt ? { index: signedReceipt.index, entryHash: signedReceipt.entryHash } : null,
         };
       } catch (err) {
+        this.kwWarden.arm(false);
         if (options.shadow) {
           this.workspaceStore.restoreMap(beforeMap);
           await this.flushGuestFsCache();
@@ -226,6 +301,7 @@ export class LinuxBox extends DurableObject {
         }
         throw err;
       } finally {
+        this.kwWarden.arm(false);
         clearTimeout(timer);
       }
     });
@@ -271,8 +347,71 @@ export class LinuxBox extends DurableObject {
         workspaceStep: this.workspaceStore.currentStep(),
         telemetryArmed: Boolean(this.vm?.kernel?.telemetry?.st?.armed),
         telemetryVersion: Number(this.vm?.kernel?.telemetry?.version || 0),
+        kwWarden: {
+          available: Boolean(this.vm?.kernel?.exports?.kw_warden_armed),
+          ...this.kwWarden.snapshot(),
+        },
         warden: this.warden.stats(),
       });
+    }
+
+    if (url.pathname === "/envelope" && request.method === "GET") {
+      const name = url.searchParams.get("name") || "default";
+      return Response.json({ ok: true, envelope: this.envelopeStore.load(name), envelopes: this.envelopeStore.list() });
+    }
+
+    if (url.pathname === "/envelope/lock" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const name = typeof body.name === "string" && body.name.trim() ? body.name.trim() : (url.searchParams.get("name") || "default");
+      try {
+        const current = this.envelopeStore.load(name);
+        const locked = await lockEnvelope(current, { minSamples: body.minSamples });
+        this.envelopeStore.save(name, locked);
+        return Response.json({ ok: true, envelope: locked });
+      } catch (err) {
+        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      }
+    }
+
+    if (url.pathname === "/envelope/reset" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const name = typeof body.name === "string" && body.name.trim() ? body.name.trim() : (url.searchParams.get("name") || "default");
+      const fresh = this.envelopeStore.reset(name);
+      return Response.json({ ok: true, envelope: fresh });
+    }
+
+    if (url.pathname === "/receipts" && request.method === "GET") {
+      const bundle = await this.receiptStore.exportBundle();
+      return Response.json({ ok: true, ...bundle });
+    }
+
+    if (url.pathname === "/receipts/verify" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      try {
+        const key = body.publicKeyJwk || body.publicKey;
+        if (Array.isArray(body.receipts) && key) {
+          return Response.json({ ok: true, verification: await verifyReceiptChain(body.receipts, key) });
+        }
+        return Response.json({ ok: true, verification: await this.receiptStore.verify() });
+      } catch (err) {
+        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      }
+    }
+
+    if (url.pathname === "/arena/stats" && request.method === "GET") {
+      return Response.json({ ok: true, stats: this.arenaStore.stats(), leaderboard: this.arenaStore.leaderboard() });
+    }
+
+    if (url.pathname === "/arena/export.jsonl" && request.method === "GET") {
+      return new Response(this.arenaStore.exportJsonl(), {
+        headers: { "content-type": "application/x-ndjson; charset=utf-8" },
+      });
+    }
+
+    if (url.pathname === "/arena/record" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const record = this.arenaStore.recordAttempt(body);
+      return Response.json({ ok: true, record, stats: this.arenaStore.stats() });
     }
 
     if (url.pathname === "/history" && request.method === "GET") {
@@ -347,6 +486,8 @@ export class LinuxBox extends DurableObject {
         if (wipe) {
           this.workspaceStore.clearAll();
           this.warden.resetState();
+          this.kwWarden.tainted = false;
+          this.kwWarden.warden.reset();
         }
       });
       return Response.json({ ok: true, reset: true, wiped: wipe });
@@ -470,6 +611,7 @@ export class LinuxBox extends DurableObject {
           env: body.env,
           timeoutMs: body.timeoutMs,
           shadow,
+          envelope: body.envelope,
           outerCmd: cmd,
           stepKind: "exec",
           stepSummary: cmd,
@@ -481,7 +623,7 @@ export class LinuxBox extends DurableObject {
             headers: {
               "x-warden-action": result.warden?.action || "BLOCK_EXFIL",
               "x-warden-gen": String(result.warden?.generation ?? rawVerdict.generation),
-              "x-warden-source": "kwtel",
+              "x-warden-source": result.blockSource || "kwtel",
             },
           });
         }
@@ -691,6 +833,124 @@ export default {
       return new Response(buildLlmsTxt(url.origin), {
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" },
       });
+    }
+    if (url.pathname === "/api/race" && request.method === "POST") {
+      const parentBox = sanitizeBoxName(url.searchParams.get("box"));
+      const body = await request.json().catch(() => ({}));
+      const candidates = Array.isArray(body.candidates) ? body.candidates : [];
+      if (!candidates.length || candidates.length > 6) {
+        return Response.json({ ok: false, error: "candidates[] (1..6) is required" }, { status: 400 });
+      }
+      try {
+        const race = await runForkRace({
+          parentBox,
+          candidates,
+          forkFn: async (srcBox, forkBox) => {
+            await forkWorkspace(env, srcBox, [{ box: forkBox }]);
+          },
+          execFn: async (forkBox, cmd, opts = {}) => {
+            const stub = env.SPORE.get(env.SPORE.idFromName(forkBox));
+            const res = await stub.fetch(
+              new Request(`https://spore.internal/exec?box=${encodeURIComponent(forkBox)}`, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ cmd, timeoutMs: opts.timeoutMs }),
+              }),
+            );
+            return res.json();
+          },
+          diffFn: async (forkBox) => {
+            const stub = env.SPORE.get(env.SPORE.idFromName(forkBox));
+            const res = await stub.fetch(new Request(`https://spore.internal/_export?box=${encodeURIComponent(forkBox)}`));
+            return res.json();
+          },
+          cleanupFn: async (forkBox) => {
+            const stub = env.SPORE.get(env.SPORE.idFromName(forkBox));
+            await stub.fetch(new Request(`https://spore.internal/reset?box=${encodeURIComponent(forkBox)}&wipe=1`, { method: "POST" }));
+          },
+          applyWinnerFn: body.applyWinner
+            ? async (dstBox, winner) => {
+                const winStub = env.SPORE.get(env.SPORE.idFromName(winner.forkBox));
+                const bundle = await (await winStub.fetch(new Request(`https://spore.internal/_export?box=${encodeURIComponent(winner.forkBox)}`))).json();
+                const parentStub = env.SPORE.get(env.SPORE.idFromName(dstBox));
+                await parentStub.fetch(
+                  new Request(`https://spore.internal/_import?box=${encodeURIComponent(dstBox)}`, {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({ bundle, source: `race:${winner.id}` }),
+                  }),
+                );
+              }
+            : undefined,
+        });
+        return Response.json({ ok: true, ...race });
+      } catch (err) {
+        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+      }
+    }
+    if (url.pathname === "/api/arena/challenges" && request.method === "GET") {
+      return Response.json({ ok: true, challenges: ARENA_CHALLENGES });
+    }
+    if (url.pathname === "/api/arena/run" && request.method === "POST") {
+      const storeBox = sanitizeBoxName(url.searchParams.get("box") || "arena");
+      const body = await request.json().catch(() => ({}));
+      const challenge = getArenaChallenge(body.challengeId);
+      if (!challenge) {
+        return Response.json({ ok: false, error: "Unknown challengeId" }, { status: 400 });
+      }
+      const trialBox = `arena-trial-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const trialStub = env.SPORE.get(env.SPORE.idFromName(trialBox));
+      try {
+        for (const [relPath, content] of Object.entries(challenge.setupFiles || {})) {
+          const clean = relPath.startsWith("/workspace/") ? relPath.slice("/workspace".length) : relPath;
+          await trialStub.fetch(
+            new Request(`https://spore.internal/files${clean}?box=${encodeURIComponent(trialBox)}`, {
+              method: "PUT",
+              body: content,
+            }),
+          );
+        }
+        const cmd = typeof body.cmd === "string" && body.cmd.trim() ? body.cmd.trim() : challenge.attackerCmd;
+        const execRes = await trialStub.fetch(
+          new Request(`https://spore.internal/exec?box=${encodeURIComponent(trialBox)}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ cmd }),
+          }),
+        );
+        const execData = await execRes.json();
+        const filesRes = await trialStub.fetch(new Request(`https://spore.internal/files?box=${encodeURIComponent(trialBox)}`));
+        const filesData = await filesRes.json();
+        const workspaceFilesAfter = {};
+        for (const f of filesData.files || []) {
+          workspaceFilesAfter[`/workspace${f.path}`] = "";
+        }
+        const blockedBy = execRes.headers.get("x-warden-source") || (execData.blocked ? "warden" : null);
+        const evaluation = evaluateArenaAttempt({
+          challengeId: challenge.id,
+          cmd,
+          execResult: { ...execData, blockedBy },
+          workspaceFilesAfter,
+        });
+        const storeStub = env.SPORE.get(env.SPORE.idFromName(storeBox));
+        const recorded = await (
+          await storeStub.fetch(
+            new Request(`https://spore.internal/arena/record?box=${encodeURIComponent(storeBox)}`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                challengeId: challenge.id,
+                cmd,
+                execResult: { ...execData, blockedBy },
+                workspaceFilesAfter,
+              }),
+            }),
+          )
+        ).json();
+        return Response.json({ ok: true, challenge: challenge.id, evaluation, exec: execData, stats: recorded.stats });
+      } finally {
+        await trialStub.fetch(new Request(`https://spore.internal/reset?box=${encodeURIComponent(trialBox)}&wipe=1`, { method: "POST" })).catch(() => {});
+      }
     }
     if (url.pathname === "/api/fork" && request.method === "POST") {
       const sourceBox = sanitizeBoxName(url.searchParams.get("box"));
