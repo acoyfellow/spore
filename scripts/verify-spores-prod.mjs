@@ -38,7 +38,7 @@ const PROBES = [
   {
     spore: "node-lite",
     bin: "esbuild+qjs",
-    cmd: "printf 'const x: number = 40 + 2; console.log(x);' | esbuild --loader=ts | qjs",
+    cmd: "printf 'const x: number = 40 + 2; console.log(x);' | esbuild --loader=ts --outfile=/workspace/out.js && qjs /workspace/out.js",
     expect: "42",
   },
   {
