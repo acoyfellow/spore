@@ -52,7 +52,7 @@ export const SPORES = [
     ready: true,
     starters: [
       "printf 'const x: number = 40 + 2; console.log(x);' | esbuild --loader=ts --minify",
-      "printf 'const n: number = 6 * 7; console.log(n);' | esbuild --loader=ts --outfile=/workspace/out.js && qjs /workspace/out.js",
+      "printf 'const n: number = 6 * 7; console.log(n);\\n' > /workspace/app.ts && esbuild /workspace/app.ts --outfile=/workspace/out.js && qjs /workspace/out.js",
       "spore bins",
     ],
   },
