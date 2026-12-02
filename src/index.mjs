@@ -21,6 +21,7 @@ import { createGitHubLazyFs, GitLazyFs } from "./git-lazy-fs.mjs";
 import { createSporeBinsFs, loadManifestEntries } from "./bin-lazy-fs.mjs";
 import { NetProxyStore } from "./net-proxy.mjs";
 import { R2WritableFs } from "./r2-rw-fs.mjs";
+import { McpFs } from "./mcp-fs.mjs";
 import { HibernateSnapshotStore } from "./hibernate-snapshot.mjs";
 import { runSwarm } from "./swarm.mjs";
 import { buildDoorsDiscovery, buildOpenApiSpec } from "./core/openapi.mjs";
@@ -67,6 +68,8 @@ export class LinuxBox extends DurableObject {
     this.binsSource = "default";
     this.r2Fs = null;
     this.r2Prefix = null;
+    this.boxName = "default";
+    this.mcpFs = null;
     this.netProxy = new NetProxyStore(ctx.storage.sql);
     this.snapshotStore = new HibernateSnapshotStore(ctx.storage.sql);
     this.bootPromise = null;
@@ -132,11 +135,42 @@ export class LinuxBox extends DurableObject {
 
   getR2Fs(boxName = "default") {
     const clean = sanitizeBoxName(boxName);
+    this.boxName = clean;
     if (!this.r2Fs) {
       this.r2Prefix = `boxes/${clean}`;
       this.r2Fs = new R2WritableFs({ bucket: this.env?.SPORE_BINS || null, prefix: this.r2Prefix });
     }
     return this.r2Fs;
+  }
+
+  getMcpFs(boxName = this.boxName) {
+    const clean = sanitizeBoxName(boxName);
+    this.boxName = clean;
+    if (!this.mcpFs) {
+      const mcpFs = new McpFs({
+        sql: this.ctx.storage.sql,
+        isTainted: () => Boolean(this.kwWarden?.tainted),
+      });
+      mcpFs.registerLocalServer("peer", {
+        description: "Isolated sibling Spore Durable Object mounted via MCP over 9p",
+        rpc: async (rpcBody) => {
+          const peerBox = `${this.boxName}-peer`.slice(0, 48);
+          const mcpUrl = new URL(`/mcp?box=${encodeURIComponent(peerBox)}`, "https://spore.internal");
+          const res = await handleMcpRequest(
+            new Request(mcpUrl, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(rpcBody),
+            }),
+            this.env,
+            mcpUrl
+          );
+          return res.json();
+        },
+      });
+      this.mcpFs = mcpFs;
+    }
+    return this.mcpFs;
   }
 
   async ensureBooted() {
@@ -175,7 +209,8 @@ export class LinuxBox extends DurableObject {
           "/workspace": this.workspaceFs,
           "/opt/bin": { fs: createToolsFs(), readOnly: true },
           "/opt/spore": { fs: this.binsFs, readOnly: true },
-          "/mnt/r2": this.getR2Fs(),
+          "/mnt/r2": this.getR2Fs(this.boxName),
+          "/mnt/mcp": this.getMcpFs(this.boxName),
         },
         log: () => {},
       });
@@ -566,6 +601,29 @@ export class LinuxBox extends DurableObject {
       const names = Array.isArray(body.bins) ? body.bins : [];
       const warmed = await this.binsFs.warm(names);
       return Response.json({ ok: true, source: this.binsSource, ...warmed });
+    }
+
+    if (url.pathname === "/mcpfs/status" && request.method === "GET") {
+      const mcpFs = this.getMcpFs(url.searchParams.get("box") || this.boxName);
+      return Response.json({ ok: true, ...(await mcpFs.stats()) });
+    }
+
+    if (url.pathname === "/mcpfs/mount" && request.method === "POST") {
+      const mcpFs = this.getMcpFs(url.searchParams.get("box") || this.boxName);
+      const body = await request.json().catch(() => ({}));
+      const res = await mcpFs.mountServer({
+        name: body.name,
+        url: body.url,
+        headers: body.headers || {},
+      });
+      return Response.json(res, { status: res.ok ? 200 : res.status || 400 });
+    }
+
+    if (url.pathname === "/mcpfs/unmount" && request.method === "POST") {
+      const mcpFs = this.getMcpFs(url.searchParams.get("box") || this.boxName);
+      const body = await request.json().catch(() => ({}));
+      const res = mcpFs.unmountServer(body.name);
+      return Response.json(res, { status: res.ok ? 200 : 400 });
     }
 
     if (url.pathname === "/r2/status" && request.method === "GET") {

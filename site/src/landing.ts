@@ -126,6 +126,13 @@ export const CAPABILITIES: readonly CapabilityLink[] = [
     tools: "3 child DOs · divergence",
     cmd: "spore swarm",
   },
+  {
+    index: "16",
+    id: "mcpfs",
+    verb: "Call MCP tools like plain files at /mnt/mcp",
+    tools: "/mnt/mcp · plan9 · peer-DO",
+    cmd: "ls /mnt/mcp/peer/tools && echo '{\"cmd\":\"uname -srm && echo hello-from-sibling-DO\"}' > /mnt/mcp/peer/tools/exec/call && cat /mnt/mcp/peer/tools/exec/last.txt | jq -r '.stdout'",
+  },
 ] as const;
 
 export const wireSnippet = (door: WireDoor): string => {
@@ -402,7 +409,7 @@ export const renderLanding = <M>(h: Html.H<M>, p: LandingProps<M>) => {
                           },
                           { preventDefault: true }
                         )
-                        .children(h.span.children("Hand to your agent (23 MCP tools)"), h.span.children("→")),
+                        .children(h.span.children("Hand to your agent (25 MCP tools)"), h.span.children("→")),
                       h.a
                         .attr("href", "/docs")
                         .class(

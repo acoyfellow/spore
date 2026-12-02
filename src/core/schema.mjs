@@ -132,6 +132,18 @@ export const SwarmInput = Schema.Struct({
   timeoutMs: Schema.optionalKey(Schema.Number.annotate({ description: "Per-worker timeout in ms (default 15000)" })),
 });
 
+export const McpfsStatusInput = Schema.Struct({});
+
+export const McpfsMountInput = Schema.Struct({
+  name: Schema.String.annotate({ description: "Mount directory name under /mnt/mcp/<name>" }),
+  url: Schema.String.annotate({ description: "Remote HTTPS Streamable HTTP MCP endpoint URL" }),
+  headers: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.String).annotate({
+      description: "Optional host-side auth headers (kept off Linux, attached by DO host)",
+    })
+  ),
+});
+
 export function toToolInputSchema(schema) {
   const doc = Schema.toJsonSchemaDocument(schema);
   const raw = doc?.schema || { type: "object", properties: {} };

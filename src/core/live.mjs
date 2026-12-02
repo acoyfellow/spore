@@ -332,5 +332,17 @@ export function makeSporeBoxLayer({ env, box }) {
             message: String(err?.message || err),
           }),
       }),
+
+    mcpfsStatus: () =>
+      callBoxEffect(stub, `/mcpfs/status?box=${encodeURIComponent(safeBox)}`, { method: "GET" }).pipe(
+        Effect.map((r) => ({ status: r.status, body: r.body }))
+      ),
+
+    mcpfsMount: (input) =>
+      callBoxEffect(stub, `/mcpfs/mount?box=${encodeURIComponent(safeBox)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input || {}),
+      }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
   });
 }

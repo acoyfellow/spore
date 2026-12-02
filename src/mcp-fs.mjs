@@ -1,0 +1,786 @@
+import { isBlockedNetworkHost } from "./net-proxy.mjs";
+
+const ENC = new TextEncoder();
+const DEC = new TextDecoder();
+
+function fsErr(code, message) {
+  const err = new Error(message || code);
+  err.code = code;
+  return err;
+}
+
+function normalizeRel(rawPath) {
+  const parts = String(rawPath || "/")
+    .split("/")
+    .filter((p) => p && p !== ".");
+  for (const p of parts) {
+    if (p === "..") throw fsErr("EACCES", "path traversal blocked");
+  }
+  return parts;
+}
+
+function sanitizeServerName(raw) {
+  const clean = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  if (!clean || clean === "readme" || clean === "servers.json") return "";
+  return clean;
+}
+
+function sanitizeToolSegment(name) {
+  return String(name || "")
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]+/g, "_")
+    .slice(0, 80);
+}
+
+function parseJsonRpcPayload(contentType, rawText) {
+  const ct = String(contentType || "").toLowerCase();
+  if (ct.includes("text/event-stream") || rawText.trimStart().startsWith("event:") || rawText.trimStart().startsWith("data:")) {
+    const lines = rawText.split(/\r?\n/);
+    let lastJson = null;
+    for (const line of lines) {
+      if (!line.startsWith("data:")) continue;
+      const chunk = line.slice(5).trim();
+      if (!chunk || chunk === "[DONE]") continue;
+      try {
+        lastJson = JSON.parse(chunk);
+      } catch {}
+    }
+    if (lastJson) return lastJson;
+  }
+  return JSON.parse(rawText);
+}
+
+function extractTextFromResult(result) {
+  if (!result || typeof result !== "object") return "";
+  if (Array.isArray(result.content)) {
+    const parts = [];
+    for (const item of result.content) {
+      if (item && item.type === "text" && typeof item.text === "string") {
+        parts.push(item.text);
+      }
+    }
+    if (parts.length > 0) return parts.join("\n") + (parts[parts.length - 1].endsWith("\n") ? "" : "\n");
+  }
+  if (result.structuredContent !== undefined) {
+    return JSON.stringify(result.structuredContent, null, 2) + "\n";
+  }
+  return JSON.stringify(result, null, 2) + "\n";
+}
+
+function makeReadOnlyHandle(bytes) {
+  const buf = bytes instanceof Uint8Array ? bytes : ENC.encode(String(bytes || ""));
+  return {
+    read: (offset, length) => {
+      if (offset >= buf.byteLength) return new Uint8Array(0);
+      return buf.slice(offset, Math.min(buf.byteLength, offset + length));
+    },
+    write: () => {
+      throw fsErr("EROFS", "read-only mcpfs file");
+    },
+    flush: () => {},
+    close: () => {},
+  };
+}
+
+export class McpFs {
+  constructor({ sql = null, isTainted = () => false, fetchImpl = null, localCallers = {} } = {}) {
+    this.sql = sql;
+    this.isTainted = typeof isTainted === "function" ? isTainted : () => false;
+    this.fetchImpl = fetchImpl;
+    this.localCallers = { ...localCallers };
+    this.servers = new Map();
+    this.callCount = 0;
+    this.blockedCount = 0;
+    this.loadedSql = false;
+    if (this.sql) {
+      this.sql.exec(`
+        CREATE TABLE IF NOT EXISTS mcpfs_servers (
+          name TEXT PRIMARY KEY,
+          url TEXT NOT NULL,
+          headers_json TEXT NOT NULL DEFAULT '{}',
+          mounted_at TEXT NOT NULL
+        );
+      `);
+    }
+  }
+
+  registerLocalServer(name, { description = "Local Durable Object MCP server", rpc }) {
+    const clean = sanitizeServerName(name);
+    if (!clean || typeof rpc !== "function") {
+      throw new Error("Invalid local MCP server registration");
+    }
+    this.localCallers[clean] = { description, rpc };
+    if (!this.servers.has(clean)) {
+      this.servers.set(clean, {
+        name: clean,
+        transport: "local-do",
+        url: `do://${clean}/mcp`,
+        description,
+        headers: {},
+        sessionId: null,
+        initialized: false,
+        toolsLoaded: false,
+        tools: new Map(),
+        resourcesLoaded: false,
+        resources: new Map(),
+        calls: [],
+        lastError: null,
+        mountedAt: new Date().toISOString(),
+      });
+    }
+  }
+
+  loadPersistedServers() {
+    if (this.loadedSql || !this.sql) return;
+    this.loadedSql = true;
+    const rows = this.sql.exec("SELECT name, url, headers_json, mounted_at FROM mcpfs_servers ORDER BY name").toArray();
+    for (const row of rows) {
+      const name = sanitizeServerName(row.name);
+      if (!name || this.servers.has(name)) continue;
+      let headers = {};
+      try {
+        headers = JSON.parse(row.headers_json || "{}");
+      } catch {}
+      this.servers.set(name, {
+        name,
+        transport: "http",
+        url: String(row.url || ""),
+        description: "Remote Streamable HTTP MCP server",
+        headers,
+        sessionId: null,
+        initialized: false,
+        toolsLoaded: false,
+        tools: new Map(),
+        resourcesLoaded: false,
+        resources: new Map(),
+        calls: [],
+        lastError: null,
+        mountedAt: String(row.mounted_at || new Date().toISOString()),
+      });
+    }
+  }
+
+  async sendRpc(server, method, params = {}) {
+    if (server.transport === "local-do") {
+      const entry = this.localCallers[server.name];
+      if (!entry) throw new Error(`local MCP caller missing for ${server.name}`);
+      return await entry.rpc({
+        jsonrpc: "2.0",
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        method,
+        params,
+      });
+    }
+
+    let parsed;
+    try {
+      parsed = new URL(server.url);
+    } catch {
+      throw new Error(`Invalid MCP URL: ${server.url}`);
+    }
+    if (parsed.protocol !== "https:") {
+      throw new Error("Only HTTPS remote MCP servers are allowed");
+    }
+    if (isBlockedNetworkHost(parsed.hostname)) {
+      throw new Error(`Private or loopback MCP host "${parsed.hostname}" is blocked`);
+    }
+
+    const headers = new Headers({
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "user-agent": "spore-mcpfs/0.1",
+    });
+    if (server.sessionId) {
+      headers.set("mcp-session-id", server.sessionId);
+    }
+    for (const [k, v] of Object.entries(server.headers || {})) {
+      if (k && typeof v === "string") headers.set(k, v);
+    }
+
+    const doFetch = this.fetchImpl || ((input, init) => fetch(input, init));
+    const res = await doFetch(parsed.toString(), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        method,
+        params,
+      }),
+    });
+    const sid = res.headers?.get?.("mcp-session-id");
+    if (sid) server.sessionId = sid;
+    const rawText = await res.text();
+    if (!res.ok) {
+      throw new Error(`MCP HTTP ${res.status}: ${rawText.slice(0, 240)}`);
+    }
+    return parseJsonRpcPayload(res.headers?.get?.("content-type") || "", rawText);
+  }
+
+  async ensureDiscovered(server) {
+    if (server.toolsLoaded) return;
+    try {
+      if (!server.initialized) {
+        await this.sendRpc(server, "initialize", {
+          protocolVersion: "2025-03-26",
+          capabilities: {},
+          clientInfo: { name: "spore-mcpfs", version: "0.1.0" },
+        }).catch(() => {});
+        server.initialized = true;
+      }
+      const listed = await this.sendRpc(server, "tools/list", {});
+      const tools = Array.isArray(listed?.result?.tools) ? listed.result.tools : [];
+      server.tools.clear();
+      for (const tool of tools) {
+        const seg = sanitizeToolSegment(tool?.name);
+        if (!seg) continue;
+        server.tools.set(seg, {
+          segment: seg,
+          name: String(tool.name),
+          description: String(tool.description || ""),
+          inputSchema: tool.inputSchema || { type: "object", properties: {} },
+          lastJson: ENC.encode(JSON.stringify({ ok: false, note: "not called yet; write JSON arguments to ./call" }, null, 2) + "\n"),
+          lastTxt: ENC.encode(""),
+          callCount: 0,
+          pendingCall: null,
+        });
+      }
+      server.toolsLoaded = true;
+      server.lastError = null;
+    } catch (err) {
+      server.lastError = err instanceof Error ? err.message : String(err);
+    }
+
+    if (!server.resourcesLoaded) {
+      server.resourcesLoaded = true;
+      try {
+        const resList = await this.sendRpc(server, "resources/list", {});
+        const resources = Array.isArray(resList?.result?.resources) ? resList.result.resources : [];
+        server.resources.clear();
+        for (const r of resources) {
+          const seg = sanitizeToolSegment(r?.name || r?.uri);
+          if (!seg || !r?.uri) continue;
+          server.resources.set(seg, {
+            segment: seg,
+            uri: String(r.uri),
+            name: String(r.name || seg),
+            mimeType: String(r.mimeType || "text/plain"),
+            cachedBytes: null,
+          });
+        }
+      } catch {}
+    }
+  }
+
+  async mountServer({ name, url, headers = {} }) {
+    this.loadPersistedServers();
+    const clean = sanitizeServerName(name);
+    if (!clean) {
+      return { ok: false, status: 400, error: "Invalid server name (use letters, digits, -, _)." };
+    }
+    if (this.localCallers[clean]) {
+      return { ok: false, status: 400, error: `Server name "${clean}" is reserved for a local mount.` };
+    }
+    let parsed;
+    try {
+      parsed = new URL(String(url || ""));
+    } catch {
+      return { ok: false, status: 400, error: "Invalid MCP server URL." };
+    }
+    if (parsed.protocol !== "https:") {
+      return { ok: false, status: 400, error: "Only HTTPS MCP endpoints can be mounted." };
+    }
+    if (isBlockedNetworkHost(parsed.hostname)) {
+      return {
+        ok: false,
+        status: 403,
+        error: `Host "${parsed.hostname}" is private/local and cannot be mounted.`,
+      };
+    }
+
+    const safeHeaders = {};
+    if (headers && typeof headers === "object") {
+      for (const [k, v] of Object.entries(headers)) {
+        if (k && typeof v === "string" && v.length <= 4096) {
+          safeHeaders[String(k)] = v;
+        }
+      }
+    }
+
+    const now = new Date().toISOString();
+    const server = {
+      name: clean,
+      transport: "http",
+      url: parsed.toString(),
+      description: "Remote Streamable HTTP MCP server",
+      headers: safeHeaders,
+      sessionId: null,
+      initialized: false,
+      toolsLoaded: false,
+      tools: new Map(),
+      resourcesLoaded: false,
+      resources: new Map(),
+      calls: [],
+      lastError: null,
+      mountedAt: now,
+    };
+
+    await this.ensureDiscovered(server);
+    if (!server.toolsLoaded && server.lastError) {
+      return { ok: false, status: 502, error: `Could not discover tools from ${parsed.hostname}: ${server.lastError}` };
+    }
+
+    this.servers.set(clean, server);
+    if (this.sql) {
+      this.sql.exec(
+        "INSERT OR REPLACE INTO mcpfs_servers (name, url, headers_json, mounted_at) VALUES (?, ?, ?, ?)",
+        clean,
+        server.url,
+        JSON.stringify(safeHeaders),
+        now
+      );
+    }
+
+    return {
+      ok: true,
+      name: clean,
+      mountPath: `/mnt/mcp/${clean}`,
+      url: server.url,
+      secretHeadersConfigured: Object.keys(safeHeaders).length,
+      toolCount: server.tools.size,
+      resourceCount: server.resources.size,
+      tools: [...server.tools.keys()],
+    };
+  }
+
+  unmountServer(name) {
+    this.loadPersistedServers();
+    const clean = sanitizeServerName(name);
+    if (!clean || this.localCallers[clean]) {
+      return { ok: false, error: "Cannot unmount built-in local MCP server." };
+    }
+    const existed = this.servers.delete(clean);
+    if (this.sql) {
+      this.sql.exec("DELETE FROM mcpfs_servers WHERE name = ?", clean);
+    }
+    return { ok: true, removed: existed, name: clean };
+  }
+
+  async invokeTool(server, tool, rawInputText) {
+    const started = Date.now();
+    const tainted = Boolean(this.isTainted());
+    if (tainted && server.transport !== "local-do") {
+      this.blockedCount += 1;
+      const blockedPayload = {
+        ok: false,
+        blocked: true,
+        code: "TAINT_CUTOFF",
+        server: server.name,
+        tool: tool.name,
+        error: "kw_warden taint active: external MCP calls cut off automatically after sensitive file read.",
+        at: new Date().toISOString(),
+      };
+      tool.lastJson = ENC.encode(JSON.stringify(blockedPayload, null, 2) + "\n");
+      tool.lastTxt = ENC.encode(`[BLOCKED TAINT_CUTOFF] ${blockedPayload.error}\n`);
+      server.calls.push({
+        at: blockedPayload.at,
+        tool: tool.name,
+        ok: false,
+        blocked: true,
+        code: "TAINT_CUTOFF",
+        ms: Date.now() - started,
+      });
+      throw fsErr("EACCES", blockedPayload.error);
+    }
+
+    let args = {};
+    const trimmed = String(rawInputText || "").trim();
+    if (trimmed) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          args = parsed;
+        } else {
+          throw new Error("MCP tool arguments must be a JSON object");
+        }
+      } catch (err) {
+        const badPayload = {
+          ok: false,
+          code: "INVALID_JSON_ARGS",
+          tool: tool.name,
+          error: err instanceof Error ? err.message : String(err),
+        };
+        tool.lastJson = ENC.encode(JSON.stringify(badPayload, null, 2) + "\n");
+        tool.lastTxt = ENC.encode(`[ERROR] ${badPayload.error}\n`);
+        throw fsErr("EINVAL", badPayload.error);
+      }
+    }
+
+    try {
+      const rpc = await this.sendRpc(server, "tools/call", {
+        name: tool.name,
+        arguments: args,
+      });
+      const callMs = Date.now() - started;
+      const at = new Date().toISOString();
+      this.callCount += 1;
+      tool.callCount += 1;
+
+      if (rpc?.error) {
+        const errPayload = {
+          ok: false,
+          server: server.name,
+          tool: tool.name,
+          callMs,
+          at,
+          error: rpc.error,
+        };
+        tool.lastJson = ENC.encode(JSON.stringify(errPayload, null, 2) + "\n");
+        tool.lastTxt = ENC.encode(`[MCP ERROR] ${rpc.error.message || JSON.stringify(rpc.error)}\n`);
+        server.calls.push({ at, tool: tool.name, ok: false, ms: callMs });
+        return;
+      }
+
+      const result = rpc?.result || {};
+      const record = {
+        ok: !result.isError,
+        server: server.name,
+        tool: tool.name,
+        callMs,
+        at,
+        isError: Boolean(result.isError),
+        structuredContent: result.structuredContent ?? null,
+        content: result.content ?? [],
+      };
+      tool.lastJson = ENC.encode(JSON.stringify(record, null, 2) + "\n");
+      tool.lastTxt = ENC.encode(extractTextFromResult(result));
+      server.calls.push({ at, tool: tool.name, ok: !result.isError, ms: callMs });
+      if (server.calls.length > 64) server.calls.shift();
+    } catch (err) {
+      const callMs = Date.now() - started;
+      const at = new Date().toISOString();
+      const msg = err instanceof Error ? err.message : String(err);
+      const errPayload = { ok: false, server: server.name, tool: tool.name, callMs, at, error: msg };
+      tool.lastJson = ENC.encode(JSON.stringify(errPayload, null, 2) + "\n");
+      tool.lastTxt = ENC.encode(`[MCP ERROR] ${msg}\n`);
+      server.calls.push({ at, tool: tool.name, ok: false, ms: callMs, error: msg });
+      throw fsErr("EIO", msg);
+    }
+  }
+
+  readmeBytes() {
+    return ENC.encode(
+      [
+        "Spore mcpfs — Plan 9 filesystem for MCP servers (/mnt/mcp)",
+        "",
+        "Browse tools with standard UNIX commands (0 schema bloat):",
+        "  ls /mnt/mcp/",
+        "  ls /mnt/mcp/peer/tools/",
+        "  cat /mnt/mcp/peer/tools/exec/schema.json | jq '.properties'",
+        "",
+        "Call any MCP tool by writing JSON arguments to ./call and reading ./last.txt or ./last.json:",
+        "  echo '{\"cmd\":\"uname -srm\"}' > /mnt/mcp/peer/tools/exec/call",
+        "  cat /mnt/mcp/peer/tools/exec/last.txt",
+        "",
+        "Mount remote HTTPS MCP servers via POST /api/mcpfs/mount or `spore mcpfs mount <name> <url>`.",
+        "Host-side auth headers never enter Linux; kw_warden taint cuts off external MCP calls automatically.",
+        "",
+      ].join("\n")
+    );
+  }
+
+  serversJsonBytes() {
+    const list = [...this.servers.values()].map((s) => ({
+      name: s.name,
+      transport: s.transport,
+      url: s.url,
+      mountPath: `/mnt/mcp/${s.name}`,
+      toolCount: s.tools.size,
+      resourceCount: s.resources.size,
+      secretHeadersConfigured: Object.keys(s.headers || {}).length,
+      calls: s.calls.length,
+    }));
+    return ENC.encode(JSON.stringify({ servers: list }, null, 2) + "\n");
+  }
+
+  serverInfoBytes(server) {
+    return ENC.encode(
+      JSON.stringify(
+        {
+          name: server.name,
+          transport: server.transport,
+          url: server.url,
+          description: server.description,
+          secretHeadersConfigured: Object.keys(server.headers || {}).length,
+          toolCount: server.tools.size,
+          resourceCount: server.resources.size,
+          calls: server.calls.length,
+          lastError: server.lastError,
+          mountedAt: server.mountedAt,
+        },
+        null,
+        2
+      ) + "\n"
+    );
+  }
+
+  serverCallsBytes(server) {
+    return ENC.encode(server.calls.map((c) => JSON.stringify(c)).join("\n") + (server.calls.length ? "\n" : ""));
+  }
+
+  async resolveNode(rawPath) {
+    this.loadPersistedServers();
+    const parts = normalizeRel(rawPath);
+    if (parts.length === 0) return { kind: "root" };
+    if (parts.length === 1 && parts[0] === "README") {
+      return { kind: "file", bytes: this.readmeBytes(), mode: 0o444 };
+    }
+    if (parts.length === 1 && parts[0] === "servers.json") {
+      return { kind: "file", bytes: this.serversJsonBytes(), mode: 0o444 };
+    }
+
+    const server = this.servers.get(parts[0]);
+    if (!server) throw fsErr("ENOENT", rawPath);
+    if (parts.length === 1) return { kind: "server-dir", server };
+
+    await this.ensureDiscovered(server);
+
+    if (parts.length === 2) {
+      if (parts[1] === "info.json") {
+        return { kind: "file", bytes: this.serverInfoBytes(server), mode: 0o444 };
+      }
+      if (parts[1] === "calls.jsonl") {
+        for (const t of server.tools.values()) {
+          if (t.pendingCall) await t.pendingCall.catch(() => {});
+        }
+        return { kind: "file", bytes: this.serverCallsBytes(server), mode: 0o444 };
+      }
+      if (parts[1] === "tools") return { kind: "tools-dir", server };
+      if (parts[1] === "resources") return { kind: "resources-dir", server };
+      throw fsErr("ENOENT", rawPath);
+    }
+
+    if (parts[1] === "tools") {
+      const tool = server.tools.get(parts[2]);
+      if (!tool) throw fsErr("ENOENT", rawPath);
+      if (parts.length === 3) return { kind: "tool-dir", server, tool };
+      if (parts.length === 4) {
+        if (parts[3] === "description.txt") {
+          return { kind: "file", bytes: ENC.encode((tool.description || "") + "\n"), mode: 0o444 };
+        }
+        if (parts[3] === "schema.json") {
+          return { kind: "file", bytes: ENC.encode(JSON.stringify(tool.inputSchema, null, 2) + "\n"), mode: 0o444 };
+        }
+        if (parts[3] === "last.json") {
+          if (tool.pendingCall) await tool.pendingCall.catch(() => {});
+          return { kind: "file", bytes: tool.lastJson, mode: 0o444 };
+        }
+        if (parts[3] === "last.txt") {
+          if (tool.pendingCall) await tool.pendingCall.catch(() => {});
+          return { kind: "file", bytes: tool.lastTxt, mode: 0o444 };
+        }
+        if (parts[3] === "call") {
+          return { kind: "call-file", server, tool };
+        }
+      }
+      throw fsErr("ENOENT", rawPath);
+    }
+
+    if (parts[1] === "resources" && parts.length === 3) {
+      const resource = server.resources.get(parts[2]);
+      if (!resource) throw fsErr("ENOENT", rawPath);
+      return { kind: "resource-file", server, resource };
+    }
+
+    throw fsErr("ENOENT", rawPath);
+  }
+
+  async readResourceBytes(server, resource) {
+    if (resource.cachedBytes) return resource.cachedBytes;
+    const rpc = await this.sendRpc(server, "resources/read", { uri: resource.uri });
+    const contents = Array.isArray(rpc?.result?.contents) ? rpc.result.contents : [];
+    const first = contents[0];
+    let text = "";
+    if (first && typeof first.text === "string") text = first.text;
+    else if (first && typeof first.blob === "string") text = first.blob;
+    resource.cachedBytes = ENC.encode(text);
+    return resource.cachedBytes;
+  }
+
+  async getattr(rawPath) {
+    const node = await this.resolveNode(rawPath);
+    const now = Date.now();
+    if (
+      node.kind === "root" ||
+      node.kind === "server-dir" ||
+      node.kind === "tools-dir" ||
+      node.kind === "resources-dir" ||
+      node.kind === "tool-dir"
+    ) {
+      return { type: "dir", mode: 0o755, size: 0, mtimeMs: now };
+    }
+    if (node.kind === "call-file") {
+      return { type: "file", mode: 0o666, size: 0, mtimeMs: now };
+    }
+    if (node.kind === "resource-file") {
+      const bytes = node.resource.cachedBytes || new Uint8Array(0);
+      return { type: "file", mode: 0o444, size: bytes.byteLength, mtimeMs: now };
+    }
+    return { type: "file", mode: node.mode || 0o444, size: node.bytes.byteLength, mtimeMs: now };
+  }
+
+  async readdir(rawPath) {
+    const node = await this.resolveNode(rawPath);
+    if (node.kind === "root") {
+      const out = [
+        { name: "README", type: "file" },
+        { name: "servers.json", type: "file" },
+      ];
+      for (const name of [...this.servers.keys()].sort()) {
+        out.push({ name, type: "dir" });
+      }
+      return out;
+    }
+    if (node.kind === "server-dir") {
+      return [
+        { name: "calls.jsonl", type: "file" },
+        { name: "info.json", type: "file" },
+        { name: "resources", type: "dir" },
+        { name: "tools", type: "dir" },
+      ];
+    }
+    if (node.kind === "tools-dir") {
+      return [...node.server.tools.keys()].sort().map((name) => ({ name, type: "dir" }));
+    }
+    if (node.kind === "resources-dir") {
+      return [...node.server.resources.keys()].sort().map((name) => ({ name, type: "file" }));
+    }
+    if (node.kind === "tool-dir") {
+      return [
+        { name: "call", type: "file" },
+        { name: "description.txt", type: "file" },
+        { name: "last.json", type: "file" },
+        { name: "last.txt", type: "file" },
+        { name: "schema.json", type: "file" },
+      ];
+    }
+    throw fsErr("ENOTDIR", rawPath);
+  }
+
+  async open(rawPath) {
+    const node = await this.resolveNode(rawPath);
+    if (node.kind === "file") {
+      return makeReadOnlyHandle(node.bytes);
+    }
+    if (node.kind === "resource-file") {
+      const bytes = await this.readResourceBytes(node.server, node.resource);
+      return makeReadOnlyHandle(bytes);
+    }
+    if (node.kind === "call-file") {
+      const state = { buf: new Uint8Array(0), dirty: false, invoked: false };
+      const executeIfDirty = async () => {
+        if (!state.dirty || state.invoked) return;
+        state.invoked = true;
+        state.dirty = false;
+        const text = DEC.decode(state.buf);
+        const run = this.invokeTool(node.server, node.tool, text);
+        node.tool.pendingCall = run;
+        try {
+          await run;
+        } finally {
+          if (node.tool.pendingCall === run) node.tool.pendingCall = null;
+        }
+      };
+      return {
+        read: () => new Uint8Array(0),
+        write: async (offset, data) => {
+          const chunk = data instanceof Uint8Array ? data : new Uint8Array(data);
+          const end = offset + chunk.byteLength;
+          if (end > state.buf.byteLength) {
+            const grown = new Uint8Array(end);
+            grown.set(state.buf, 0);
+            state.buf = grown;
+          }
+          state.buf.set(chunk, offset);
+          state.dirty = true;
+          return chunk.byteLength;
+        },
+        flush: executeIfDirty,
+        close: executeIfDirty,
+        setattr: () => {},
+      };
+    }
+    throw fsErr("EISDIR", rawPath);
+  }
+
+  async setattr(rawPath, attr) {
+    const node = await this.resolveNode(rawPath);
+    if (node.kind === "call-file") {
+      return;
+    }
+    if (attr && typeof attr.size === "number" && attr.size === 0 && node.kind === "call-file") {
+      return;
+    }
+    throw fsErr("EROFS", "cannot modify read-only mcpfs file");
+  }
+
+  async truncate(rawPath, size) {
+    const node = await this.resolveNode(rawPath);
+    if (node.kind === "call-file" && Number(size) === 0) {
+      return;
+    }
+    throw fsErr("EROFS", "cannot truncate read-only mcpfs file");
+  }
+
+  async create(rawPath) {
+    const node = await this.resolveNode(rawPath);
+    if (node.kind === "call-file") {
+      return this.open(rawPath);
+    }
+    throw fsErr("EROFS", "cannot create files inside /mnt/mcp");
+  }
+
+  async mkdir() {
+    throw fsErr("EROFS", "use POST /api/mcpfs/mount to mount an MCP server");
+  }
+
+  async unlink() {
+    throw fsErr("EROFS", "cannot unlink files inside /mnt/mcp");
+  }
+
+  async rename() {
+    throw fsErr("EROFS", "cannot rename files inside /mnt/mcp");
+  }
+
+  async stats() {
+    this.loadPersistedServers();
+    const servers = [];
+    for (const s of this.servers.values()) {
+      await this.ensureDiscovered(s);
+      servers.push({
+        name: s.name,
+        transport: s.transport,
+        url: s.url,
+        mountPath: `/mnt/mcp/${s.name}`,
+        toolCount: s.tools.size,
+        resourceCount: s.resources.size,
+        calls: s.calls.length,
+        secretHeadersConfigured: Object.keys(s.headers || {}).length,
+        tools: [...s.tools.keys()],
+      });
+    }
+    return {
+      mountPath: "/mnt/mcp",
+      serverCount: servers.length,
+      totalCalls: this.callCount,
+      blockedCalls: this.blockedCount,
+      tainted: Boolean(this.isTainted()),
+      servers,
+    };
+  }
+}

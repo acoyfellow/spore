@@ -178,6 +178,20 @@ export const SPORES = [
     ready: true,
     starters: ["spore swarm", "spore race", "spore status"],
   },
+  {
+    id: "mcpfs",
+    index: "16",
+    name: "mcpfs",
+    tools: ["/mnt/mcp", "plan9", "peer-DO"],
+    tagline: "Mount MCP servers as plain Plan 9 files — browse with ls, call tools with echo > call",
+    ready: true,
+    starters: [
+      "ls /mnt/mcp/peer/tools",
+      "echo '{\"cmd\":\"uname -srm && echo hello-from-sibling-DO\"}' > /mnt/mcp/peer/tools/exec/call && cat /mnt/mcp/peer/tools/exec/last.txt | jq -r '.stdout'",
+      "spore mcpfs mount cfdocs https://docs.mcp.cloudflare.com/mcp",
+      "spore mcpfs status",
+    ],
+  },
 ];
 
 export function getSporeById(id) {

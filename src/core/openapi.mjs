@@ -5,6 +5,7 @@ import {
   EvalJsInput,
   ExecInput,
   ForkInput,
+  McpfsMountInput,
   MountRepoInput,
   NetFetchInput,
   NetPolicyInput,
@@ -181,6 +182,19 @@ const boxGroup = HttpApiGroup.make("box")
       payload: SwarmInput,
       success: Schema.Unknown,
     })
+  )
+  .add(
+    HttpApiEndpoint.get("mcpfsStatus", "/api/mcpfs/status", {
+      query: BoxQuery,
+      success: Schema.Unknown,
+    })
+  )
+  .add(
+    HttpApiEndpoint.post("mcpfsMount", "/api/mcpfs/mount", {
+      query: BoxQuery,
+      payload: McpfsMountInput,
+      success: Schema.Unknown,
+    })
   );
 
 export const SporeHttpApi = HttpApi.make("spore").add(boxGroup);
@@ -193,7 +207,7 @@ export function buildOpenApiSpec(origin = "https://spore.customer0.dev") {
       title: "spore — Linux 7.3 inside a Cloudflare Durable Object",
       version: "0.2.0",
       description:
-        "Single Effect v4 SporeBox core exposed identically via REST/OpenAPI, Streamable HTTP MCP (23 tools), WebSocket/SSH interactive shell, CLI, and Browser.",
+        "Single Effect v4 SporeBox core exposed identically via REST/OpenAPI, Streamable HTTP MCP (25 tools), WebSocket/SSH interactive shell, CLI, and Browser.",
     },
     servers: [{ url: origin }],
   };

@@ -8,6 +8,8 @@ import {
   HistoryInput,
   ListFilesInput,
   ListSporesInput,
+  McpfsMountInput,
+  McpfsStatusInput,
   MountRepoInput,
   NetFetchInput,
   NetPolicyInput,
@@ -177,6 +179,19 @@ export const SPORE_OPERATIONS = [
       "Fan out 1 to 8 parallel child Durable Objects, run competing commands/mutants concurrently, diff first syscall divergence, and rank the cleanest winner.",
     method: "swarm",
     schema: SwarmInput,
+  },
+  {
+    name: "mcpfs_status",
+    description: "Inspect MCP servers mounted as plain Plan 9 files under /mnt/mcp/ (including built-in /mnt/mcp/peer).",
+    method: "mcpfsStatus",
+    schema: McpfsStatusInput,
+  },
+  {
+    name: "mcpfs_mount",
+    description:
+      "Mount any remote HTTPS Streamable HTTP MCP server at /mnt/mcp/<name>/ so Linux tools can ls schemas and write JSON to ./call without exposing tokens inside Linux.",
+    method: "mcpfsMount",
+    schema: McpfsMountInput,
   },
 ];
 

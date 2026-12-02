@@ -235,6 +235,44 @@ export function attachSporeTerminal(
       return;
     }
 
+    if (sub === "mcpfs") {
+      const action = arg || "status";
+      if (action === "mount") {
+        const name = parts[3];
+        const targetUrl = parts[4];
+        if (!name || !targetUrl) {
+          writeLine(`${ANSI.yellow}usage: spore mcpfs mount <name> <https-mcp-url>${ANSI.reset}`);
+          return;
+        }
+        writeLine(`${ANSI.dim}mounting ${targetUrl} at /mnt/mcp/${name}...${ANSI.reset}`);
+        const r = await apiJson("/api/mcpfs/mount" + q, "POST", { name, url: targetUrl });
+        const d = r.data as Record<string, unknown>;
+        if (!d.ok) {
+          writeLine(`${ANSI.red}${String(d.error || "mount failed")}${ANSI.reset}`);
+          return;
+        }
+        writeLine(
+          `${ANSI.green}mounted /mnt/mcp/${String(d.name)}${ANSI.reset} · ${String(d.toolCount)} tools · ${String(d.resourceCount)} resources`
+        );
+        return;
+      }
+      if (action === "unmount") {
+        const name = parts[3];
+        const r = await apiJson("/api/mcpfs/unmount" + q, "POST", { name });
+        writeLine(JSON.stringify(r.data, null, 2));
+        return;
+      }
+      const r = await apiJson("/api/mcpfs/status" + q);
+      const d = r.data as Record<string, unknown>;
+      writeLine(
+        `${ANSI.green}/mnt/mcp${ANSI.reset} ${ANSI.dim}servers=${String(d.serverCount)} · calls=${String(d.totalCalls)} · blocked=${String(d.blockedCalls)} · tainted=${String(d.tainted)}${ANSI.reset}`
+      );
+      for (const s of (d.servers as Array<{ name: string; transport: string; toolCount: number; mountPath: string }>) || []) {
+        writeLine(`  ${s.mountPath}  (${s.transport} · ${s.toolCount} tools)`);
+      }
+      return;
+    }
+
     if (sub === "net") {
       const action = arg || "status";
       if (action === "status") {

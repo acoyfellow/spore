@@ -46,7 +46,7 @@ try {
   const apiRes = await fetch(`${BASE}/api`);
   assert.equal(apiRes.status, 200);
   const apiJson = await apiRes.json();
-  assert.equal(apiJson.doors.mcp.tools, 23);
+  assert.equal(apiJson.doors.mcp.tools, 25);
   console.log(`PASS  GET /api              16 operations, 5 doors`);
 
   const oaRes = await fetch(`${BASE}/openapi.json`);
@@ -58,7 +58,7 @@ try {
   console.log(`PASS  GET /openapi.json     OpenAPI ${oaJson.openapi} (${Object.keys(oaJson.paths).length} paths)`);
 
   const listJson = await mcpCall("tools/list", {}, 1);
-  assert.equal(listJson.result.tools.length, 23);
+  assert.equal(listJson.result.tools.length, 25);
   const writeJson = await mcpCall(
     "tools/call",
     { name: "write_file", arguments: { path: "/door-parity.txt", content: `${TOKEN}\n` } },
@@ -66,7 +66,7 @@ try {
   );
   assert.ok(!writeJson.result.isError);
   const sporesJson = await mcpCall("tools/call", { name: "list_spores", arguments: {} }, 3);
-  assert.equal(sporesJson.result.structuredContent.count, 11);
+  assert.equal(sporesJson.result.structuredContent.count, 16);
   const binsJson = await mcpCall("tools/call", { name: "bins_status", arguments: {} }, 4);
   assert.equal(binsJson.result.structuredContent.ok, true);
   console.log(`PASS  POST /mcp             16 tools + write_file + list_spores + bins_status`);

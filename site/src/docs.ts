@@ -23,7 +23,7 @@ export const DOC_PAGES: ReadonlyArray<{
     path: "/docs/mcp",
     label: "MCP & Agents",
     title: "Hand this to your agent (MCP)",
-    summary: "One Streamable HTTP MCP URL gives any AI agent 23 tools inside an isolated Linux 7.3 box.",
+    summary: "One Streamable HTTP MCP URL gives any AI agent 25 tools inside an isolated Linux 7.3 box, plus Plan 9 /mnt/mcp.",
   },
   {
     slug: "api",
@@ -89,6 +89,7 @@ What you can run inside this box:
   - /workspace  -> durable DO SQLite (every write is a rewindable step)
   - /repo       -> lazy 9p mount of any public GitHub repo via mount_repo (0 clone)
   - /mnt/r2     -> optional persistent read/write R2 mount
+  - /mnt/mcp    -> Plan 9 mcpfs mount (browse & call MCP servers as plain files, including /mnt/mcp/peer)
   - /opt/spore  -> lazy R2 static binaries (call warm_bins to pre-warm eagerly)
 
 Safety & isolation rules:
@@ -122,6 +123,8 @@ const MCP_GROUPS = [
       ["bins_status", "(none)", "Inspect /opt/spore lazy R2 binaries & fetch stats"],
       ["warm_bins", "bins[]?", "Pre-warm chosen /opt/spore binaries eagerly into cache"],
       ["r2_status", "(none)", "Inspect files & stats on the writable /mnt/r2 mount"],
+      ["mcpfs_status", "(none)", "Inspect Plan 9 /mnt/mcp servers (including built-in /mnt/mcp/peer)"],
+      ["mcpfs_mount", "name, url, headers?", "Mount any remote HTTPS MCP server at /mnt/mcp/<name> (tokens stay on host)"],
     ],
   },
   {
@@ -155,6 +158,7 @@ const REST_ROUTES = [
   ["POST", "/api/net/fetch?box=NAME", "Fetch allowlisted https:// URL via host capability proxy"],
   ["POST", "/api/bins/warm?box=NAME", "Pre-warm /opt/spore binaries eagerly"],
   ["GET", "/api/r2/status?box=NAME", "List files & stats on writable /mnt/r2"],
+  ["GET/POST", "/api/mcpfs/status & /mount", "Mount remote HTTPS MCP servers as Plan 9 files at /mnt/mcp/<name>"],
   ["POST", "/api/snapshot/save?box=NAME", "Save compressed page-delta VM RAM checkpoint to DO SQLite"],
   ["POST", "/api/snapshot/restore?box=NAME", "Verify SHA-256 and restore VM RAM checkpoint"],
   ["POST", "/api/swarm?box=NAME", "Fan out 1–8 parallel child DOs with divergence diffing"],
@@ -287,15 +291,15 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
               code: `{\n  "mcpServers": {\n    "spore": {\n      "url": "${origin}/mcp?box=agent"\n    }\n  }\n}`,
             }),
             codeBlock(h, p, {
-              key: "mcp-curl",
-              label: "Verify directly with Streamable HTTP JSON-RPC",
-              code: `curl -sS -X POST "${origin}/mcp?box=agent" \\\n  -H "content-type: application/json" \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq '.result.tools | length'`,
+              key: "mcp-mcpfs",
+              label: "Plan 9 mcpfs inside Linux (/mnt/mcp — peer DO or cloudflare/mcp)",
+              code: `ls /mnt/mcp/peer/tools/\necho '{"cmd":"uname -srm && echo hello-from-sibling-DO"}' > /mnt/mcp/peer/tools/exec/call\ncat /mnt/mcp/peer/tools/exec/last.txt | jq -r '.stdout'\n\n# Mount Cloudflare Docs MCP (or mcp.cloudflare.com with a host-only Bearer header):\nspore mcpfs mount cfdocs https://docs.mcp.cloudflare.com/mcp`,
             })
           ),
         h.div
           .class("flex flex-col gap-8 pt-4 border-t border-[#dce3d8] dark:border-[#1e3024]")
           .children(
-            h.h2.class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0").children("All 23 MCP tools"),
+            h.h2.class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0").children("All 25 MCP tools"),
             ...MCP_GROUPS.map((group) =>
               h.div
                 .key(group.title)
@@ -372,6 +376,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
               ["/opt/spore", "Lazy R2 (or pre-warmed)", "14 static aarch64 binaries. Fetch on first exec, or call POST /api/bins/warm to pre-load eagerly."],
               ["/repo", "Lazy GitHub 9p", "Mount any public repo with 0 clone; edits stay in a copy-on-write overlay."],
               ["/mnt/r2", "Writable R2 9p", "Direct read/write mount under boxes/<box>/ in your R2 bucket for large files & artifacts."],
+              ["/mnt/mcp", "Plan 9 mcpfs 9p", "Mount remote HTTPS MCP servers (plus built-in sibling /mnt/mcp/peer) as plain files; host injects tokens & enforces taint cutoff."],
             ].map(([mnt, kind, desc]) =>
               h.div
                 .key(mnt)
