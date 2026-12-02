@@ -4,7 +4,7 @@ import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 import { attachSporeTerminal, announceSporeNotice, dispatchSporeCommand, syncCloudtermTheme, type TermEvent } from "./term";
 import { CAPABILITIES, renderLanding, wireSnippet, type WireDoor } from "./landing";
-import { renderDocs } from "./docs";
+import { DOC_PAGES, docPathFromSlug, docSlugFromPath, renderDocs, type DocSlug } from "./docs";
 import { themeIconButton } from "./chrome";
 import { SPORES as INITIAL_SPORES } from "../../src/spores.mjs";
 
@@ -28,6 +28,8 @@ type Theme = typeof Theme.Type;
 const PageKind = Schema.Literals(["home", "docs", "spore"]);
 type PageKind = typeof PageKind.Type;
 
+const DocSlugSchema = Schema.Literals(["install", "mcp", "api", "storage", "network", "snapshots", "swarms"]);
+
 const WireDoorSchema = Schema.Literals(["deploy", "http", "mcp", "ssh"]);
 
 const ProbeState = Schema.Struct({
@@ -40,6 +42,7 @@ const ProbeState = Schema.Struct({
 const AppProps = Schema.Struct({
   initialTheme: Theme,
   initialPage: PageKind,
+  initialDoc: DocSlugSchema,
   initialSpore: Schema.NullOr(Schema.String),
   initialBox: Schema.NullOr(Schema.String),
 });
@@ -47,6 +50,8 @@ const AppProps = Schema.Struct({
 const AppModel = Schema.Struct({
   theme: Theme,
   page: PageKind,
+  docSlug: DocSlugSchema,
+  copiedDocKey: Schema.NullOr(Schema.String),
   spores: Schema.Array(SporeProfile),
   probe: ProbeState,
   cursor: Schema.Number,
@@ -77,12 +82,15 @@ const AppMessage = UiSchema.TaggedEnum({
   SelectedDoor: { door: WireDoorSchema },
   CopiedWire: {},
   CopyCleared: {},
+  CopiedDocBlock: { key: Schema.String, text: Schema.String },
+  DocCopyCleared: {},
   NavigatedHome: {},
-  NavigatedDocs: {},
+  NavigatedDoc: { slug: DocSlugSchema },
   EnteredSpore: { id: Schema.String, initialCmd: Schema.NullOr(Schema.String) },
   ExitedSpore: {},
   HistoryPopped: {
     page: PageKind,
+    docSlug: DocSlugSchema,
     sporeId: Schema.NullOr(Schema.String),
     box: Schema.NullOr(Schema.String),
   },
@@ -109,24 +117,26 @@ const applyThemeDom = (theme: Theme) => {
 const parseRoute = (
   pathname: string,
   search: string
-): { page: PageKind; sporeId: string | null; box: string | null } => {
+): { page: PageKind; docSlug: DocSlug; sporeId: string | null; box: string | null } => {
   const params = new URLSearchParams(search);
   const box = params.get("box");
-  if (pathname === "/docs" || pathname === "/docs/") {
-    return { page: "docs", sporeId: null, box: null };
+  const doc = docSlugFromPath(pathname);
+  if (doc) {
+    return { page: "docs", docSlug: doc, sporeId: null, box: null };
   }
   if (pathname.startsWith("/spore/")) {
     const slug = decodeURIComponent(pathname.slice("/spore/".length)).replace(/\/+$/, "");
-    if (slug) return { page: "spore", sporeId: slug, box };
+    if (slug) return { page: "spore", docSlug: "install", sporeId: slug, box };
   }
   const qSpore = params.get("spore");
-  if (qSpore) return { page: "spore", sporeId: qSpore, box };
-  return { page: "home", sporeId: null, box };
+  if (qSpore) return { page: "spore", docSlug: "install", sporeId: qSpore, box };
+  return { page: "home", docSlug: "install", sporeId: null, box };
 };
 
-const syncDocumentTitle = (page: PageKind, sporeId: string | null) => {
+const syncDocumentTitle = (page: PageKind, docSlug: DocSlug, sporeId: string | null) => {
   if (page === "docs") {
-    document.title = "docs — spore";
+    const meta = DOC_PAGES.find((d) => d.slug === docSlug);
+    document.title = meta ? `${meta.label} · docs — spore` : "docs — spore";
     return;
   }
   if (page === "spore" && sporeId) {
@@ -136,11 +146,11 @@ const syncDocumentTitle = (page: PageKind, sporeId: string | null) => {
   document.title = "spore — A little Linux computer inside a Durable Object";
 };
 
-const pushRouteUrl = (page: PageKind, sporeId: string | null, box: string | null) => {
+const pushRouteUrl = (page: PageKind, docSlug: DocSlug, sporeId: string | null, box: string | null) => {
   try {
     let target = "/";
     if (page === "docs") {
-      target = "/docs";
+      target = docPathFromSlug(docSlug);
     } else if (page === "spore" && sporeId) {
       const params = new URLSearchParams();
       if (box && box !== sporeId) params.set("box", box);
@@ -148,9 +158,9 @@ const pushRouteUrl = (page: PageKind, sporeId: string | null, box: string | null
       target = `/spore/${encodeURIComponent(sporeId)}${search ? "?" + search : ""}`;
     }
     if (location.pathname + location.search !== target) {
-      history.pushState({ page, sporeId, box }, "", target);
+      history.pushState({ page, docSlug, sporeId, box }, "", target);
     }
-    syncDocumentTitle(page, sporeId);
+    syncDocumentTitle(page, docSlug, sporeId);
     if (page !== "spore") window.scrollTo(0, 0);
   } catch {}
 };
@@ -213,20 +223,27 @@ const ApplyTheme = Command.make("ApplyTheme", { args: { theme: Theme } }, ({ the
 
 const PushUrl = Command.make(
   "PushUrl",
-  { args: { page: PageKind, sporeId: Schema.NullOr(Schema.String), box: Schema.NullOr(Schema.String) } },
-  ({ page, sporeId, box }) =>
+  {
+    args: {
+      page: PageKind,
+      docSlug: DocSlugSchema,
+      sporeId: Schema.NullOr(Schema.String),
+      box: Schema.NullOr(Schema.String),
+    },
+  },
+  ({ page, docSlug, sporeId, box }) =>
     Effect.sync(() => {
-      pushRouteUrl(page, sporeId, box);
+      pushRouteUrl(page, docSlug, sporeId, box);
       return Component.noop;
     })
 );
 
 const SyncTitle = Command.make(
   "SyncTitle",
-  { args: { page: PageKind, sporeId: Schema.NullOr(Schema.String) } },
-  ({ page, sporeId }) =>
+  { args: { page: PageKind, docSlug: DocSlugSchema, sporeId: Schema.NullOr(Schema.String) } },
+  ({ page, docSlug, sporeId }) =>
     Effect.sync(() => {
-      syncDocumentTitle(page, sporeId);
+      syncDocumentTitle(page, docSlug, sporeId);
       return Component.noop;
     })
 );
@@ -242,6 +259,10 @@ const CopyTextCmd = Command.make("CopyTextCmd", { args: { text: Schema.String } 
 
 const ClearCopyCmd = Command.make("ClearCopyCmd", {}, () =>
   Effect.sleep("1600 millis").pipe(Effect.as(AppMessage.CopyCleared()))
+);
+
+const ClearDocCopyCmd = Command.make("ClearDocCopyCmd", {}, () =>
+  Effect.sleep("1600 millis").pipe(Effect.as(AppMessage.DocCopyCleared()))
 );
 
 const RunStarterCmd = Command.make("RunStarterCmd", { args: { key: Schema.String, cmd: Schema.String } }, ({ key, cmd }) =>
@@ -350,7 +371,8 @@ const bootloaderView = (h: Html.H<AppMessage>, model: AppModel) =>
         door: model.wireDoor,
         copied: model.copiedWire,
         onHome: () => AppMessage.NavigatedHome(),
-        onDocs: () => AppMessage.NavigatedDocs(),
+        onDocs: () => AppMessage.NavigatedDoc({ slug: "install" }),
+        onMcpDocs: () => AppMessage.NavigatedDoc({ slug: "mcp" }),
         onToggleTheme: () => AppMessage.ToggledTheme(),
         onReprobe: () => AppMessage.ReprobedBoot(),
         onHoverCap: (index: number) => AppMessage.HoveredCap({ index }),
@@ -360,12 +382,16 @@ const bootloaderView = (h: Html.H<AppMessage>, model: AppModel) =>
       })
     );
 
-const docsView = (h: Html.H<AppMessage>) =>
+const docsView = (h: Html.H<AppMessage>, model: AppModel) =>
   renderDocs(h, {
+    slug: model.docSlug,
+    copiedKey: model.copiedDocKey,
     onHome: () => AppMessage.NavigatedHome(),
-    onDocs: () => AppMessage.NavigatedDocs(),
+    onNavigateDoc: (slug: DocSlug) => AppMessage.NavigatedDoc({ slug }),
     onToggleTheme: () => AppMessage.ToggledTheme(),
-    onLaunchShell: () => AppMessage.EnteredSpore({ id: "unix-js", initialCmd: null }),
+    onCopyText: (key: string, text: string) => AppMessage.CopiedDocBlock({ key, text }),
+    onLaunchSpore: (id: string, cmd?: string) =>
+      AppMessage.EnteredSpore({ id, initialCmd: cmd ?? null }),
   });
 
 const activeSporeView = (h: Html.H<AppMessage>, model: AppModel) => {
@@ -503,6 +529,8 @@ const SporeApp = Html.component({
     const base = $.set({
       theme: $.props.initialTheme,
       page,
+      docSlug: $.props.initialDoc,
+      copiedDocKey: null,
       spores: [...FALLBACK_SPORES],
       probe: { status: "booting", kernel: null, ms: null, coldBoot: false },
       cursor: 0,
@@ -536,7 +564,7 @@ const SporeApp = Html.component({
             activeSporeId: route.sporeId,
             box: route.box || route.sporeId,
             sessionEpoch: $.model.sessionEpoch + 1,
-          }).run(SyncTitle.make({ page: "spore", sporeId: route.sporeId }));
+          }).run(SyncTitle.make({ page: "spore", docSlug: $.model.docSlug, sporeId: route.sporeId }));
         }
         return $.set({ ...$.model, spores: list });
       },
@@ -563,15 +591,24 @@ const SporeApp = Html.component({
           ClearCopyCmd.make()
         ),
       CopyCleared: () => $.set({ ...$.model, copiedWire: false }),
+      CopiedDocBlock: ({ key, text }) =>
+        $.set({ ...$.model, copiedDocKey: key }).run(
+          CopyTextCmd.make({ text }),
+          ClearDocCopyCmd.make()
+        ),
+      DocCopyCleared: () => $.set({ ...$.model, copiedDocKey: null }),
       NavigatedHome: () => {
         const next = $.set({ ...$.model, page: "home", activeSporeId: null, pendingCmd: null });
         return $.model.probe.status === "ready"
-          ? next.run(PushUrl.make({ page: "home", sporeId: null, box: null }))
-          : next.run(PushUrl.make({ page: "home", sporeId: null, box: null }), ProbeBoot.make());
+          ? next.run(PushUrl.make({ page: "home", docSlug: "install", sporeId: null, box: null }))
+          : next.run(
+              PushUrl.make({ page: "home", docSlug: "install", sporeId: null, box: null }),
+              ProbeBoot.make()
+            );
       },
-      NavigatedDocs: () =>
-        $.set({ ...$.model, page: "docs", activeSporeId: null, pendingCmd: null }).run(
-          PushUrl.make({ page: "docs", sporeId: null, box: null })
+      NavigatedDoc: ({ slug }) =>
+        $.set({ ...$.model, page: "docs", docSlug: slug, activeSporeId: null, pendingCmd: null }).run(
+          PushUrl.make({ page: "docs", docSlug: slug, sporeId: null, box: null })
         ),
       EnteredSpore: ({ id, initialCmd }) => {
         const target = $.model.spores.find((s) => s.id === id && s.ready);
@@ -587,23 +624,27 @@ const SporeApp = Html.component({
           sessionEpoch: $.model.sessionEpoch + 1,
           commandsRun: 0,
           bootMs: null,
-        }).run(PushUrl.make({ page: "spore", sporeId: target.id, box }));
+        }).run(PushUrl.make({ page: "spore", docSlug: $.model.docSlug, sporeId: target.id, box }));
       },
       ExitedSpore: () => {
         const next = $.set({ ...$.model, page: "home", activeSporeId: null, pendingCmd: null });
         return $.model.probe.status === "ready"
-          ? next.run(PushUrl.make({ page: "home", sporeId: null, box: null }))
-          : next.run(PushUrl.make({ page: "home", sporeId: null, box: null }), ProbeBoot.make());
+          ? next.run(PushUrl.make({ page: "home", docSlug: "install", sporeId: null, box: null }))
+          : next.run(
+              PushUrl.make({ page: "home", docSlug: "install", sporeId: null, box: null }),
+              ProbeBoot.make()
+            );
       },
-      HistoryPopped: ({ page, sporeId, box }) => {
+      HistoryPopped: ({ page, docSlug, sporeId, box }) => {
         if (page === "docs") {
           return $.set({
             ...$.model,
             page: "docs",
+            docSlug,
             activeSporeId: null,
             pendingCmd: null,
             resetFeedback: null,
-          }).run(SyncTitle.make({ page: "docs", sporeId: null }));
+          }).run(SyncTitle.make({ page: "docs", docSlug, sporeId: null }));
         }
         if (page !== "spore" || !sporeId) {
           const next = $.set({
@@ -614,18 +655,18 @@ const SporeApp = Html.component({
             resetFeedback: null,
           });
           return $.model.probe.status === "ready"
-            ? next.run(SyncTitle.make({ page: "home", sporeId: null }))
-            : next.run(SyncTitle.make({ page: "home", sporeId: null }), ProbeBoot.make());
+            ? next.run(SyncTitle.make({ page: "home", docSlug: "install", sporeId: null }))
+            : next.run(SyncTitle.make({ page: "home", docSlug: "install", sporeId: null }), ProbeBoot.make());
         }
         const target = $.model.spores.find((s) => s.id === sporeId && s.ready);
         if (!target) {
           return $.set({ ...$.model, page: "home", activeSporeId: null, pendingCmd: null }).run(
-            SyncTitle.make({ page: "home", sporeId: null })
+            SyncTitle.make({ page: "home", docSlug: "install", sporeId: null })
           );
         }
         const nextBox = box || target.id;
         if ($.model.page === "spore" && $.model.activeSporeId === target.id && $.model.box === nextBox) {
-          return $.run(SyncTitle.make({ page: "spore", sporeId: target.id }));
+          return $.run(SyncTitle.make({ page: "spore", docSlug: $.model.docSlug, sporeId: target.id }));
         }
         return $.set({
           ...$.model,
@@ -637,7 +678,7 @@ const SporeApp = Html.component({
           commandsRun: 0,
           bootMs: null,
           resetFeedback: null,
-        }).run(SyncTitle.make({ page: "spore", sporeId: target.id }));
+        }).run(SyncTitle.make({ page: "spore", docSlug: $.model.docSlug, sporeId: target.id }));
       },
       ToggledTheme: () => {
         const next: Theme = $.model.theme === "dark" ? "light" : "dark";
@@ -674,7 +715,7 @@ const SporeApp = Html.component({
         model.page === "spore" && model.activeSporeId
           ? activeSporeView(h, model)
           : model.page === "docs"
-            ? docsView(h)
+            ? docsView(h, model)
             : bootloaderView(h, model)
       ),
 });
@@ -690,10 +731,11 @@ const readInitialTheme = (): Theme => {
 const rootEl = document.getElementById("root");
 if (rootEl) {
   const initialRoute = parseRoute(location.pathname, location.search);
-  syncDocumentTitle(initialRoute.page, initialRoute.sporeId);
+  syncDocumentTitle(initialRoute.page, initialRoute.docSlug, initialRoute.sporeId);
   const props = {
     initialTheme: readInitialTheme(),
     initialPage: initialRoute.page,
+    initialDoc: initialRoute.docSlug,
     initialSpore: initialRoute.sporeId,
     initialBox: initialRoute.box,
   };

@@ -114,6 +114,35 @@ export class BinLazyFs {
     };
   }
 
+  async warm(names = []) {
+    const t0 = Date.now();
+    const target =
+      Array.isArray(names) && names.length > 0
+        ? names.map((n) => String(n || "").replace(/^\/+/, "")).filter((n) => this.entries.has(n))
+        : [...this.entries.keys()];
+    const warmed = [];
+    const alreadyCached = [];
+    let bytesLoaded = 0;
+    await Promise.all(
+      target.map(async (clean) => {
+        const meta = this.entries.get(clean);
+        if (!meta) return;
+        const had = this.cache.has(clean);
+        const bytes = await this.loadBytes(clean, meta);
+        bytesLoaded += bytes.byteLength;
+        if (had) alreadyCached.push(clean);
+        else warmed.push(clean);
+      })
+    );
+    return {
+      warmed: warmed.sort(),
+      alreadyCached: alreadyCached.sort(),
+      bytesLoaded,
+      warmMs: Date.now() - t0,
+      stats: this.stats(),
+    };
+  }
+
   stats() {
     return {
       totalBins: this.entries.size,

@@ -135,7 +135,7 @@ try {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
   });
-  assert.equal(mcpTools.body.result.tools.length, 16);
+  assert.equal(mcpTools.body.result.tools.length, 23);
 
   const mcpWrite = await jsonReq(`/mcp?box=${mcpBox}`, {
     method: "POST",

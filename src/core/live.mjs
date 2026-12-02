@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 import { runForkRace } from "../fork-judge.mjs";
+import { runSwarm } from "../swarm.mjs";
 import { normalizeWorkspacePath, sanitizeBoxName } from "../shell.mjs";
 import { SPORES } from "../spores.mjs";
 import { SporeError } from "./schema.mjs";
@@ -251,5 +252,85 @@ export function makeSporeBoxLayer({ env, box }) {
       callBoxEffect(stub, `/reset${wipe ? "?wipe=1" : ""}`, { method: "POST" }).pipe(
         Effect.map((r) => ({ status: r.status, body: r.body }))
       ),
+
+    netPolicy: (input) => {
+      const hasMutation = Object.keys(input || {}).length > 0;
+      return callBoxEffect(
+        stub,
+        "/net/policy",
+        hasMutation
+          ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }
+          : { method: "GET" }
+      ).pipe(Effect.map((r) => ({ status: r.status, body: r.body })));
+    },
+
+    netFetch: (input) =>
+      callBoxEffect(stub, "/net/fetch", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input),
+      }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
+
+    warmBins: (input) =>
+      callBoxEffect(stub, "/bins/warm", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input || {}),
+      }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
+
+    r2Status: () =>
+      callBoxEffect(stub, `/r2/status?box=${encodeURIComponent(safeBox)}`, { method: "GET" }).pipe(
+        Effect.map((r) => ({ status: r.status, body: r.body }))
+      ),
+
+    snapshotSave: (input) =>
+      callBoxEffect(stub, "/snapshot/save", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input || {}),
+      }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
+
+    snapshotRestore: (input) =>
+      callBoxEffect(stub, "/snapshot/restore", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input || {}),
+      }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
+
+    swarm: (input) =>
+      Effect.tryPromise({
+        try: async () => {
+          const result = await runSwarm({
+            parentBox: safeBox,
+            workers: input.workers,
+            timeoutMs: input.timeoutMs || 15000,
+            forkFn: async (srcBox, forkBox) => {
+              await Effect.runPromise(forkWorkspaceEffect(env, srcBox, [{ box: forkBox }]));
+            },
+            execFn: async (forkBox, cmd, opts = {}) => {
+              const fStub = env.SPORE.get(env.SPORE.idFromName(forkBox));
+              const ran = await callStubJson(fStub, `/exec?box=${encodeURIComponent(forkBox)}`, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ cmd, timeoutMs: opts.timeoutMs }),
+              });
+              return ran.body;
+            },
+            cleanupFn: async (forkBox) => {
+              const fStub = env.SPORE.get(env.SPORE.idFromName(forkBox));
+              await callStubJson(fStub, `/reset?box=${encodeURIComponent(forkBox)}&wipe=1`, {
+                method: "POST",
+              });
+            },
+          });
+          return { status: 200, body: { ok: true, ...result } };
+        },
+        catch: (err) =>
+          new SporeError({
+            code: "SWARM_FAILED",
+            status: 500,
+            message: String(err?.message || err),
+          }),
+      }),
   });
 }

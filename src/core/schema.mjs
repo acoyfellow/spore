@@ -88,6 +88,50 @@ export const ResetInput = Schema.Struct({
   wipe: Schema.optionalKey(Schema.Boolean.annotate({ description: "When true, wipe /workspace and Warden state" })),
 });
 
+export const NetPolicyInput = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean.annotate({ description: "Enable or disable outbound capability proxy" })),
+  allow: Schema.optionalKey(Schema.Array(Schema.String).annotate({ description: "Replace domain allowlist (https only)" })),
+  addAllow: Schema.optionalKey(Schema.Array(Schema.String).annotate({ description: "Append domains to allowlist" })),
+  recordReplay: Schema.optionalKey(Schema.Boolean.annotate({ description: "Record GET responses in DO SQLite for offline replay" })),
+  replayOnly: Schema.optionalKey(Schema.Boolean.annotate({ description: "Serve only recorded responses with zero live fetches" })),
+  reset: Schema.optionalKey(Schema.Boolean.annotate({ description: "Clear existing policy and cache before applying" })),
+});
+
+export const NetFetchInput = Schema.Struct({
+  url: Schema.String.annotate({ description: "Allowlisted https:// URL to fetch via host capability proxy" }),
+  method: Schema.optionalKey(Schema.Literals(["GET", "HEAD", "POST"]).annotate({ description: "HTTP method (default GET)" })),
+  body: Schema.optionalKey(Schema.String.annotate({ description: "Optional request body for POST" })),
+  useReplay: Schema.optionalKey(Schema.Boolean.annotate({ description: "Prefer recorded SQLite response when available" })),
+});
+
+export const WarmBinsInput = Schema.Struct({
+  bins: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({ description: "Specific /opt/spore binaries to pre-warm (empty = all)" })
+  ),
+});
+
+export const R2StatusInput = Schema.Struct({});
+
+export const SnapshotSaveInput = Schema.Struct({
+  windowMiB: Schema.optionalKey(Schema.Number.annotate({ description: "Memory window MiB to checkpoint (default 4)" })),
+  full: Schema.optionalKey(Schema.Boolean.annotate({ description: "Checkpoint full 64 MiB linear memory" })),
+});
+
+export const SnapshotRestoreInput = Schema.Struct({
+  generation: Schema.optionalKey(Schema.Number.annotate({ description: "Snapshot generation to verify & restore (default latest)" })),
+});
+
+export const SwarmWorker = Schema.Struct({
+  id: Schema.String.annotate({ description: "Worker identifier" }),
+  cmd: Schema.String.annotate({ description: "Shell command to run inside this child Durable Object" }),
+  role: Schema.optionalKey(Schema.String.annotate({ description: "Optional worker role label" })),
+});
+
+export const SwarmInput = Schema.Struct({
+  workers: Schema.Array(SwarmWorker).annotate({ description: "1 to 8 parallel child Durable Object workers" }),
+  timeoutMs: Schema.optionalKey(Schema.Number.annotate({ description: "Per-worker timeout in ms (default 15000)" })),
+});
+
 export function toToolInputSchema(schema) {
   const doc = Schema.toJsonSchemaDocument(schema);
   const raw = doc?.schema || { type: "object", properties: {} };

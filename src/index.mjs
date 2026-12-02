@@ -19,6 +19,10 @@ import { AmberSporeBridge, DEFAULT_AMBER_CODE, DEFAULT_AMBER_FILES } from "./amb
 import { renderBenchHtml } from "./bench-page.mjs";
 import { createGitHubLazyFs, GitLazyFs } from "./git-lazy-fs.mjs";
 import { createSporeBinsFs, loadManifestEntries } from "./bin-lazy-fs.mjs";
+import { NetProxyStore } from "./net-proxy.mjs";
+import { R2WritableFs } from "./r2-rw-fs.mjs";
+import { HibernateSnapshotStore } from "./hibernate-snapshot.mjs";
+import { runSwarm } from "./swarm.mjs";
 import { buildDoorsDiscovery, buildOpenApiSpec } from "./core/openapi.mjs";
 import { handleWsUpgrade } from "./doors/ws-ssh.mjs";
 import { SPORES } from "./spores.mjs";
@@ -61,6 +65,10 @@ export class LinuxBox extends DurableObject {
     this.binsFs = createSporeBinsFs({ bucket: env?.SPORE_BINS || null });
     this.binsManifestLoaded = false;
     this.binsSource = "default";
+    this.r2Fs = null;
+    this.r2Prefix = null;
+    this.netProxy = new NetProxyStore(ctx.storage.sql);
+    this.snapshotStore = new HibernateSnapshotStore(ctx.storage.sql);
     this.bootPromise = null;
     this.bootedAt = null;
     this.bootMs = null;
@@ -122,6 +130,15 @@ export class LinuxBox extends DurableObject {
     });
   }
 
+  getR2Fs(boxName = "default") {
+    const clean = sanitizeBoxName(boxName);
+    if (!this.r2Fs) {
+      this.r2Prefix = `boxes/${clean}`;
+      this.r2Fs = new R2WritableFs({ bucket: this.env?.SPORE_BINS || null, prefix: this.r2Prefix });
+    }
+    return this.r2Fs;
+  }
+
   async ensureBooted() {
     if (this.vm) return { coldBoot: false, bootMs: this.bootMs };
     if (this.bootPromise) {
@@ -158,6 +175,7 @@ export class LinuxBox extends DurableObject {
           "/workspace": this.workspaceFs,
           "/opt/bin": { fs: createToolsFs(), readOnly: true },
           "/opt/spore": { fs: this.binsFs, readOnly: true },
+          "/mnt/r2": this.getR2Fs(),
         },
         log: () => {},
       });
@@ -387,6 +405,7 @@ export class LinuxBox extends DurableObject {
 
   async fetch(request) {
     const url = new URL(request.url);
+    this.getR2Fs(url.searchParams.get("box"));
     if (url.pathname === "/status") {
       const ws = this.workspaceStore.stats();
       return Response.json({
@@ -496,6 +515,137 @@ export class LinuxBox extends DurableObject {
       } catch (err) {
         return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
       }
+    }
+
+    if (url.pathname === "/net/policy" && request.method === "GET") {
+      return Response.json({
+        ok: true,
+        policy: this.netProxy.getPublicPolicy(),
+        tainted: Boolean(this.kwWarden.tainted),
+      });
+    }
+
+    if (url.pathname === "/net/policy" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      if (body.reset) {
+        this.netProxy.clear();
+      }
+      const policy = this.netProxy.setPolicy(body);
+      return Response.json({ ok: true, policy, tainted: Boolean(this.kwWarden.tainted) });
+    }
+
+    if (url.pathname === "/net/fetch" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const result = await this.netProxy.proxyFetch({
+        url: body.url,
+        method: body.method || "GET",
+        headers: body.headers || {},
+        body: body.body ?? null,
+        tainted: Boolean(body.simulateTaint || this.kwWarden.tainted),
+        useReplay: Boolean(body.useReplay),
+      });
+      return Response.json(result, { status: result.allowed ? 200 : result.status || 403 });
+    }
+
+    if (url.pathname === "/net/log" && request.method === "GET") {
+      return Response.json({
+        ok: true,
+        policy: this.netProxy.getPublicPolicy(),
+        log: this.netProxy.getLog(),
+      });
+    }
+
+    if (url.pathname === "/bins/warm" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      if (!this.binsManifestLoaded) {
+        const loaded = await loadManifestEntries({ bucket: this.env?.SPORE_BINS || null });
+        this.binsSource = loaded.source;
+        this.binsFs.setEntries(loaded.entries);
+        this.binsManifestLoaded = true;
+      }
+      const names = Array.isArray(body.bins) ? body.bins : [];
+      const warmed = await this.binsFs.warm(names);
+      return Response.json({ ok: true, source: this.binsSource, ...warmed });
+    }
+
+    if (url.pathname === "/r2/status" && request.method === "GET") {
+      const fs = this.getR2Fs(url.searchParams.get("box"));
+      await fs.syncFromR2();
+      return Response.json({ ok: true, mountPath: "/mnt/r2", ...fs.stats() });
+    }
+
+    if (url.pathname === "/snapshot/list" && request.method === "GET") {
+      return Response.json({ ok: true, generations: this.snapshotStore.generations() });
+    }
+
+    if (url.pathname === "/snapshot/save" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const result = await this.enqueue(async () => {
+        await this.ensureBooted();
+        const t0 = Date.now();
+        const memBuf = this.vm.kernel.memory.buffer;
+        const maxWindow = body.full
+          ? memBuf.byteLength
+          : Math.min(memBuf.byteLength, Math.max(1, Number(body.windowMiB || 4)) * 1024 * 1024);
+        const aligned = maxWindow - (maxWindow % 4096);
+        const slice = new Uint8Array(memBuf, 0, aligned);
+        const delta = await this.snapshotStore.captureNext(slice, {
+          compress: body.compress !== false,
+          meta: {
+            workspaceStep: this.workspaceStore.currentStep(),
+            commandsRun: this.commandsRun,
+            savedAt: Date.now(),
+          },
+        });
+        const compressedBytes = delta.pages.reduce(
+          (sum, p) => sum + (p.payload ? p.payload.byteLength : 0),
+          0
+        );
+        const rawDirtyBytes = delta.pages.length * 4096;
+        return {
+          ok: true,
+          generation: delta.generation,
+          windowBytes: aligned,
+          totalMemoryBytes: memBuf.byteLength,
+          dirtyPages: delta.pages.length,
+          zeroPagesSkipped: Math.max(0, aligned / 4096 - delta.pages.length),
+          rawDirtyBytes,
+          compressedBytes,
+          compressionRatio: rawDirtyBytes > 0 ? Number((compressedBytes / rawDirtyBytes).toFixed(3)) : 0,
+          memorySha256: delta.memorySha256,
+          workspaceStep: this.workspaceStore.currentStep(),
+          saveMs: Date.now() - t0,
+        };
+      });
+      return Response.json(result);
+    }
+
+    if (url.pathname === "/snapshot/restore" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const result = await this.enqueue(async () => {
+        await this.ensureBooted();
+        const t0 = Date.now();
+        const targetGen =
+          typeof body.generation === "number" ? body.generation : this.snapshotStore.latestGeneration();
+        if (targetGen === null) {
+          return { ok: false, error: "No VM snapshot saved yet. Call POST /api/snapshot/save first." };
+        }
+        const restored = await this.snapshotStore.restore(targetGen);
+        if (!restored) {
+          return { ok: false, error: `Snapshot generation ${targetGen} not found` };
+        }
+        const gens = this.snapshotStore.generations();
+        const head = gens.find((g) => g.generation === restored.generation);
+        return {
+          ok: true,
+          restoredGeneration: restored.generation,
+          restoredBytes: restored.memory.byteLength,
+          memorySha256: head?.memorySha256 || null,
+          verified: true,
+          restoreMs: Date.now() - t0,
+        };
+      });
+      return Response.json(result, { status: result.ok ? 200 : 400 });
     }
 
     if (url.pathname === "/repo/status" && request.method === "GET") {
@@ -886,7 +1036,20 @@ export default {
       const assetRes = await env.ASSETS.fetch(request);
       if (assetRes.status !== 404) return assetRes;
     }
-    if ((url.pathname === "/docs" || url.pathname === "/docs/") && request.method === "GET" && env.ASSETS) {
+    if (
+      (url.pathname === "/docs" ||
+        url.pathname === "/docs/" ||
+        [
+          "/docs/mcp",
+          "/docs/api",
+          "/docs/storage",
+          "/docs/network",
+          "/docs/snapshots",
+          "/docs/swarms",
+        ].includes(url.pathname.replace(/\/+$/, ""))) &&
+      request.method === "GET" &&
+      env.ASSETS
+    ) {
       const spaReq = new Request(new URL("/", request.url), { method: "GET", headers: request.headers });
       const spaRes = await env.ASSETS.fetch(spaReq);
       if (spaRes.status !== 404) return spaRes;
@@ -982,6 +1145,46 @@ export default {
     }
     if (url.pathname === "/ws") {
       return handleWsUpgrade(request, env, url);
+    }
+    if (url.pathname === "/api/swarm" && request.method === "POST") {
+      const parentBox = sanitizeBoxName(url.searchParams.get("box"));
+      const body = await request.json().catch(() => ({}));
+      const workers = Array.isArray(body.workers) ? body.workers : [];
+      if (!workers.length || workers.length > 8) {
+        return Response.json({ ok: false, error: "workers[] (1..8) is required" }, { status: 400 });
+      }
+      try {
+        const swarm = await runSwarm({
+          parentBox,
+          workers,
+          timeoutMs: body.timeoutMs || 15000,
+          forkFn: async (srcBox, forkBox) => {
+            await forkWorkspace(env, srcBox, [{ box: forkBox }]);
+          },
+          execFn: async (forkBox, cmd, opts = {}) => {
+            const stub = env.SPORE.get(env.SPORE.idFromName(forkBox));
+            const res = await stub.fetch(
+              new Request(`https://spore.internal/exec?box=${encodeURIComponent(forkBox)}`, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ cmd, timeoutMs: opts.timeoutMs }),
+              })
+            );
+            return res.json();
+          },
+          cleanupFn: async (forkBox) => {
+            const stub = env.SPORE.get(env.SPORE.idFromName(forkBox));
+            await stub.fetch(
+              new Request(`https://spore.internal/reset?box=${encodeURIComponent(forkBox)}&wipe=1`, {
+                method: "POST",
+              })
+            );
+          },
+        });
+        return Response.json({ ok: true, ...swarm });
+      } catch (err) {
+        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+      }
     }
     if (url.pathname === "/api/race" && request.method === "POST") {
       const parentBox = sanitizeBoxName(url.searchParams.get("box"));

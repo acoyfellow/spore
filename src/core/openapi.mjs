@@ -6,8 +6,14 @@ import {
   ExecInput,
   ForkInput,
   MountRepoInput,
+  NetFetchInput,
+  NetPolicyInput,
   RaceInput,
   RewindInput,
+  SnapshotRestoreInput,
+  SnapshotSaveInput,
+  SwarmInput,
+  WarmBinsInput,
 } from "./schema.mjs";
 import { SPORE_OPERATIONS } from "./service.mjs";
 
@@ -127,6 +133,54 @@ const boxGroup = HttpApiGroup.make("box")
       query: BoxQuery,
       success: Schema.Unknown,
     })
+  )
+  .add(
+    HttpApiEndpoint.post("netPolicy", "/api/net/policy", {
+      query: BoxQuery,
+      payload: NetPolicyInput,
+      success: Schema.Unknown,
+    })
+  )
+  .add(
+    HttpApiEndpoint.post("netFetch", "/api/net/fetch", {
+      query: BoxQuery,
+      payload: NetFetchInput,
+      success: Schema.Unknown,
+    })
+  )
+  .add(
+    HttpApiEndpoint.post("warmBins", "/api/bins/warm", {
+      query: BoxQuery,
+      payload: WarmBinsInput,
+      success: Schema.Unknown,
+    })
+  )
+  .add(
+    HttpApiEndpoint.get("r2Status", "/api/r2/status", {
+      query: BoxQuery,
+      success: Schema.Unknown,
+    })
+  )
+  .add(
+    HttpApiEndpoint.post("snapshotSave", "/api/snapshot/save", {
+      query: BoxQuery,
+      payload: SnapshotSaveInput,
+      success: Schema.Unknown,
+    })
+  )
+  .add(
+    HttpApiEndpoint.post("snapshotRestore", "/api/snapshot/restore", {
+      query: BoxQuery,
+      payload: SnapshotRestoreInput,
+      success: Schema.Unknown,
+    })
+  )
+  .add(
+    HttpApiEndpoint.post("swarm", "/api/swarm", {
+      query: BoxQuery,
+      payload: SwarmInput,
+      success: Schema.Unknown,
+    })
   );
 
 export const SporeHttpApi = HttpApi.make("spore").add(boxGroup);
@@ -139,7 +193,7 @@ export function buildOpenApiSpec(origin = "https://spore.customer0.dev") {
       title: "spore — Linux 7.3 inside a Cloudflare Durable Object",
       version: "0.2.0",
       description:
-        "Single Effect v4 SporeBox core exposed identically via REST/OpenAPI, Streamable HTTP MCP (16 tools), WebSocket/SSH interactive shell, CLI, and Browser.",
+        "Single Effect v4 SporeBox core exposed identically via REST/OpenAPI, Streamable HTTP MCP (23 tools), WebSocket/SSH interactive shell, CLI, and Browser.",
     },
     servers: [{ url: origin }],
   };

@@ -9,14 +9,21 @@ import {
   ListFilesInput,
   ListSporesInput,
   MountRepoInput,
+  NetFetchInput,
+  NetPolicyInput,
+  R2StatusInput,
   RaceInput,
   ReadFileInput,
   ReceiptsInput,
   RepoDiffInput,
   ResetInput,
   RewindInput,
+  SnapshotRestoreInput,
+  SnapshotSaveInput,
   SporeError,
+  SwarmInput,
   toToolInputSchema,
+  WarmBinsInput,
   WriteFileInput,
 } from "./schema.mjs";
 
@@ -124,6 +131,52 @@ export const SPORE_OPERATIONS = [
     description: "Reboot the Linux 7.3 VM cleanly. Pass wipe=true to also clear /workspace and Warden state.",
     method: "reset",
     schema: ResetInput,
+  },
+  {
+    name: "net_policy",
+    description:
+      "Inspect or update this box's safe-by-default outbound host allowlist and replay settings. Raw internet is denied by default.",
+    method: "netPolicy",
+    schema: NetPolicyInput,
+  },
+  {
+    name: "net_fetch",
+    description:
+      "Fetch an allowlisted https:// URL via the DO host capability proxy with host-side secret injection, kw_warden taint cutoff, and SQLite replay.",
+    method: "netFetch",
+    schema: NetFetchInput,
+  },
+  {
+    name: "warm_bins",
+    description:
+      "Eagerly pre-warm selected /opt/spore binaries into cache so subsequent runs require zero lazy fetches.",
+    method: "warmBins",
+    schema: WarmBinsInput,
+  },
+  {
+    name: "r2_status",
+    description: "Inspect the optional read/write /mnt/r2 9p mount backed by the box's R2 prefix.",
+    method: "r2Status",
+    schema: R2StatusInput,
+  },
+  {
+    name: "snapshot_save",
+    description: "Capture a compressed 4 KiB page-delta VM RAM checkpoint with SHA-256 verification into DO SQLite.",
+    method: "snapshotSave",
+    schema: SnapshotSaveInput,
+  },
+  {
+    name: "snapshot_restore",
+    description: "Verify SHA-256 chunk integrity and restore a saved VM RAM page-delta snapshot from DO SQLite.",
+    method: "snapshotRestore",
+    schema: SnapshotRestoreInput,
+  },
+  {
+    name: "swarm",
+    description:
+      "Fan out 1 to 8 parallel child Durable Objects, run competing commands/mutants concurrently, diff first syscall divergence, and rank the cleanest winner.",
+    method: "swarm",
+    schema: SwarmInput,
   },
 ];
 

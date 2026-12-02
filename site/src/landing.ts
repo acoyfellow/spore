@@ -98,6 +98,34 @@ export const CAPABILITIES: readonly CapabilityLink[] = [
     tools: "sh · coreutils · sqlite3",
     cmd: "uname -a && ls /opt/spore",
   },
+  {
+    index: "12",
+    id: "net-proxy",
+    verb: "Fetch the web safely through a host allowlist",
+    tools: "allowlist · taint-cutoff · replay",
+    cmd: "spore net demo",
+  },
+  {
+    index: "13",
+    id: "r2-mount",
+    verb: "Write straight to R2 and pre-warm tools",
+    tools: "/mnt/r2 · warm-bins",
+    cmd: "printf 'persisted in R2\\n' > /mnt/r2/note.txt && cat /mnt/r2/note.txt && ls -lh /mnt/r2",
+  },
+  {
+    index: "14",
+    id: "snapshot",
+    verb: "Checkpoint and restore a live VM snapshot",
+    tools: "page-delta · sha256 · sqlite",
+    cmd: "spore snap demo",
+  },
+  {
+    index: "15",
+    id: "swarm",
+    verb: "Fan out a parallel swarm of Durable Objects",
+    tools: "3 child DOs · divergence",
+    cmd: "spore swarm",
+  },
 ] as const;
 
 export const wireSnippet = (door: WireDoor): string => {
@@ -116,9 +144,9 @@ export const wireSnippet = (door: WireDoor): string => {
 
 const SPECIMEN_SPECS = [
   { key: "KERNEL", value: "Linux 7.3 aarch64 in Wasm" },
-  { key: "MEMORY", value: "64 MB · SQLite backed" },
-  { key: "NETWORK", value: "Airgapped · kernel -EPERM" },
-  { key: "UNDO", value: "Rewind any step or wipe in ms" },
+  { key: "STORAGE", value: "SQLite · lazy 9p · /mnt/r2" },
+  { key: "NETWORK", value: "Deny-by-default host proxy" },
+  { key: "SCALE", value: "RAM snapshots & DO swarms" },
 ] as const;
 
 export interface LandingProps<M> {
@@ -128,6 +156,7 @@ export interface LandingProps<M> {
   readonly copied: boolean;
   readonly onHome: () => M;
   readonly onDocs: () => M;
+  readonly onMcpDocs: () => M;
   readonly onToggleTheme: () => M;
   readonly onReprobe: () => M;
   readonly onHoverCap: (idx: number) => M;
@@ -361,9 +390,23 @@ export const renderLanding = <M>(h: Html.H<M>, p: LandingProps<M>) => {
                     .class("pt-5 flex flex-col gap-2.5")
                     .children(
                       h.a
-                        .attr("href", "/docs")
+                        .attr("href", "/docs/mcp")
                         .class(
                           "inline-flex items-center justify-between text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] hover:underline underline-offset-4 no-underline"
+                        )
+                        .on(
+                          "click",
+                          (ev) => {
+                            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                            return p.onMcpDocs();
+                          },
+                          { preventDefault: true }
+                        )
+                        .children(h.span.children("Hand to your agent (23 MCP tools)"), h.span.children("→")),
+                      h.a
+                        .attr("href", "/docs")
+                        .class(
+                          "inline-flex items-center justify-between text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] hover:underline underline-offset-4 no-underline"
                         )
                         .on(
                           "click",
@@ -373,7 +416,7 @@ export const renderLanding = <M>(h: Html.H<M>, p: LandingProps<M>) => {
                           },
                           { preventDefault: true }
                         )
-                        .children(h.span.children("Self-host guide & 16 MCP tools"), h.span.children("→")),
+                        .children(h.span.children("Self-host & architecture docs"), h.span.children("→")),
                       h.a
                         .attr("href", "https://github.com/acoyfellow/spore")
                         .attr("target", "_blank")

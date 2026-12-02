@@ -240,7 +240,7 @@ test("handleMcpRequest serves initialize, tools/list, and tools/call cleanly", a
     url,
   );
   const listBody = await listRes.json();
-  assert.equal(listBody.result.tools.length, 16);
+  assert.equal(listBody.result.tools.length, 23);
 
   const callRes = await handleMcpRequest(
     new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "exec", arguments: { cmd: "echo hi", shadow: true } } }) }),

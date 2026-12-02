@@ -134,6 +134,50 @@ export const SPORES = [
       "spore bins",
     ],
   },
+  {
+    id: "net-proxy",
+    index: "12",
+    name: "net-proxy",
+    tools: ["allowlist", "taint-cutoff", "replay"],
+    tagline: "Safe-by-default host HTTP proxy with domain allowlists, secret injection, and taint cutoff",
+    ready: true,
+    starters: [
+      "spore net demo",
+      "spore net allow api.github.com",
+      "spore net fetch https://api.github.com/repos/acoyfellow/spore",
+    ],
+  },
+  {
+    id: "r2-mount",
+    index: "13",
+    name: "r2-mount",
+    tools: ["/mnt/r2", "warm-bins", "9p-rw"],
+    tagline: "Optional writable /mnt/r2 mount + eager pre-warming for /opt/spore binaries",
+    ready: true,
+    starters: [
+      "printf 'persisted in R2 at %s\\n' \"$(date)\" > /mnt/r2/note.txt && cat /mnt/r2/note.txt && ls -lh /mnt/r2",
+      "spore warm micropython rg",
+      "spore r2",
+    ],
+  },
+  {
+    id: "snapshot",
+    index: "14",
+    name: "snapshot",
+    tools: ["page-delta", "sha256", "sqlite"],
+    tagline: "Compressed page-delta VM RAM checkpoints stored & verified inside DO SQLite",
+    ready: true,
+    starters: ["spore snap demo", "spore snap save", "spore snap restore"],
+  },
+  {
+    id: "swarm",
+    index: "15",
+    name: "swarm",
+    tools: ["parallel-DO", "divergence", "court"],
+    tagline: "Fan out a parallel swarm of child Durable Objects with syscall divergence diffing",
+    ready: true,
+    starters: ["spore swarm", "spore race", "spore status"],
+  },
 ];
 
 export function getSporeById(id) {

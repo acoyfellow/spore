@@ -2,256 +2,603 @@ import type { Html } from "effect/ui/html";
 import { siteHeader } from "./chrome";
 import { siteFooter } from "./footer";
 
-const REST_ROUTES = [
-  { method: "POST", path: "/api/exec?box=NAME", note: "Run any shell command; returns stdout, stderr, exit code, timing, and signed receipt." },
-  { method: "POST", path: "/api/eval?box=NAME", note: "Run inline JavaScript via QuickJS inside the sandbox." },
-  { method: "GET", path: "/api/files?box=NAME", note: "List files in /workspace or read one file with &path=/workspace/foo." },
-  { method: "PUT", path: "/api/files?box=NAME&path=...", note: "Write text or base64 content directly into /workspace." },
-  { method: "POST", path: "/api/mount?box=NAME", note: "Lazy-mount any public GitHub repo at /repo (0 bytes until read)." },
-  { method: "GET", path: "/api/diff?box=NAME", note: "Inspect every edit made against the mounted /repo." },
-  { method: "GET", path: "/api/history?box=NAME", note: "List every SQLite workspace snapshot step." },
-  { method: "POST", path: "/api/rewind?box=NAME", note: "Rewind /workspace back to any earlier step." },
-  { method: "POST", path: "/api/reset?box=NAME", note: "Reboot the VM (add &wipe=1 to clear /workspace too)." },
-  { method: "GET", path: "/api/bins/status", note: "Inspect the 14 lazy R2 aarch64 binaries available in /opt/spore." },
-  { method: "GET", path: "/api/spores", note: "List all 11 preconfigured spore environments." },
-  { method: "GET", path: "/openapi.json", note: "Machine-generated OpenAPI 3.1 spec covering every route." },
+export type DocSlug = "install" | "mcp" | "api" | "storage" | "network" | "snapshots" | "swarms";
+
+export const DOC_PAGES: ReadonlyArray<{
+  readonly slug: DocSlug;
+  readonly path: string;
+  readonly label: string;
+  readonly title: string;
+  readonly summary: string;
+}> = [
+  {
+    slug: "install",
+    path: "/docs",
+    label: "Install",
+    title: "Install on your own Cloudflare account",
+    summary: "Fork spore and deploy your own Linux 7.3 Durable Objects in two minutes.",
+  },
+  {
+    slug: "mcp",
+    path: "/docs/mcp",
+    label: "MCP & Agents",
+    title: "Hand this to your agent (MCP)",
+    summary: "One Streamable HTTP MCP URL gives any AI agent 23 tools inside an isolated Linux 7.3 box.",
+  },
+  {
+    slug: "api",
+    path: "/docs/api",
+    label: "HTTP & SSH",
+    title: "HTTP API, OpenAPI & WebSocket SSH",
+    summary: "Call the same sandbox from curl, any HTTP client, CLI, or interactive WebSocket shell.",
+  },
+  {
+    slug: "storage",
+    path: "/docs/storage",
+    label: "Storage & R2",
+    title: "SQLite, lazy 9p, pre-warm & writable R2",
+    summary: "Choose per box between lazy-on-demand, pre-warmed local cache, and direct read/write R2.",
+  },
+  {
+    slug: "network",
+    path: "/docs/network",
+    label: "Networking",
+    title: "Safe-by-default outbound networking",
+    summary: "Deny-by-default host allowlist, host-side secret injection, taint cutoff, and SQLite replay.",
+  },
+  {
+    slug: "snapshots",
+    path: "/docs/snapshots",
+    label: "Snapshots",
+    title: "Snapshots, rewind & page-delta checkpoints",
+    summary: "Rewind workspace steps or save compressed SHA-256 verified RAM page deltas to DO SQLite.",
+  },
+  {
+    slug: "swarms",
+    path: "/docs/swarms",
+    label: "Swarms",
+    title: "Parallel Durable Object swarms",
+    summary: "Fan out 1–8 child Durable Objects in parallel, diff first syscall divergence, and pick the clean winner.",
+  },
+];
+
+export const docPathFromSlug = (slug: DocSlug): string =>
+  slug === "install" ? "/docs" : `/docs/${slug}`;
+
+export const docSlugFromPath = (pathname: string): DocSlug | null => {
+  const clean = pathname.replace(/\/+$/, "");
+  if (clean === "/docs") return "install";
+  if (!clean.startsWith("/docs/")) return null;
+  const sub = clean.slice("/docs/".length);
+  const found = DOC_PAGES.find((p) => p.slug === sub);
+  return found ? found.slug : null;
+};
+
+export const agentHandoffText = (origin: string) => `# Spore Sandbox — Agent Handoff
+
+You have access to a fast, isolated Linux 7.3 (aarch64 Wasm) sandbox running in a Cloudflare Durable Object via MCP.
+
+MCP Endpoint: ${origin}/mcp?box=agent-work
+OpenAPI Spec: ${origin}/openapi.json
+
+What you can run inside this box:
+- Shell & Unix tools: sh, busybox, jq, qjs (QuickJS), sqlite3
+- Languages & compilers (/opt/spore): micropython, tcc+musl (compile C), esbuild, rg
+- Data, Daemons & Solvers: mlr, valkey-server/cli (Redis), nats-server/nats, typst (PDF), cadical (SAT), opa
+- Filesystems:
+  - /workspace  -> durable DO SQLite (every write is a rewindable step)
+  - /repo       -> lazy 9p mount of any public GitHub repo via mount_repo (0 clone)
+  - /mnt/r2     -> optional persistent read/write R2 mount
+  - /opt/spore  -> lazy R2 static binaries (call warm_bins to pre-warm eagerly)
+
+Safety & isolation rules:
+- Use ?box=<task-name> to keep each task in its own isolated Durable Object.
+- Use exec with shadow=true to dry-run risky commands and inspect the file diff before committing.
+- Outbound internet is denied by default. Call net_policy + net_fetch to access allowlisted HTTPS domains (host injects secrets; kw_warden cuts off network automatically on sensitive file taint).
+- Use snapshot_save / snapshot_restore to checkpoint VM RAM to DO SQLite.
+- Use swarm or race to fan out parallel child Durable Objects and compare results + syscall divergence.
+- Use rewind(step) to undo mistakes cleanly.`;
+
+const MCP_GROUPS = [
+  {
+    title: "Run & Workspace",
+    tools: [
+      ["exec", "cmd, cwd?, stdin?, shadow?, timeoutMs?", "Run any shell command inside Linux 7.3; shadow=true dry-runs and rolls back"],
+      ["eval_js", "code, input?, shadow?", "Execute inline JavaScript in QuickJS-NG"],
+      ["read_file", "path", "Read a UTF-8 file from durable /workspace"],
+      ["write_file", "path, content", "Write a UTF-8 file into /workspace (recorded in history)"],
+      ["list_files", "(none)", "List all persisted files in /workspace"],
+      ["history", "limit?", "List recent workspace steps with file diffs"],
+      ["rewind", "step", "Roll /workspace back to an earlier step (0 clears)"],
+      ["reset", "wipe?", "Reboot the Linux VM (wipe=true clears /workspace)"],
+    ],
+  },
+  {
+    title: "Repos, Storage & Toolchains",
+    tools: [
+      ["mount_repo", "repo, ref?", "Lazy-mount any public GitHub repo at /repo (0 bytes until read)"],
+      ["repo_diff", "(none)", "Inspect copy-on-write edits against /repo"],
+      ["list_spores", "(none)", "List all 15 spore stacks and starter commands"],
+      ["bins_status", "(none)", "Inspect /opt/spore lazy R2 binaries & fetch stats"],
+      ["warm_bins", "bins[]?", "Pre-warm chosen /opt/spore binaries eagerly into cache"],
+      ["r2_status", "(none)", "Inspect files & stats on the writable /mnt/r2 mount"],
+    ],
+  },
+  {
+    title: "Safe Networking & Snapshots",
+    tools: [
+      ["net_policy", "enabled?, allow?, addAllow?, replayOnly?", "Inspect or configure this box's outbound domain allowlist"],
+      ["net_fetch", "url, method?, body?, useReplay?", "Fetch an allowlisted https:// URL through the DO host proxy"],
+      ["snapshot_save", "windowMiB?, full?", "Save compressed 4 KiB page-delta VM RAM checkpoint to DO SQLite"],
+      ["snapshot_restore", "generation?", "Verify SHA-256 chunks and restore a saved VM RAM checkpoint"],
+    ],
+  },
+  {
+    title: "Swarms, Receipts & Guardrails",
+    tools: [
+      ["swarm", "workers[{id,cmd,role?}]", "Fan out 1–8 parallel child Durable Objects + first syscall divergence diff"],
+      ["fork", "to, cmd?", "Clone this box into a new child Durable Object"],
+      ["race", "candidates[], expectedStdout?", "Race competing candidates across forked DOs and grade by kernel trace"],
+      ["receipts", "verify?", "Read or cryptographically verify Ed25519 hash-chained receipts"],
+      ["amber", "action, token?, decision?", "Drive durable Amber dq.wasm approval gates"],
+    ],
+  },
 ] as const;
 
-const MCP_TOOLS = [
-  ["exec", "Run a shell command in the Linux 7.3 kernel"],
-  ["eval_js", "Evaluate JavaScript inside QuickJS"],
-  ["read_file", "Read any file from /workspace or /repo"],
-  ["write_file", "Write a file into /workspace"],
-  ["list_files", "List workspace files and sizes"],
-  ["mount_repo", "Lazy-mount a public GitHub repo at /repo"],
-  ["repo_diff", "Diff local changes against the mounted repo"],
-  ["list_spores", "List available spore environments"],
-  ["bins_status", "Show lazy R2 toolchain manifest"],
-  ["history", "List SQLite workspace snapshot steps"],
-  ["rewind", "Rewind /workspace to an earlier snapshot"],
-  ["fork", "Clone one box into an independent child box"],
-  ["race", "Run N competing commands in shadow boxes"],
-  ["receipts", "Inspect Ed25519-signed execution receipts"],
-  ["amber", "Run a durable Amber workflow inside the DO"],
-  ["reset", "Reboot or wipe the box"],
+const REST_ROUTES = [
+  ["POST", "/api/exec?box=NAME", "Run shell command; returns stdout, stderr, exitCode, kernel trace, Ed25519 receipt"],
+  ["POST", "/api/js?box=NAME", "Execute JavaScript in QuickJS-NG"],
+  ["GET/PUT", "/api/files?box=NAME", "List, read (/api/files/path), or write durable /workspace files"],
+  ["POST", "/api/repo/mount?box=NAME", "Lazy-mount public GitHub repo at /repo"],
+  ["GET", "/api/repo/diff?box=NAME", "Copy-on-write diff against /repo"],
+  ["GET/POST", "/api/net/policy?box=NAME", "Read or set outbound host allowlist + replay mode"],
+  ["POST", "/api/net/fetch?box=NAME", "Fetch allowlisted https:// URL via host capability proxy"],
+  ["POST", "/api/bins/warm?box=NAME", "Pre-warm /opt/spore binaries eagerly"],
+  ["GET", "/api/r2/status?box=NAME", "List files & stats on writable /mnt/r2"],
+  ["POST", "/api/snapshot/save?box=NAME", "Save compressed page-delta VM RAM checkpoint to DO SQLite"],
+  ["POST", "/api/snapshot/restore?box=NAME", "Verify SHA-256 and restore VM RAM checkpoint"],
+  ["POST", "/api/swarm?box=NAME", "Fan out 1–8 parallel child DOs with divergence diffing"],
+  ["POST", "/api/fork?box=NAME", "Fork workspace into another named DO"],
+  ["GET/POST", "/api/history & /api/rewind", "Inspect or roll back /workspace step snapshots"],
+  ["POST", "/api/reset?box=NAME&wipe=1", "Reboot VM (and optionally wipe /workspace)"],
+  ["GET", "/ws?box=NAME", "Interactive WebSocket shell (JSON frames or &format=raw)"],
+  ["GET", "/openapi.json", "Full machine-generated OpenAPI 3.1 schema"],
 ] as const;
 
 export interface DocsProps<M> {
+  readonly slug: DocSlug;
+  readonly copiedKey: string | null;
   readonly onHome: () => M;
-  readonly onDocs: () => M;
+  readonly onNavigateDoc: (slug: DocSlug) => M;
   readonly onToggleTheme: () => M;
-  readonly onLaunchShell: () => M;
+  readonly onCopyText: (key: string, text: string) => M;
+  readonly onLaunchSpore: (id: string, cmd?: string) => M;
 }
+
+const codeBlock = <M>(
+  h: Html.H<M>,
+  p: DocsProps<M>,
+  opts: { readonly key: string; readonly label: string; readonly code: string }
+) => {
+  const isCopied = p.copiedKey === opts.key;
+  return h.div
+    .class("flex flex-col gap-2")
+    .children(
+      h.div
+        .class("flex items-center justify-between gap-4 text-xs")
+        .children(
+          h.span.class("font-semibold text-[#0e1711] dark:text-[#ecfdf2]").children(opts.label),
+          h.button
+            .attr("type", "button")
+            .attr("data-copy-doc", opts.key)
+            .class(
+              isCopied
+                ? "text-[11px] text-[#15803d] dark:text-[#84ff4e] cursor-pointer"
+                : "text-[11px] text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer"
+            )
+            .on("click", p.onCopyText(opts.key, opts.code))
+            .children(isCopied ? "copied ✓" : "copy")
+        ),
+      h.pre
+        .class(
+          "border-l-2 border-[#16a34a] dark:border-[#84ff4e] pl-4 py-2 text-xs leading-relaxed text-[#0e1711] dark:text-[#dcfce7] overflow-x-auto bg-[#f5f7f3]/75 dark:bg-[#0b120d]/85"
+        )
+        .children(opts.code)
+    );
+};
+
+const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
+  if (p.slug === "install") {
+    return h.div
+      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .children(
+        h.p
+          .class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0")
+          .children(
+            "Spore is designed to be forked and deployed on your own Cloudflare account. Running your own deployment gives you full ownership of Durable Objects, SQLite state, R2 binaries, outbound allowlists, and auth."
+          ),
+        codeBlock(h, p, {
+          key: "install-deploy",
+          label: "1. Clone, create the R2 bucket, and deploy",
+          code: `git clone https://github.com/acoyfellow/spore\ncd spore\nnpm install\nnpx wrangler r2 bucket create spore-bins\nnpm run deploy`,
+        }),
+        codeBlock(h, p, {
+          key: "install-bins",
+          label: "2. Optional: seed the 14 lazy /opt/spore binaries into your R2 bucket",
+          code: `node scripts/sync-bins-to-r2.mjs`,
+        }),
+        codeBlock(h, p, {
+          key: "install-dev",
+          label: "3. Run locally with Wrangler",
+          code: `npm run dev\n# opens http://127.0.0.1:8787 with full DO SQLite + R2 emulation`,
+        }),
+        h.div
+          .class("border-t border-[#dce3d8] dark:border-[#1e3024] pt-6 flex flex-col gap-2")
+          .children(
+            h.h3.class("text-xs font-semibold text-[#0e1711] dark:text-[#ecfdf2] m-0").children("Locking down your deployment"),
+            h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
+              "Put Cloudflare Access in front of your Worker domain, or add a bearer token check at the top of src/index.mjs before routing to env.SPORE. Because all 5 doors go through one Worker entrypoint, one auth check protects Browser, HTTP, MCP, CLI, and WebSocket SSH."
+            )
+          )
+      );
+  }
+
+  if (p.slug === "mcp") {
+    const handoff = agentHandoffText(origin);
+    return h.div
+      .class("flex flex-col gap-10 text-xs leading-relaxed")
+      .children(
+        h.div
+          .class("spore-mycelium border-y border-[#dce3d8] dark:border-[#1e3024] py-8 -mx-6 px-6 flex flex-col gap-4")
+          .children(
+            h.div
+              .class("flex items-baseline justify-between gap-4 flex-wrap")
+              .children(
+                h.span
+                  .class("text-[11px] uppercase tracking-widest font-semibold text-[#15803d] dark:text-[#84ff4e]")
+                  .children("Copy & paste straight into your agent"),
+                h.button
+                  .attr("type", "button")
+                  .attr("data-copy-doc", "agent-handoff")
+                  .class(
+                    "text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] underline underline-offset-4 cursor-pointer"
+                  )
+                  .on("click", p.onCopyText("agent-handoff", handoff))
+                  .children(p.copiedKey === "agent-handoff" ? "copied agent handoff ✓" : "copy agent handoff")
+              ),
+            h.pre
+              .class(
+                "border-l-2 border-[#16a34a] dark:border-[#84ff4e] pl-4 py-2 text-[11px] leading-relaxed text-[#0e1711] dark:text-[#dcfce7] overflow-x-auto bg-[#f5f7f3]/90 dark:bg-[#070b08]/85 whitespace-pre-wrap"
+              )
+              .children(handoff)
+          ),
+        h.div
+          .class("flex flex-col gap-6")
+          .children(
+            h.h2.class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0").children("Client setup"),
+            codeBlock(h, p, {
+              key: "mcp-claude",
+              label: "Claude Code",
+              code: `claude mcp add --transport http spore "${origin}/mcp?box=claude"`,
+            }),
+            codeBlock(h, p, {
+              key: "mcp-json",
+              label: "Cursor / Windsurf / standard mcp.json",
+              code: `{\n  "mcpServers": {\n    "spore": {\n      "url": "${origin}/mcp?box=agent"\n    }\n  }\n}`,
+            }),
+            codeBlock(h, p, {
+              key: "mcp-curl",
+              label: "Verify directly with Streamable HTTP JSON-RPC",
+              code: `curl -sS -X POST "${origin}/mcp?box=agent" \\\n  -H "content-type: application/json" \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq '.result.tools | length'`,
+            })
+          ),
+        h.div
+          .class("flex flex-col gap-8 pt-4 border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .children(
+            h.h2.class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0").children("All 23 MCP tools"),
+            ...MCP_GROUPS.map((group) =>
+              h.div
+                .key(group.title)
+                .class("flex flex-col gap-2")
+                .children(
+                  h.h3.class("text-xs font-semibold text-[#0e1711] dark:text-[#ecfdf2] m-0").children(group.title),
+                  h.div
+                    .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+                    .children(
+                      ...group.tools.map(([name, args, desc]) =>
+                        h.div
+                          .key(name)
+                          .class("py-2.5 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                          .children(
+                            h.code.class("sm:col-span-3 font-semibold text-[#15803d] dark:text-[#84ff4e]").children(name),
+                            h.code.class("sm:col-span-4 text-[#4e6154] dark:text-[#6f8978] break-words").children(args),
+                            h.span.class("sm:col-span-5 text-[#4e6154] dark:text-[#8aa391]").children(desc)
+                          )
+                      )
+                    )
+                )
+            )
+          )
+      );
+  }
+
+  if (p.slug === "api") {
+    return h.div
+      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .children(
+        codeBlock(h, p, {
+          key: "api-exec",
+          label: "Run a command over HTTP",
+          code: `curl -sS -X POST "${origin}/api/exec?box=my-box" \\\n  -H "content-type: application/json" \\\n  -d '{"cmd":"micropython -c \\"print(6*7)\\""}'`,
+        }),
+        codeBlock(h, p, {
+          key: "api-ssh",
+          label: "Interactive shell over WebSocket / CLI",
+          code: `node bin/spore.mjs ssh my-box --url ${origin}\n# or raw newline-delimited WebSocket:\n# ${origin.replace(/^http/, "ws")}/ws?box=my-box&format=raw`,
+        }),
+        h.div
+          .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .children(
+            ...REST_ROUTES.map(([method, path, note]) =>
+              h.div
+                .key(method + path)
+                .class("py-3 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                .children(
+                  h.div
+                    .class("sm:col-span-5 flex items-baseline gap-2.5")
+                    .children(
+                      h.span.class("text-[10px] font-semibold text-[#15803d] dark:text-[#84ff4e] w-12 shrink-0").children(method),
+                      h.code.class("text-[#0e1711] dark:text-[#ecfdf2] break-all").children(path)
+                    ),
+                  h.span.class("sm:col-span-7 text-[#4e6154] dark:text-[#8aa391]").children(note)
+                )
+            )
+          )
+      );
+  }
+
+  if (p.slug === "storage") {
+    return h.div
+      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .children(
+        h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
+          "Lazy 9p is the default because the Worker bundle is near Cloudflare's 10 MB gzipped cap, so static toolchains and Git repos stay out of the bundle and fetch 0 bytes until touched. You can now also opt into eager pre-warming and direct read/write R2 storage."
+        ),
+        h.div
+          .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .children(
+            ...[
+              ["/workspace", "Durable Object SQLite", "Default working directory. Every command records a rewindable diff."],
+              ["/opt/spore", "Lazy R2 (or pre-warmed)", "14 static aarch64 binaries. Fetch on first exec, or call POST /api/bins/warm to pre-load eagerly."],
+              ["/repo", "Lazy GitHub 9p", "Mount any public repo with 0 clone; edits stay in a copy-on-write overlay."],
+              ["/mnt/r2", "Writable R2 9p", "Direct read/write mount under boxes/<box>/ in your R2 bucket for large files & artifacts."],
+            ].map(([mnt, kind, desc]) =>
+              h.div
+                .key(mnt)
+                .class("py-3 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                .children(
+                  h.code.class("sm:col-span-3 font-semibold text-[#15803d] dark:text-[#84ff4e]").children(mnt),
+                  h.span.class("sm:col-span-3 text-[#0e1711] dark:text-[#ecfdf2]").children(kind),
+                  h.span.class("sm:col-span-6 text-[#4e6154] dark:text-[#8aa391]").children(desc)
+                )
+            )
+          ),
+        codeBlock(h, p, {
+          key: "storage-warm",
+          label: "Pre-warm binaries eagerly & write straight to /mnt/r2",
+          code: `curl -sS -X POST "${origin}/api/bins/warm?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"bins":["micropython","rg"]}'\n\ncurl -sS -X POST "${origin}/api/exec?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"cmd":"echo hello r2 > /mnt/r2/note.txt && cat /mnt/r2/note.txt"}'`,
+        }),
+        h.a
+          .attr("href", "/spore/r2-mount")
+          .class("font-semibold text-[#15803d] dark:text-[#84ff4e] underline underline-offset-4")
+          .on(
+            "click",
+            (ev) => {
+              if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+              return p.onLaunchSpore("r2-mount");
+            },
+            { preventDefault: true }
+          )
+          .children("Try the live /mnt/r2 & warm-bins dogfood →")
+      );
+  }
+
+  if (p.slug === "network") {
+    return h.div
+      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .children(
+        h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
+          "Raw outbound sockets from Linux are blocked inside the kernel (-EPERM) so untrusted code cannot silently exfiltrate data. When a box actually needs HTTP access, opt in through the DO host capability proxy."
+        ),
+        h.div
+          .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .children(
+            ...[
+              ["Deny by default", "Every box starts with enabled=false and an empty allowlist. Private IPs, localhost, and cloud metadata IPs are always blocked."],
+              ["Host-side secret injection", "API credentials live on the DO host policy and are attached only for matching allowlisted hosts — never placed inside Linux."],
+              ["kw_warden taint kill-switch", "If the kernel guard sees sensitive file access (.dev.vars, .env), outbound proxy calls cut off immediately (TAINT_CUTOFF)."],
+              ["SQLite record & replay", "GET responses are cached in DO SQLite so tests and agents can replay runs offline with zero live network calls."],
+            ].map(([k, v]) =>
+              h.div
+                .key(k)
+                .class("py-3 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                .children(
+                  h.span.class("sm:col-span-4 font-semibold text-[#0e1711] dark:text-[#ecfdf2]").children(k),
+                  h.span.class("sm:col-span-8 text-[#4e6154] dark:text-[#8aa391]").children(v)
+                )
+            )
+          ),
+        codeBlock(h, p, {
+          key: "net-example",
+          label: "Allowlist a domain and fetch through the capability proxy",
+          code: `curl -sS -X POST "${origin}/api/net/policy?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"enabled":true,"allow":["api.github.com"]}'\n\ncurl -sS -X POST "${origin}/api/net/fetch?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"url":"https://api.github.com/repos/acoyfellow/spore"}'`,
+        }),
+        h.a
+          .attr("href", "/spore/net-proxy")
+          .class("font-semibold text-[#15803d] dark:text-[#84ff4e] underline underline-offset-4")
+          .on(
+            "click",
+            (ev) => {
+              if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+              return p.onLaunchSpore("net-proxy", "spore net demo");
+            },
+            { preventDefault: true }
+          )
+          .children("Run the live safe-proxy dogfood →")
+      );
+  }
+
+  if (p.slug === "snapshots") {
+    return h.div
+      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .children(
+        h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
+          "Spore gives you two layers of time travel: automatic per-command /workspace file history (/api/history + /api/rewind), and compressed 4 KiB page-delta VM RAM checkpoints stored in DO SQLite chunks with full SHA-256 verification."
+        ),
+        codeBlock(h, p, {
+          key: "snap-example",
+          label: "Save and verify a compressed VM RAM checkpoint",
+          code: `curl -sS -X POST "${origin}/api/snapshot/save?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"windowMiB":4}'\n\ncurl -sS -X POST "${origin}/api/snapshot/restore?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{}'`,
+        }),
+        h.a
+          .attr("href", "/spore/snapshot")
+          .class("font-semibold text-[#15803d] dark:text-[#84ff4e] underline underline-offset-4")
+          .on(
+            "click",
+            (ev) => {
+              if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+              return p.onLaunchSpore("snapshot", "spore snap demo");
+            },
+            { preventDefault: true }
+          )
+          .children("Run the live snapshot checkpoint dogfood →")
+      );
+  }
+
+  return h.div
+    .class("flex flex-col gap-8 text-xs leading-relaxed")
+    .children(
+      h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
+        "Every Durable Object is cheap to clone. POST /api/swarm forks your /workspace into 1–8 isolated child Durable Objects in parallel, executes each worker inside its own Linux 7.3 kernel, computes first syscall/file divergence against the cleanest passing baseline, and tears down the forks automatically."
+      ),
+      codeBlock(h, p, {
+        key: "swarm-example",
+        label: "Fan out 3 parallel child Durable Objects",
+        code: `curl -sS -X POST "${origin}/api/swarm?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"workers":[{"id":"fast","cmd":"qjs -e '\''console.log(42)'\''"},{"id":"jq","cmd":"echo 42"},{"id":"mutant","cmd":"cat /workspace/.dev.vars"}]}'`,
+      }),
+      h.a
+        .attr("href", "/spore/swarm")
+        .class("font-semibold text-[#15803d] dark:text-[#84ff4e] underline underline-offset-4")
+        .on(
+          "click",
+          (ev) => {
+            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+            return p.onLaunchSpore("swarm", "spore swarm");
+          },
+          { preventDefault: true }
+        )
+        .children("Run the live 3-DO swarm dogfood →")
+    );
+};
 
 export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
   const origin = typeof location !== "undefined" ? location.origin : "https://spore.customer0.dev";
+  const idx = DOC_PAGES.findIndex((d) => d.slug === p.slug);
+  const current = DOC_PAGES[idx] || DOC_PAGES[0];
+  const prev = idx > 0 ? DOC_PAGES[idx - 1] : null;
+  const next = idx < DOC_PAGES.length - 1 ? DOC_PAGES[idx + 1] : null;
 
   return h.div
     .class("min-h-screen flex flex-col justify-between max-w-3xl mx-auto px-6 py-10 sm:py-16")
     .children(
       h.div
-        .class("flex flex-col gap-14")
+        .class("flex flex-col gap-10")
         .children(
           siteHeader(h, {
             active: "docs",
             onHome: p.onHome,
-            onDocs: p.onDocs,
+            onDocs: () => p.onNavigateDoc("install"),
             onToggleTheme: p.onToggleTheme,
           }),
 
-          h.section
-            .class("flex flex-col gap-4 max-w-xl")
+          h.nav
+            .attr("aria-label", "Documentation topics")
+            .class("flex items-center gap-x-5 gap-y-2 flex-wrap border-y border-[#dce3d8] dark:border-[#1e3024] py-3 text-xs")
+            .children(
+              ...DOC_PAGES.map((page) =>
+                h.a
+                  .key(page.slug)
+                  .attr("href", page.path)
+                  .attr("data-doc-tab", page.slug)
+                  .class(
+                    page.slug === current.slug
+                      ? "font-semibold text-[#15803d] dark:text-[#84ff4e] underline underline-offset-4 no-underline"
+                      : "text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline transition-colors"
+                  )
+                  .on(
+                    "click",
+                    (ev) => {
+                      if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                      return p.onNavigateDoc(page.slug);
+                    },
+                    { preventDefault: true }
+                  )
+                  .children(page.label)
+              )
+            ),
+
+          h.header
+            .class("flex flex-col gap-3 max-w-xl")
             .children(
               h.p
-                .class("text-[11px] uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e]")
-                .children("Documentation"),
+                .class("text-[11px] uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0")
+                .children(`Docs · ${current.label}`),
               h.h1
                 .class(
-                  "text-3xl sm:text-4xl font-semibold tracking-tight leading-[1.15] text-[#0e1711] dark:text-[#ecfdf2]"
+                  "text-2xl sm:text-4xl font-semibold tracking-tight leading-[1.15] text-[#0e1711] dark:text-[#ecfdf2] m-0"
                 )
-                .children("Run spore on your own Cloudflare account."),
+                .children(current.title),
               h.p
-                .class("text-sm text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
-                .children(
-                  "spore is meant to be forked and self-hosted on your own Workers account so you control the Durable Objects, R2 binaries, and auth. This deployment is live dogfood."
-                ),
-              h.div
-                .class("flex items-center gap-5 pt-1 text-xs flex-wrap")
-                .children(
-                  h.a
-                    .attr("href", "https://github.com/acoyfellow/spore")
-                    .attr("target", "_blank")
-                    .attr("rel", "noopener noreferrer")
-                    .class("font-semibold text-[#15803d] dark:text-[#84ff4e] underline underline-offset-4")
-                    .children("Fork on GitHub ↗"),
-                  h.a
-                    .attr("href", "/spore/unix-js")
-                    .class("text-[#4e6154] dark:text-[#8aa391] underline underline-offset-4 hover:text-[#0e1711] dark:hover:text-[#ecfdf2]")
+                .class("text-sm text-[#4e6154] dark:text-[#8aa391] leading-relaxed m-0")
+                .children(current.summary)
+            ),
+
+          renderPageBody(h, p, origin),
+
+          h.nav
+            .class("pt-8 mt-4 border-t border-[#dce3d8] dark:border-[#1e3024] flex items-center justify-between gap-4 text-xs")
+            .children(
+              prev
+                ? h.a
+                    .attr("href", prev.path)
+                    .class("text-[#4e6154] dark:text-[#8aa391] hover:text-[#15803d] dark:hover:text-[#84ff4e] no-underline")
                     .on(
                       "click",
                       (ev) => {
                         if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
-                        return p.onLaunchShell();
+                        return p.onNavigateDoc(prev.slug);
                       },
                       { preventDefault: true }
                     )
-                    .children("Try dogfood shell →"),
-                  h.a
-                    .attr("href", "/openapi.json")
-                    .class("text-[#4e6154] dark:text-[#8aa391] underline underline-offset-4 hover:text-[#0e1711] dark:hover:text-[#ecfdf2]")
-                    .children("openapi.json"),
-                  h.a
+                    .children(`← ${prev.label}`)
+                : h.span.children(""),
+              next
+                ? h.a
+                    .attr("href", next.path)
+                    .class("font-semibold text-[#15803d] dark:text-[#84ff4e] hover:underline underline-offset-4 no-underline")
+                    .on(
+                      "click",
+                      (ev) => {
+                        if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                        return p.onNavigateDoc(next.slug);
+                      },
+                      { preventDefault: true }
+                    )
+                    .children(`${next.label} →`)
+                : h.a
                     .attr("href", "/brand/")
-                    .class("text-[#4e6154] dark:text-[#8aa391] underline underline-offset-4 hover:text-[#0e1711] dark:hover:text-[#ecfdf2]")
-                    .children("brand")
-                )
-            ),
-
-          h.section
-            .class("flex flex-col gap-6 pt-8 border-t border-[#dce3d8] dark:border-[#1e3024]")
-            .children(
-              h.h2
-                .class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e]")
-                .children("01 · Install on your own account (2 minutes)"),
-              h.div
-                .class("flex flex-col gap-5 text-xs")
-                .children(
-                  h.div
-                    .class("flex flex-col gap-2")
-                    .children(
-                      h.span.class("font-semibold text-[#0e1711] dark:text-[#ecfdf2]").children("1. Clone, install, and deploy the Worker + Durable Object"),
-                      h.pre
-                        .class("border-l-2 border-[#16a34a] dark:border-[#84ff4e] pl-4 py-1 overflow-x-auto leading-relaxed text-[#0e1711] dark:text-[#dcfce7]")
-                        .children(
-                          `git clone https://github.com/acoyfellow/spore\ncd spore\nnpm install\nnpx wrangler r2 bucket create spore-bins\nnpm run deploy`
-                        )
-                    ),
-                  h.div
-                    .class("flex flex-col gap-2")
-                    .children(
-                      h.span.class("font-semibold text-[#0e1711] dark:text-[#ecfdf2]").children("2. Optional: seed the 14 lazy /opt/spore binaries into your R2 bucket"),
-                      h.pre
-                        .class("border-l-2 border-[#16a34a] dark:border-[#84ff4e] pl-4 py-1 overflow-x-auto leading-relaxed text-[#0e1711] dark:text-[#dcfce7]")
-                        .children(
-                          `node scripts/sync-bins-to-r2.mjs\n# or run locally first:\nnpm run dev`
-                        )
-                    )
-                )
-            ),
-
-          h.section
-            .class("flex flex-col gap-6 pt-8 border-t border-[#dce3d8] dark:border-[#1e3024]")
-            .children(
-              h.h2
-                .class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e]")
-                .children("02 · Call your deployment"),
-              h.div
-                .class("flex flex-col gap-5 text-xs")
-                .children(
-                  h.div
-                    .class("flex flex-col gap-2")
-                    .children(
-                      h.span.class("font-semibold text-[#0e1711] dark:text-[#ecfdf2]").children("Run a command over HTTP"),
-                      h.pre
-                        .class("border-l-2 border-[#16a34a] dark:border-[#84ff4e] pl-4 py-1 overflow-x-auto leading-relaxed text-[#0e1711] dark:text-[#dcfce7]")
-                        .children(
-                          `curl -sS -X POST "${origin}/api/exec?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"cmd":"micropython -c \\"print(6*7)\\""}'`
-                        )
-                    ),
-                  h.div
-                    .class("flex flex-col gap-2")
-                    .children(
-                      h.span.class("font-semibold text-[#0e1711] dark:text-[#ecfdf2]").children("Connect an AI agent over MCP"),
-                      h.pre
-                        .class("border-l-2 border-[#16a34a] dark:border-[#84ff4e] pl-4 py-1 overflow-x-auto leading-relaxed text-[#0e1711] dark:text-[#dcfce7]")
-                        .children(
-                          `{\n  "mcpServers": {\n    "spore": { "url": "${origin}/mcp?box=demo" }\n  }\n}`
-                        )
-                    ),
-                  h.div
-                    .class("flex flex-col gap-2")
-                    .children(
-                      h.span.class("font-semibold text-[#0e1711] dark:text-[#ecfdf2]").children("Open an interactive terminal via CLI / WebSocket SSH"),
-                      h.pre
-                        .class("border-l-2 border-[#16a34a] dark:border-[#84ff4e] pl-4 py-1 overflow-x-auto leading-relaxed text-[#0e1711] dark:text-[#dcfce7]")
-                        .children(
-                          `node bin/spore.mjs ssh demo --url ${origin}\n# or raw WebSocket stream:\n# wss://${origin.replace(/^https?:\/\//, "")}/ws?box=demo&format=raw`
-                        )
-                    )
-                )
-            ),
-
-          h.section
-            .class("flex flex-col gap-5 pt-8 border-t border-[#dce3d8] dark:border-[#1e3024]")
-            .children(
-              h.h2
-                .class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e]")
-                .children("03 · HTTP API"),
-              h.div
-                .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
-                .children(
-                  ...REST_ROUTES.map((r) =>
-                    h.div
-                      .key(r.method + r.path)
-                      .class("py-3 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs")
-                      .children(
-                        h.div
-                          .class("sm:col-span-5 flex items-baseline gap-2.5")
-                          .children(
-                            h.span.class("text-[10px] font-semibold text-[#15803d] dark:text-[#84ff4e] w-9 shrink-0").children(r.method),
-                            h.code.class("text-[#0e1711] dark:text-[#ecfdf2] break-all").children(r.path)
-                          ),
-                        h.p.class("sm:col-span-7 text-[#4e6154] dark:text-[#8aa391] leading-relaxed m-0").children(r.note)
-                      )
-                  )
-                )
-            ),
-
-          h.section
-            .class("flex flex-col gap-5 pt-8 border-t border-[#dce3d8] dark:border-[#1e3024]")
-            .children(
-              h.h2
-                .class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e]")
-                .children("04 · 16 MCP Tools"),
-              h.p
-                .class("text-xs text-[#4e6154] dark:text-[#8aa391] leading-relaxed max-w-xl m-0")
-                .children(
-                  "Streamable HTTP MCP lives at /mcp?box=NAME. All 16 tools share the exact same backend schemas and semantics as the HTTP API."
-                ),
-              h.div
-                .class("grid grid-cols-1 sm:grid-cols-2 border-t border-[#dce3d8] dark:border-[#1e3024]")
-                .children(
-                  ...MCP_TOOLS.map(([name, desc]) =>
-                    h.div
-                      .key(name)
-                      .class("py-2.5 sm:pr-6 border-b border-[#dce3d8] dark:border-[#1e3024] flex items-baseline gap-3 text-xs")
-                      .children(
-                        h.code.class("font-semibold text-[#15803d] dark:text-[#84ff4e] w-28 shrink-0").children(name),
-                        h.span.class("text-[#4e6154] dark:text-[#8aa391]").children(desc)
-                      )
-                  )
-                )
-            ),
-
-          h.section
-            .class("spore-mycelium mt-4 border-y border-[#dce3d8] dark:border-[#1e3024] py-12 sm:py-16 -mx-6 px-6 grid grid-cols-1 sm:grid-cols-2 gap-10 text-xs leading-relaxed")
-            .children(
-              h.div
-                .class("flex flex-col gap-2")
-                .children(
-                  h.h3.class("text-xs font-semibold text-[#0e1711] dark:text-[#ecfdf2] m-0").children("Lazy filesystems (/repo & /opt/spore)"),
-                  h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
-                    "Static aarch64 binaries (micropython, tcc, valkey, nats, typst, esbuild, rg, mlr, cadical, opa) live in R2 and mount lazily at /opt/spore over 9p. Public GitHub repos mount lazily at /repo with 0 bytes downloaded until read."
-                  )
-                ),
-              h.div
-                .class("flex flex-col gap-2")
-                .children(
-                  h.h3.class("text-xs font-semibold text-[#0e1711] dark:text-[#ecfdf2] m-0").children("Security & honest limits"),
-                  h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
-                    "Outbound internet is blocked inside the kernel (-EPERM) before the syscall runs, with Ed25519 receipts on every command. Memory is capped at 64 MB — great for fast scripts, builds, and agent sandboxes; not a replacement for heavy servers."
-                  )
-                )
+                    .class("text-[#4e6154] dark:text-[#8aa391] hover:text-[#15803d] dark:hover:text-[#84ff4e] no-underline")
+                    .children("Brand kit →")
             )
         ),
       siteFooter(h)

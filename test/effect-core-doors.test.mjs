@@ -7,9 +7,9 @@ import { parseWsFrame } from "../src/doors/ws-ssh.mjs";
 import { handleMcpRequest, MCP_TOOLS } from "../src/mcp.mjs";
 
 describe("Effect v4 SporeBox core & front doors", () => {
-  it("exposes all 16 operations with generated JSON schemas in MCP and OpenAPI", () => {
-    assert.equal(SPORE_OPERATIONS.length, 16);
-    assert.equal(MCP_TOOLS.length, 16);
+  it("exposes all 23 operations with generated JSON schemas in MCP and OpenAPI", () => {
+    assert.equal(SPORE_OPERATIONS.length, 23);
+    assert.equal(MCP_TOOLS.length, 23);
     const defs = getOperationDefinitions();
     const names = defs.map((d) => d.name);
     for (const expected of [
@@ -29,6 +29,13 @@ describe("Effect v4 SporeBox core & front doors", () => {
       "receipts",
       "amber",
       "reset",
+      "net_policy",
+      "net_fetch",
+      "warm_bins",
+      "r2_status",
+      "snapshot_save",
+      "snapshot_restore",
+      "swarm",
     ]) {
       assert.ok(names.includes(expected), `missing operation ${expected}`);
     }
@@ -43,9 +50,12 @@ describe("Effect v4 SporeBox core & front doors", () => {
     assert.ok(spec.paths["/api/repo/mount"]);
     assert.ok(spec.paths["/api/bins/status"]);
     assert.ok(spec.paths["/api/receipts/verify"]);
+    assert.ok(spec.paths["/api/net/fetch"]);
+    assert.ok(spec.paths["/api/snapshot/save"]);
+    assert.ok(spec.paths["/api/swarm"]);
 
     const discovery = buildDoorsDiscovery("https://spore.customer0.dev");
-    assert.equal(discovery.doors.mcp.tools, 16);
+    assert.equal(discovery.doors.mcp.tools, 23);
     assert.equal(discovery.doors.ws_ssh.url, "wss://spore.customer0.dev/ws?box=demo");
   });
 
@@ -113,7 +123,7 @@ describe("Effect v4 SporeBox core & front doors", () => {
     });
   });
 
-  it("serves all 16 tools via MCP and routes new tools through the same core", async () => {
+  it("serves all 23 tools via MCP and routes new tools through the same core", async () => {
     const fakeEnv = {
       SPORE: {
         idFromName: (name) => name,
@@ -140,7 +150,7 @@ describe("Effect v4 SporeBox core & front doors", () => {
       url
     );
     const listJson = await listRes.json();
-    assert.equal(listJson.result.tools.length, 16);
+    assert.equal(listJson.result.tools.length, 23);
 
     const sporesRes = await handleMcpRequest(
       new Request(url, {
@@ -157,7 +167,7 @@ describe("Effect v4 SporeBox core & front doors", () => {
       url
     );
     const sporesJson = await sporesRes.json();
-    assert.equal(sporesJson.result.structuredContent.count, 11);
+    assert.equal(sporesJson.result.structuredContent.count, 15);
 
     const binsRes = await handleMcpRequest(
       new Request(url, {
