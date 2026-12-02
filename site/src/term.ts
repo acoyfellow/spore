@@ -97,6 +97,7 @@ export function attachSporeTerminal(
     key: string;
     sporeId: string;
     box: string;
+    initialCmd?: string | null;
     onEvent: (event: TermEvent) => void;
   }
 ): () => void {
@@ -532,6 +533,12 @@ export function attachSporeTerminal(
     );
     renderPrompt();
     mounted.focus();
+    if (opts.initialCmd && opts.initialCmd.trim()) {
+      const firstCmd = opts.initialCmd.trim();
+      setTimeout(() => {
+        if (!destroyed) submitCommand(firstCmd);
+      }, 40);
+    }
   });
 
   return () => {

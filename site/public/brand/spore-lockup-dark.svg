@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 160" fill="none">
+  <g transform="translate(16 12) scale(0.265)"><path d="M 248.65 56.14 A 200 200 0 1 0 453.82 285.45 A 156 156 0 0 1 248.65 56.14 Z" fill="#22C55E"/>
+  <circle cx="305.6" cy="190.4" r="24.8" fill="#84FF4E"/>
+  <circle cx="379.2" cy="227.2" r="20.0" fill="#4ADE80"/>
+  <circle cx="361.6" cy="131.2" r="12.0" fill="#14B8A6"/></g>
+  <text x="172" y="102" fill="#ECFDF2" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="76" font-weight="600" letter-spacing="-3">spore</text>
+  <text x="408" y="102" fill="#84FF4E" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" letter-spacing="2">7.3</text>
+</svg>

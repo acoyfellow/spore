@@ -24,15 +24,254 @@
 }
 
 .cloudterm {
-  --ct-bg: #fafaf9;
-  --ct-fg: #1c1917;
-  --ct-cursor: #059669;
+  --ct-bg: #f5f7f3;
+  --ct-fg: #0e1711;
+  --ct-cursor: #15803d;
   --ct-font: "Obel Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --ct-font-size: 13px;
 }
 
 .dark .cloudterm {
-  --ct-bg: #090b0f;
-  --ct-fg: #e2e8f0;
-  --ct-cursor: #34d399;
+  --ct-bg: #070b08;
+  --ct-fg: #dcfce7;
+  --ct-cursor: #84ff4e;
+}
+
+.spore-field {
+  background-image:
+    radial-gradient(ellipse 80% 42% at 50% -12%, rgba(22, 163, 74, 0.1), transparent 64%),
+    url("/brand/patterns/spores-light.svg");
+  background-repeat: no-repeat, repeat;
+  background-position: top center, 0 0;
+}
+
+.dark .spore-field {
+  background-image:
+    radial-gradient(ellipse 80% 42% at 50% -12%, rgba(34, 197, 94, 0.16), transparent 64%),
+    radial-gradient(circle at 88% 18%, rgba(20, 184, 166, 0.08), transparent 36%),
+    url("/brand/patterns/spores-dark.svg");
+  background-repeat: no-repeat, no-repeat, repeat;
+  background-position: top center, top right, 0 0;
+}
+
+.spore-mycelium {
+  background-image: url("/brand/patterns/mycelium-light.svg");
+  background-repeat: repeat;
+}
+
+.dark .spore-mycelium {
+  background-image: url("/brand/patterns/mycelium-dark.svg");
+  background-repeat: repeat;
+}
+
+.peek {
+  pointer-events: none;
+  z-index: 4;
+  width: min(132px, 28vw);
+  height: 120px;
+  position: absolute;
+  bottom: 100%;
+  left: 16px;
+  overflow: hidden;
+}
+
+.peek .astronaut {
+  width: 100%;
+  height: auto;
+  transform: translateY(calc((1 - var(--peek, 0)) * 100%)) rotate(calc((1 - var(--peek, 0)) * -10deg));
+  transform-origin: 50% 100%;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+}
+
+.peek.settled .astronaut {
+  animation: 6s ease-in-out infinite chill;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .peek .astronaut {
+    transform: none;
+    animation: none;
+  }
+}
+
+.dragon {
+  vertical-align: -5px;
+  width: 64px;
+  height: 20px;
+  margin-left: 6px;
+  display: inline-block;
+}
+
+.dragon svg {
+  width: 64px;
+  height: 20px;
+  fill: #d97706;
+  display: block;
+}
+
+.dark .dragon svg {
+  fill: #ffa45c;
+}
+
+.dragon .wing-up {
+  animation: 2.4s step-end infinite wing-up;
+}
+
+.dragon .wing-down {
+  animation: 2.4s step-end infinite wing-down;
+}
+
+.dragon .belly {
+  fill: #fef3c7;
+  animation: 2.4s step-end infinite inhale;
+}
+
+.dragon .eye {
+  fill: #141312;
+}
+
+.dragon .fire rect {
+  fill: #ff5f08;
+  opacity: 0;
+}
+
+.dragon .fire .hot {
+  fill: #fef3c7;
+}
+
+.dragon .fire .f1 {
+  animation: 2.4s step-end infinite fire1;
+}
+
+.dragon .fire .f2 {
+  animation: 2.4s step-end infinite fire2;
+}
+
+.dragon .fire .f3 {
+  animation: 2.4s step-end infinite fire3;
+}
+
+.dragon .fire .f4 {
+  animation: 2.4s step-end infinite fire4;
+}
+
+@keyframes chill {
+  0%,
+  100% {
+    translate: 0;
+    rotate: 0deg;
+  }
+  30% {
+    translate: 0 -4px;
+    rotate: -3deg;
+  }
+  60% {
+    translate: 0 -1px;
+    rotate: 2.5deg;
+  }
+}
+
+@keyframes wing-up {
+  0%,
+  25%,
+  50%,
+  75% {
+    opacity: 1;
+  }
+  12.5%,
+  37.5%,
+  62.5%,
+  87.5% {
+    opacity: 0;
+  }
+}
+
+@keyframes wing-down {
+  0%,
+  25%,
+  50%,
+  75% {
+    opacity: 0;
+  }
+  12.5%,
+  37.5%,
+  62.5%,
+  87.5% {
+    opacity: 1;
+  }
+}
+
+@keyframes inhale {
+  0%,
+  40%,
+  75%,
+  100% {
+    opacity: 0;
+  }
+  45%,
+  70% {
+    opacity: 1;
+  }
+}
+
+@keyframes fire1 {
+  0%,
+  50% {
+    opacity: 0;
+  }
+  52%,
+  82% {
+    opacity: 1;
+  }
+  84%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes fire2 {
+  0%,
+  54% {
+    opacity: 0;
+  }
+  56%,
+  80% {
+    opacity: 1;
+  }
+  82%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes fire3 {
+  0%,
+  58% {
+    opacity: 0;
+  }
+  60%,
+  78% {
+    opacity: 1;
+  }
+  80%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes fire4 {
+  0%,
+  62% {
+    opacity: 0;
+  }
+  64%,
+  74% {
+    opacity: 0.8;
+  }
+  76%,
+  100% {
+    opacity: 0;
+  }
 }

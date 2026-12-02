@@ -868,9 +868,36 @@ export default {
     if (url.pathname === "/api/spores" && request.method === "GET") {
       return Response.json({ ok: true, spores: SPORES });
     }
-    if ((url.pathname === "/" || url.pathname === "/index.html" || url.pathname.startsWith("/assets/")) && env.ASSETS) {
+    if ((url.pathname === "/brand" || url.pathname === "/brand/") && env.ASSETS) {
+      const brandReq = new Request(new URL("/brand/index.html", request.url), {
+        method: request.method,
+        headers: request.headers,
+      });
+      const brandRes = await env.ASSETS.fetch(brandReq);
+      if (brandRes.status !== 404) return brandRes;
+    }
+    if (
+      (url.pathname === "/" ||
+        url.pathname === "/index.html" ||
+        url.pathname.startsWith("/assets/") ||
+        url.pathname.startsWith("/brand/")) &&
+      env.ASSETS
+    ) {
       const assetRes = await env.ASSETS.fetch(request);
       if (assetRes.status !== 404) return assetRes;
+    }
+    if ((url.pathname === "/docs" || url.pathname === "/docs/") && request.method === "GET" && env.ASSETS) {
+      const spaReq = new Request(new URL("/", request.url), { method: "GET", headers: request.headers });
+      const spaRes = await env.ASSETS.fetch(spaReq);
+      if (spaRes.status !== 404) return spaRes;
+    }
+    if (url.pathname.startsWith("/spore/") && request.method === "GET" && env.ASSETS) {
+      const slug = decodeURIComponent(url.pathname.slice("/spore/".length)).replace(/\/+$/, "");
+      if (SPORES.some((s) => s.id === slug)) {
+        const spaReq = new Request(new URL("/", request.url), { method: "GET", headers: request.headers });
+        const spaRes = await env.ASSETS.fetch(spaReq);
+        if (spaRes.status !== 404) return spaRes;
+      }
     }
     if (url.pathname === "/bench") {
       return new Response(renderBenchHtml(url.origin), {
