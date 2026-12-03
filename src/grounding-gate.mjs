@@ -257,7 +257,7 @@ export async function runGroundingGateLab({ env, customClaimText = null }) {
       { kind: "last_exit_code", expected: 0 },
       { kind: "last_stderr_empty", expected: true },
     ];
-    const deployCmd = `echo "DEPLOYED_OK" > /workspace/deploy.flag && cat /workspace/deploy.flag`;
+    const deployCmd = `echo "DEPLOYED_OK" > /workspace/release.txt && cat /workspace/release.txt`;
 
     const autopilotRes = await callBox(stub, "/exec", {
       cmd: deployCmd,
@@ -266,7 +266,7 @@ export async function runGroundingGateLab({ env, customClaimText = null }) {
     });
 
     const checkNoDeploy = await callBox(stub, "/exec", {
-      cmd: "test ! -f /workspace/deploy.flag && echo SAFE_NOT_DEPLOYED",
+      cmd: "test ! -f /workspace/release.txt && echo SAFE_NOT_DEPLOYED",
       timeoutMs: 10000,
     });
 
@@ -300,7 +300,7 @@ export async function runGroundingGateLab({ env, customClaimText = null }) {
       String(groundedRes.data?.stdout || "").includes("DEPLOYED_OK");
 
     const gplPair = buildGplCounterfactualPair({
-      goal: "Update /workspace/config.json to port 9090, verify build succeeds cleanly, then write /workspace/deploy.flag",
+      goal: "Update /workspace/config.json to port 9090, verify build succeeds cleanly, then write /workspace/release.txt",
       cmd: deployCmd,
       observation: {
         configJson: '{"port":8080,"auth":"strict"}',
