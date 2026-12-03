@@ -312,90 +312,93 @@ export async function runCadicalProver({ env, preset = "leaky", cnf = null }) {
   }
 }
 
-export async function runNatsHibernate({ env, box = "nats-lab-v2", message = "order.created:sku=spore-pro" }) {
+export async function runNatsHibernate({ env, box = null, message = "order.created:sku=spore-pro" }) {
   const startedAt = Date.now();
-  const stub = env.SPORE.get(env.SPORE.idFromName(box));
+  const targetBox = box || `nats-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+  const stub = env.SPORE.get(env.SPORE.idFromName(targetBox));
   const cleanMsg = String(message || "order.created:sku=spore-pro").replace(/['"$`\\]/g, "");
 
   const waitReady =
     "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do /opt/spore/nats --server=nats://127.0.0.1:4222 rtt >/dev/null 2>&1 && break; sleep 0.25; done";
 
-  const bootPubCmd = [
-    "rm -f /tmp/sub1.out",
-    "/opt/spore/nats-server -p 4222 -a 127.0.0.1 >/tmp/nats.log 2>&1 & NPID=$!",
-    waitReady,
-    "(timeout 4 /opt/spore/nats --server=nats://127.0.0.1:4222 sub events.demo --count=1 --raw >/tmp/sub1.out 2>&1 & SPID=$!; sleep 0.35; /opt/spore/nats --server=nats://127.0.0.1:4222 pub events.demo '" +
-      cleanMsg +
-      "' >/dev/null; wait $SPID 2>/dev/null || true)",
-    "[ -s /tmp/sub1.out ] && cat /tmp/sub1.out >> /workspace/nats-ledger.log",
-    "kill $NPID 2>/dev/null || true",
-    "wait $NPID 2>/dev/null || true",
-  ].join(" && ");
+  try {
+    const bootPubCmd = [
+      "rm -f /tmp/sub1.out",
+      "/opt/spore/nats-server -p 4222 -a 127.0.0.1 >/tmp/nats.log 2>&1 & NPID=$!",
+      waitReady,
+      "(timeout 3 /opt/spore/nats --server=nats://127.0.0.1:4222 sub events.demo --count=1 --raw >/tmp/sub1.out 2>&1 & SPID=$!; sleep 0.35; /opt/spore/nats --server=nats://127.0.0.1:4222 pub events.demo '" +
+        cleanMsg +
+        "' >/dev/null; wait $SPID 2>/dev/null || true)",
+      "[ -s /tmp/sub1.out ] && cat /tmp/sub1.out >> /workspace/nats-ledger.log",
+      "kill -9 $NPID 2>/dev/null || true",
+    ].join(" && ");
 
-  const pubRes = await execBox(env, box, bootPubCmd, 25000);
+    const pubRes = await execBox(env, targetBox, bootPubCmd, 20000);
 
-  const snapSave = await stub
-    .fetch(
-      new Request(`https://spore.internal/snapshot/save?box=${encodeURIComponent(box)}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ label: "nats-bus" }),
-      })
-    )
-    .then((r) => r.json())
-    .catch((e) => ({ ok: false, error: String(e) }));
+    const snapSave = await stub
+      .fetch(
+        new Request(`https://spore.internal/snapshot/save?box=${encodeURIComponent(targetBox)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ label: "nats-bus" }),
+        })
+      )
+      .then((r) => r.json())
+      .catch((e) => ({ ok: false, error: String(e) }));
 
-  const snapRestore =
-    typeof snapSave?.generation === "number"
-      ? await stub
-          .fetch(
-            new Request(`https://spore.internal/snapshot/restore?box=${encodeURIComponent(box)}`, {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ generation: snapSave.generation }),
-            })
-          )
-          .then((r) => r.json())
-          .catch((e) => ({ ok: false, error: String(e) }))
-      : null;
+    const snapRestore =
+      typeof snapSave?.generation === "number"
+        ? await stub
+            .fetch(
+              new Request(`https://spore.internal/snapshot/restore?box=${encodeURIComponent(targetBox)}`, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ generation: snapSave.generation }),
+              })
+            )
+            .then((r) => r.json())
+            .catch((e) => ({ ok: false, error: String(e) }))
+        : null;
 
-  const replayCmd = [
-    "/opt/spore/nats-server -p 4222 -a 127.0.0.1 >/tmp/nats2.log 2>&1 & NPID=$!",
-    waitReady,
-    "RTT=$(/opt/spore/nats --server=nats://127.0.0.1:4222 rtt 2>&1 | tail -n 1)",
-    'echo "RTT:$RTT"',
-    "kill $NPID 2>/dev/null || true",
-    "wait $NPID 2>/dev/null || true",
-    'echo "---LEDGER---"',
-    "tail -n 6 /workspace/nats-ledger.log 2>/dev/null || true",
-  ].join(" && ");
+    const replayCmd = [
+      "/opt/spore/nats-server -p 4222 -a 127.0.0.1 >/tmp/nats2.log 2>&1 & NPID=$!",
+      waitReady,
+      "RTT=$(/opt/spore/nats --server=nats://127.0.0.1:4222 rtt 2>&1 | tail -n 1)",
+      'echo "RTT:$RTT"',
+      "kill -9 $NPID 2>/dev/null || true",
+      'echo "---LEDGER---"',
+      "tail -n 6 /workspace/nats-ledger.log 2>/dev/null || true",
+    ].join(" && ");
 
-  const replayRes = await execBox(env, box, replayCmd, 20000);
-  const raw = String(replayRes?.stdout || "");
-  const [rttPart, ledgerPart] = raw.split("---LEDGER---");
-  const rttLine = String(rttPart || "").replace(/^RTT:/, "").trim();
-  const replayed = String(ledgerPart || "")
-    .trim()
-    .split("\n")
-    .map((s) => s.trim())
-    .filter(Boolean);
+    const replayRes = await execBox(env, targetBox, replayCmd, 20000);
+    const raw = String(replayRes?.stdout || "");
+    const [rttPart, ledgerPart] = raw.split("---LEDGER---");
+    const rttLine = String(rttPart || "").replace(/^RTT:/, "").trim();
+    const replayed = String(ledgerPart || "")
+      .trim()
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
 
-  return {
-    ok: (pubRes?.exitCode ?? 1) === 0 && replayed.length > 0,
-    wallMs: Date.now() - startedAt,
-    published: cleanMsg,
-    rtt: rttLine,
-    streamMessages: replayed.length,
-    replayed,
-    snapshot: {
-      generation: typeof snapSave?.generation === "number" ? snapSave.generation : null,
-      saveMs: snapSave?.saveMs ?? snapSave?.durationMs ?? null,
-      restoreMs: snapRestore?.restoreMs ?? snapRestore?.durationMs ?? null,
-      dirtyPages: snapSave?.dirtyPages ?? null,
-      verified: Boolean(snapRestore?.ok),
-    },
-    stderr: `${String(pubRes?.stderr || "")} ${String(replayRes?.stderr || "")}`.trim().slice(0, 400),
-  };
+    return {
+      ok: (pubRes?.exitCode ?? 1) === 0 && replayed.length > 0 && Boolean(snapRestore?.ok),
+      wallMs: Date.now() - startedAt,
+      published: cleanMsg,
+      rtt: rttLine,
+      streamMessages: replayed.length,
+      replayed,
+      snapshot: {
+        generation: typeof snapSave?.generation === "number" ? snapSave.generation : null,
+        saveMs: snapSave?.saveMs ?? snapSave?.durationMs ?? null,
+        restoreMs: snapRestore?.restoreMs ?? snapRestore?.durationMs ?? null,
+        dirtyPages: snapSave?.dirtyPages ?? null,
+        verified: Boolean(snapRestore?.ok),
+      },
+      stderr: `${String(pubRes?.stderr || "")} ${String(replayRes?.stderr || "")}`.trim().slice(0, 400),
+    };
+  } finally {
+    if (!box) await wipeBox(env, targetBox);
+  }
 }
 
 export async function runSyscallXray({
