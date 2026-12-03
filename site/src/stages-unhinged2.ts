@@ -59,7 +59,7 @@ static double mysqrt(double x) {
 }
 
 int main(void) {
-  const int W = 80, H = 50;
+  const int W = 64, H = 40;
   printf("<svg xmlns='http:" "//www.w3.org/2000/svg' viewBox='0 0 %d %d' shape-rendering='crispEdges'>", W, H);
   for (int y = 0; y < H; y++) {
     for (int x = 0; x < W; x++) {

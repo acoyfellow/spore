@@ -48,7 +48,10 @@ export async function runPowerFailureMicroscope({ env, mode = "unsafe", cutCount
 
     const writeIndices = [];
     for (let i = 0; i < journal.length; i++) {
-      if (journal[i].op === "write" || journal[i].op === "rename" || journal[i].op === "truncate") {
+      const e = journal[i];
+      if (cleanMode === "unsafe") {
+        if (e.op === "write" && e.path === "/app.db") writeIndices.push(i + 1);
+      } else if (e.op === "write" || e.op === "rename" || e.op === "truncate") {
         writeIndices.push(i + 1);
       }
     }

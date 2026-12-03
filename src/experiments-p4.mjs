@@ -121,6 +121,9 @@ export async function runLlmFsDemo({ env, prompt }) {
   }
 }
 
+const TCC_SYSROOT_EXTRACT =
+  "([ -s /tmp/tcc/lib/libc.a ] && [ -f /tmp/tcc/include/alloca.h ] || (rm -rf /tmp/tcc && mkdir -p /tmp/tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /tmp/tcc lib include/stdio.h include/stdlib.h include/alloca.h include/string.h include/strings.h include/features.h include/bits include/stddef.h include/stdarg.h include/stdint.h include/stdbool.h include/limits.h include/ctype.h include/errno.h include/unistd.h include/fcntl.h include/math.h include/time.h include/signal.h include/sys)) && ln -sfn /tmp/tcc /opt/tcc";
+
 export const DEFAULT_TCC_SHADER_C = `#include <stdio.h>
 
 static double myabs(double x) { return x < 0.0 ? -x : x; }
@@ -132,7 +135,7 @@ static double mysqrt(double x) {
 }
 
 int main(void) {
-  const int W = 80, H = 50;
+  const int W = 64, H = 40;
   printf("<svg xmlns='http:" "//www.w3.org/2000/svg' viewBox='0 0 %d %d' shape-rendering='crispEdges'>", W, H);
   for (int y = 0; y < H; y++) {
     for (int x = 0; x < W; x++) {
@@ -165,9 +168,6 @@ int main(void) {
 }
 `;
 
-const TCC_SYSROOT_EXTRACT =
-  "([ -s /tmp/tcc/lib/libc.a ] || (rm -rf /tmp/tcc && mkdir -p /tmp/tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /tmp/tcc lib include/stdio.h include/stdlib.h include/string.h include/features.h include/bits include/stddef.h include/stdarg.h include/stdint.h include/stdbool.h include/limits.h include/ctype.h include/errno.h include/unistd.h include/fcntl.h include/math.h)) && ln -sfn /tmp/tcc /opt/tcc";
-
 export async function runTccRaytracer({ env, box = "tcc-render-lab", source = DEFAULT_TCC_SHADER_C }) {
   const startedAt = Date.now();
   await putFile(env, box, "render.c", source);
@@ -181,6 +181,7 @@ export async function runTccRaytracer({ env, box = "tcc-render-lab", source = DE
     "t2=$(date +%s%3N 2>/dev/null || echo 0)",
     `printf 'META:%s:%s:%s\\n' "$t0" "$t1" "$t2"`,
     "cat /tmp/frame.svg",
+    "rm -f /tmp/render /tmp/frame.svg",
   ].join(" && ");
 
   const res = await execBox(env, box, cmd, 25000);
@@ -310,23 +311,27 @@ export async function runCadicalProver({ env, preset = "leaky", cnf = null }) {
   }
 }
 
-export async function runNatsHibernate({ env, box = "nats-lab", message = "order.created:sku=spore-pro" }) {
+export async function runNatsHibernate({ env, box = "nats-lab-v2", message = "order.created:sku=spore-pro" }) {
   const startedAt = Date.now();
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
   const cleanMsg = String(message || "order.created:sku=spore-pro").replace(/['"$`\\]/g, "");
 
+  const waitReady =
+    "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do /opt/spore/nats --server=nats://127.0.0.1:4222 rtt >/dev/null 2>&1 && break; sleep 0.25; done";
+
   const bootPubCmd = [
+    "rm -f /tmp/sub1.out",
     "/opt/spore/nats-server -p 4222 -a 127.0.0.1 >/tmp/nats.log 2>&1 & NPID=$!",
-    "sleep 0.45",
-    "(/opt/spore/nats --server=nats://127.0.0.1:4222 sub events.demo --count=1 --raw >/tmp/sub1.out 2>&1 & SPID=$!; sleep 0.25; /opt/spore/nats --server=nats://127.0.0.1:4222 pub events.demo '" +
+    waitReady,
+    "(timeout 4 /opt/spore/nats --server=nats://127.0.0.1:4222 sub events.demo --count=1 --raw >/tmp/sub1.out 2>&1 & SPID=$!; sleep 0.35; /opt/spore/nats --server=nats://127.0.0.1:4222 pub events.demo '" +
       cleanMsg +
       "' >/dev/null; wait $SPID 2>/dev/null || true)",
-    "cat /tmp/sub1.out >> /workspace/nats-ledger.log",
-    "/opt/spore/nats --server=nats://127.0.0.1:4222 rtt",
+    "[ -s /tmp/sub1.out ] && cat /tmp/sub1.out >> /workspace/nats-ledger.log",
     "kill $NPID 2>/dev/null || true",
+    "wait $NPID 2>/dev/null || true",
   ].join(" && ");
 
-  const pubRes = await execBox(env, box, bootPubCmd, 20000);
+  const pubRes = await execBox(env, box, bootPubCmd, 25000);
 
   const snapSave = await stub
     .fetch(
@@ -355,10 +360,11 @@ export async function runNatsHibernate({ env, box = "nats-lab", message = "order
 
   const replayCmd = [
     "/opt/spore/nats-server -p 4222 -a 127.0.0.1 >/tmp/nats2.log 2>&1 & NPID=$!",
-    "sleep 0.45",
-    "RTT=$(/opt/spore/nats --server=nats://127.0.0.1:4222 rtt | tail -n 1)",
+    waitReady,
+    "RTT=$(/opt/spore/nats --server=nats://127.0.0.1:4222 rtt 2>&1 | tail -n 1)",
     'echo "RTT:$RTT"',
     "kill $NPID 2>/dev/null || true",
+    "wait $NPID 2>/dev/null || true",
     'echo "---LEDGER---"',
     "tail -n 6 /workspace/nats-ledger.log 2>/dev/null || true",
   ].join(" && ");
