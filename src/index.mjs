@@ -49,6 +49,7 @@ import { runAssayRewindLab } from "./assay-rewind.mjs";
 import { createPassportAuthority, HOSTILE_GITHUB_ISSUE, runPassportLab } from "./mcp-trust.mjs";
 import { TCC_WRAPPER_SH } from "./tcc-wrapper.mjs";
 import { parseSemguardJson, runSemguardGateLab, SEMGUARD_CHECK_CMD } from "./semguard.mjs";
+import { runGroundingGateLab, verifyGroundingClaims } from "./grounding-gate.mjs";
 import { forkWorkspace, handleMcpRequest } from "./mcp.mjs";
 import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, FAVICON_SVG, renderHeadMeta } from "./seo.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
@@ -136,6 +137,8 @@ export class LinuxBox extends DurableObject {
       },
     });
     this.kwDenies = [];
+    this.lastExecMeta = null;
+    this.lastSemguardMeta = null;
     this.kwWarden = createKwWardenHost({
       warden: new SporeWarden(new Uint8Array(wardenBin)),
       onDecision: (decision) => {
@@ -699,6 +702,7 @@ export class LinuxBox extends DurableObject {
           wardenAction: "ALLOW",
         });
         const parsed = parseSemguardJson(ran.stdout);
+        this.lastSemguardMeta = parsed;
         return Response.json({
           ok: parsed.ok,
           root: safeRoot,
@@ -1421,6 +1425,36 @@ export class LinuxBox extends DurableObject {
         );
       }
       try {
+        let groundingCheck = null;
+        if (Array.isArray(body.claims) && body.claims.length > 0) {
+          groundingCheck = await verifyGroundingClaims(body.claims, {
+            workspaceMap: this.workspaceStore.captureMap(),
+            lastExec: this.lastExecMeta,
+            lastSemguard: this.lastSemguardMeta,
+          });
+          if (!groundingCheck.grounded) {
+            return Response.json(
+              {
+                ok: false,
+                blocked: true,
+                grounded: false,
+                blockSource: "grounding_gate",
+                gateVerdict: "GROUNDING_MISMATCH",
+                grounding: groundingCheck,
+                warden: rawVerdict,
+                hint: "Re-read live /workspace and last command output, then retry with grounded claims.",
+              },
+              {
+                status: 409,
+                headers: {
+                  "x-warden-action": rawVerdict.action,
+                  "x-warden-gen": String(rawVerdict.generation),
+                  "x-grounding-gate": "mismatch",
+                },
+              }
+            );
+          }
+        }
         const semguardGate = Boolean(body.semguardGate);
         const preGateMap = semguardGate ? this.workspaceStore.captureMap() : null;
         const result = await this.runTransactionalSubprocess("/bin/sh", ["-c", cmd], {
@@ -1445,6 +1479,15 @@ export class LinuxBox extends DurableObject {
             },
           });
         }
+        if (!shadow) {
+          this.lastExecMeta = {
+            cmd,
+            exitCode: result.exitCode ?? 0,
+            stdout: String(result.stdout || "").slice(0, 8192),
+            stderr: String(result.stderr || "").slice(0, 8192),
+            at: Date.now(),
+          };
+        }
         if (semguardGate && !shadow) {
           const sgRun = await this.runTransactionalSubprocess("/bin/sh", ["-c", SEMGUARD_CHECK_CMD], {
             cwd: "/workspace",
@@ -1456,6 +1499,7 @@ export class LinuxBox extends DurableObject {
             wardenAction: "ALLOW",
           });
           const sg = parseSemguardJson(sgRun.stdout);
+          this.lastSemguardMeta = sg;
           if (!sg.passed) {
             if (preGateMap) {
               this.workspaceStore.restoreMap(preGateMap);
@@ -1498,9 +1542,20 @@ export class LinuxBox extends DurableObject {
             }
           );
         }
-        return Response.json({ ...result, warden: rawVerdict }, {
-          headers: { "x-warden-action": rawVerdict.action, "x-warden-gen": String(rawVerdict.generation) },
-        });
+        return Response.json(
+          {
+            ...result,
+            ...(groundingCheck ? { grounded: true, gateVerdict: "GROUNDING_VERIFIED", grounding: groundingCheck } : {}),
+            warden: rawVerdict,
+          },
+          {
+            headers: {
+              "x-warden-action": rawVerdict.action,
+              "x-warden-gen": String(rawVerdict.generation),
+              ...(groundingCheck ? { "x-grounding-gate": "verified" } : {}),
+            },
+          }
+        );
       } catch (err) {
         return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
       }
@@ -2126,6 +2181,18 @@ export default {
           customRule: typeof body.customRule === "string" && body.customRule.trim() ? body.customRule : null,
           customServerRs:
             typeof body.customServerRs === "string" && body.customServerRs.trim() ? body.customServerRs : null,
+        })
+      );
+    }
+    if (url.pathname === "/api/lab/grounding" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      return Response.json(
+        await runGroundingGateLab({
+          env,
+          customClaimText:
+            typeof body.customClaimText === "string" && body.customClaimText.trim()
+              ? body.customClaimText.trim()
+              : null,
         })
       );
     }

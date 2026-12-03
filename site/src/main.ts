@@ -59,6 +59,7 @@ import { INITIAL_POLYGLOT_STATE, type PolyglotState } from "./stages-polyglot";
 import { INITIAL_ASSAY_STATE, type AssayState } from "./stages-assay";
 import { INITIAL_PASSPORT_STATE, type PassportState } from "./stages-passport";
 import { INITIAL_SEMGUARD_STATE, type SemguardState } from "./stages-semguard";
+import { INITIAL_GROUNDING_STATE, type GroundingState } from "./stages-grounding";
 import { getLabEntry, type LabCategoryId, type LabSortId } from "./labs-catalog";
 
 const BOXES_STORAGE_KEY = "spore-my-boxes-v1";
@@ -112,6 +113,7 @@ type PageKind = typeof PageKind.Type;
 const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
 const StarterImageSchema = Schema.Literals(["blank", "dev", "data", "mcp"]);
 const ActiveLabSchema = Schema.Literals([
+  "grounding",
   "semguard",
   "passport",
   "assay",
@@ -186,6 +188,7 @@ const AppModel = Schema.Struct({
   assay: Schema.Unknown,
   passport: Schema.Unknown,
   semguard: Schema.Unknown,
+  grounding: Schema.Unknown,
 });
 
 type AppModel = Omit<
@@ -212,6 +215,7 @@ type AppModel = Omit<
   | "assay"
   | "passport"
   | "semguard"
+  | "grounding"
 > & {
   readonly boxes: readonly SavedBox[];
   readonly createForm: CreateBoxForm;
@@ -235,6 +239,7 @@ type AppModel = Omit<
   readonly assay: AssayState;
   readonly passport: PassportState;
   readonly semguard: SemguardState;
+  readonly grounding: GroundingState;
 };
 
 const AppMessage = UiSchema.TaggedEnum({
@@ -338,6 +343,9 @@ const AppMessage = UiSchema.TaggedEnum({
   SemguardRuleChanged: { rule: Schema.String },
   SemguardRunClicked: {},
   SemguardRunDone: { payload: Schema.Unknown },
+  GroundingClaimChanged: { text: Schema.String },
+  GroundingRunClicked: {},
+  GroundingRunDone: { payload: Schema.Unknown },
 });
 
 type AppMessage = typeof AppMessage.Type;
@@ -364,6 +372,7 @@ const parseRoute = (
   if (clean === "/labs") {
     const qLab = params.get("lab");
     const validLabs: readonly ActiveLabId[] = [
+      "grounding",
       "semguard",
       "passport",
       "assay",
@@ -1041,6 +1050,24 @@ const RunSemguardCmd = Command.make(
     })
 );
 
+const RunGroundingCmd = Command.make(
+  "RunGroundingCmd",
+  { args: { customClaimText: Schema.NullOr(Schema.String) } },
+  ({ customClaimText }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch("/api/lab/grounding", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(customClaimText ? { customClaimText } : {}),
+        });
+        return AppMessage.GroundingRunDone({ payload: await res.json() });
+      } catch (err) {
+        return AppMessage.GroundingRunDone({ payload: { ok: false, error: String(err) } });
+      }
+    })
+);
+
 const ApplyTheme = Command.make("ApplyTheme", { args: { theme: Theme } }, ({ theme }) =>
   Effect.sync(() => {
     applyThemeDom(theme);
@@ -1233,6 +1260,7 @@ const SporeApp = Html.component({
       assay: INITIAL_ASSAY_STATE,
       passport: INITIAL_PASSPORT_STATE,
       semguard: INITIAL_SEMGUARD_STATE,
+      grounding: INITIAL_GROUNDING_STATE,
     });
     return $.props.initialPage === "box" && $.props.initialBox
       ? base.run(LoadBoxStatusCmd.make({ box: $.props.initialBox }))
@@ -2123,6 +2151,35 @@ const SporeApp = Html.component({
           },
         });
       },
+      GroundingClaimChanged: ({ text }) => {
+        const cur = $.model.grounding as GroundingState;
+        return $.set({ ...$.model, grounding: { ...cur, customClaimText: text } });
+      },
+      GroundingRunClicked: () => {
+        const cur = $.model.grounding as GroundingState;
+        return $.set({ ...$.model, grounding: { ...cur, running: true, error: null } }).run(
+          RunGroundingCmd.make({ customClaimText: cur.customClaimText.trim() ? cur.customClaimText : null })
+        );
+      },
+      GroundingRunDone: ({ payload }) => {
+        const cur = $.model.grounding as GroundingState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.autopilotAttempt) {
+          return $.set({
+            ...$.model,
+            grounding: { ...cur, running: false, error: String(p?.error || "grounding gate failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          grounding: {
+            ...cur,
+            running: false,
+            error: null,
+            data: p as unknown as GroundingState["data"],
+          },
+        });
+      },
     }),
   view: (h, model) => {
     const typed = model as AppModel;
@@ -2235,6 +2292,7 @@ const SporeApp = Html.component({
                 assay: typed.assay,
                 passport: typed.passport,
                 semguard: typed.semguard,
+                grounding: typed.grounding,
                 stageActions,
                 unhingedActions,
                 wave2Actions,
@@ -2251,6 +2309,10 @@ const SporeApp = Html.component({
                 semguardActions: {
                   onRun: AppMessage.SemguardRunClicked(),
                   onChangeRule: (rule: string) => AppMessage.SemguardRuleChanged({ rule }),
+                },
+                groundingActions: {
+                  onRun: AppMessage.GroundingRunClicked(),
+                  onChangeClaim: (text: string) => AppMessage.GroundingClaimChanged({ text }),
                 },
                 onSelectLab: (lab: ActiveLabId | null) => AppMessage.SelectedLab({ lab }),
                 onLabsQuery: (query: string) => AppMessage.LabsQueryChanged({ query }),

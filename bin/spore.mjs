@@ -9,6 +9,7 @@ function parseArgs(argv) {
     box: "default",
     shadow: false,
     semguardGate: false,
+    claims: null,
     wipe: false,
     verify: false,
     json: false,
@@ -20,6 +21,7 @@ function parseArgs(argv) {
     else if (a === "--box" && argv[i + 1]) flags.box = argv[++i];
     else if (a === "--shadow") flags.shadow = true;
     else if (a === "--semguard-gate") flags.semguardGate = true;
+    else if (a === "--claims" && argv[i + 1]) flags.claims = JSON.parse(argv[++i]);
     else if (a === "--wipe") flags.wipe = true;
     else if (a === "--verify") flags.verify = true;
     else if (a === "--json") flags.json = true;
@@ -48,7 +50,7 @@ function printHelp() {
   console.log(`spore — thin CLI over the Effect v4 SporeBox core
 
 Usage:
-  spore exec "<cmd>" [--box NAME] [--shadow] [--semguard-gate] [--url URL]
+  spore exec "<cmd>" [--box NAME] [--shadow] [--semguard-gate] [--claims JSON] [--url URL]
   spore semguard [root] [--box NAME]    run whole-program semguard Datalog check
   spore ssh [BOX] [--url URL]           interactive WebSocket terminal into a box
   spore mount <owner/repo> [ref]        lazy-mount any public GitHub repo at /repo
@@ -180,6 +182,7 @@ async function main() {
         cmd: shellCmd,
         ...(flags.shadow ? { shadow: true } : {}),
         ...(flags.semguardGate ? { semguardGate: true } : {}),
+        ...(Array.isArray(flags.claims) ? { claims: flags.claims } : {}),
       }),
     });
     if (!flags.json && res.data && typeof res.data === "object") {

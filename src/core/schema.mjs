@@ -2,6 +2,22 @@ import { Data, Schema } from "effect";
 
 export class SporeError extends Data.TaggedError("SporeError") {}
 
+export const GroundingClaim = Schema.Struct({
+  kind: Schema.Literals([
+    "file_exists",
+    "file_contains",
+    "file_sha256",
+    "last_exit_code",
+    "last_stdout_contains",
+    "last_stderr_empty",
+    "semguard_passed",
+  ]).annotate({ description: "Deterministic claim type checked before execution (arXiv:2612.04357v1)" }),
+  path: Schema.optionalKey(Schema.String.annotate({ description: "Workspace path for file_* claims" })),
+  text: Schema.optionalKey(Schema.String.annotate({ description: "Expected substring for *_contains claims" })),
+  sha256: Schema.optionalKey(Schema.String.annotate({ description: "Expected hex SHA-256 for file_sha256 claims" })),
+  expected: Schema.optionalKey(Schema.Unknown.annotate({ description: "Expected boolean or exit code integer" })),
+});
+
 export const ExecInput = Schema.Struct({
   cmd: Schema.String.annotate({ description: "Shell command to execute inside /workspace" }),
   stdin: Schema.optionalKey(Schema.String.annotate({ description: "Optional stdin string" })),
@@ -14,6 +30,12 @@ export const ExecInput = Schema.Struct({
     Schema.Boolean.annotate({
       description:
         "Run semguard Datalog check on /workspace after the command and automatically roll back /workspace if any rule fails",
+    })
+  ),
+  claims: Schema.optionalKey(
+    Schema.Array(GroundingClaim).annotate({
+      description:
+        "Claim-Before-Act state assertions verified deterministically against live /workspace, last exec, and semguard before running (returns 409 GROUNDING_MISMATCH on contradiction)",
     })
   ),
 });

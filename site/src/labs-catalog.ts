@@ -36,6 +36,18 @@ export const LAB_CATEGORIES: ReadonlyArray<{ readonly id: LabCategoryId; readonl
 
 export const LAB_CATALOG: readonly LabCatalogEntry[] = [
   {
+    id: "grounding",
+    title: "Claim-Before-Act Grounding Gate",
+    shortTitle: "Grounding Gate",
+    category: "security",
+    badge: "GPL · HTTP 409",
+    summary: "Verify concrete agent state claims against live /workspace, exit codes, and stderr before exec—blocking autopilot hallucinations and exporting GPL DPO pairs.",
+    tags: ["GPL", "arXiv:2612.04357", "kwtel", "Ed25519"],
+    typicalMs: 220,
+    featuredRank: 1,
+    endpoint: "/api/lab/grounding",
+  },
+  {
     id: "semguard",
     title: "Datalog Commit Gate (semguard)",
     shortTitle: "semguard Gate",
@@ -44,7 +56,7 @@ export const LAB_CATALOG: readonly LabCatalogEntry[] = [
     summary: "Run whole-program semguard Datalog rules inside Linux 7.3 before committing edits—rolling back violations and disqualifying speculative tournament forks.",
     tags: ["semguard", "Datalog", "kw_warden", "kwtel"],
     typicalMs: 680,
-    featuredRank: 1,
+    featuredRank: 2,
     endpoint: "/api/lab/semguard",
   },
   {
