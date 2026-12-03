@@ -3,17 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>spore — Linux 7.3 in a Cloudflare Durable Object</title>
-<meta name="description" content="Real Linux 7.3 (aarch64 Wasm) booting in ~26 ms inside a Cloudflare Durable Object with 0 containers, async 9p Git mounts, and pre-syscall kw_warden.">
+<title>spore — Linux 7.3 inside a Cloudflare Durable Object</title>
+<meta name="description" content="Real Linux 7.3 (aarch64 Wasm) booting in ~26 ms inside a Cloudflare Durable Object with 0 containers, async 9p Git mounts, Plan 9 /mnt/mcp, kw_warden, and Ed25519 receipts.">
 <meta name="theme-color" content="#f5f7f3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#070b08" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<meta name="application-name" content="spore">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="spore">
 <link rel="preload" href="/fonts/ObelMono-VF.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/brand/spore-favicon.svg" type="image/svg+xml">
-<meta property="og:title" content="spore — Linux 7.3 in a Cloudflare Durable Object">
-<meta property="og:description" content="Pick a Linux-in-DO spore and drop into a real 26 ms cloudterm terminal.">
-<meta property="og:image" content="/og.png">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="spore">
+<meta property="og:title" content="spore — Linux 7.3 inside a Cloudflare Durable Object">
+<meta property="og:description" content="Real Linux 7.3 (aarch64 Wasm) booting in ~26 ms inside a Cloudflare Durable Object with 0 containers, Plan 9 /mnt/mcp, and Ed25519 receipts.">
+<meta property="og:image" content="https://spore.customer0.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="spore — Linux 7.3 inside a Cloudflare Durable Object">
+<meta name="twitter:description" content="Real Linux 7.3 (aarch64 Wasm) booting in ~26 ms inside a Cloudflare Durable Object with 0 containers, Plan 9 /mnt/mcp, and Ed25519 receipts.">
+<meta name="twitter:image" content="https://spore.customer0.dev/og.png">
 <script>
   try {
     const saved = localStorage.getItem('spore-theme');
@@ -22,6 +39,11 @@
       document.documentElement.classList.add('dark');
     }
   } catch {}
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+  }
 </script>
 </head>
 <body class="spore-field bg-[#f5f7f3] text-[#0e1711] dark:bg-[#070b08] dark:text-[#ecfdf2] font-mono antialiased selection:bg-emerald-500/25">

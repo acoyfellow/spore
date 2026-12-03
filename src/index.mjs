@@ -1786,13 +1786,23 @@ export default {
         },
       });
     }
-    if (url.pathname === "/favicon.svg" || url.pathname === "/favicon.ico") {
+    if (url.pathname === "/favicon.svg") {
       return new Response(FAVICON_SVG, {
         headers: {
           "content-type": "image/svg+xml; charset=utf-8",
           "cache-control": "public, max-age=31536000, immutable",
         },
       });
+    }
+    if (url.pathname === "/sw.js" && env.ASSETS) {
+      const assetRes = await env.ASSETS.fetch(request);
+      if (assetRes.ok) {
+        const headers = new Headers(assetRes.headers);
+        headers.set("content-type", "application/javascript; charset=utf-8");
+        headers.set("cache-control", "no-cache, no-store, must-revalidate");
+        headers.set("service-worker-allowed", "/");
+        return new Response(assetRes.body, { status: assetRes.status, headers });
+      }
     }
     if (url.pathname === "/manifest.webmanifest") {
       return new Response(JSON.stringify(buildManifest(), null, 2), {

@@ -1,12 +1,13 @@
-export const SITE_TITLE = "spore — Linux 7.x + jq + QuickJS inside a Cloudflare Durable Object";
+export const SITE_TITLE = "spore — Linux 7.3 inside a Cloudflare Durable Object";
 export const SITE_DESCRIPTION =
-  "Real Linux 7.x (aarch64), jq, and QuickJS-NG booting in ~100ms inside a Cloudflare Durable Object with 0 container-seconds and durable DO SQLite /workspace storage.";
+  "Real Linux 7.3 (aarch64 Wasm) booting in ~26 ms inside a Cloudflare Durable Object with 0 containers, async 9p Git mounts, Plan 9 /mnt/mcp, kw_warden, and Ed25519 receipts.";
 
-export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#090b0f"/>
-  <rect x="28" y="28" width="456" height="456" rx="88" fill="#0e1118" stroke="#1d2330" stroke-width="10"/>
-  <circle cx="116" cy="116" r="24" fill="#22c55e"/>
-  <text x="96" y="346" fill="#e5eaf2" font-family="ui-monospace,Menlo,monospace" font-size="184" font-weight="700">$ _</text>
+export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#070B08"/>
+  <path d="M 31.08 7.02 A 25 25 0 1 0 56.73 35.68 A 19.5 19.5 0 0 1 31.08 7.02 Z" fill="#22C55E"/>
+  <circle cx="38.2" cy="23.8" r="3.4" fill="#84FF4E"/>
+  <circle cx="47.4" cy="28.4" r="2.7" fill="#4ADE80"/>
+  <circle cx="45.2" cy="16.4" r="1.7" fill="#14B8A6"/>
 </svg>`;
 
 export function renderHeadMeta(origin) {
@@ -15,15 +16,21 @@ export function renderHeadMeta(origin) {
   return [
     `<title>${SITE_TITLE}</title>`,
     `<meta name="description" content="${SITE_DESCRIPTION}">`,
-    `<meta name="theme-color" content="#090b0f">`,
-    `<meta name="color-scheme" content="dark">`,
+    `<meta name="theme-color" content="#f5f7f3" media="(prefers-color-scheme: light)">`,
+    `<meta name="theme-color" content="#070b08" media="(prefers-color-scheme: dark)">`,
+    `<meta name="color-scheme" content="light dark">`,
+    `<meta name="application-name" content="spore">`,
+    `<meta name="mobile-web-app-capable" content="yes">`,
     `<meta name="apple-mobile-web-app-capable" content="yes">`,
     `<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">`,
     `<meta name="apple-mobile-web-app-title" content="spore">`,
     `<link rel="canonical" href="${base}/">`,
     `<link rel="manifest" href="/manifest.webmanifest">`,
+    `<link rel="icon" href="/favicon.ico" sizes="any">`,
     `<link rel="icon" href="/favicon.svg" type="image/svg+xml">`,
-    `<link rel="apple-touch-icon" href="/icon-192.png">`,
+    `<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">`,
+    `<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">`,
+    `<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">`,
     `<meta property="og:type" content="website">`,
     `<meta property="og:site_name" content="spore">`,
     `<meta property="og:title" content="${SITE_TITLE}">`,
@@ -32,7 +39,7 @@ export function renderHeadMeta(origin) {
     `<meta property="og:image" content="${ogImage}">`,
     `<meta property="og:image:width" content="1200">`,
     `<meta property="og:image:height" content="630">`,
-    `<meta property="og:image:alt" content="spore web terminal running Linux 7.3 aarch64, jq, QuickJS-NG, and durable /workspace inside a Cloudflare Durable Object">`,
+    `<meta property="og:image:alt" content="spore web terminal running Linux 7.3 aarch64 inside a Cloudflare Durable Object">`,
     `<meta name="twitter:card" content="summary_large_image">`,
     `<meta name="twitter:title" content="${SITE_TITLE}">`,
     `<meta name="twitter:description" content="${SITE_DESCRIPTION}">`,
@@ -43,18 +50,29 @@ export function renderHeadMeta(origin) {
 
 export function buildManifest() {
   return {
-    name: "spore",
+    id: "/",
+    name: "spore — Linux inside a Durable Object",
     short_name: "spore",
     description: SITE_DESCRIPTION,
     start_url: "/",
     scope: "/",
     display: "standalone",
-    background_color: "#090b0f",
-    theme_color: "#090b0f",
+    display_override: ["window-controls-overlay", "standalone"],
+    orientation: "any",
+    background_color: "#070b08",
+    theme_color: "#070b08",
+    categories: ["developer", "utilities"],
     icons: [
       { src: "/favicon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
-      { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" },
-      { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
+      { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/icon-maskable-192.png", sizes: "192x192", type: "image/png", purpose: "maskable" },
+      { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+    ],
+    shortcuts: [
+      { name: "Create Box", short_name: "New Box", url: "/?new=1" },
+      { name: "Labs Catalog", short_name: "Labs", url: "/labs" },
+      { name: "Docs", short_name: "Docs", url: "/docs" },
     ],
   };
 }
