@@ -168,11 +168,12 @@ int main(void) {
 }
 `;
 
-export async function runTccRaytracer({ env, box = "tcc-render-lab", source = DEFAULT_TCC_SHADER_C }) {
+export async function runTccRaytracer({ env, box = "tcc-render-v3", source = DEFAULT_TCC_SHADER_C }) {
   const startedAt = Date.now();
   await putFile(env, box, "render.c", source);
 
   const cmd = [
+    "rm -rf /workspace/.tcc",
     TCC_SYSROOT_EXTRACT,
     "t0=$(date +%s%3N 2>/dev/null || echo 0)",
     "/opt/spore/tcc -static /workspace/render.c -o /tmp/render",

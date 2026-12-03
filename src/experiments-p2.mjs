@@ -113,7 +113,10 @@ export async function runPowerFailureMicroscope({ env, mode = "unsafe", cutCount
           const corrupt =
             integrity !== "ok" &&
             integrity !== "NO_DB" &&
-            /corrupt|malformed|not a database|disk image|error|\*\*\* in database/i.test(`${integrity} ${rowsPart || ""}`);
+            (checkLines.length > 0 ||
+              /corrupt|malformed|not a database|disk image|error|never used|\*\*\* in database/i.test(
+                `${checkPart || ""} ${rowsPart || ""}`
+              ));
           const status = corrupt ? "corrupt" : integrity === "ok" ? "intact" : "partial";
           return {
             cutIndex,
