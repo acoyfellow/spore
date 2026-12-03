@@ -173,6 +173,7 @@ export interface DocsProps<M> {
   readonly slug: DocSlug;
   readonly copiedKey: string | null;
   readonly onHome: () => M;
+  readonly onNewBox: () => M;
   readonly onNavigateDoc: (slug: DocSlug) => M;
   readonly onToggleTheme: () => M;
   readonly onCopyText: (key: string, text: string) => M;
@@ -219,7 +220,27 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
         h.p
           .class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0")
           .children(
-            "Spore is designed to be forked and deployed on your own Cloudflare account. Running your own deployment gives you full ownership of Durable Objects, SQLite state, R2 binaries, outbound allowlists, and auth."
+            "Spore is designed to be deployed straight to your own Cloudflare account. One click auto-provisions the SQLite Durable Object and R2 bucket (requires Cloudflare Workers Paid for the 8 MB Wasm bundle + SQLite DOs)."
+          ),
+        h.div
+          .class("flex items-center gap-4 flex-wrap")
+          .children(
+            h.a
+              .attr("href", "https:" + "//deploy.workers.cloudflare.com/?url=https:" + "//github.com/acoyfellow/spore")
+              .attr("target", "_blank")
+              .attr("rel", "noopener noreferrer")
+              .class("inline-flex items-center hover:opacity-90 transition-opacity")
+              .children(
+                h.img.attrs({
+                  src: "https:" + "//deploy.workers.cloudflare.com/button",
+                  alt: "Deploy to Cloudflare",
+                  height: "32",
+                  class: "h-8 w-auto",
+                })
+              ),
+            h.span
+              .class("text-xs text-[#4e6154] dark:text-[#8aa391]")
+              .children("Empty R2 bucket works immediately — /opt/spore falls back to GitHub Releases automatically.")
           ),
         codeBlock(h, p, {
           key: "install-deploy",
@@ -522,6 +543,7 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
           siteHeader(h, {
             active: "docs",
             onHome: p.onHome,
+            onNewBox: p.onNewBox,
             onDocs: () => p.onNavigateDoc("install"),
             onToggleTheme: p.onToggleTheme,
           }),

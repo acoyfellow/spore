@@ -21,7 +21,10 @@ function parseArgs(argv) {
 }
 
 async function apiFetch(base, path, opts = {}) {
-  const res = await fetch(`${base.replace(/\/+$/, "")}${path}`, opts);
+  const token = process.env.SPORE_AUTH_TOKEN || "";
+  const headers = { ...(opts.headers || {}) };
+  if (token) headers.authorization = `Bearer ${token}`;
+  const res = await fetch(`${base.replace(/\/+$/, "")}${path}`, { ...opts, headers });
   const text = await res.text();
   let data;
   try {
@@ -52,7 +55,9 @@ Usage:
 }
 
 async function runInteractiveWs(base, box) {
-  const wsUrl = `${base.replace(/\/+$/, "").replace(/^http/, "ws")}/ws?box=${encodeURIComponent(box)}`;
+  const token = process.env.SPORE_AUTH_TOKEN || "";
+  const tokenQuery = token ? `&token=${encodeURIComponent(token)}` : "";
+  const wsUrl = `${base.replace(/\/+$/, "").replace(/^http/, "ws")}/ws?box=${encodeURIComponent(box)}${tokenQuery}`;
   const ws = new WebSocket(wsUrl);
   let rl = null;
   let nextId = 1;

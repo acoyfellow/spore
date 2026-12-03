@@ -66,7 +66,7 @@ try {
   );
   assert.ok(!writeJson.result.isError);
   const sporesJson = await mcpCall("tools/call", { name: "list_spores", arguments: {} }, 3);
-  assert.equal(sporesJson.result.structuredContent.count, 16);
+  assert.equal(sporesJson.result.structuredContent.count, 19);
   const binsJson = await mcpCall("tools/call", { name: "bins_status", arguments: {} }, 4);
   assert.equal(binsJson.result.structuredContent.ok, true);
   console.log(`PASS  POST /mcp             16 tools + write_file + list_spores + bins_status`);

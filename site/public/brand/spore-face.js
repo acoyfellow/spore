@@ -21,6 +21,8 @@ export function mountSporeFace(svg, opts = {}) {
   let bounce = 0;
   let raf = 0;
   let blinkTimer = 0;
+  let idleTimer = 0;
+  let lastPointerAt = 0;
   let destroyed = false;
 
   const restMask = { x: 41.5, y: 23.5, r: 19.5 };
@@ -117,8 +119,25 @@ export function mountSporeFace(svg, opts = {}) {
     }, 2200 + Math.random() * 2600);
   };
 
+  const scheduleIdle = () => {
+    if (destroyed || !opts.alwaysAwake) return;
+    idleTimer = window.setTimeout(() => {
+      if (destroyed) return;
+      if (Date.now() - lastPointerAt > 1800) {
+        const angle = Math.random() * Math.PI * 2;
+        const mag = 0.25 + Math.random() * 0.55;
+        tx = Math.cos(angle) * mag;
+        ty = Math.sin(angle) * mag * 0.7;
+        tAwake = Math.random() < 0.18 ? 0.25 : 1;
+        wakeLoop();
+      }
+      scheduleIdle();
+    }, 1900 + Math.random() * 1900);
+  };
+
   const onMove = (ev) => {
     if (reduced) return;
+    lastPointerAt = Date.now();
     const rect = svg.getBoundingClientRect();
     if (!rect.width) return;
     const mx = rect.left + rect.width / 2;
@@ -130,7 +149,9 @@ export function mountSporeFace(svg, opts = {}) {
     const mag = Math.min(1, dist / (reach * 0.65));
     tx = (dx / norm) * mag;
     ty = (dy / norm) * mag;
-    if (!opts.alwaysAwake) {
+    if (opts.alwaysAwake) {
+      tAwake = 1;
+    } else {
       tAwake = dist < reach ? Math.min(1, 1 - Math.max(0, dist - 70) / (reach - 70)) : 0;
     }
     wakeLoop();
@@ -159,12 +180,16 @@ export function mountSporeFace(svg, opts = {}) {
   document.addEventListener("pointerleave", onLeave, { passive: true });
   svg.addEventListener("pointerdown", onPoke);
   render();
-  if (!reduced) scheduleBlink();
+  if (!reduced) {
+    scheduleBlink();
+    scheduleIdle();
+  }
 
   return () => {
     destroyed = true;
     if (raf) cancelAnimationFrame(raf);
     if (blinkTimer) clearTimeout(blinkTimer);
+    if (idleTimer) clearTimeout(idleTimer);
     window.removeEventListener("pointermove", onMove);
     document.removeEventListener("pointerleave", onLeave);
     svg.removeEventListener("pointerdown", onPoke);

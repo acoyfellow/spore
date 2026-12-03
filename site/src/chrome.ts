@@ -1,111 +1,315 @@
 import type { Html } from "effect/ui/html";
 import { sporeFace } from "./spore-face";
 
+export interface SavedBox {
+  readonly name: string;
+  readonly image: "blank" | "dev" | "data" | "mcp";
+  readonly createdAt: string;
+}
+
+export const animatedSporeMark = <M>(h: Html.H<M>, size = 22, id = "nav-mark") =>
+  sporeFace(h, { id, size, alwaysAwake: true, reach: 520 });
+
 export const themeIconButton = <M>(h: Html.H<M>, onToggle: M) =>
   h.button
     .attr("type", "button")
+    .id("btn-theme")
     .attr("aria-label", "Toggle color theme")
-    .attr("data-theme-toggle", "1")
+    .attr("title", "Toggle light / dark")
     .class(
-      "inline-flex items-center justify-center h-7 w-7 text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#84ff4e] transition-colors cursor-pointer"
+      "inline-flex items-center justify-center w-7 h-7 text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] transition-colors cursor-pointer"
     )
     .on("click", onToggle)
     .children(
-      h
-        .el("svg")
+      h.svg
         .attrs({
-          viewBox: "0 0 20 20",
-          width: "15",
-          height: "15",
+          viewBox: "0 0 24 24",
           fill: "none",
+          stroke: "currentColor",
+          "stroke-width": "1.75",
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+          class: "w-4 h-4 hidden dark:block",
           "aria-hidden": "true",
-          class: "block dark:hidden",
         })
         .children(
-          h.el("path").attrs({
-            d: "M15.6 12.9A6.5 6.5 0 0 1 7.1 4.4a6.5 6.5 0 1 0 8.5 8.5Z",
-            stroke: "currentColor",
-            "stroke-width": "1.6",
-            "stroke-linecap": "round",
-            "stroke-linejoin": "round",
+          h.circle.attrs({ cx: "12", cy: "12", r: "4" }),
+          h.path.attrs({
+            d: "M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41",
           })
         ),
-      h
-        .el("svg")
+      h.svg
         .attrs({
-          viewBox: "0 0 20 20",
-          width: "15",
-          height: "15",
+          viewBox: "0 0 24 24",
           fill: "none",
+          stroke: "currentColor",
+          "stroke-width": "1.75",
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+          class: "w-4 h-4 block dark:hidden",
           "aria-hidden": "true",
-          class: "hidden dark:block",
         })
-        .children(
-          h.el("circle").attrs({
-            cx: "10",
-            cy: "10",
-            r: "3.3",
-            stroke: "currentColor",
-            "stroke-width": "1.6",
-          }),
-          h.el("path").attrs({
-            d: "M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4",
-            stroke: "currentColor",
-            "stroke-width": "1.6",
-            "stroke-linecap": "round",
-          })
-        )
+        .children(h.path.attrs({ d: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" }))
     );
 
-export const siteHeader = <M>(
-  h: Html.H<M>,
-  opts: {
-    readonly active: "home" | "docs";
-    readonly onHome: () => M;
-    readonly onDocs: () => M;
-    readonly onToggleTheme: () => M;
-  }
-) =>
-  h.header
-    .class("flex items-center justify-between gap-4 text-xs")
+export interface TopBarProps<M> {
+  readonly activeBox: string | null;
+  readonly statusMeta?: string | null;
+  readonly boxes: readonly SavedBox[];
+  readonly switcherOpen: boolean;
+  readonly switcherQuery: string;
+  readonly activeNav: "home" | "box" | "new" | "labs" | "docs";
+  readonly onHome: () => M;
+  readonly onToggleSwitcher: () => M;
+  readonly onCloseSwitcher: () => M;
+  readonly onSwitcherQuery: (q: string) => M;
+  readonly onSelectBox: (name: string) => M;
+  readonly onNewBox: () => M;
+  readonly onDocs: () => M;
+  readonly onToggleTheme: () => M;
+}
+
+export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
+  const q = p.switcherQuery.trim().toLowerCase();
+  const filtered = q ? p.boxes.filter((b) => `${b.name} ${b.image}`.toLowerCase().includes(q)) : p.boxes;
+
+  return h.header
+    .class(
+      "sticky top-0 z-30 shrink-0 h-12 px-4 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white/95 dark:bg-[#0b120d]/95 backdrop-blur-sm flex items-center justify-between gap-3"
+    )
     .children(
-      h.a
-        .attr("href", "/")
-        .class("inline-flex items-center gap-2.5 no-underline group")
-        .on(
-          "click",
-          (ev) => {
-            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
-            return opts.onHome();
-          },
-          { preventDefault: true }
-        )
+      h.div
+        .class("flex items-center gap-2.5 min-w-0 relative z-40")
         .children(
-          sporeFace(h, { id: "nav", size: 28, reach: 300 }),
-          h.span
-            .class("font-semibold tracking-tight text-[#0e1711] dark:text-[#ecfdf2]")
-            .children("spore")
+          p.switcherOpen
+            ? h.div
+                .class("fixed inset-0 z-30")
+                .on("click", p.onCloseSwitcher())
+                .children("")
+            : h.span.class("hidden").children(""),
+          h.a
+            .attr("href", "/")
+            .class("relative z-40 flex items-center gap-2 text-sm font-semibold no-underline text-[#0e1711] dark:text-[#ecfdf2] shrink-0")
+            .on(
+              "click",
+              (ev) => {
+                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                return p.onHome();
+              },
+              { preventDefault: true }
+            )
+            .children(animatedSporeMark(h, 24, "topbar-mark"), h.span.children("spore")),
+          h.span.class("text-[#cdd7c9] dark:text-[#1e3024]").children("/"),
+          h.button
+            .attr("type", "button")
+            .id("btn-box-switcher")
+            .class(
+              "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] dark:hover:border-[#84ff4e] text-[#0e1711] dark:text-[#ecfdf2] cursor-pointer max-w-[200px]"
+            )
+            .on("click", p.onToggleSwitcher())
+            .children(
+              h.span.class("truncate").children(p.activeBox || `Boxes (${p.boxes.length})`),
+              h.span.class("text-[#677b6e] shrink-0").children("▾")
+            ),
+          p.activeBox
+            ? h.span
+                .class("hidden md:inline-flex items-center gap-1.5 text-[11px] text-[#4e6154] dark:text-[#8aa391] pl-1")
+                .children(
+                  h.span.class("w-2 h-2 rounded-full bg-[#16a34a] dark:bg-[#84ff4e]").children(""),
+                  h.span.children("Running"),
+                  p.statusMeta
+                    ? h.span.class("text-[#cdd7c9] dark:text-[#1e3024]").children("·")
+                    : h.span.children(""),
+                  p.statusMeta ? h.span.class("tabular-nums").children(p.statusMeta) : h.span.children("")
+                )
+            : h.span.children(""),
+
+          p.switcherOpen
+            ? h.div
+                .id("box-switcher-menu")
+                .class(
+                  "absolute left-16 top-9 z-50 w-72 border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] shadow-xl flex flex-col overflow-hidden"
+                )
+                .children(
+                  h.div
+                    .class("p-2 border-b border-[#dce3d8] dark:border-[#1e3024]")
+                    .children(
+                      h.input
+                        .attrs({
+                          type: "search",
+                          id: "input-box-switcher-filter",
+                          placeholder: `Search ${p.boxes.length} box${p.boxes.length === 1 ? "" : "es"}…`,
+                          value: p.switcherQuery,
+                        })
+                        .class(
+                          "w-full px-2.5 py-1.5 text-xs bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] outline-none focus:border-[#16a34a] dark:focus:border-[#84ff4e]"
+                        )
+                        .on("input", (ev) => p.onSwitcherQuery(ev.value))
+                    ),
+                  h.div
+                    .class("max-h-64 overflow-y-auto py-1")
+                    .children(
+                      filtered.length === 0
+                        ? h.div
+                            .class("px-3 py-4 text-xs text-[#677b6e] dark:text-[#6f8978] text-center")
+                            .children(p.boxes.length === 0 ? "No boxes yet." : "No matching boxes.")
+                        : h.div
+                            .class("flex flex-col")
+                            .children(
+                              ...filtered.map((b) => {
+                                const isCurrent = b.name === p.activeBox;
+                                return h.button
+                                  .key(b.name)
+                                  .attr("type", "button")
+                                  .attr("data-switch-box", b.name)
+                                  .class(
+                                    isCurrent
+                                      ? "w-full text-left px-3 py-2 text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] bg-[#16a34a]/10 dark:bg-[#84ff4e]/10 flex items-center justify-between gap-2 cursor-pointer"
+                                      : "w-full text-left px-3 py-2 text-xs hover:bg-[#f5f7f3] dark:hover:bg-[#132018] flex items-center justify-between gap-2 cursor-pointer"
+                                  )
+                                  .on("click", p.onSelectBox(b.name))
+                                  .children(
+                                    h.div
+                                      .class("flex items-center gap-2 min-w-0")
+                                      .children(
+                                        h.span
+                                          .class(
+                                            isCurrent
+                                              ? "w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#84ff4e] shrink-0"
+                                              : "w-1.5 h-1.5 rounded-full bg-[#9cb0a3] dark:bg-[#34503e] shrink-0"
+                                          )
+                                          .children(""),
+                                        h.span.class("truncate").children(b.name)
+                                      ),
+                                    h.span.class("text-[10px] text-[#677b6e] shrink-0").children(b.image)
+                                  );
+                              })
+                            )
+                    ),
+                  h.div
+                    .class("border-t border-[#dce3d8] dark:border-[#1e3024] p-1.5 flex items-center justify-between gap-2 bg-[#f5f7f3]/70 dark:bg-[#070b08]/70")
+                    .children(
+                      h.button
+                        .attr("type", "button")
+                        .id("btn-menu-create-box")
+                        .class(
+                          "px-2.5 py-1.5 text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] hover:bg-[#16a34a]/10 cursor-pointer"
+                        )
+                        .on("click", p.onNewBox())
+                        .children("+ Create Box"),
+                      h.button
+                        .attr("type", "button")
+                        .class("px-2 py-1.5 text-[11px] text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer")
+                        .on("click", p.onHome())
+                        .children("All boxes")
+                    ),
+                  h.div
+                    .class("px-3 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] text-[10px] text-[#677b6e] dark:text-[#5c7865]")
+                    .children("Public demo · saved in this browser · fork for private auth")
+                )
+            : h.span.children("")
         ),
-      h.nav
-        .class("flex items-center gap-4 text-[#4e6154] dark:text-[#8aa391]")
+      h.div
+        .class("flex items-center gap-3 shrink-0 z-40")
         .children(
+          p.activeNav !== "new"
+            ? h.button
+                .attr("type", "button")
+                .id("btn-header-new-box")
+                .class(
+                  "px-2.5 py-1 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
+                )
+                .on("click", p.onNewBox())
+                .children("+ Create Box")
+            : h.span.children(""),
           h.a
             .attr("href", "/docs")
-            .attr("data-nav-docs", "1")
             .class(
-              opts.active === "docs"
-                ? "font-semibold text-[#15803d] dark:text-[#84ff4e] underline underline-offset-4 no-underline"
-                : "hover:text-[#0e1711] dark:hover:text-[#84ff4e] transition-colors no-underline"
+              p.activeNav === "docs"
+                ? "text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] no-underline"
+                : "text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline"
             )
             .on(
               "click",
               (ev) => {
                 if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
-                return opts.onDocs();
+                return p.onDocs();
               },
               { preventDefault: true }
             )
-            .children("docs"),
-          themeIconButton(h, opts.onToggleTheme())
+            .children("Docs"),
+          themeIconButton(h, p.onToggleTheme())
+        )
+    );
+};
+
+export interface HeaderProps<M> {
+  readonly active: "home" | "docs";
+  readonly onHome: () => M;
+  readonly onNewBox: () => M;
+  readonly onDocs: () => M;
+  readonly onToggleTheme: () => M;
+}
+
+export const siteHeader = <M>(h: Html.H<M>, p: HeaderProps<M>) =>
+  h.header
+    .class("flex items-center justify-between py-5 border-b border-[#dce3d8] dark:border-[#1e3024]")
+    .children(
+      h.a
+        .attr("href", "/")
+        .class("flex items-center gap-2.5 text-sm font-semibold tracking-tight text-[#0e1711] dark:text-[#ecfdf2] no-underline")
+        .on(
+          "click",
+          (ev) => {
+            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+            return p.onHome();
+          },
+          { preventDefault: true }
+        )
+        .children(animatedSporeMark(h, 24, "docs-mark"), h.span.children("spore")),
+      h.nav
+        .class("flex items-center gap-5 text-xs text-[#4e6154] dark:text-[#8aa391]")
+        .children(
+          h.a
+            .attr("href", "/")
+            .class("hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline transition-colors")
+            .on(
+              "click",
+              (ev) => {
+                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                return p.onHome();
+              },
+              { preventDefault: true }
+            )
+            .children("Boxes"),
+          h.a
+            .attr("href", "/new")
+            .class("hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline transition-colors")
+            .on(
+              "click",
+              (ev) => {
+                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                return p.onNewBox();
+              },
+              { preventDefault: true }
+            )
+            .children("+ Create Box"),
+          h.a
+            .attr("href", "/docs")
+            .class(
+              p.active === "docs"
+                ? "text-[#15803d] dark:text-[#84ff4e] font-semibold no-underline"
+                : "hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline transition-colors"
+            )
+            .on(
+              "click",
+              (ev) => {
+                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                return p.onDocs();
+              },
+              { preventDefault: true }
+            )
+            .children("Docs"),
+          themeIconButton(h, p.onToggleTheme())
         )
     );

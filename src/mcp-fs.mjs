@@ -97,6 +97,8 @@ export class McpFs {
     this.callCount = 0;
     this.blockedCount = 0;
     this.loadedSql = false;
+    this.mode = "live";
+    this.outbox = [];
     if (this.sql) {
       this.sql.exec(`
         CREATE TABLE IF NOT EXISTS mcpfs_servers (
@@ -107,6 +109,68 @@ export class McpFs {
         );
       `);
     }
+  }
+
+  setMode(nextMode) {
+    this.mode = nextMode === "speculative" ? "speculative" : "live";
+    return this.mode;
+  }
+
+  getOutbox() {
+    return this.outbox.map((entry) => ({ ...entry }));
+  }
+
+  clearOutbox() {
+    this.outbox = [];
+  }
+
+  async settleOutbox(entries = null) {
+    this.loadPersistedServers();
+    const list = Array.isArray(entries) ? entries : this.outbox;
+    const prevMode = this.mode;
+    this.mode = "live";
+    const settled = [];
+    try {
+      for (const item of list) {
+        const server = this.servers.get(item.server);
+        if (!server) {
+          settled.push({ ...item, settled: false, error: `server "${item.server}" not mounted` });
+          continue;
+        }
+        await this.ensureDiscovered(server);
+        const tool = server.tools.get(sanitizeToolSegment(item.tool));
+        if (!tool) {
+          settled.push({ ...item, settled: false, error: `tool "${item.tool}" not found` });
+          continue;
+        }
+        try {
+          await this.invokeTool(server, tool, JSON.stringify(item.args || {}));
+          const last = JSON.parse(DEC.decode(tool.lastJson));
+          settled.push({
+            id: item.id,
+            server: item.server,
+            tool: item.tool,
+            args: item.args,
+            settled: true,
+            ok: Boolean(last.ok),
+            callMs: last.callMs || 0,
+            outputPreview: DEC.decode(tool.lastTxt).trim().slice(0, 200),
+          });
+        } catch (err) {
+          settled.push({
+            id: item.id,
+            server: item.server,
+            tool: item.tool,
+            args: item.args,
+            settled: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    } finally {
+      this.mode = prevMode;
+    }
+    return settled;
   }
 
   registerLocalServer(name, { description = "Local Durable Object MCP server", rpc }) {
@@ -421,6 +485,35 @@ export class McpFs {
       }
     }
 
+    if (this.mode === "speculative") {
+      const at = new Date().toISOString();
+      const id = `out-${this.outbox.length + 1}-${Date.now().toString(36)}`;
+      const entry = {
+        id,
+        at,
+        server: server.name,
+        tool: tool.name,
+        args,
+        speculative: true,
+      };
+      this.outbox.push(entry);
+      const simRecord = {
+        ok: true,
+        speculative: true,
+        queued: true,
+        outboxId: id,
+        server: server.name,
+        tool: tool.name,
+        args,
+        at,
+        note: "Queued in speculative outbox; external side effect withheld until settled.",
+      };
+      tool.lastJson = ENC.encode(JSON.stringify(simRecord, null, 2) + "\n");
+      tool.lastTxt = ENC.encode(JSON.stringify(simRecord) + "\n");
+      server.calls.push({ at, tool: tool.name, ok: true, speculative: true, outboxId: id, ms: Date.now() - started });
+      return;
+    }
+
     try {
       const rpc = await this.sendRpc(server, "tools/call", {
         name: tool.name,
@@ -543,6 +636,13 @@ export class McpFs {
     if (parts.length === 1 && parts[0] === "servers.json") {
       return { kind: "file", bytes: this.serversJsonBytes(), mode: 0o444 };
     }
+    if (parts.length === 1 && parts[0] === "outbox.json") {
+      return {
+        kind: "file",
+        bytes: ENC.encode(JSON.stringify({ mode: this.mode, queued: this.outbox }, null, 2) + "\n"),
+        mode: 0o444,
+      };
+    }
 
     const server = this.servers.get(parts[0]);
     if (!server) throw fsErr("ENOENT", rawPath);
@@ -639,6 +739,7 @@ export class McpFs {
     if (node.kind === "root") {
       const out = [
         { name: "README", type: "file" },
+        { name: "outbox.json", type: "file" },
         { name: "servers.json", type: "file" },
       ];
       for (const name of [...this.servers.keys()].sort()) {
@@ -776,6 +877,9 @@ export class McpFs {
     }
     return {
       mountPath: "/mnt/mcp",
+      mode: this.mode,
+      outboxCount: this.outbox.length,
+      outbox: this.getOutbox(),
       serverCount: servers.length,
       totalCalls: this.callCount,
       blockedCalls: this.blockedCount,

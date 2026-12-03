@@ -114,7 +114,7 @@ export function attachSporeTerminal(
   const promptStr = () =>
     pendingMountPrompt
       ? `${ANSI.cyan}repo (owner/name or URL, blank=acoyfellow/spore): ${ANSI.reset}`
-      : `${ANSI.green}spore${ANSI.reset}${ANSI.dim}@${opts.sporeId}${ANSI.reset}${ANSI.cyan}:~$ ${ANSI.reset}`;
+      : `${ANSI.green}spore${ANSI.reset}${ANSI.dim}@${opts.box}${ANSI.reset}${ANSI.cyan}:~$ ${ANSI.reset}`;
 
   const writeLine = (s: string) => {
     term?.write(toCrlf(s) + "\r\n");
@@ -772,7 +772,7 @@ export function attachSporeTerminal(
     observer = new ResizeObserver(() => term?.fit());
     observer.observe(host);
     writeLine(
-      `${ANSI.bold}spore/${opts.sporeId}${ANSI.reset} ${ANSI.dim}· linux 7.3 aarch64 wasm · box=${opts.box} · type 'spore help' or 'exit'${ANSI.reset}`
+      `${ANSI.bold}${opts.box}${ANSI.reset} ${ANSI.dim}· linux 7.3 aarch64 · type 'spore help'${ANSI.reset}`
     );
     renderPrompt();
     mounted.focus();

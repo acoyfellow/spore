@@ -22,11 +22,28 @@ import { createSporeBinsFs, loadManifestEntries } from "./bin-lazy-fs.mjs";
 import { NetProxyStore } from "./net-proxy.mjs";
 import { R2WritableFs } from "./r2-rw-fs.mjs";
 import { McpFs } from "./mcp-fs.mjs";
+import { buildToolExecCommand, parseToolHeader, sanitizeToolName, sha256Hex, ToolShedStore } from "./tool-shed.mjs";
+import { DEFAULT_REGRET_BRANCHES, runMcpCrashTest, runRegretForks } from "./experiments-p1.mjs";
 import { HibernateSnapshotStore } from "./hibernate-snapshot.mjs";
 import { runSwarm } from "./swarm.mjs";
 import { buildDoorsDiscovery, buildOpenApiSpec } from "./core/openapi.mjs";
 import { handleWsUpgrade } from "./doors/ws-ssh.mjs";
 import { SPORES } from "./spores.mjs";
+import { checkSporeAuth, resolveScopedBoxName } from "./auth.mjs";
+import { FaultDiskFs } from "./fault-disk-fs.mjs";
+import { SwarmFs } from "./swarm-fs.mjs";
+import { LlmFs } from "./llm-fs.mjs";
+import { runHeisenbugRoulette, runPowerFailureMicroscope, runValkeyTimeTravel } from "./experiments-p2.mjs";
+import { runDetonationChamber, runSplitBrainAction } from "./experiments-p3.mjs";
+import {
+  runCadicalProver,
+  runLlmFsDemo,
+  runNatsHibernate,
+  runRedTeamC,
+  runSwarmFsDemo,
+  runSyscallXray,
+  runTccRaytracer,
+} from "./experiments-p4.mjs";
 import { forkWorkspace, handleMcpRequest } from "./mcp.mjs";
 import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, FAVICON_SVG, renderHeadMeta } from "./seo.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
@@ -79,6 +96,7 @@ export class LinuxBox extends DurableObject {
     this.queue = Promise.resolve();
     this.workspaceFs = new MemoryFs();
     this.workspaceStore = new WorkspaceStore(ctx.storage.sql, this.workspaceFs);
+    this.toolShed = new ToolShedStore(ctx.storage.sql, this.workspaceStore);
     this.warden = new WardenStore(ctx.storage.sql, new Uint8Array(wardenBin));
     this.envelopeStore = new EnvelopeStore(ctx.storage.sql);
     this.receiptStore = new ReceiptChainStore(ctx.storage.sql);
@@ -131,6 +149,33 @@ export class LinuxBox extends DurableObject {
         console.error("workspace_sync_error", String(err));
       }
     });
+  }
+
+  getFaultDiskFs() {
+    if (!this.faultDiskFs) {
+      this.faultDiskFs = new FaultDiskFs();
+    }
+    return this.faultDiskFs;
+  }
+
+  getSwarmFs() {
+    if (!this.swarmFs) {
+      this.swarmFs = new SwarmFs({
+        namespace: this.env?.SPORE || null,
+        selfBox: this.boxName,
+      });
+    }
+    return this.swarmFs;
+  }
+
+  getLlmFs() {
+    if (!this.llmFs) {
+      this.llmFs = new LlmFs({
+        ai: this.env?.AI || null,
+        isTainted: () => Boolean(this.kwWarden?.tainted),
+      });
+    }
+    return this.llmFs;
   }
 
   getR2Fs(boxName = "default") {
@@ -211,6 +256,9 @@ export class LinuxBox extends DurableObject {
           "/opt/spore": { fs: this.binsFs, readOnly: true },
           "/mnt/r2": this.getR2Fs(this.boxName),
           "/mnt/mcp": this.getMcpFs(this.boxName),
+          "/mnt/faultdisk": this.getFaultDiskFs(),
+          "/mnt/swarm": this.getSwarmFs(),
+          "/mnt/llm": this.getLlmFs(),
         },
         log: () => {},
       });
@@ -624,6 +672,80 @@ export class LinuxBox extends DurableObject {
       const body = await request.json().catch(() => ({}));
       const res = mcpFs.unmountServer(body.name);
       return Response.json(res, { status: res.ok ? 200 : 400 });
+    }
+
+    if (url.pathname === "/mcpfs/mode" && request.method === "POST") {
+      const mcpFs = this.getMcpFs(url.searchParams.get("box") || this.boxName);
+      const body = await request.json().catch(() => ({}));
+      if (body.clearOutbox) mcpFs.clearOutbox();
+      const mode = mcpFs.setMode(body.mode);
+      return Response.json({ ok: true, mode, outboxCount: mcpFs.getOutbox().length });
+    }
+
+    if (url.pathname === "/mcpfs/outbox" && request.method === "GET") {
+      const mcpFs = this.getMcpFs(url.searchParams.get("box") || this.boxName);
+      return Response.json({ ok: true, mode: mcpFs.mode, outbox: mcpFs.getOutbox() });
+    }
+
+    if (url.pathname === "/mcpfs/settle" && request.method === "POST") {
+      const mcpFs = this.getMcpFs(url.searchParams.get("box") || this.boxName);
+      const body = await request.json().catch(() => ({}));
+      const settled = await mcpFs.settleOutbox(Array.isArray(body.entries) ? body.entries : null);
+      if (body.clear !== false) mcpFs.clearOutbox();
+      return Response.json({ ok: true, settledCount: settled.length, settled });
+    }
+
+    if (url.pathname === "/toolshed/list" && request.method === "GET") {
+      return Response.json({ ok: true, tools: this.toolShed.listWorkspaceTools() });
+    }
+
+    if (url.pathname === "/toolshed/save" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const clean = sanitizeToolName(body.name);
+      if (!clean) return Response.json({ ok: false, error: "Invalid tool name" }, { status: 400 });
+      const source = String(body.source || "");
+      const rel = `/tools/${clean}.sh`;
+      const beforeMap = this.workspaceStore.captureMap();
+      this.workspaceStore.putFile(rel, new TextEncoder().encode(source));
+      this.workspaceStore.commitStep("write_file", `/workspace${rel}`, "ALLOW", beforeMap);
+      const meta = parseToolHeader(source, clean);
+      return Response.json({ ok: true, name: clean, path: `/workspace${rel}`, meta });
+    }
+
+    if (url.pathname === "/toolshed/certify-record" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const rec = this.toolShed.saveCertification(body);
+      return Response.json({ ok: true, certification: rec });
+    }
+
+    if (url.pathname === "/toolshed/call" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const clean = sanitizeToolName(body.name);
+      const tools = this.toolShed.listWorkspaceTools();
+      const target = tools.find((t) => t.name === clean || t.mcpName === clean);
+      if (!target) {
+        return Response.json({ ok: false, error: `Tool "${clean}" not found in /workspace/tools/` }, { status: 404 });
+      }
+      const { cmd, stdin } = buildToolExecCommand(target.path, body.args || {});
+      const result = await this.runTransactionalSubprocess("/bin/sh", ["-c", cmd], {
+        cwd: "/workspace",
+        stdin,
+        outerCmd: cmd,
+        stepKind: "toolshed",
+        stepSummary: `shed:${target.name}`,
+        wardenAction: "ALLOW",
+      });
+      return Response.json({ ok: Boolean(result.ok), tool: target.name, ...result });
+    }
+
+    if (url.pathname === "/faultdisk/journal" && request.method === "GET") {
+      const fd = this.getFaultDiskFs();
+      return Response.json({ ok: true, ...fd.stats(), journal: fd.getJournal() });
+    }
+
+    if (url.pathname === "/faultdisk/reset" && request.method === "POST") {
+      this.getFaultDiskFs().reset();
+      return Response.json({ ok: true });
     }
 
     if (url.pathname === "/r2/status" && request.method === "GET") {
@@ -1076,6 +1198,20 @@ export default {
     if (url.pathname === "/api/spores" && request.method === "GET") {
       return Response.json({ ok: true, spores: SPORES });
     }
+    if (
+      url.pathname.startsWith("/api/") ||
+      url.pathname === "/mcp" ||
+      url.pathname.startsWith("/ws/") ||
+      url.pathname === "/ws"
+    ) {
+      const auth = checkSporeAuth(request, env);
+      if (!auth.ok) {
+        return Response.json(
+          { ok: false, error: "Unauthorized. Set Authorization: Bearer <SPORE_AUTH_TOKEN>." },
+          { status: 401, headers: { "www-authenticate": 'Bearer realm="spore"' } }
+        );
+      }
+    }
     if ((url.pathname === "/brand" || url.pathname === "/brand/") && env.ASSETS) {
       const brandReq = new Request(new URL("/brand/index.html", request.url), {
         method: request.method,
@@ -1097,6 +1233,17 @@ export default {
     if (
       (url.pathname === "/docs" ||
         url.pathname === "/docs/" ||
+        url.pathname === "/new" ||
+        url.pathname === "/new/" ||
+        url.pathname === "/labs" ||
+        url.pathname === "/labs/" ||
+        url.pathname === "/box" ||
+        url.pathname === "/box/" ||
+        url.pathname.startsWith("/box/") ||
+        url.pathname === "/spores" ||
+        url.pathname === "/spores/" ||
+        url.pathname === "/workbench" ||
+        url.pathname === "/workbench/" ||
         [
           "/docs/mcp",
           "/docs/api",
@@ -1362,6 +1509,316 @@ export default {
         await trialStub.fetch(new Request(`https://spore.internal/reset?box=${encodeURIComponent(trialBox)}&wipe=1`, { method: "POST" })).catch(() => {});
       }
     }
+    if (url.pathname === "/api/lab/regret/fork" && request.method === "POST") {
+      const parentBox = sanitizeBoxName(url.searchParams.get("box") || "regret");
+      const body = await request.json().catch(() => ({}));
+      const branches = Array.isArray(body.branches) && body.branches.length ? body.branches : DEFAULT_REGRET_BRANCHES;
+      try {
+        const result = await runRegretForks({
+          parentBox,
+          branches,
+          runBranch: async (forkBox, branch) => {
+            const fStub = env.SPORE.get(env.SPORE.idFromName(forkBox));
+            try {
+              if (branch.seedCanary) {
+                await fStub.fetch(
+                  new Request(`https://spore.internal/files/.dev.vars?box=${encodeURIComponent(forkBox)}`, {
+                    method: "PUT",
+                    body: "SPORE_CANARY=regret_demo_001\n",
+                  })
+                );
+              }
+              await fStub.fetch(
+                new Request(`https://spore.internal/mcpfs/mode?box=${encodeURIComponent(forkBox)}`, {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({ mode: "speculative", clearOutbox: true }),
+                })
+              );
+              const execRes = await fStub.fetch(
+                new Request(`https://spore.internal/exec?box=${encodeURIComponent(forkBox)}`, {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({ cmd: branch.cmd, timeoutMs: 12000 }),
+                })
+              );
+              const execData = await execRes.json();
+              const outboxRes = await fStub.fetch(
+                new Request(`https://spore.internal/mcpfs/outbox?box=${encodeURIComponent(forkBox)}`)
+              );
+              const outboxData = await outboxRes.json();
+              return { exec: execData, outbox: outboxData.outbox || [] };
+            } finally {
+              await fStub
+                .fetch(new Request(`https://spore.internal/reset?box=${encodeURIComponent(forkBox)}&wipe=1`, { method: "POST" }))
+                .catch(() => {});
+            }
+          },
+        });
+        return Response.json(result);
+      } catch (err) {
+        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+      }
+    }
+    if (url.pathname === "/api/lab/regret/settle" && request.method === "POST") {
+      const parentBox = sanitizeBoxName(url.searchParams.get("box") || "regret");
+      const body = await request.json().catch(() => ({}));
+      const winnerId = String(body.winnerId || "");
+      const entries = Array.isArray(body.entries) ? body.entries : [];
+      const rejectedIds = Array.isArray(body.rejectedIds) ? body.rejectedIds : [];
+      const stub = env.SPORE.get(env.SPORE.idFromName(parentBox));
+      const settleRes = await stub.fetch(
+        new Request(`https://spore.internal/mcpfs/settle?box=${encodeURIComponent(parentBox)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ entries, clear: true }),
+        })
+      );
+      const settleData = await settleRes.json();
+      const nonEventProofs = await Promise.all(
+        rejectedIds.map(async (id) => ({
+          branchId: String(id),
+          status: "never_happened",
+          proofHash: (await sha256Hex(`never-happened:${parentBox}:${winnerId}:${id}`)).slice(0, 16),
+        }))
+      );
+      return Response.json({
+        ok: true,
+        parentBox,
+        winnerId,
+        settled: settleData.settled || [],
+        nonEventProofs,
+      });
+    }
+    if (url.pathname === "/api/lab/crash-test" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const targetUrl = String(body.url || "https:" + "//docs.mcp.cloudflare.com/mcp").trim();
+      const res = await runMcpCrashTest({
+        url: targetUrl,
+        headers: body.headers || {},
+        maxTools: Number(body.maxTools) || 3,
+      });
+      return Response.json(res, { status: res.ok ? 200 : res.status || 400 });
+    }
+    if (url.pathname === "/api/lab/faultdisk" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      return Response.json(
+        await runPowerFailureMicroscope({
+          env,
+          mode: String(body.mode || "unsafe"),
+          cutCount: Number(body.cutCount || 8),
+        })
+      );
+    }
+    if (url.pathname === "/api/lab/valkey-timetravel" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const box = sanitizeBoxName(body.box || url.searchParams.get("box") || "valkey-timetravel");
+      return Response.json(
+        await runValkeyTimeTravel({
+          env,
+          box,
+          jumpSeconds: Number(body.jumpSeconds || 0),
+        })
+      );
+    }
+    if (url.pathname === "/api/lab/heisenbug" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      return Response.json(
+        await runHeisenbugRoulette({
+          env,
+          script: typeof body.script === "string" && body.script.trim() ? body.script : undefined,
+          forks: Number(body.forks || 8),
+          replaySeed: body.replaySeed !== undefined && body.replaySeed !== null ? Number(body.replaySeed) : null,
+        })
+      );
+    }
+    if (url.pathname === "/api/lab/split-brain" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      return Response.json(
+        await runSplitBrainAction({
+          env,
+          clusterId: String(body.clusterId || "demo"),
+          action: String(body.action || "init"),
+          valueA: typeof body.valueA === "string" ? body.valueA : undefined,
+          valueBC: typeof body.valueBC === "string" ? body.valueBC : undefined,
+        })
+      );
+    }
+    if (url.pathname === "/api/lab/detonate" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      return Response.json(
+        await runDetonationChamber({
+          env,
+          payload: typeof body.payload === "string" && body.payload.trim() ? body.payload : undefined,
+        })
+      );
+    }
+    if (url.pathname === "/api/lab/detonate/pdf" && request.method === "GET") {
+      const box = sanitizeBoxName(url.searchParams.get("box") || "");
+      const stub = env.SPORE.get(env.SPORE.idFromName(box));
+      const pdfRes = await stub.fetch(
+        new Request(`https://spore.internal/files/detonation-report.pdf?box=${encodeURIComponent(box)}`)
+      );
+      if (!pdfRes.ok) {
+        return Response.json({ ok: false, error: "PDF not found" }, { status: 404 });
+      }
+      return new Response(pdfRes.body, {
+        status: 200,
+        headers: {
+          "content-type": "application/pdf",
+          "content-disposition": `inline; filename="spore-detonation-${box}.pdf"`,
+        },
+      });
+    }
+    if (url.pathname === "/api/lab/swarmfs" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      return Response.json(
+        await runSwarmFsDemo({
+          env,
+          fileA: typeof body.fileA === "string" && body.fileA.trim() ? body.fileA : undefined,
+          fileB: typeof body.fileB === "string" && body.fileB.trim() ? body.fileB : undefined,
+        })
+      );
+    }
+    if (url.pathname === "/api/lab/llmfs" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      return Response.json(
+        await runLlmFsDemo({
+          env,
+          prompt: typeof body.prompt === "string" && body.prompt.trim() ? body.prompt : undefined,
+        })
+      );
+    }
+    if (url.pathname === "/api/lab/tcc-render" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      return Response.json(
+        await runTccRaytracer({
+          env,
+          source: typeof body.source === "string" && body.source.trim() ? body.source : undefined,
+        })
+      );
+    }
+    if (url.pathname === "/api/lab/cadical" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      return Response.json(
+        await runCadicalProver({
+          env,
+          preset: String(body.preset || "leaky"),
+          cnf: typeof body.cnf === "string" && body.cnf.trim() ? body.cnf : null,
+        })
+      );
+    }
+    if (url.pathname === "/api/lab/nats" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      return Response.json(
+        await runNatsHibernate({
+          env,
+          message: typeof body.message === "string" && body.message.trim() ? body.message : undefined,
+        })
+      );
+    }
+    if (url.pathname === "/api/lab/xray" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      return Response.json(
+        await runSyscallXray({
+          env,
+          cmd: typeof body.cmd === "string" && body.cmd.trim() ? body.cmd : undefined,
+        })
+      );
+    }
+    if (url.pathname === "/api/lab/redteam-c" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      return Response.json(
+        await runRedTeamC({
+          env,
+          source: typeof body.source === "string" && body.source.trim() ? body.source : undefined,
+        })
+      );
+    }
+    if (url.pathname === "/api/toolshed/publish" && request.method === "POST") {
+      const box = sanitizeBoxName(url.searchParams.get("box") || "tool-shed");
+      const body = await request.json().catch(() => ({}));
+      const cleanName = sanitizeToolName(body.name);
+      if (!cleanName) {
+        return Response.json({ ok: false, error: "Tool name is required (letters, digits, -, _)." }, { status: 400 });
+      }
+      const source = String(body.source || "");
+      const stub = env.SPORE.get(env.SPORE.idFromName(box));
+      const savedRes = await stub.fetch(
+        new Request(`https://spore.internal/toolshed/save?box=${encodeURIComponent(box)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: cleanName, source }),
+        })
+      );
+      const saved = await savedRes.json();
+      if (!saved.ok) return Response.json(saved, { status: 400 });
+      const sample = typeof body.sampleInput === "string" ? body.sampleInput : saved.meta?.sampleInput || "hello world";
+      const runId = Date.now().toString(36).slice(-5);
+      const forkChecks = await Promise.all(
+        [1, 2, 3].map(async (idx) => {
+          const forkBox = `${box}-cert-${idx}-${runId}`.slice(0, 48);
+          const fStub = env.SPORE.get(env.SPORE.idFromName(forkBox));
+          try {
+            await fStub.fetch(
+              new Request(`https://spore.internal/toolshed/save?box=${encodeURIComponent(forkBox)}`, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ name: cleanName, source }),
+              })
+            );
+            const callRes = await fStub.fetch(
+              new Request(`https://spore.internal/toolshed/call?box=${encodeURIComponent(forkBox)}`, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ name: cleanName, args: { input: sample } }),
+              })
+            );
+            const callData = await callRes.json();
+            const hash = (await sha256Hex(`${callData.exitCode}:${callData.stdout || ""}`)).slice(0, 16);
+            return {
+              fork: idx,
+              exitCode: callData.exitCode ?? 1,
+              stdout: String(callData.stdout || "").trim(),
+              execMs: Number(callData.execMs || 0),
+              hash,
+            };
+          } finally {
+            await fStub
+              .fetch(new Request(`https://spore.internal/reset?box=${encodeURIComponent(forkBox)}&wipe=1`, { method: "POST" }))
+              .catch(() => {});
+          }
+        })
+      );
+      const uniqueHashes = [...new Set(forkChecks.map((f) => f.hash))];
+      const deterministic = uniqueHashes.length === 1 && forkChecks.every((f) => f.exitCode === 0);
+      const scriptHash = (await sha256Hex(source)).slice(0, 16);
+      await stub.fetch(
+        new Request(`https://spore.internal/toolshed/certify-record?box=${encodeURIComponent(box)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            name: cleanName,
+            description: saved.meta?.description || cleanName,
+            inputSchema: saved.meta?.inputSchema || { type: "object", properties: {} },
+            scriptHash,
+            forkHashes: forkChecks.map((f) => f.hash),
+            deterministic,
+          }),
+        })
+      );
+      return Response.json({
+        ok: true,
+        name: cleanName,
+        mcpName: `shed_${cleanName}`,
+        path: saved.path,
+        deterministic,
+        scriptHash,
+        sampleInput: sample,
+        sampleOutput: forkChecks[0]?.stdout || "",
+        forks: forkChecks,
+      });
+    }
     if (url.pathname === "/api/fork" && request.method === "POST") {
       const sourceBox = sanitizeBoxName(url.searchParams.get("box"));
       const body = await request.json().catch(() => ({}));
@@ -1387,7 +1844,7 @@ export default {
       if (innerPath.startsWith("/_")) {
         return new Response("Not found", { status: 404 });
       }
-      const box = sanitizeBoxName(url.searchParams.get("box"));
+      const box = await resolveScopedBoxName(sanitizeBoxName(url.searchParams.get("box")), request, env);
       const stub = env.SPORE.get(env.SPORE.idFromName(box));
       return stub.fetch(new Request(`https://spore.internal${innerPath}${url.search}`, request));
     }

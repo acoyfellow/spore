@@ -3,48 +3,135 @@ import { Effect, Layer, Queue, Schema, Stream } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 import { attachSporeTerminal, announceSporeNotice, dispatchSporeCommand, syncCloudtermTheme, type TermEvent } from "./term";
-import { CAPABILITIES, renderLanding, wireSnippet, type WireDoor } from "./landing";
 import { DOC_PAGES, docPathFromSlug, docSlugFromPath, renderDocs, type DocSlug } from "./docs";
-import { themeIconButton } from "./chrome";
-import { SPORES as INITIAL_SPORES } from "../../src/spores.mjs";
+import type { SavedBox } from "./chrome";
+import {
+  INITIAL_BOX_STATUS,
+  STARTER_IMAGES,
+  renderBoxView,
+  renderCreateBox,
+  renderHomeEmptyState,
+  renderLabsView,
+  type ActiveLabId,
+  type BoxStatus,
+  type BoxTab,
+  type CreateBoxForm,
+  type SnapshotItem,
+  type StarterImageId,
+} from "./droplet";
+import {
+  INITIAL_CRASH_STATE,
+  INITIAL_REGRET_STATE,
+  INITIAL_TOOLSHED_STATE,
+  type CrashStageState,
+  type RegretStageState,
+  type ToolShedStageState,
+} from "./stages";
+import {
+  INITIAL_DETONATE_STATE,
+  INITIAL_FAULT_STATE,
+  INITIAL_HEISEN_STATE,
+  INITIAL_SPLIT_STATE,
+  INITIAL_VALKEY_STATE,
+  type DetonateState,
+  type FaultDiskState,
+  type HeisenbugState,
+  type SplitBrainState,
+  type ValkeyStageState,
+} from "./stages-unhinged";
+import {
+  INITIAL_CADICAL_STATE,
+  INITIAL_LLMFS_STATE,
+  INITIAL_NATS_STATE,
+  INITIAL_REDTEAMC_STATE,
+  INITIAL_SWARMFS_STATE,
+  INITIAL_TCC_STATE,
+  INITIAL_XRAY_STATE,
+  type CadicalState,
+  type LlmFsState,
+  type NatsState,
+  type RedTeamCState,
+  type SwarmFsState,
+  type TccRenderState,
+  type XrayState,
+} from "./stages-unhinged2";
 
-const SporeProfile = Schema.Struct({
-  id: Schema.String,
-  index: Schema.String,
-  name: Schema.String,
-  tools: Schema.Array(Schema.String),
-  tagline: Schema.String,
-  ready: Schema.Boolean,
-  starters: Schema.Array(Schema.String),
-});
+const BOXES_STORAGE_KEY = "spore-my-boxes-v1";
 
-type SporeProfile = typeof SporeProfile.Type;
+const loadSavedBoxes = (): SavedBox[] => {
+  try {
+    const raw = localStorage.getItem(BOXES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((b) => b && typeof b.name === "string" && b.name.length > 0)
+      .map((b) => ({
+        name: String(b.name),
+        image: (["blank", "dev", "data", "mcp"].includes(b.image) ? b.image : "blank") as StarterImageId,
+        createdAt: typeof b.createdAt === "string" ? b.createdAt : new Date().toISOString(),
+      }));
+  } catch {
+    return [];
+  }
+};
 
-const FALLBACK_SPORES: readonly SporeProfile[] = INITIAL_SPORES;
+const saveBoxes = (boxes: readonly SavedBox[]) => {
+  try {
+    localStorage.setItem(BOXES_STORAGE_KEY, JSON.stringify(boxes));
+  } catch {}
+};
+
+const randomBoxName = (): string => `spore-${Math.random().toString(36).slice(2, 6)}`;
+
+const upsertBox = (boxes: readonly SavedBox[], name: string, image: StarterImageId = "blank"): SavedBox[] => {
+  const existing = boxes.find((b) => b.name === name);
+  if (existing) return [...boxes];
+  const next = [{ name, image, createdAt: new Date().toISOString() }, ...boxes];
+  saveBoxes(next);
+  return next;
+};
+
+const removeBox = (boxes: readonly SavedBox[], name: string): SavedBox[] => {
+  const next = boxes.filter((b) => b.name !== name);
+  saveBoxes(next);
+  return next;
+};
 
 const Theme = Schema.Literals(["light", "dark"]);
 type Theme = typeof Theme.Type;
 
-const PageKind = Schema.Literals(["home", "docs", "spore"]);
+const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs"]);
 type PageKind = typeof PageKind.Type;
 
+const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
+const StarterImageSchema = Schema.Literals(["blank", "dev", "data", "mcp"]);
+const ActiveLabSchema = Schema.Literals([
+  "regret",
+  "fault",
+  "valkey",
+  "heisen",
+  "split",
+  "detonate",
+  "crash",
+  "shed",
+  "swarmfs",
+  "llmfs",
+  "tcc",
+  "cadical",
+  "nats",
+  "xray",
+  "redteamc",
+]);
 const DocSlugSchema = Schema.Literals(["install", "mcp", "api", "storage", "network", "snapshots", "swarms"]);
-
-const WireDoorSchema = Schema.Literals(["deploy", "http", "mcp", "ssh"]);
-
-const ProbeState = Schema.Struct({
-  status: Schema.Literals(["booting", "ready", "error"]),
-  kernel: Schema.NullOr(Schema.String),
-  ms: Schema.NullOr(Schema.Number),
-  coldBoot: Schema.Boolean,
-});
 
 const AppProps = Schema.Struct({
   initialTheme: Theme,
   initialPage: PageKind,
   initialDoc: DocSlugSchema,
-  initialSpore: Schema.NullOr(Schema.String),
   initialBox: Schema.NullOr(Schema.String),
+  initialTab: BoxTabSchema,
+  initialLab: ActiveLabSchema,
 });
 
 const AppModel = Schema.Struct({
@@ -52,54 +139,163 @@ const AppModel = Schema.Struct({
   page: PageKind,
   docSlug: DocSlugSchema,
   copiedDocKey: Schema.NullOr(Schema.String),
-  spores: Schema.Array(SporeProfile),
-  probe: ProbeState,
-  cursor: Schema.Number,
-  wireDoor: WireDoorSchema,
-  copiedWire: Schema.Boolean,
-  activeSporeId: Schema.NullOr(Schema.String),
+  box: Schema.NullOr(Schema.String),
+  boxes: Schema.Unknown,
+  image: StarterImageSchema,
+  tab: BoxTabSchema,
+  activeLab: ActiveLabSchema,
+  switcherOpen: Schema.Boolean,
+  switcherQuery: Schema.String,
   pendingCmd: Schema.NullOr(Schema.String),
-  box: Schema.String,
   sessionEpoch: Schema.Number,
   commandsRun: Schema.Number,
   bootMs: Schema.NullOr(Schema.Number),
   resetFeedback: Schema.NullOr(Schema.Literals(["rebooting", "rebooted", "wiping", "wiped"])),
+  createForm: Schema.Unknown,
+  boxStatus: Schema.Unknown,
+  regret: Schema.Unknown,
+  crash: Schema.Unknown,
+  toolshed: Schema.Unknown,
+  fault: Schema.Unknown,
+  valkey: Schema.Unknown,
+  heisen: Schema.Unknown,
+  split: Schema.Unknown,
+  detonate: Schema.Unknown,
+  swarmfs: Schema.Unknown,
+  llmfs: Schema.Unknown,
+  tcc: Schema.Unknown,
+  cadical: Schema.Unknown,
+  nats: Schema.Unknown,
+  xray: Schema.Unknown,
+  redteamc: Schema.Unknown,
 });
 
-type AppModel = typeof AppModel.Type;
+type AppModel = Omit<
+  typeof AppModel.Type,
+  | "boxes"
+  | "createForm"
+  | "boxStatus"
+  | "regret"
+  | "crash"
+  | "toolshed"
+  | "fault"
+  | "valkey"
+  | "heisen"
+  | "split"
+  | "detonate"
+  | "swarmfs"
+  | "llmfs"
+  | "tcc"
+  | "cadical"
+  | "nats"
+  | "xray"
+  | "redteamc"
+> & {
+  readonly boxes: readonly SavedBox[];
+  readonly createForm: CreateBoxForm;
+  readonly boxStatus: BoxStatus;
+  readonly regret: RegretStageState;
+  readonly crash: CrashStageState;
+  readonly toolshed: ToolShedStageState;
+  readonly fault: FaultDiskState;
+  readonly valkey: ValkeyStageState;
+  readonly heisen: HeisenbugState;
+  readonly split: SplitBrainState;
+  readonly detonate: DetonateState;
+  readonly swarmfs: SwarmFsState;
+  readonly llmfs: LlmFsState;
+  readonly tcc: TccRenderState;
+  readonly cadical: CadicalState;
+  readonly nats: NatsState;
+  readonly xray: XrayState;
+  readonly redteamc: RedTeamCState;
+};
 
 const AppMessage = UiSchema.TaggedEnum({
-  LoadedSpores: { spores: Schema.Array(SporeProfile) },
-  ProbeFinished: {
-    ok: Schema.Boolean,
-    kernel: Schema.NullOr(Schema.String),
-    ms: Schema.NullOr(Schema.Number),
-    coldBoot: Schema.Boolean,
-  },
-  ReprobedBoot: {},
-  MovedCursor: { delta: Schema.Number },
-  HoveredCap: { index: Schema.Number },
-  SelectedDoor: { door: WireDoorSchema },
-  CopiedWire: {},
-  CopyCleared: {},
-  CopiedDocBlock: { key: Schema.String, text: Schema.String },
-  DocCopyCleared: {},
   NavigatedHome: {},
+  NavigatedNew: {},
+  NavigatedLabs: {},
   NavigatedDoc: { slug: DocSlugSchema },
-  EnteredSpore: { id: Schema.String, initialCmd: Schema.NullOr(Schema.String) },
-  ExitedSpore: {},
+  QuickStarted: {},
   HistoryPopped: {
     page: PageKind,
     docSlug: DocSlugSchema,
-    sporeId: Schema.NullOr(Schema.String),
     box: Schema.NullOr(Schema.String),
+    tab: BoxTabSchema,
+    lab: ActiveLabSchema,
   },
   ToggledTheme: {},
+  CopiedDocBlock: { key: Schema.String, text: Schema.String },
+  DocCopyCleared: {},
+  SelectedTab: { tab: BoxTabSchema },
+  SelectedLab: { lab: ActiveLabSchema },
+  ToggledSwitcher: {},
+  ClosedSwitcher: {},
+  SwitcherQueryChanged: { query: Schema.String },
+  SwitchedBox: { name: Schema.String },
+  LaunchedFromDocs: { id: Schema.String, cmd: Schema.NullOr(Schema.String) },
+  FormImageSelected: { image: StarterImageSchema },
+  FormAddonToggled: { key: Schema.Literals(["addonR2", "addonCfDocs", "addonRepo", "addonWarm"]) },
+  FormNameChanged: { name: Schema.String },
+  FormSubmitted: {},
   RanStarter: { cmd: Schema.String },
   RebootedBox: { wipe: Schema.Boolean },
+  DestroyedBox: {},
   ResetCompleted: { wipe: Schema.Boolean },
   ResetFeedbackCleared: {},
   UpdatedStats: { commands: Schema.Number, bootMs: Schema.NullOr(Schema.Number) },
+  BoxStatusLoaded: { payload: Schema.Unknown },
+  AddonEnableClicked: { addon: Schema.Literals(["r2", "cfdocs", "repo", "warm", "net"]) },
+  AddonActionDone: { notice: Schema.String },
+  SnapshotTakeClicked: {},
+  SnapshotRestoreClicked: { gen: Schema.Number },
+  RegretForkClicked: {},
+  RegretForkDone: { payload: Schema.Unknown },
+  RegretSettleClicked: { winnerId: Schema.String },
+  RegretSettleDone: { payload: Schema.Unknown },
+  CrashUrlChanged: { url: Schema.String },
+  CrashRunClicked: {},
+  CrashRunDone: { payload: Schema.Unknown },
+  ToolShedFieldChanged: { field: Schema.Literals(["name", "source", "sampleInput"]), value: Schema.String },
+  ToolShedPublishClicked: {},
+  ToolShedPublishDone: { payload: Schema.Unknown },
+  ToolShedCallClicked: {},
+  ToolShedCallDone: { text: Schema.String },
+  FaultModeChanged: { mode: Schema.Literals(["unsafe", "delete", "wal"]) },
+  FaultRunClicked: {},
+  FaultRunDone: { payload: Schema.Unknown },
+  ValkeyJumpChanged: { seconds: Schema.Number },
+  ValkeyRunClicked: {},
+  ValkeyRunDone: { payload: Schema.Unknown },
+  HeisenScriptChanged: { script: Schema.String },
+  HeisenRunClicked: { replaySeed: Schema.NullOr(Schema.Number) },
+  HeisenRunDone: { payload: Schema.Unknown },
+  SplitActionClicked: { action: Schema.Literals(["init", "partition", "resolve", "rewind"]) },
+  SplitActionDone: { payload: Schema.Unknown },
+  DetonatePayloadChanged: { payload: Schema.String },
+  DetonateRunClicked: {},
+  DetonateRunDone: { payload: Schema.Unknown },
+  SwarmFieldChanged: { side: Schema.Literals(["a", "b"]), value: Schema.String },
+  SwarmRunClicked: {},
+  SwarmRunDone: { payload: Schema.Unknown },
+  LlmPromptChanged: { prompt: Schema.String },
+  LlmRunClicked: {},
+  LlmRunDone: { payload: Schema.Unknown },
+  TccSourceChanged: { source: Schema.String },
+  TccRunClicked: {},
+  TccRunDone: { payload: Schema.Unknown },
+  CadicalPresetChanged: { preset: Schema.Literals(["leaky", "hardened"]) },
+  CadicalRunClicked: {},
+  CadicalRunDone: { payload: Schema.Unknown },
+  NatsMessageChanged: { message: Schema.String },
+  NatsRunClicked: {},
+  NatsRunDone: { payload: Schema.Unknown },
+  XrayCmdChanged: { cmd: Schema.String },
+  XrayRunClicked: {},
+  XrayRunDone: { payload: Schema.Unknown },
+  RedTeamSourceChanged: { source: Schema.String },
+  RedTeamRunClicked: {},
+  RedTeamRunDone: { payload: Schema.Unknown },
 });
 
 type AppMessage = typeof AppMessage.Type;
@@ -117,99 +313,605 @@ const applyThemeDom = (theme: Theme) => {
 const parseRoute = (
   pathname: string,
   search: string
-): { page: PageKind; docSlug: DocSlug; sporeId: string | null; box: string | null } => {
+): { page: PageKind; docSlug: DocSlug; box: string | null; tab: BoxTab; lab: ActiveLabId } => {
   const params = new URLSearchParams(search);
-  const box = params.get("box");
+  const clean = pathname.replace(/\/+$/, "");
+  if (clean === "/new") {
+    return { page: "new", docSlug: "install", box: null, tab: "console", lab: "regret" };
+  }
+  if (clean === "/labs") {
+    const qLab = params.get("lab");
+    const validLabs: readonly ActiveLabId[] = [
+      "regret",
+      "fault",
+      "valkey",
+      "heisen",
+      "split",
+      "detonate",
+      "crash",
+      "shed",
+      "swarmfs",
+      "llmfs",
+      "tcc",
+      "cadical",
+      "nats",
+      "xray",
+      "redteamc",
+    ];
+    const lab = validLabs.includes(qLab as ActiveLabId) ? (qLab as ActiveLabId) : "tcc";
+    return { page: "labs", docSlug: "install", box: null, tab: "console", lab };
+  }
   const doc = docSlugFromPath(pathname);
   if (doc) {
-    return { page: "docs", docSlug: doc, sporeId: null, box: null };
+    return { page: "docs", docSlug: doc, box: null, tab: "console", lab: "regret" };
   }
-  if (pathname.startsWith("/spore/")) {
-    const slug = decodeURIComponent(pathname.slice("/spore/".length)).replace(/\/+$/, "");
-    if (slug) return { page: "spore", docSlug: "install", sporeId: slug, box };
+  if (clean.startsWith("/box/")) {
+    const name = decodeURIComponent(clean.slice("/box/".length)).replace(/[^a-zA-Z0-9._-]/g, "");
+    const qTab = params.get("tab");
+    const tab: BoxTab = qTab === "resources" || qTab === "settings" ? qTab : "console";
+    if (name) return { page: "box", docSlug: "install", box: name, tab, lab: "fault" };
   }
-  const qSpore = params.get("spore");
-  if (qSpore) return { page: "spore", docSlug: "install", sporeId: qSpore, box };
-  return { page: "home", docSlug: "install", sporeId: null, box };
+  if (clean.startsWith("/spore/")) {
+    const slug = decodeURIComponent(clean.slice("/spore/".length));
+    if (slug === "regret-button") {
+      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "regret" };
+    }
+    if (slug === "mcp-crash-test") {
+      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "crash" };
+    }
+    if (slug === "tool-shed") {
+      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "shed" };
+    }
+    return { page: "box", docSlug: "install", box: params.get("box") || slug, tab: "console", lab: "regret" };
+  }
+  return { page: "home", docSlug: "install", box: null, tab: "console", lab: "regret" };
 };
 
-const syncDocumentTitle = (page: PageKind, docSlug: DocSlug, sporeId: string | null) => {
+const syncDocumentTitle = (page: PageKind, docSlug: DocSlug, box: string | null) => {
   if (page === "docs") {
     const meta = DOC_PAGES.find((d) => d.slug === docSlug);
     document.title = meta ? `${meta.label} · docs — spore` : "docs — spore";
     return;
   }
-  if (page === "spore" && sporeId) {
-    document.title = `spore/${sporeId} — spore`;
+  if (page === "new") {
+    document.title = "Create a Box — spore";
     return;
   }
-  document.title = "spore — A little Linux computer inside a Durable Object";
+  if (page === "labs") {
+    document.title = "Labs — spore";
+    return;
+  }
+  if (page === "box" && box) {
+    document.title = `${box} — spore`;
+    return;
+  }
+  document.title = "spore — Linux inside a Durable Object";
 };
 
-const pushRouteUrl = (page: PageKind, docSlug: DocSlug, sporeId: string | null, box: string | null) => {
+const pushRouteUrl = (page: PageKind, docSlug: DocSlug, box: string | null) => {
   try {
     let target = "/";
-    if (page === "docs") {
-      target = docPathFromSlug(docSlug);
-    } else if (page === "spore" && sporeId) {
-      const params = new URLSearchParams();
-      if (box && box !== sporeId) params.set("box", box);
-      const search = params.toString();
-      target = `/spore/${encodeURIComponent(sporeId)}${search ? "?" + search : ""}`;
-    }
+    if (page === "docs") target = docPathFromSlug(docSlug);
+    else if (page === "new") target = "/new";
+    else if (page === "labs") target = "/labs";
+    else if (page === "box" && box) target = `/box/${encodeURIComponent(box)}`;
     if (location.pathname + location.search !== target) {
-      history.pushState({ page, docSlug, sporeId, box }, "", target);
+      history.pushState({ page, docSlug, box }, "", target);
     }
-    syncDocumentTitle(page, docSlug, sporeId);
-    if (page !== "spore") window.scrollTo(0, 0);
+    syncDocumentTitle(page, docSlug, box);
   } catch {}
 };
 
-const LoadSpores = Command.make("LoadSpores", {}, () =>
+const LoadBoxStatusCmd = Command.make("LoadBoxStatusCmd", { args: { box: Schema.String } }, ({ box }) =>
   Effect.promise(async () => {
-    try {
-      const res = await fetch("/api/spores");
-      if (!res.ok) return AppMessage.LoadedSpores({ spores: [...FALLBACK_SPORES] });
-      const data = (await res.json()) as { spores?: SporeProfile[] };
-      if (Array.isArray(data.spores) && data.spores.length > 0) {
-        return AppMessage.LoadedSpores({ spores: data.spores });
-      }
-    } catch {}
-    return AppMessage.LoadedSpores({ spores: [...FALLBACK_SPORES] });
+    const q = `?box=${encodeURIComponent(box)}`;
+    const [filesRes, binsRes, mcpRes, r2Res, netRes, snapRes, mountRes] = await Promise.all([
+      fetch(`/api/files${q}`).then((r) => r.json()).catch(() => ({})),
+      fetch(`/api/bins/status${q}`).then((r) => r.json()).catch(() => ({})),
+      fetch(`/api/mcpfs/status${q}`).then((r) => r.json()).catch(() => ({})),
+      fetch(`/api/r2/status${q}`).then((r) => r.json()).catch(() => ({})),
+      fetch(`/api/net/policy${q}`).then((r) => r.json()).catch(() => ({})),
+      fetch(`/api/snapshot/list${q}`).then((r) => r.json()).catch(() => ({})),
+      fetch(`/api/repo/status${q}`).then((r) => r.json()).catch(() => ({})),
+    ]);
+    const files = Array.isArray(filesRes?.files) ? (filesRes.files as Array<{ size?: number }>) : [];
+    const wsBytes = files.reduce((acc, f) => acc + Number(f?.size || 0), 0);
+    const servers = Array.isArray(mcpRes?.servers)
+      ? (mcpRes.servers as Array<{ name: string }>).map((s) => s.name)
+      : ["peer"];
+    const rawSnaps = Array.isArray(snapRes?.generations)
+      ? snapRes.generations
+      : Array.isArray(snapRes?.snapshots)
+        ? snapRes.snapshots
+        : [];
+    const snaps = rawSnaps as SnapshotItem[];
+    const allowed = Array.isArray(netRes?.allowedHosts) ? (netRes.allowedHosts as string[]) : [];
+    return AppMessage.BoxStatusLoaded({
+      payload: {
+        loading: false,
+        wsFiles: files.length,
+        wsBytes,
+        binsFetched: Number(binsRes?.fetched || 0),
+        binsTotal: Array.isArray(binsRes?.available) ? binsRes.available.length : 14,
+        mcpServers: servers,
+        r2Files: Number(r2Res?.fileCount || 0),
+        repoMounted: mountRes?.mounted ? String(mountRes.repo || "mounted") : null,
+        netAllowed: allowed,
+        snapshots: snaps,
+      },
+    });
   })
 );
 
-const ProbeBoot = Command.make("ProbeBoot", {}, () =>
+const EnableAddonCmd = Command.make(
+  "EnableAddonCmd",
+  { args: { box: Schema.String, addon: Schema.Literals(["r2", "cfdocs", "repo", "warm", "net"]) } },
+  ({ box, addon }) =>
+    Effect.promise(async () => {
+      const q = `?box=${encodeURIComponent(box)}`;
+      try {
+        if (addon === "cfdocs") {
+          const res = await fetch(`/api/mcpfs/mount${q}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ name: "cfdocs", url: "https:" + "//docs.mcp.cloudflare.com/mcp" }),
+          });
+          const data = await res.json();
+          return AppMessage.AddonActionDone({
+            notice: data?.ok
+              ? `Mounted /mnt/mcp/cfdocs (${data.tools?.length || 0} tools).`
+              : `Mount failed: ${data?.error || res.status}`,
+          });
+        }
+        if (addon === "repo") {
+          const res = await fetch(`/api/repo/mount${q}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ repo: "acoyfellow/spore" }),
+          });
+          const data = await res.json();
+          return AppMessage.AddonActionDone({
+            notice: data?.ok
+              ? `Mounted acoyfellow/spore at /repo (${data.files || 0} files, 0 bytes cloned).`
+              : `Repo mount failed: ${data?.error || res.status}`,
+          });
+        }
+        if (addon === "warm") {
+          const res = await fetch(`/api/bins/warm${q}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ names: ["micropython", "rg"] }),
+          });
+          const data = await res.json();
+          return AppMessage.AddonActionDone({
+            notice: `Pre-warmed ${data?.warmed?.length || 0} tools into /opt/spore.`,
+          });
+        }
+        if (addon === "r2") {
+          const res = await fetch(`/api/exec${q}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ cmd: "printf 'persisted in /mnt/r2\\n' > /mnt/r2/hello.txt && ls /mnt/r2" }),
+          });
+          const data = await res.json();
+          return AppMessage.AddonActionDone({
+            notice: data?.ok ? "Verified /mnt/r2 storage (wrote /mnt/r2/hello.txt)." : "R2 write failed.",
+          });
+        }
+        const res = await fetch(`/api/net/policy${q}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ allowHosts: ["api.github.com"] }),
+        });
+        const data = await res.json();
+        return AppMessage.AddonActionDone({
+          notice: data?.ok ? "Allowed outbound HTTPS to api.github.com." : "Policy update failed.",
+        });
+      } catch (err) {
+        return AppMessage.AddonActionDone({ notice: String(err) });
+      }
+    })
+);
+
+const ProvisionNewBoxAddonsCmd = Command.make(
+  "ProvisionNewBoxAddonsCmd",
+  {
+    args: {
+      box: Schema.String,
+      addonR2: Schema.Boolean,
+      addonCfDocs: Schema.Boolean,
+      addonRepo: Schema.Boolean,
+      addonWarm: Schema.Boolean,
+    },
+  },
+  ({ box, addonR2, addonCfDocs, addonRepo, addonWarm }) =>
+    Effect.promise(async () => {
+      const q = `?box=${encodeURIComponent(box)}`;
+      const tasks: Promise<unknown>[] = [];
+      if (addonCfDocs) {
+        tasks.push(
+          fetch(`/api/mcpfs/mount${q}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ name: "cfdocs", url: "https:" + "//docs.mcp.cloudflare.com/mcp" }),
+          }).catch(() => {})
+        );
+      }
+      if (addonRepo) {
+        tasks.push(
+          fetch(`/api/repo/mount${q}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ repo: "acoyfellow/spore" }),
+          }).catch(() => {})
+        );
+      }
+      if (addonWarm) {
+        tasks.push(
+          fetch(`/api/bins/warm${q}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ names: ["micropython", "rg"] }),
+          }).catch(() => {})
+        );
+      }
+      if (addonR2) {
+        tasks.push(
+          fetch(`/api/exec${q}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ cmd: "printf 'ready\\n' > /mnt/r2/readme.txt" }),
+          }).catch(() => {})
+        );
+      }
+      if (tasks.length) await Promise.all(tasks);
+      return AppMessage.AddonActionDone({ notice: tasks.length ? "Add-ons provisioned." : "" });
+    })
+);
+
+const TakeSnapshotCmd = Command.make("TakeSnapshotCmd", { args: { box: Schema.String } }, ({ box }) =>
   Effect.promise(async () => {
-    const t0 = performance.now();
     try {
-      const res = await fetch("/api/exec?box=hello", {
+      const res = await fetch(`/api/snapshot/save?box=${encodeURIComponent(box)}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ cmd: "uname -srm" }),
+        body: JSON.stringify({ label: `manual-${new Date().toISOString().slice(11, 19)}` }),
       });
-      const roundTripMs = Math.max(1, Math.round(performance.now() - t0));
-      if (!res.ok) {
-        return AppMessage.ProbeFinished({ ok: false, kernel: null, ms: null, coldBoot: false });
+      const data = await res.json();
+      return AppMessage.AddonActionDone({
+        notice: data?.ok
+          ? `Saved snapshot gen #${data.generation} (${data.dirtyPages || 0} pages, ${data.durationMs || 0}ms).`
+          : `Snapshot failed: ${data?.error || res.status}`,
+      });
+    } catch (err) {
+      return AppMessage.AddonActionDone({ notice: String(err) });
+    }
+  })
+);
+
+const RestoreSnapshotCmd = Command.make(
+  "RestoreSnapshotCmd",
+  { args: { box: Schema.String, gen: Schema.Number } },
+  ({ box, gen }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch(`/api/snapshot/restore?box=${encodeURIComponent(box)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ generation: gen }),
+        });
+        const data = await res.json();
+        return AppMessage.AddonActionDone({
+          notice: data?.ok
+            ? `Restored snapshot gen #${gen} (${data.durationMs || 0}ms · SHA-256 verified).`
+            : `Restore failed: ${data?.error || res.status}`,
+        });
+      } catch (err) {
+        return AppMessage.AddonActionDone({ notice: String(err) });
       }
-      const data = (await res.json()) as {
-        stdout?: string;
-        coldBoot?: boolean;
-        bootMs?: number;
-        execMs?: number;
-      };
-      const kernel = (data.stdout || "").trim().split("\n")[0] || "Linux 7.3 aarch64";
-      const coldBoot = Boolean(data.coldBoot);
-      const ms = coldBoot
-        ? typeof data.bootMs === "number" && data.bootMs > 0
-          ? Math.round(data.bootMs)
-          : roundTripMs
-        : typeof data.execMs === "number" && data.execMs > 0
-          ? Math.round(data.execMs)
-          : roundTripMs;
-      return AppMessage.ProbeFinished({ ok: true, kernel, ms, coldBoot });
-    } catch {
-      return AppMessage.ProbeFinished({ ok: false, kernel: null, ms: null, coldBoot: false });
+    })
+);
+
+const DestroyBoxApiCmd = Command.make("DestroyBoxApiCmd", { args: { box: Schema.String } }, ({ box }) =>
+  Effect.promise(async () => {
+    await fetch(`/api/reset?box=${encodeURIComponent(box)}&wipe=1`, { method: "POST" }).catch(() => {});
+    return Component.noop;
+  })
+);
+
+const ForkRegretCmd = Command.make("ForkRegretCmd", { args: { box: Schema.String } }, ({ box }) =>
+  Effect.promise(async () => {
+    try {
+      const res = await fetch(`/api/lab/regret/fork?box=${encodeURIComponent(box)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      return AppMessage.RegretForkDone({ payload: await res.json() });
+    } catch (err) {
+      return AppMessage.RegretForkDone({ payload: { ok: false, error: String(err) } });
+    }
+  })
+);
+
+const SettleRegretCmd = Command.make(
+  "SettleRegretCmd",
+  {
+    args: {
+      box: Schema.String,
+      winnerId: Schema.String,
+      entriesJson: Schema.String,
+      rejectedJson: Schema.String,
+    },
+  },
+  ({ box, winnerId, entriesJson, rejectedJson }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch(`/api/lab/regret/settle?box=${encodeURIComponent(box)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            winnerId,
+            entries: JSON.parse(entriesJson),
+            rejectedIds: JSON.parse(rejectedJson),
+          }),
+        });
+        return AppMessage.RegretSettleDone({ payload: await res.json() });
+      } catch (err) {
+        return AppMessage.RegretSettleDone({ payload: { ok: false, error: String(err) } });
+      }
+    })
+);
+
+const RunCrashTestCmd = Command.make("RunCrashTestCmd", { args: { url: Schema.String } }, ({ url }) =>
+  Effect.promise(async () => {
+    try {
+      const res = await fetch("/api/lab/crash-test", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url, maxTools: 3 }),
+      });
+      return AppMessage.CrashRunDone({ payload: await res.json() });
+    } catch (err) {
+      return AppMessage.CrashRunDone({ payload: { ok: false, error: String(err) } });
+    }
+  })
+);
+
+const PublishToolShedCmd = Command.make(
+  "PublishToolShedCmd",
+  { args: { box: Schema.String, name: Schema.String, source: Schema.String, sampleInput: Schema.String } },
+  ({ box, name, source, sampleInput }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch(`/api/toolshed/publish?box=${encodeURIComponent(box)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name, source, sampleInput }),
+        });
+        return AppMessage.ToolShedPublishDone({ payload: await res.json() });
+      } catch (err) {
+        return AppMessage.ToolShedPublishDone({ payload: { ok: false, error: String(err) } });
+      }
+    })
+);
+
+const CallToolShedMcpCmd = Command.make(
+  "CallToolShedMcpCmd",
+  { args: { box: Schema.String, mcpName: Schema.String, sampleInput: Schema.String } },
+  ({ box, mcpName, sampleInput }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch(`/mcp?box=${encodeURIComponent(box)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name: mcpName, arguments: { input: sampleInput } },
+          }),
+        });
+        const json = await res.json();
+        const sc = json?.result?.structuredContent;
+        const preview = sc
+          ? `MCP tools/call ${mcpName} → exit=${sc.exitCode} · ${sc.execMs}ms · stdout="${String(sc.stdout || "").trim()}"`
+          : JSON.stringify(json).slice(0, 260);
+        return AppMessage.ToolShedCallDone({ text: preview });
+      } catch (err) {
+        return AppMessage.ToolShedCallDone({ text: `MCP call error: ${String(err)}` });
+      }
+    })
+);
+
+const RunFaultDiskCmd = Command.make("RunFaultDiskCmd", { args: { mode: Schema.String } }, ({ mode }) =>
+  Effect.promise(async () => {
+    try {
+      const res = await fetch("/api/lab/faultdisk", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode, cutCount: 8 }),
+      });
+      return AppMessage.FaultRunDone({ payload: await res.json() });
+    } catch (err) {
+      return AppMessage.FaultRunDone({ payload: { ok: false, error: String(err) } });
+    }
+  })
+);
+
+const RunValkeyTimeTravelCmd = Command.make(
+  "RunValkeyTimeTravelCmd",
+  { args: { jumpSeconds: Schema.Number } },
+  ({ jumpSeconds }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch("/api/lab/valkey-timetravel", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jumpSeconds }),
+        });
+        return AppMessage.ValkeyRunDone({ payload: await res.json() });
+      } catch (err) {
+        return AppMessage.ValkeyRunDone({ payload: { ok: false, error: String(err) } });
+      }
+    })
+);
+
+const RunHeisenbugCmd = Command.make(
+  "RunHeisenbugCmd",
+  { args: { script: Schema.String, replaySeed: Schema.NullOr(Schema.Number) } },
+  ({ script, replaySeed }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch("/api/lab/heisenbug", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ script, forks: 8, replaySeed }),
+        });
+        return AppMessage.HeisenRunDone({ payload: await res.json() });
+      } catch (err) {
+        return AppMessage.HeisenRunDone({ payload: { ok: false, error: String(err) } });
+      }
+    })
+);
+
+const RunSplitBrainCmd = Command.make(
+  "RunSplitBrainCmd",
+  { args: { action: Schema.String } },
+  ({ action }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch("/api/lab/split-brain", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ clusterId: "theater", action }),
+        });
+        return AppMessage.SplitActionDone({ payload: await res.json() });
+      } catch (err) {
+        return AppMessage.SplitActionDone({ payload: { ok: false, error: String(err) } });
+      }
+    })
+);
+
+const RunDetonateCmd = Command.make("RunDetonateCmd", { args: { payload: Schema.String } }, ({ payload }) =>
+  Effect.promise(async () => {
+    try {
+      const res = await fetch("/api/lab/detonate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ payload }),
+      });
+      return AppMessage.DetonateRunDone({ payload: await res.json() });
+    } catch (err) {
+      return AppMessage.DetonateRunDone({ payload: { ok: false, error: String(err) } });
+    }
+  })
+);
+
+const RunSwarmFsCmd = Command.make(
+  "RunSwarmFsCmd",
+  { args: { fileA: Schema.String, fileB: Schema.String } },
+  ({ fileA, fileB }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch("/api/lab/swarmfs", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ fileA, fileB }),
+        });
+        return AppMessage.SwarmRunDone({ payload: await res.json() });
+      } catch (err) {
+        return AppMessage.SwarmRunDone({ payload: { ok: false, error: String(err) } });
+      }
+    })
+);
+
+const RunLlmFsCmd = Command.make("RunLlmFsCmd", { args: { prompt: Schema.String } }, ({ prompt }) =>
+  Effect.promise(async () => {
+    try {
+      const res = await fetch("/api/lab/llmfs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ prompt }),
+      });
+      return AppMessage.LlmRunDone({ payload: await res.json() });
+    } catch (err) {
+      return AppMessage.LlmRunDone({ payload: { ok: false, error: String(err) } });
+    }
+  })
+);
+
+const RunTccCmd = Command.make("RunTccCmd", { args: { source: Schema.String } }, ({ source }) =>
+  Effect.promise(async () => {
+    try {
+      const res = await fetch("/api/lab/tcc-render", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ source }),
+      });
+      return AppMessage.TccRunDone({ payload: await res.json() });
+    } catch (err) {
+      return AppMessage.TccRunDone({ payload: { ok: false, error: String(err) } });
+    }
+  })
+);
+
+const RunCadicalCmd = Command.make("RunCadicalCmd", { args: { preset: Schema.String } }, ({ preset }) =>
+  Effect.promise(async () => {
+    try {
+      const res = await fetch("/api/lab/cadical", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ preset }),
+      });
+      return AppMessage.CadicalRunDone({ payload: await res.json() });
+    } catch (err) {
+      return AppMessage.CadicalRunDone({ payload: { ok: false, error: String(err) } });
+    }
+  })
+);
+
+const RunNatsCmd = Command.make("RunNatsCmd", { args: { message: Schema.String } }, ({ message }) =>
+  Effect.promise(async () => {
+    try {
+      const res = await fetch("/api/lab/nats", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ message }),
+      });
+      return AppMessage.NatsRunDone({ payload: await res.json() });
+    } catch (err) {
+      return AppMessage.NatsRunDone({ payload: { ok: false, error: String(err) } });
+    }
+  })
+);
+
+const RunXrayCmd = Command.make("RunXrayCmd", { args: { cmd: Schema.String } }, ({ cmd }) =>
+  Effect.promise(async () => {
+    try {
+      const res = await fetch("/api/lab/xray", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cmd }),
+      });
+      return AppMessage.XrayRunDone({ payload: await res.json() });
+    } catch (err) {
+      return AppMessage.XrayRunDone({ payload: { ok: false, error: String(err) } });
+    }
+  })
+);
+
+const RunRedTeamCmd = Command.make("RunRedTeamCmd", { args: { source: Schema.String } }, ({ source }) =>
+  Effect.promise(async () => {
+    try {
+      const res = await fetch("/api/lab/redteam-c", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ source }),
+      });
+      return AppMessage.RedTeamRunDone({ payload: await res.json() });
+    } catch (err) {
+      return AppMessage.RedTeamRunDone({ payload: { ok: false, error: String(err) } });
     }
   })
 );
@@ -223,27 +925,20 @@ const ApplyTheme = Command.make("ApplyTheme", { args: { theme: Theme } }, ({ the
 
 const PushUrl = Command.make(
   "PushUrl",
-  {
-    args: {
-      page: PageKind,
-      docSlug: DocSlugSchema,
-      sporeId: Schema.NullOr(Schema.String),
-      box: Schema.NullOr(Schema.String),
-    },
-  },
-  ({ page, docSlug, sporeId, box }) =>
+  { args: { page: PageKind, docSlug: DocSlugSchema, box: Schema.NullOr(Schema.String) } },
+  ({ page, docSlug, box }) =>
     Effect.sync(() => {
-      pushRouteUrl(page, docSlug, sporeId, box);
+      pushRouteUrl(page, docSlug, box);
       return Component.noop;
     })
 );
 
 const SyncTitle = Command.make(
   "SyncTitle",
-  { args: { page: PageKind, docSlug: DocSlugSchema, sporeId: Schema.NullOr(Schema.String) } },
-  ({ page, docSlug, sporeId }) =>
+  { args: { page: PageKind, docSlug: DocSlugSchema, box: Schema.NullOr(Schema.String) } },
+  ({ page, docSlug, box }) =>
     Effect.sync(() => {
-      syncDocumentTitle(page, docSlug, sporeId);
+      syncDocumentTitle(page, docSlug, box);
       return Component.noop;
     })
 );
@@ -255,10 +950,6 @@ const CopyTextCmd = Command.make("CopyTextCmd", { args: { text: Schema.String } 
     } catch {}
     return Component.noop;
   })
-);
-
-const ClearCopyCmd = Command.make("ClearCopyCmd", {}, () =>
-  Effect.sleep("1600 millis").pipe(Effect.as(AppMessage.CopyCleared()))
 );
 
 const ClearDocCopyCmd = Command.make("ClearDocCopyCmd", {}, () =>
@@ -284,7 +975,7 @@ const ResetBoxCmd = Command.make(
       const ms = Math.max(1, Math.round(performance.now() - t0));
       announceSporeNotice(
         termKey,
-        wipe ? `[workspace wiped & vm rebooted · ${ms}ms]` : `[vm rebooted · ${ms}ms]`
+        wipe ? `[box wiped & vm rebooted · ${ms}ms]` : `[vm rebooted · ${ms}ms]`
       );
       return AppMessage.ResetCompleted({ wipe });
     })
@@ -314,7 +1005,6 @@ const SporeTerminal = Mount.makeStream(
   "SporeTerminal",
   {
     args: {
-      sporeId: Schema.String,
       box: Schema.String,
       epoch: Schema.Number,
       initialCmd: Schema.NullOr(Schema.String),
@@ -324,16 +1014,14 @@ const SporeTerminal = Mount.makeStream(
     Stream.callback<AppMessage>((queue) =>
       Effect.acquireRelease(
         Effect.sync(() => {
-          const key = `${args.sporeId}:${args.box}:${args.epoch}`;
+          const key = `box:${args.box}:${args.epoch}`;
           return attachSporeTerminal(node, {
             key,
-            sporeId: args.sporeId,
+            sporeId: "unix-js",
             box: args.box,
             initialCmd: args.initialCmd,
             onEvent: (event: TermEvent) => {
-              if (event.kind === "exit") {
-                Queue.offerUnsafe(queue, AppMessage.ExitedSpore());
-              } else {
+              if (event.kind === "stats") {
                 Queue.offerUnsafe(
                   queue,
                   AppMessage.UpdatedStats({ commands: event.commands, bootMs: event.bootMs })
@@ -347,171 +1035,6 @@ const SporeTerminal = Mount.makeStream(
     )
 );
 
-const bootloaderView = (h: Html.H<AppMessage>, model: AppModel) =>
-  h.div
-    .class("outline-none")
-    .attr("tabindex", "0")
-    .on(
-      "keydown",
-      (ev) => {
-        if (ev.key === "ArrowDown" || ev.key === "j") return AppMessage.MovedCursor({ delta: 1 });
-        if (ev.key === "ArrowUp" || ev.key === "k") return AppMessage.MovedCursor({ delta: -1 });
-        if (ev.key === "Enter") {
-          const picked = CAPABILITIES[model.cursor];
-          return picked ? AppMessage.EnteredSpore({ id: picked.id, initialCmd: picked.cmd }) : undefined;
-        }
-        return undefined;
-      },
-      { preventDefault: true }
-    )
-    .children(
-      renderLanding(h, {
-        probe: model.probe,
-        cursor: model.cursor,
-        door: model.wireDoor,
-        copied: model.copiedWire,
-        onHome: () => AppMessage.NavigatedHome(),
-        onDocs: () => AppMessage.NavigatedDoc({ slug: "install" }),
-        onMcpDocs: () => AppMessage.NavigatedDoc({ slug: "mcp" }),
-        onToggleTheme: () => AppMessage.ToggledTheme(),
-        onReprobe: () => AppMessage.ReprobedBoot(),
-        onHoverCap: (index: number) => AppMessage.HoveredCap({ index }),
-        onLaunchCap: (id: string, cmd: string) => AppMessage.EnteredSpore({ id, initialCmd: cmd }),
-        onSelectDoor: (door: WireDoor) => AppMessage.SelectedDoor({ door }),
-        onCopyWire: () => AppMessage.CopiedWire(),
-      })
-    );
-
-const docsView = (h: Html.H<AppMessage>, model: AppModel) =>
-  renderDocs(h, {
-    slug: model.docSlug,
-    copiedKey: model.copiedDocKey,
-    onHome: () => AppMessage.NavigatedHome(),
-    onNavigateDoc: (slug: DocSlug) => AppMessage.NavigatedDoc({ slug }),
-    onToggleTheme: () => AppMessage.ToggledTheme(),
-    onCopyText: (key: string, text: string) => AppMessage.CopiedDocBlock({ key, text }),
-    onLaunchSpore: (id: string, cmd?: string) =>
-      AppMessage.EnteredSpore({ id, initialCmd: cmd ?? null }),
-  });
-
-const activeSporeView = (h: Html.H<AppMessage>, model: AppModel) => {
-  const spore = model.spores.find((s) => s.id === model.activeSporeId) || FALLBACK_SPORES[0];
-
-  return h.div
-    .class("h-screen flex flex-col overflow-hidden bg-[#f5f7f3] dark:bg-[#070b08]")
-    .children(
-      h.header
-        .class(
-          "shrink-0 flex items-center justify-between gap-3 px-4 py-2.5 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white/80 dark:bg-[#0b120d]"
-        )
-        .children(
-          h.div
-            .class("flex items-center gap-3 min-w-0")
-            .children(
-              h.a
-                .attr("href", "/")
-                .id("btn-exit-spore")
-                .class(
-                  "rounded-md border border-[#cdd7c9] dark:border-[#1e3024] px-2.5 py-1 text-xs text-[#0e1711] dark:text-[#ecfdf2] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer shrink-0 no-underline transition-colors"
-                )
-                .on(
-                  "click",
-                  (ev) => {
-                    if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
-                    return AppMessage.ExitedSpore();
-                  },
-                  { preventDefault: true }
-                )
-                .children("← spores"),
-              h.div
-                .class("flex items-center gap-2 min-w-0")
-                .children(
-                  h.img.attrs({ src: "/brand/spore-mark.svg", alt: "", width: "16", height: "16", class: "shrink-0" }),
-                  h.span.class("text-xs font-semibold truncate").children(`spore/${spore.name}`),
-                  h.span
-                    .class("hidden sm:inline text-xs text-[#4e6154] dark:text-[#8aa391] truncate")
-                    .children(
-                      model.bootMs !== null
-                        ? `box=${model.box} · boot ${model.bootMs}ms · ${model.commandsRun} cmds`
-                        : `box=${model.box}`
-                    )
-                )
-            ),
-          h.div
-            .class("flex items-center gap-2 shrink-0")
-            .children(
-              themeIconButton(h, AppMessage.ToggledTheme()),
-              h.button
-                .attr("type", "button")
-                .id("btn-reboot")
-                .class(
-                  model.resetFeedback === "rebooted"
-                    ? "rounded-md border border-emerald-500/60 bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-700 dark:text-[#84ff4e] transition-colors cursor-pointer"
-                    : "rounded-md border border-[#cdd7c9] dark:border-[#1e3024] px-2.5 py-1 text-xs text-[#0e1711] dark:text-[#ecfdf2] hover:border-[#16a34a] dark:hover:border-[#84ff4e] transition-colors cursor-pointer"
-                )
-                .on("click", AppMessage.RebootedBox({ wipe: false }))
-                .children(
-                  model.resetFeedback === "rebooting"
-                    ? "rebooting…"
-                    : model.resetFeedback === "rebooted"
-                      ? "rebooted ✓"
-                      : "reboot"
-                ),
-              h.button
-                .attr("type", "button")
-                .id("btn-wipe")
-                .class(
-                  model.resetFeedback === "wiped"
-                    ? "hidden sm:inline-block rounded-md border border-amber-500/60 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-700 dark:text-amber-300 transition-colors cursor-pointer"
-                    : "hidden sm:inline-block rounded-md border border-[#cdd7c9] dark:border-[#1e3024] px-2.5 py-1 text-xs text-[#0e1711] dark:text-[#ecfdf2] hover:border-red-500/60 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
-                )
-                .on("click", AppMessage.RebootedBox({ wipe: true }))
-                .children(
-                  model.resetFeedback === "wiping"
-                    ? "wiping…"
-                    : model.resetFeedback === "wiped"
-                      ? "wiped ✓"
-                      : "wipe"
-                )
-            )
-        ),
-      h.main
-        .class("flex-1 min-h-0 relative px-3 py-2")
-        .children(
-          h.div
-            .key(`term-${spore.id}-${model.box}-${model.sessionEpoch}`)
-            .id("cloudterm-host")
-            .class("w-full h-full")
-            .onMount(
-              SporeTerminal({
-                sporeId: spore.id,
-                box: model.box,
-                epoch: model.sessionEpoch,
-                initialCmd: model.pendingCmd,
-              })
-            )
-        ),
-      h.footer
-        .class(
-          "shrink-0 flex items-center gap-2 px-4 py-2 border-t border-[#dce3d8] dark:border-[#1e3024] bg-white/80 dark:bg-[#0b120d] overflow-x-auto"
-        )
-        .children(
-          h.span.class("text-[11px] text-[#4e6154] dark:text-[#6f8978] shrink-0").children("try:"),
-          ...spore.starters.map((cmd) =>
-            h.button
-              .key(cmd)
-              .attr("type", "button")
-              .attr("data-starter", cmd)
-              .class(
-                "shrink-0 rounded-md border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] px-2.5 py-1 text-xs text-[#0e1711] dark:text-[#dcfce7] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
-              )
-              .on("click", AppMessage.RanStarter({ cmd }))
-              .children(cmd.length > 40 ? cmd.slice(0, 38) + "…" : cmd)
-          )
-        )
-    );
-};
-
 const SporeApp = Html.component({
   name: "SporeApp",
   props: AppProps,
@@ -519,179 +1042,226 @@ const SporeApp = Html.component({
   message: AppMessage,
 }).make({
   init: ($) => {
-    const initialActive =
-      $.props.initialPage === "spore" &&
-      $.props.initialSpore &&
-      FALLBACK_SPORES.some((s) => s.id === $.props.initialSpore)
-        ? $.props.initialSpore
-        : null;
-    const page: PageKind = initialActive ? "spore" : $.props.initialPage === "docs" ? "docs" : "home";
+    let boxes = loadSavedBoxes();
+    if ($.props.initialPage === "box" && $.props.initialBox) {
+      boxes = upsertBox(boxes, $.props.initialBox, "blank");
+    }
     const base = $.set({
       theme: $.props.initialTheme,
-      page,
+      page: $.props.initialPage,
       docSlug: $.props.initialDoc,
       copiedDocKey: null,
-      spores: [...FALLBACK_SPORES],
-      probe: { status: "booting", kernel: null, ms: null, coldBoot: false },
-      cursor: 0,
-      wireDoor: "deploy",
-      copiedWire: false,
-      activeSporeId: initialActive,
+      box: $.props.initialBox,
+      boxes,
+      image: "blank",
+      tab: $.props.initialTab,
+      activeLab: $.props.initialLab,
+      switcherOpen: false,
+      switcherQuery: "",
       pendingCmd: null,
-      box: $.props.initialBox || (initialActive ? initialActive : "default"),
       sessionEpoch: 0,
       commandsRun: 0,
       bootMs: null,
       resetFeedback: null,
+      createForm: {
+        image: "blank",
+        name: randomBoxName(),
+        addonR2: false,
+        addonCfDocs: false,
+        addonRepo: false,
+        addonWarm: false,
+      },
+      boxStatus: INITIAL_BOX_STATUS,
+      regret: INITIAL_REGRET_STATE,
+      crash: INITIAL_CRASH_STATE,
+      toolshed: INITIAL_TOOLSHED_STATE,
+      fault: INITIAL_FAULT_STATE,
+      valkey: INITIAL_VALKEY_STATE,
+      heisen: INITIAL_HEISEN_STATE,
+      split: INITIAL_SPLIT_STATE,
+      detonate: INITIAL_DETONATE_STATE,
+      swarmfs: INITIAL_SWARMFS_STATE,
+      llmfs: INITIAL_LLMFS_STATE,
+      tcc: INITIAL_TCC_STATE,
+      cadical: INITIAL_CADICAL_STATE,
+      nats: INITIAL_NATS_STATE,
+      xray: INITIAL_XRAY_STATE,
+      redteamc: INITIAL_REDTEAMC_STATE,
     });
-    return page === "home" ? base.run(LoadSpores.make(), ProbeBoot.make()) : base.run(LoadSpores.make());
+    return $.props.initialPage === "box" && $.props.initialBox
+      ? base.run(LoadBoxStatusCmd.make({ box: $.props.initialBox }))
+      : base;
   },
   update: ($, message) =>
     AppMessage.match(message, {
-      LoadedSpores: ({ spores }) => {
-        const list = [...spores];
-        const route = parseRoute(location.pathname, location.search);
-        if (
-          $.model.page !== "spore" &&
-          route.page === "spore" &&
-          route.sporeId &&
-          list.some((s) => s.id === route.sporeId && s.ready)
-        ) {
-          return $.set({
-            ...$.model,
-            page: "spore",
-            spores: list,
-            activeSporeId: route.sporeId,
-            box: route.box || route.sporeId,
-            sessionEpoch: $.model.sessionEpoch + 1,
-          }).run(SyncTitle.make({ page: "spore", docSlug: $.model.docSlug, sporeId: route.sporeId }));
-        }
-        return $.set({ ...$.model, spores: list });
-      },
-      ProbeFinished: ({ ok, kernel, ms, coldBoot }) =>
-        $.set({
-          ...$.model,
-          probe: { status: ok ? "ready" : "error", kernel, ms, coldBoot },
-        }),
-      ReprobedBoot: () =>
-        $.set({
-          ...$.model,
-          probe: { status: "booting", kernel: $.model.probe.kernel, ms: null, coldBoot: false },
-        }).run(ProbeBoot.make()),
-      MovedCursor: ({ delta }) =>
-        $.set({
-          ...$.model,
-          cursor: ($.model.cursor + delta + CAPABILITIES.length) % CAPABILITIES.length,
-        }),
-      HoveredCap: ({ index }) => $.set({ ...$.model, cursor: index }),
-      SelectedDoor: ({ door }) => $.set({ ...$.model, wireDoor: door, copiedWire: false }),
-      CopiedWire: () =>
-        $.set({ ...$.model, copiedWire: true }).run(
-          CopyTextCmd.make({ text: wireSnippet($.model.wireDoor) }),
-          ClearCopyCmd.make()
+      NavigatedHome: () =>
+        $.set({ ...$.model, page: "home", box: null, switcherOpen: false, switcherQuery: "" }).run(
+          PushUrl.make({ page: "home", docSlug: "install", box: null })
         ),
-      CopyCleared: () => $.set({ ...$.model, copiedWire: false }),
-      CopiedDocBlock: ({ key, text }) =>
-        $.set({ ...$.model, copiedDocKey: key }).run(
-          CopyTextCmd.make({ text }),
-          ClearDocCopyCmd.make()
+      NavigatedNew: () =>
+        $.set({
+          ...$.model,
+          page: "new",
+          switcherOpen: false,
+          switcherQuery: "",
+          createForm: {
+            image: "blank",
+            name: randomBoxName(),
+            addonR2: false,
+            addonCfDocs: false,
+            addonRepo: false,
+            addonWarm: false,
+          },
+        }).run(PushUrl.make({ page: "new", docSlug: "install", box: null })),
+      NavigatedLabs: () =>
+        $.set({ ...$.model, page: "labs", switcherOpen: false, switcherQuery: "" }).run(
+          PushUrl.make({ page: "labs", docSlug: "install", box: null })
         ),
-      DocCopyCleared: () => $.set({ ...$.model, copiedDocKey: null }),
-      NavigatedHome: () => {
-        const next = $.set({ ...$.model, page: "home", activeSporeId: null, pendingCmd: null });
-        return $.model.probe.status === "ready"
-          ? next.run(PushUrl.make({ page: "home", docSlug: "install", sporeId: null, box: null }))
-          : next.run(
-              PushUrl.make({ page: "home", docSlug: "install", sporeId: null, box: null }),
-              ProbeBoot.make()
-            );
-      },
       NavigatedDoc: ({ slug }) =>
-        $.set({ ...$.model, page: "docs", docSlug: slug, activeSporeId: null, pendingCmd: null }).run(
-          PushUrl.make({ page: "docs", docSlug: slug, sporeId: null, box: null })
+        $.set({ ...$.model, page: "docs", docSlug: slug, switcherOpen: false, switcherQuery: "" }).run(
+          PushUrl.make({ page: "docs", docSlug: slug, box: null })
         ),
-      EnteredSpore: ({ id, initialCmd }) => {
-        const target = $.model.spores.find((s) => s.id === id && s.ready);
-        if (!target) return $;
-        const params = new URLSearchParams(location.search);
-        const box = params.get("box") || target.id;
+      QuickStarted: () => {
+        const name = randomBoxName();
+        const boxes = upsertBox($.model.boxes as readonly SavedBox[], name, "blank");
         return $.set({
           ...$.model,
-          page: "spore",
-          activeSporeId: target.id,
-          pendingCmd: initialCmd,
-          box,
-          sessionEpoch: $.model.sessionEpoch + 1,
-          commandsRun: 0,
-          bootMs: null,
-        }).run(PushUrl.make({ page: "spore", docSlug: $.model.docSlug, sporeId: target.id, box }));
-      },
-      ExitedSpore: () => {
-        const next = $.set({ ...$.model, page: "home", activeSporeId: null, pendingCmd: null });
-        return $.model.probe.status === "ready"
-          ? next.run(PushUrl.make({ page: "home", docSlug: "install", sporeId: null, box: null }))
-          : next.run(
-              PushUrl.make({ page: "home", docSlug: "install", sporeId: null, box: null }),
-              ProbeBoot.make()
-            );
-      },
-      HistoryPopped: ({ page, docSlug, sporeId, box }) => {
-        if (page === "docs") {
-          return $.set({
-            ...$.model,
-            page: "docs",
-            docSlug,
-            activeSporeId: null,
-            pendingCmd: null,
-            resetFeedback: null,
-          }).run(SyncTitle.make({ page: "docs", docSlug, sporeId: null }));
-        }
-        if (page !== "spore" || !sporeId) {
-          const next = $.set({
-            ...$.model,
-            page: "home",
-            activeSporeId: null,
-            pendingCmd: null,
-            resetFeedback: null,
-          });
-          return $.model.probe.status === "ready"
-            ? next.run(SyncTitle.make({ page: "home", docSlug: "install", sporeId: null }))
-            : next.run(SyncTitle.make({ page: "home", docSlug: "install", sporeId: null }), ProbeBoot.make());
-        }
-        const target = $.model.spores.find((s) => s.id === sporeId && s.ready);
-        if (!target) {
-          return $.set({ ...$.model, page: "home", activeSporeId: null, pendingCmd: null }).run(
-            SyncTitle.make({ page: "home", docSlug: "install", sporeId: null })
-          );
-        }
-        const nextBox = box || target.id;
-        if ($.model.page === "spore" && $.model.activeSporeId === target.id && $.model.box === nextBox) {
-          return $.run(SyncTitle.make({ page: "spore", docSlug: $.model.docSlug, sporeId: target.id }));
-        }
-        return $.set({
-          ...$.model,
-          page: "spore",
-          activeSporeId: target.id,
+          page: "box",
+          box: name,
+          boxes,
+          image: "blank",
+          tab: "console",
+          switcherOpen: false,
+          switcherQuery: "",
           pendingCmd: null,
-          box: nextBox,
           sessionEpoch: $.model.sessionEpoch + 1,
-          commandsRun: 0,
           bootMs: null,
-          resetFeedback: null,
-        }).run(SyncTitle.make({ page: "spore", docSlug: $.model.docSlug, sporeId: target.id }));
+          boxStatus: INITIAL_BOX_STATUS,
+        }).run(
+          PushUrl.make({ page: "box", docSlug: "install", box: name }),
+          LoadBoxStatusCmd.make({ box: name })
+        );
+      },
+      HistoryPopped: ({ page, docSlug, box, tab, lab }) => {
+        const curBoxes = $.model.boxes as readonly SavedBox[];
+        const boxes = page === "box" && box ? upsertBox(curBoxes, box, "blank") : curBoxes;
+        const found = box ? boxes.find((b) => b.name === box) : null;
+        const next = $.set({
+          ...$.model,
+          page,
+          docSlug,
+          box,
+          boxes,
+          image: found?.image || "blank",
+          tab,
+          activeLab: lab,
+          switcherOpen: false,
+          switcherQuery: "",
+          sessionEpoch: box !== $.model.box ? $.model.sessionEpoch + 1 : $.model.sessionEpoch,
+        });
+        return page === "box" && box
+          ? next.run(SyncTitle.make({ page, docSlug, box }), LoadBoxStatusCmd.make({ box }))
+          : next.run(SyncTitle.make({ page, docSlug, box }));
       },
       ToggledTheme: () => {
         const next: Theme = $.model.theme === "dark" ? "light" : "dark";
         return $.set({ ...$.model, theme: next }).run(ApplyTheme.make({ theme: next }));
       },
+      CopiedDocBlock: ({ key, text }) =>
+        $.set({ ...$.model, copiedDocKey: key }).run(CopyTextCmd.make({ text }), ClearDocCopyCmd.make()),
+      DocCopyCleared: () => $.set({ ...$.model, copiedDocKey: null }),
+      SelectedTab: ({ tab }) => {
+        const next = $.set({ ...$.model, tab, switcherOpen: false });
+        return (tab === "resources" || tab === "settings") && $.model.box
+          ? next.run(LoadBoxStatusCmd.make({ box: $.model.box }))
+          : next;
+      },
+      SelectedLab: ({ lab }) => $.set({ ...$.model, activeLab: lab }),
+      ToggledSwitcher: () =>
+        $.set({ ...$.model, switcherOpen: !$.model.switcherOpen, switcherQuery: "" }),
+      ClosedSwitcher: () => $.set({ ...$.model, switcherOpen: false, switcherQuery: "" }),
+      SwitcherQueryChanged: ({ query }) => $.set({ ...$.model, switcherQuery: query }),
+      SwitchedBox: ({ name }) => {
+        const boxes = upsertBox($.model.boxes as readonly SavedBox[], name, "blank");
+        const found = boxes.find((b) => b.name === name);
+        return $.set({
+          ...$.model,
+          page: "box",
+          box: name,
+          boxes,
+          image: found?.image || "blank",
+          tab: "console",
+          switcherOpen: false,
+          switcherQuery: "",
+          pendingCmd: null,
+          sessionEpoch: $.model.sessionEpoch + 1,
+          bootMs: null,
+          boxStatus: INITIAL_BOX_STATUS,
+        }).run(
+          PushUrl.make({ page: "box", docSlug: "install", box: name }),
+          LoadBoxStatusCmd.make({ box: name })
+        );
+      },
+      LaunchedFromDocs: ({ id, cmd }) => {
+        const targetBox = id || randomBoxName();
+        const boxes = upsertBox($.model.boxes as readonly SavedBox[], targetBox, "blank");
+        return $.set({
+          ...$.model,
+          page: "box",
+          box: targetBox,
+          boxes,
+          tab: "console",
+          pendingCmd: cmd,
+          sessionEpoch: $.model.sessionEpoch + 1,
+        }).run(
+          PushUrl.make({ page: "box", docSlug: "install", box: targetBox }),
+          LoadBoxStatusCmd.make({ box: targetBox })
+        );
+      },
+      FormImageSelected: ({ image }) =>
+        $.set({ ...$.model, createForm: { ...($.model.createForm as CreateBoxForm), image } }),
+      FormAddonToggled: ({ key }) => {
+        const cur = $.model.createForm as CreateBoxForm;
+        return $.set({ ...$.model, createForm: { ...cur, [key]: !cur[key] } });
+      },
+      FormNameChanged: ({ name }) =>
+        $.set({ ...$.model, createForm: { ...($.model.createForm as CreateBoxForm), name } }),
+      FormSubmitted: () => {
+        const f = $.model.createForm as CreateBoxForm;
+        const cleanName = f.name.trim().replace(/[^a-zA-Z0-9._-]/g, "") || randomBoxName();
+        const img = STARTER_IMAGES.find((i) => i.id === f.image) || STARTER_IMAGES[0];
+        const boxes = upsertBox($.model.boxes as readonly SavedBox[], cleanName, f.image);
+        return $.set({
+          ...$.model,
+          page: "box",
+          box: cleanName,
+          boxes,
+          image: f.image,
+          tab: "console",
+          pendingCmd: img.bootCmd,
+          sessionEpoch: $.model.sessionEpoch + 1,
+          bootMs: null,
+          boxStatus: INITIAL_BOX_STATUS,
+        }).run(
+          PushUrl.make({ page: "box", docSlug: "install", box: cleanName }),
+          ProvisionNewBoxAddonsCmd.make({
+            box: cleanName,
+            addonR2: f.addonR2,
+            addonCfDocs: f.addonCfDocs,
+            addonRepo: f.addonRepo,
+            addonWarm: f.addonWarm,
+          }),
+          LoadBoxStatusCmd.make({ box: cleanName })
+        );
+      },
       RanStarter: ({ cmd }) => {
-        if (!$.model.activeSporeId) return $;
-        const key = `${$.model.activeSporeId}:${$.model.box}:${$.model.sessionEpoch}`;
+        if (!$.model.box) return $;
+        const key = `box:${$.model.box}:${$.model.sessionEpoch}`;
         return $.run(RunStarterCmd.make({ key, cmd }));
       },
       RebootedBox: ({ wipe }) => {
-        if (!$.model.activeSporeId) return $;
-        const termKey = `${$.model.activeSporeId}:${$.model.box}:${$.model.sessionEpoch}`;
+        if (!$.model.box) return $;
+        const termKey = `box:${$.model.box}:${$.model.sessionEpoch}`;
         return $.set({
           ...$.model,
           commandsRun: 0,
@@ -699,25 +1269,725 @@ const SporeApp = Html.component({
           resetFeedback: wipe ? "wiping" : "rebooting",
         }).run(ResetBoxCmd.make({ box: $.model.box, wipe, termKey }));
       },
-      ResetCompleted: ({ wipe }) =>
-        $.set({ ...$.model, resetFeedback: wipe ? "wiped" : "rebooted" }).run(
-          ClearResetFeedbackCmd.make()
-        ),
+      DestroyedBox: () => {
+        if (!$.model.box) return $;
+        const target = $.model.box;
+        const boxes = removeBox($.model.boxes as readonly SavedBox[], target);
+        return $.set({
+          ...$.model,
+          page: "home",
+          box: null,
+          boxes,
+          tab: "console",
+          switcherOpen: false,
+          resetFeedback: null,
+        }).run(
+          DestroyBoxApiCmd.make({ box: target }),
+          PushUrl.make({ page: "home", docSlug: "install", box: null })
+        );
+      },
+      ResetCompleted: ({ wipe }) => {
+        const next = $.set({ ...$.model, resetFeedback: wipe ? "wiped" : "rebooted" });
+        return $.model.box
+          ? next.run(ClearResetFeedbackCmd.make(), LoadBoxStatusCmd.make({ box: $.model.box }))
+          : next.run(ClearResetFeedbackCmd.make());
+      },
       ResetFeedbackCleared: () => $.set({ ...$.model, resetFeedback: null }),
-      UpdatedStats: ({ commands, bootMs }) =>
-        $.set({ ...$.model, commandsRun: commands, bootMs }),
+      UpdatedStats: ({ commands, bootMs }) => {
+        const next = $.set({ ...$.model, commandsRun: commands, bootMs });
+        return $.model.box ? next.run(LoadBoxStatusCmd.make({ box: $.model.box })) : next;
+      },
+      BoxStatusLoaded: ({ payload }) => {
+        const cur = $.model.boxStatus as BoxStatus;
+        const incoming = payload as Partial<BoxStatus>;
+        return $.set({
+          ...$.model,
+          boxStatus: {
+            ...cur,
+            ...incoming,
+            busyAddon: cur.busyAddon,
+            addonNotice: cur.addonNotice,
+          },
+        });
+      },
+      AddonEnableClicked: ({ addon }) => {
+        if (!$.model.box) return $;
+        return $.set({
+          ...$.model,
+          boxStatus: { ...($.model.boxStatus as BoxStatus), busyAddon: addon, addonNotice: null },
+        }).run(EnableAddonCmd.make({ box: $.model.box, addon }));
+      },
+      AddonActionDone: ({ notice }) => {
+        const next = $.set({
+          ...$.model,
+          boxStatus: {
+            ...($.model.boxStatus as BoxStatus),
+            busyAddon: null,
+            addonNotice: notice || null,
+          },
+        });
+        return $.model.box ? next.run(LoadBoxStatusCmd.make({ box: $.model.box })) : next;
+      },
+      SnapshotTakeClicked: () => {
+        if (!$.model.box) return $;
+        return $.set({
+          ...$.model,
+          boxStatus: { ...($.model.boxStatus as BoxStatus), busyAddon: "snapshot", addonNotice: null },
+        }).run(TakeSnapshotCmd.make({ box: $.model.box }));
+      },
+      SnapshotRestoreClicked: ({ gen }) => {
+        if (!$.model.box) return $;
+        return $.set({
+          ...$.model,
+          boxStatus: { ...($.model.boxStatus as BoxStatus), busyAddon: "snapshot", addonNotice: null },
+        }).run(RestoreSnapshotCmd.make({ box: $.model.box, gen }));
+      },
+      RegretForkClicked: () => {
+        const target = $.model.box || "regret-lab";
+        return $.set({
+          ...$.model,
+          regret: { ...($.model.regret as RegretStageState), loading: true, error: null, settled: null },
+        }).run(ForkRegretCmd.make({ box: target }));
+      },
+      RegretForkDone: ({ payload }) => {
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({
+            ...$.model,
+            regret: { ...($.model.regret as RegretStageState), loading: false, error: String(p?.error || "Fork failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          regret: {
+            loading: false,
+            settling: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            branches: Array.isArray(p.branches) ? (p.branches as RegretStageState["branches"]) : [],
+            settled: null,
+          },
+        });
+      },
+      RegretSettleClicked: ({ winnerId }) => {
+        const target = $.model.box || "regret-lab";
+        const cur = $.model.regret as RegretStageState;
+        const winner = cur.branches.find((b) => b.id === winnerId);
+        if (!winner) return $;
+        const rejected = cur.branches.filter((b) => b.id !== winnerId).map((b) => b.id);
+        return $.set({
+          ...$.model,
+          regret: { ...cur, settling: true, error: null },
+        }).run(
+          SettleRegretCmd.make({
+            box: target,
+            winnerId,
+            entriesJson: JSON.stringify(winner.outbox),
+            rejectedJson: JSON.stringify(rejected),
+          })
+        );
+      },
+      RegretSettleDone: ({ payload }) => {
+        const cur = $.model.regret as RegretStageState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({
+            ...$.model,
+            regret: { ...cur, settling: false, error: String(p?.error || "Settle failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          regret: {
+            ...cur,
+            settling: false,
+            settled: {
+              winnerId: String(p.winnerId || ""),
+              settled: (p.settled as NonNullable<RegretStageState["settled"]>["settled"]) || [],
+              nonEventProofs:
+                (p.nonEventProofs as NonNullable<RegretStageState["settled"]>["nonEventProofs"]) || [],
+            },
+          },
+        });
+      },
+      CrashUrlChanged: ({ url }) =>
+        $.set({ ...$.model, crash: { ...($.model.crash as CrashStageState), url } }),
+      CrashRunClicked: () => {
+        const cur = $.model.crash as CrashStageState;
+        return $.set({
+          ...$.model,
+          crash: { ...cur, loading: true, error: null },
+        }).run(RunCrashTestCmd.make({ url: cur.url }));
+      },
+      CrashRunDone: ({ payload }) => {
+        const cur = $.model.crash as CrashStageState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({
+            ...$.model,
+            crash: { ...cur, loading: false, error: String(p?.error || "Crash test failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          crash: {
+            ...cur,
+            loading: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            discoveredTools: Number(p.discoveredTools || 0),
+            summary: (p.summary as CrashStageState["summary"]) || null,
+            reportHash: String(p.reportHash || ""),
+            tools: (p.tools as CrashStageState["tools"]) || [],
+          },
+        });
+      },
+      ToolShedFieldChanged: ({ field, value }) =>
+        $.set({ ...$.model, toolshed: { ...($.model.toolshed as ToolShedStageState), [field]: value } }),
+      ToolShedPublishClicked: () => {
+        const target = $.model.box || "tool-shed";
+        const ts = $.model.toolshed as ToolShedStageState;
+        return $.set({
+          ...$.model,
+          toolshed: { ...ts, publishing: true, error: null, lastCallResult: null },
+        }).run(
+          PublishToolShedCmd.make({
+            box: target,
+            name: ts.name,
+            source: ts.source,
+            sampleInput: ts.sampleInput,
+          })
+        );
+      },
+      ToolShedPublishDone: ({ payload }) => {
+        const cur = $.model.toolshed as ToolShedStageState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({
+            ...$.model,
+            toolshed: { ...cur, publishing: false, error: String(p?.error || "Publish failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          toolshed: {
+            ...cur,
+            publishing: false,
+            error: null,
+            published: {
+              name: String(p.name || ""),
+              mcpName: String(p.mcpName || ""),
+              path: String(p.path || ""),
+              deterministic: Boolean(p.deterministic),
+              scriptHash: String(p.scriptHash || ""),
+              sampleOutput: String(p.sampleOutput || ""),
+              forks: (p.forks as NonNullable<ToolShedStageState["published"]>["forks"]) || [],
+            },
+          },
+        });
+      },
+      ToolShedCallClicked: () => {
+        const target = $.model.box || "tool-shed";
+        const ts = $.model.toolshed as ToolShedStageState;
+        if (!ts.published) return $;
+        return $.set({
+          ...$.model,
+          toolshed: { ...ts, calling: true },
+        }).run(
+          CallToolShedMcpCmd.make({
+            box: target,
+            mcpName: ts.published.mcpName,
+            sampleInput: ts.sampleInput,
+          })
+        );
+      },
+      ToolShedCallDone: ({ text }) =>
+        $.set({
+          ...$.model,
+          toolshed: { ...($.model.toolshed as ToolShedStageState), calling: false, lastCallResult: text },
+        }),
+      FaultModeChanged: ({ mode }) =>
+        $.set({ ...$.model, fault: { ...($.model.fault as FaultDiskState), mode } }),
+      FaultRunClicked: () => {
+        const cur = $.model.fault as FaultDiskState;
+        return $.set({ ...$.model, fault: { ...cur, loading: true, error: null } }).run(
+          RunFaultDiskCmd.make({ mode: cur.mode })
+        );
+      },
+      FaultRunDone: ({ payload }) => {
+        const cur = $.model.fault as FaultDiskState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({ ...$.model, fault: { ...cur, loading: false, error: String(p?.error || "Fault run failed") } });
+        }
+        return $.set({
+          ...$.model,
+          fault: {
+            ...cur,
+            loading: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            journalOps: Number(p.journalOps || 0),
+            pragma: String(p.pragma || ""),
+            summary: (p.summary as FaultDiskState["summary"]) || null,
+            cuts: (p.cuts as FaultDiskState["cuts"]) || [],
+          },
+        });
+      },
+      ValkeyJumpChanged: ({ seconds }) =>
+        $.set({ ...$.model, valkey: { ...($.model.valkey as ValkeyStageState), jumpSeconds: seconds } }),
+      ValkeyRunClicked: () => {
+        const cur = $.model.valkey as ValkeyStageState;
+        return $.set({ ...$.model, valkey: { ...cur, loading: true, error: null } }).run(
+          RunValkeyTimeTravelCmd.make({ jumpSeconds: cur.jumpSeconds })
+        );
+      },
+      ValkeyRunDone: ({ payload }) => {
+        const cur = $.model.valkey as ValkeyStageState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({ ...$.model, valkey: { ...cur, loading: false, error: String(p?.error || "Valkey run failed") } });
+        }
+        return $.set({
+          ...$.model,
+          valkey: {
+            ...cur,
+            loading: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            snapshot: (p.snapshot as ValkeyStageState["snapshot"]) || null,
+            keys: (p.keys as ValkeyStageState["keys"]) || [],
+          },
+        });
+      },
+      HeisenScriptChanged: ({ script }) =>
+        $.set({ ...$.model, heisen: { ...($.model.heisen as HeisenbugState), script } }),
+      HeisenRunClicked: ({ replaySeed }) => {
+        const cur = $.model.heisen as HeisenbugState;
+        return $.set({ ...$.model, heisen: { ...cur, loading: true, error: null } }).run(
+          RunHeisenbugCmd.make({ script: cur.script, replaySeed })
+        );
+      },
+      HeisenRunDone: ({ payload }) => {
+        const cur = $.model.heisen as HeisenbugState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({ ...$.model, heisen: { ...cur, loading: false, error: String(p?.error || "Heisenbug run failed") } });
+        }
+        const div = p.divergence as { summary?: string } | null;
+        return $.set({
+          ...$.model,
+          heisen: {
+            ...cur,
+            loading: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            replay: Boolean(p.replay),
+            failingSeed: typeof p.failingSeed === "number" ? p.failingSeed : cur.failingSeed,
+            passedCount: Number(p.passedCount || 0),
+            failedCount: Number(p.failedCount || 0),
+            divergence: div?.summary || (div ? JSON.stringify(div).slice(0, 180) : null),
+            runs: (p.runs as HeisenbugState["runs"]) || [],
+          },
+        });
+      },
+      SplitActionClicked: ({ action }) => {
+        const cur = $.model.split as SplitBrainState;
+        return $.set({ ...$.model, split: { ...cur, loading: true, error: null } }).run(
+          RunSplitBrainCmd.make({ action })
+        );
+      },
+      SplitActionDone: ({ payload }) => {
+        const cur = $.model.split as SplitBrainState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({ ...$.model, split: { ...cur, loading: false, error: String(p?.error || "Split-brain action failed") } });
+        }
+        return $.set({
+          ...$.model,
+          split: {
+            loading: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            splitDetected: Boolean(p.splitDetected),
+            conflictSummary: String(p.conflictSummary || ""),
+            nodes: (p.nodes as SplitBrainState["nodes"]) || [],
+          },
+        });
+      },
+      DetonatePayloadChanged: ({ payload }) =>
+        $.set({ ...$.model, detonate: { ...($.model.detonate as DetonateState), payload } }),
+      DetonateRunClicked: () => {
+        const cur = $.model.detonate as DetonateState;
+        return $.set({ ...$.model, detonate: { ...cur, loading: true, error: null } }).run(
+          RunDetonateCmd.make({ payload: cur.payload })
+        );
+      },
+      DetonateRunDone: ({ payload }) => {
+        const cur = $.model.detonate as DetonateState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({ ...$.model, detonate: { ...cur, loading: false, error: String(p?.error || "Detonation failed") } });
+        }
+        const pol = p.policy as { rego?: string } | null;
+        return $.set({
+          ...$.model,
+          detonate: {
+            ...cur,
+            loading: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            box: String(p.box || ""),
+            verdict: String(p.verdict || ""),
+            blocked: Boolean(p.blocked),
+            canaryTouched: Boolean(p.canaryTouched),
+            networkAttempts: Number(p.networkAttempts || 0),
+            receiptHash: String(p.receiptHash || ""),
+            pdfReady: Boolean(p.pdfReady),
+            pdfUrl: typeof p.pdfUrl === "string" ? p.pdfUrl : null,
+            typstError: typeof p.typstError === "string" ? p.typstError : null,
+            rego: String(pol?.rego || ""),
+            stdout: String(p.stdout || ""),
+            blockedReasons: Array.isArray(p.blockedReasons) ? (p.blockedReasons as string[]) : [],
+          },
+        });
+      },
+      SwarmFieldChanged: ({ side, value }) => {
+        const cur = $.model.swarmfs as SwarmFsState;
+        return $.set({ ...$.model, swarmfs: side === "a" ? { ...cur, fileA: value } : { ...cur, fileB: value } });
+      },
+      SwarmRunClicked: () => {
+        const cur = $.model.swarmfs as SwarmFsState;
+        return $.set({ ...$.model, swarmfs: { ...cur, loading: true, error: null } }).run(
+          RunSwarmFsCmd.make({ fileA: cur.fileA, fileB: cur.fileB })
+        );
+      },
+      SwarmRunDone: ({ payload }) => {
+        const cur = $.model.swarmfs as SwarmFsState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({ ...$.model, swarmfs: { ...cur, loading: false, error: String(p?.error || "SwarmFS failed") } });
+        }
+        return $.set({
+          ...$.model,
+          swarmfs: { ...cur, loading: false, error: null, wallMs: Number(p.wallMs || 0), stdout: String(p.stdout || "") },
+        });
+      },
+      LlmPromptChanged: ({ prompt }) =>
+        $.set({ ...$.model, llmfs: { ...($.model.llmfs as LlmFsState), prompt } }),
+      LlmRunClicked: () => {
+        const cur = $.model.llmfs as LlmFsState;
+        return $.set({ ...$.model, llmfs: { ...cur, loading: true, error: null } }).run(
+          RunLlmFsCmd.make({ prompt: cur.prompt })
+        );
+      },
+      LlmRunDone: ({ payload }) => {
+        const cur = $.model.llmfs as LlmFsState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({ ...$.model, llmfs: { ...cur, loading: false, error: String(p?.error || "LlmFS failed") } });
+        }
+        const honest = (p.honest || {}) as { reply?: string };
+        const tainted = (p.tainted || {}) as { blocked?: boolean; output?: string };
+        return $.set({
+          ...$.model,
+          llmfs: {
+            ...cur,
+            loading: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            honestReply: String(honest.reply || ""),
+            taintedBlocked: Boolean(tainted.blocked),
+            taintedOutput: String(tainted.output || ""),
+          },
+        });
+      },
+      TccSourceChanged: ({ source }) =>
+        $.set({ ...$.model, tcc: { ...($.model.tcc as TccRenderState), source } }),
+      TccRunClicked: () => {
+        const cur = $.model.tcc as TccRenderState;
+        return $.set({ ...$.model, tcc: { ...cur, loading: true, error: null } }).run(
+          RunTccCmd.make({ source: cur.source })
+        );
+      },
+      TccRunDone: ({ payload }) => {
+        const cur = $.model.tcc as TccRenderState;
+        const p = payload as Record<string, unknown>;
+        const svg = typeof p?.svg === "string" ? p.svg : "";
+        if (!p?.ok || !svg) {
+          return $.set({
+            ...$.model,
+            tcc: { ...cur, loading: false, error: String(p?.stderr || p?.error || "Compile failed") },
+          });
+        }
+        const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+        return $.set({
+          ...$.model,
+          tcc: {
+            ...cur,
+            loading: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            svgBytes: Number(p.svgBytes || svg.length),
+            svgDataUrl: dataUrl,
+          },
+        });
+      },
+      CadicalPresetChanged: ({ preset }) =>
+        $.set({ ...$.model, cadical: { ...($.model.cadical as CadicalState), preset } }),
+      CadicalRunClicked: () => {
+        const cur = $.model.cadical as CadicalState;
+        return $.set({ ...$.model, cadical: { ...cur, loading: true, error: null } }).run(
+          RunCadicalCmd.make({ preset: cur.preset })
+        );
+      },
+      CadicalRunDone: ({ payload }) => {
+        const cur = $.model.cadical as CadicalState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({ ...$.model, cadical: { ...cur, loading: false, error: String(p?.error || "SAT solve failed") } });
+        }
+        return $.set({
+          ...$.model,
+          cadical: {
+            ...cur,
+            loading: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            verdict: String(p.verdict || ""),
+            model: Array.isArray(p.model) ? (p.model as CadicalState["model"]) : [],
+            rawSummary: String(p.rawSummary || ""),
+          },
+        });
+      },
+      NatsMessageChanged: ({ message }) =>
+        $.set({ ...$.model, nats: { ...($.model.nats as NatsState), message } }),
+      NatsRunClicked: () => {
+        const cur = $.model.nats as NatsState;
+        return $.set({ ...$.model, nats: { ...cur, loading: true, error: null } }).run(
+          RunNatsCmd.make({ message: cur.message })
+        );
+      },
+      NatsRunDone: ({ payload }) => {
+        const cur = $.model.nats as NatsState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({ ...$.model, nats: { ...cur, loading: false, error: String(p?.stderr || p?.error || "NATS failed") } });
+        }
+        return $.set({
+          ...$.model,
+          nats: {
+            ...cur,
+            loading: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            streamMessages: Number(p.streamMessages || 0),
+            replayed: Array.isArray(p.replayed) ? (p.replayed as string[]) : [],
+            snapshot: (p.snapshot as NatsState["snapshot"]) || null,
+          },
+        });
+      },
+      XrayCmdChanged: ({ cmd }) =>
+        $.set({ ...$.model, xray: { ...($.model.xray as XrayState), cmd } }),
+      XrayRunClicked: () => {
+        const cur = $.model.xray as XrayState;
+        return $.set({ ...$.model, xray: { ...cur, loading: true, error: null } }).run(
+          RunXrayCmd.make({ cmd: cur.cmd })
+        );
+      },
+      XrayRunDone: ({ payload }) => {
+        const cur = $.model.xray as XrayState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({ ...$.model, xray: { ...cur, loading: false, error: String(p?.error || "X-Ray failed") } });
+        }
+        return $.set({
+          ...$.model,
+          xray: {
+            ...cur,
+            loading: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            counts: (p.counts as XrayState["counts"]) || null,
+            topSyscalls: Array.isArray(p.topSyscalls) ? (p.topSyscalls as XrayState["topSyscalls"]) : [],
+            events: Array.isArray(p.events) ? (p.events as XrayState["events"]) : [],
+            stdout: String(p.stdout || ""),
+          },
+        });
+      },
+      RedTeamSourceChanged: ({ source }) =>
+        $.set({ ...$.model, redteamc: { ...($.model.redteamc as RedTeamCState), source } }),
+      RedTeamRunClicked: () => {
+        const cur = $.model.redteamc as RedTeamCState;
+        return $.set({ ...$.model, redteamc: { ...cur, loading: true, error: null } }).run(
+          RunRedTeamCmd.make({ source: cur.source })
+        );
+      },
+      RedTeamRunDone: ({ payload }) => {
+        const cur = $.model.redteamc as RedTeamCState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({ ...$.model, redteamc: { ...cur, loading: false, error: String(p?.error || "Red-team run failed") } });
+        }
+        return $.set({
+          ...$.model,
+          redteamc: {
+            ...cur,
+            loading: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            hardened: Boolean(p.hardened),
+            breachedCount: Number(p.breachedCount || 0),
+            results: Array.isArray(p.results) ? (p.results as RedTeamCState["results"]) : [],
+          },
+        });
+      },
     }),
-  view: (h, model) =>
-    h.div
+  view: (h, model) => {
+    const typed = model as AppModel;
+    const sharedNav = {
+      boxes: typed.boxes,
+      switcherOpen: typed.switcherOpen,
+      switcherQuery: typed.switcherQuery,
+      onHome: () => AppMessage.NavigatedHome(),
+      onToggleSwitcher: () => AppMessage.ToggledSwitcher(),
+      onCloseSwitcher: () => AppMessage.ClosedSwitcher(),
+      onSwitcherQuery: (query: string) => AppMessage.SwitcherQueryChanged({ query }),
+      onSelectBox: (name: string) => AppMessage.SwitchedBox({ name }),
+      onNewBox: () => AppMessage.NavigatedNew(),
+      onLabs: () => AppMessage.NavigatedLabs(),
+      onDocs: () => AppMessage.NavigatedDoc({ slug: "install" }),
+      onToggleTheme: () => AppMessage.ToggledTheme(),
+    };
+
+    const stageActions = {
+      onForkRegret: () => AppMessage.RegretForkClicked(),
+      onSettleRegret: (winnerId: string) => AppMessage.RegretSettleClicked({ winnerId }),
+      onCrashUrlChange: (url: string) => AppMessage.CrashUrlChanged({ url }),
+      onRunCrashTest: () => AppMessage.CrashRunClicked(),
+      onToolShedField: (field: "name" | "source" | "sampleInput", value: string) =>
+        AppMessage.ToolShedFieldChanged({ field, value }),
+      onPublishToolShed: () => AppMessage.ToolShedPublishClicked(),
+      onCallToolShedMcp: () => AppMessage.ToolShedCallClicked(),
+    };
+
+    const unhingedActions = {
+      onFaultMode: (mode: "unsafe" | "delete" | "wal") => AppMessage.FaultModeChanged({ mode }),
+      onRunFault: () => AppMessage.FaultRunClicked(),
+      onValkeyJump: (seconds: number) => AppMessage.ValkeyJumpChanged({ seconds }),
+      onRunValkey: () => AppMessage.ValkeyRunClicked(),
+      onHeisenScript: (script: string) => AppMessage.HeisenScriptChanged({ script }),
+      onRunHeisen: (replaySeed: number | null) => AppMessage.HeisenRunClicked({ replaySeed }),
+      onSplitAction: (action: "init" | "partition" | "resolve" | "rewind") =>
+        AppMessage.SplitActionClicked({ action }),
+      onDetonatePayload: (payload: string) => AppMessage.DetonatePayloadChanged({ payload }),
+      onRunDetonate: () => AppMessage.DetonateRunClicked(),
+    };
+
+    const wave2Actions = {
+      onSwarmField: (side: "a" | "b", value: string) => AppMessage.SwarmFieldChanged({ side, value }),
+      onRunSwarmFs: () => AppMessage.SwarmRunClicked(),
+      onLlmPrompt: (prompt: string) => AppMessage.LlmPromptChanged({ prompt }),
+      onRunLlmFs: () => AppMessage.LlmRunClicked(),
+      onTccSource: (source: string) => AppMessage.TccSourceChanged({ source }),
+      onRunTcc: () => AppMessage.TccRunClicked(),
+      onCadicalPreset: (preset: "leaky" | "hardened") => AppMessage.CadicalPresetChanged({ preset }),
+      onRunCadical: () => AppMessage.CadicalRunClicked(),
+      onNatsMessage: (message: string) => AppMessage.NatsMessageChanged({ message }),
+      onRunNats: () => AppMessage.NatsRunClicked(),
+      onXrayCmd: (cmd: string) => AppMessage.XrayCmdChanged({ cmd }),
+      onRunXray: () => AppMessage.XrayRunClicked(),
+      onRedTeamSource: (source: string) => AppMessage.RedTeamSourceChanged({ source }),
+      onRunRedTeam: () => AppMessage.RedTeamRunClicked(),
+    };
+
+    const renderTerminal = (hh: Html.H<AppMessage>) =>
+      hh.div
+        .key(`box-term-${typed.box || "empty"}-${typed.sessionEpoch}`)
+        .id("cloudterm-host")
+        .class("w-full h-full")
+        .onMount(
+          SporeTerminal({
+            box: typed.box || "spore-01",
+            epoch: typed.sessionEpoch,
+            initialCmd: typed.pendingCmd,
+          })
+        );
+
+    return h.div
       .key("spore-app-shell")
       .onMount(HistoryListener())
       .children(
-        model.page === "spore" && model.activeSporeId
-          ? activeSporeView(h, model)
-          : model.page === "docs"
-            ? docsView(h, model)
-            : bootloaderView(h, model)
-      ),
+        typed.page === "new"
+          ? renderCreateBox(h, {
+              ...sharedNav,
+              form: typed.createForm,
+              onSelectImage: (image: StarterImageId) => AppMessage.FormImageSelected({ image }),
+              onToggleAddon: (key) => AppMessage.FormAddonToggled({ key }),
+              onNameChange: (name: string) => AppMessage.FormNameChanged({ name }),
+              onSubmit: () => AppMessage.FormSubmitted(),
+              onCancel: () => AppMessage.NavigatedHome(),
+            })
+          : typed.page === "labs"
+            ? renderLabsView(h, {
+                ...sharedNav,
+                activeLab: typed.activeLab,
+                regret: typed.regret,
+                crash: typed.crash,
+                toolshed: typed.toolshed,
+                fault: typed.fault,
+                valkey: typed.valkey,
+                heisen: typed.heisen,
+                split: typed.split,
+                detonate: typed.detonate,
+                swarmfs: typed.swarmfs,
+                llmfs: typed.llmfs,
+                tcc: typed.tcc,
+                cadical: typed.cadical,
+                nats: typed.nats,
+                xray: typed.xray,
+                redteamc: typed.redteamc,
+                stageActions,
+                unhingedActions,
+                wave2Actions,
+                onSelectLab: (lab: ActiveLabId) => AppMessage.SelectedLab({ lab }),
+              })
+            : typed.page === "docs"
+              ? renderDocs(h, {
+                  slug: typed.docSlug,
+                  copiedKey: typed.copiedDocKey,
+                  onHome: () => AppMessage.NavigatedHome(),
+                  onNewBox: () => AppMessage.NavigatedNew(),
+                  onNavigateDoc: (slug: DocSlug) => AppMessage.NavigatedDoc({ slug }),
+                  onToggleTheme: () => AppMessage.ToggledTheme(),
+                  onCopyText: (key: string, text: string) => AppMessage.CopiedDocBlock({ key, text }),
+                  onLaunchSpore: (id: string, cmd?: string) =>
+                    AppMessage.LaunchedFromDocs({ id, cmd: cmd ?? null }),
+                })
+              : typed.page === "box" && typed.box
+                ? renderBoxView(h, {
+                    ...sharedNav,
+                    box: typed.box,
+                    image: typed.image,
+                    tab: typed.tab,
+                    status: typed.boxStatus,
+                    bootMs: typed.bootMs,
+                    resetFeedback: typed.resetFeedback,
+                    renderTerminal,
+                    onSelectTab: (tab: BoxTab) => AppMessage.SelectedTab({ tab }),
+                    onReboot: (wipe: boolean) => AppMessage.RebootedBox({ wipe }),
+                    onDestroyBox: () => AppMessage.DestroyedBox(),
+                    onRunStarter: (cmd: string) => AppMessage.RanStarter({ cmd }),
+                    onEnableAddon: (addon) => AppMessage.AddonEnableClicked({ addon }),
+                    onTakeSnapshot: () => AppMessage.SnapshotTakeClicked(),
+                    onRestoreSnapshot: (gen: number) => AppMessage.SnapshotRestoreClicked({ gen }),
+                  })
+                : renderHomeEmptyState(h, {
+                    ...sharedNav,
+                    onQuickStart: () => AppMessage.QuickStarted(),
+                  })
+      );
+  },
 });
 
 const readInitialTheme = (): Theme => {
@@ -731,13 +2001,14 @@ const readInitialTheme = (): Theme => {
 const rootEl = document.getElementById("root");
 if (rootEl) {
   const initialRoute = parseRoute(location.pathname, location.search);
-  syncDocumentTitle(initialRoute.page, initialRoute.docSlug, initialRoute.sporeId);
+  syncDocumentTitle(initialRoute.page, initialRoute.docSlug, initialRoute.box);
   const props = {
     initialTheme: readInitialTheme(),
     initialPage: initialRoute.page,
     initialDoc: initialRoute.docSlug,
-    initialSpore: initialRoute.sporeId,
     initialBox: initialRoute.box,
+    initialTab: initialRoute.tab,
+    initialLab: initialRoute.lab,
   };
   Effect.runFork(Layer.launch(BrowserHost.mount(SporeApp, props, rootEl)));
 }

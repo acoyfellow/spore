@@ -89,12 +89,51 @@ export async function handleMcpRequest(request, env, url) {
   }
 
   if (method === "tools/list") {
-    return jsonRpcOk(id, { tools: MCP_TOOLS });
+    let dynamicTools = [];
+    try {
+      if (env?.SPORE) {
+        const stub = env.SPORE.get(env.SPORE.idFromName(box));
+        const res = await stub.fetch(new Request(`https://spore.internal/toolshed/list?box=${encodeURIComponent(box)}`));
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data?.tools)) {
+            dynamicTools = data.tools
+              .filter((t) => t.certified)
+              .map((t) => ({
+                name: t.mcpName,
+                description: `${t.description} (certified deterministic Tool Shed script)`,
+                inputSchema: t.inputSchema || { type: "object", properties: {} },
+              }));
+          }
+        }
+      }
+    } catch {}
+    return jsonRpcOk(id, { tools: [...MCP_TOOLS, ...dynamicTools] });
   }
 
   if (method === "tools/call") {
     const toolName = params?.name;
     const args = params?.arguments && typeof params.arguments === "object" ? params.arguments : {};
+    if (typeof toolName === "string" && toolName.startsWith("shed_") && env?.SPORE) {
+      try {
+        const stub = env.SPORE.get(env.SPORE.idFromName(box));
+        const callRes = await stub.fetch(
+          new Request(`https://spore.internal/toolshed/call?box=${encodeURIComponent(box)}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ name: toolName.slice(5), args }),
+          })
+        );
+        const body = await callRes.json();
+        return jsonRpcOk(id, {
+          content: [{ type: "text", text: JSON.stringify(body, null, 2) }],
+          structuredContent: body,
+          isError: !callRes.ok || body.ok === false,
+        });
+      } catch (err) {
+        return jsonRpcErr(id, -32000, String(err?.message || err));
+      }
+    }
     const layer = makeSporeBoxLayer({ env, box });
     try {
       const result = await Effect.runPromise(

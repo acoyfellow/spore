@@ -1,0 +1,1064 @@
+import type { Html } from "effect/ui/html";
+import { animatedSporeMark, sharedTopBar, type SavedBox } from "./chrome";
+import {
+  renderCrashTestStage,
+  renderRegretStage,
+  renderToolShedStage,
+  type CrashStageState,
+  type RegretStageState,
+  type StageActions,
+  type ToolShedStageState,
+} from "./stages";
+import {
+  renderDetonationStage,
+  renderFaultDiskStage,
+  renderHeisenbugStage,
+  renderSplitBrainStage,
+  renderValkeyStage,
+  type DetonateState,
+  type FaultDiskState,
+  type HeisenbugState,
+  type SplitBrainState,
+  type UnhingedActions,
+  type ValkeyStageState,
+} from "./stages-unhinged";
+import {
+  renderCadicalStage,
+  renderLlmFsStage,
+  renderNatsStage,
+  renderRedTeamCStage,
+  renderSwarmFsStage,
+  renderTccStage,
+  renderXrayStage,
+  type CadicalState,
+  type LlmFsState,
+  type NatsState,
+  type RedTeamCState,
+  type SwarmFsState,
+  type TccRenderState,
+  type Wave2Actions,
+  type XrayState,
+} from "./stages-unhinged2";
+
+export type BoxTab = "console" | "resources" | "settings";
+export type StarterImageId = "blank" | "dev" | "data" | "mcp";
+export type ActiveLabId =
+  | "regret"
+  | "fault"
+  | "valkey"
+  | "heisen"
+  | "split"
+  | "detonate"
+  | "crash"
+  | "shed"
+  | "swarmfs"
+  | "llmfs"
+  | "tcc"
+  | "cadical"
+  | "nats"
+  | "xray"
+  | "redteamc";
+
+export interface StarterImage {
+  readonly id: StarterImageId;
+  readonly name: string;
+  readonly spec: string;
+  readonly starters: readonly string[];
+  readonly bootCmd: string | null;
+}
+
+export const STARTER_IMAGES: readonly StarterImage[] = [
+  {
+    id: "blank",
+    name: "Blank Linux",
+    spec: "Linux 7.3 · empty workspace",
+    starters: ["uname -a", "ls -la /workspace /mnt/mcp /opt/spore", "spore status"],
+    bootCmd: null,
+  },
+  {
+    id: "dev",
+    name: "C & Python",
+    spec: "TCC · MicroPython · jq · rg",
+    starters: [
+      "micropython -c 'print(sum(i*i for i in range(100)))'",
+      "tcc -v",
+      "rg --version",
+    ],
+    bootCmd: "spore warm micropython rg",
+  },
+  {
+    id: "data",
+    name: "Data & Cache",
+    spec: "SQLite · Valkey · DuckDB",
+    starters: [
+      "sqlite3 :memory: 'select 2+2, sqlite_version();'",
+      "valkey-server --version",
+      "duckdb :memory: \"select 'ready' as status;\"",
+    ],
+    bootCmd: "spore warm sqlite3 valkey-server",
+  },
+  {
+    id: "mcp",
+    name: "MCP & Swarms",
+    spec: "/mnt/mcp · parallel DOs",
+    starters: [
+      "ls /mnt/mcp/peer/tools",
+      "echo '{\"cmd\":\"uname -srm\"}' > /mnt/mcp/peer/tools/exec/call && cat /mnt/mcp/peer/tools/exec/last.txt | jq -r '.stdout'",
+      "spore swarm",
+    ],
+    bootCmd: null,
+  },
+];
+
+export interface CreateBoxForm {
+  readonly image: StarterImageId;
+  readonly name: string;
+  readonly addonR2: boolean;
+  readonly addonCfDocs: boolean;
+  readonly addonRepo: boolean;
+  readonly addonWarm: boolean;
+}
+
+export interface SnapshotItem {
+  readonly generation: number;
+  readonly label?: string;
+  readonly bytes?: number;
+  readonly pages?: number;
+  readonly createdAt?: string;
+}
+
+export interface BoxStatus {
+  readonly loading: boolean;
+  readonly wsFiles: number;
+  readonly wsBytes: number;
+  readonly binsFetched: number;
+  readonly binsTotal: number;
+  readonly mcpServers: readonly string[];
+  readonly r2Files: number;
+  readonly repoMounted: string | null;
+  readonly netAllowed: readonly string[];
+  readonly snapshots: readonly SnapshotItem[];
+  readonly busyAddon: string | null;
+  readonly addonNotice: string | null;
+}
+
+export const INITIAL_BOX_STATUS: BoxStatus = {
+  loading: false,
+  wsFiles: 0,
+  wsBytes: 0,
+  binsFetched: 0,
+  binsTotal: 14,
+  mcpServers: ["peer"],
+  r2Files: 0,
+  repoMounted: null,
+  netAllowed: [],
+  snapshots: [],
+  busyAddon: null,
+  addonNotice: null,
+};
+
+export interface SharedNavActions<M> {
+  readonly boxes: readonly SavedBox[];
+  readonly switcherOpen: boolean;
+  readonly switcherQuery: string;
+  readonly onHome: () => M;
+  readonly onToggleSwitcher: () => M;
+  readonly onCloseSwitcher: () => M;
+  readonly onSwitcherQuery: (q: string) => M;
+  readonly onSelectBox: (name: string) => M;
+  readonly onNewBox: () => M;
+  readonly onLabs: () => M;
+  readonly onDocs: () => M;
+  readonly onToggleTheme: () => M;
+}
+
+export interface HomeEmptyProps<M> extends SharedNavActions<M> {
+  readonly onQuickStart: () => M;
+}
+
+export interface CreateBoxProps<M> extends SharedNavActions<M> {
+  readonly form: CreateBoxForm;
+  readonly onSelectImage: (image: StarterImageId) => M;
+  readonly onToggleAddon: (key: "addonR2" | "addonCfDocs" | "addonRepo" | "addonWarm") => M;
+  readonly onNameChange: (name: string) => M;
+  readonly onSubmit: () => M;
+  readonly onCancel: () => M;
+}
+
+export interface BoxViewProps<M> extends SharedNavActions<M> {
+  readonly box: string;
+  readonly image: StarterImageId;
+  readonly tab: BoxTab;
+  readonly status: BoxStatus;
+  readonly bootMs: number | null;
+  readonly resetFeedback: "rebooting" | "rebooted" | "wiping" | "wiped" | null;
+  readonly renderTerminal: (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
+  readonly onSelectTab: (tab: BoxTab) => M;
+  readonly onReboot: (wipe: boolean) => M;
+  readonly onDestroyBox: () => M;
+  readonly onRunStarter: (cmd: string) => M;
+  readonly onEnableAddon: (addon: "r2" | "cfdocs" | "repo" | "warm" | "net") => M;
+  readonly onTakeSnapshot: () => M;
+  readonly onRestoreSnapshot: (gen: number) => M;
+}
+
+export interface LabsViewProps<M> extends SharedNavActions<M> {
+  readonly activeLab: ActiveLabId;
+  readonly regret: RegretStageState;
+  readonly crash: CrashStageState;
+  readonly toolshed: ToolShedStageState;
+  readonly fault: FaultDiskState;
+  readonly valkey: ValkeyStageState;
+  readonly heisen: HeisenbugState;
+  readonly split: SplitBrainState;
+  readonly detonate: DetonateState;
+  readonly swarmfs: SwarmFsState;
+  readonly llmfs: LlmFsState;
+  readonly tcc: TccRenderState;
+  readonly cadical: CadicalState;
+  readonly nats: NatsState;
+  readonly xray: XrayState;
+  readonly redteamc: RedTeamCState;
+  readonly stageActions: StageActions<M>;
+  readonly unhingedActions: UnhingedActions<M>;
+  readonly wave2Actions: Wave2Actions<M>;
+  readonly onSelectLab: (lab: ActiveLabId) => M;
+}
+
+const formatBytes = (n: number): string => {
+  if (n <= 0) return "0 B";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const deployHref =
+  "https:" + "//deploy.workers.cloudflare.com/?url=" + encodeURIComponent("https:" + "//github.com/acoyfellow/spore");
+const deploySvg = "https:" + "//deploy.workers.cloudflare.com/button";
+
+function buildBootstrapRecipe(box: string, st: BoxStatus): string {
+  const lines = [
+    "git clone https:" + "//github.com/acoyfellow/spore && cd spore",
+    "npm install && npm run deploy",
+    "npx wrangler secret put SPORE_AUTH_TOKEN",
+  ];
+  const base = "https:" + "//spore.<your-subdomain>.workers.dev";
+  if (st.mcpServers.includes("cfdocs")) {
+    lines.push(
+      `curl -X POST "${base}/api/mcpfs/mount?box=${box}" -H "Authorization: Bearer $SPORE_AUTH_TOKEN" -H 'content-type: application/json' -d '{"name":"cfdocs","url":"https:` +
+        `//docs.mcp.cloudflare.com/mcp"}'`
+    );
+  }
+  if (st.repoMounted) {
+    lines.push(
+      `curl -X POST "${base}/api/mount?box=${box}" -H "Authorization: Bearer $SPORE_AUTH_TOKEN" -H 'content-type: application/json' -d '{"repo":"${st.repoMounted}"}'`
+    );
+  }
+  if (st.binsFetched > 0) {
+    lines.push(
+      `curl -X POST "${base}/api/bins/warm?box=${box}" -H "Authorization: Bearer $SPORE_AUTH_TOKEN" -H 'content-type: application/json' -d '{"names":["micropython","rg"]}'`
+    );
+  }
+  if (st.netAllowed.length > 0) {
+    lines.push(
+      `curl -X POST "${base}/api/net/policy?box=${box}" -H "Authorization: Bearer $SPORE_AUTH_TOKEN" -H 'content-type: application/json' -d '{"allowHosts":${JSON.stringify(st.netAllowed)}}'`
+    );
+  }
+  return lines.join("\n");
+}
+
+export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
+  h.div
+    .class("min-h-screen flex flex-col bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]")
+    .children(
+      sharedTopBar(h, {
+        activeBox: null,
+        boxes: p.boxes,
+        switcherOpen: p.switcherOpen,
+        switcherQuery: p.switcherQuery,
+        activeNav: "home",
+        onHome: p.onHome,
+        onToggleSwitcher: p.onToggleSwitcher,
+        onCloseSwitcher: p.onCloseSwitcher,
+        onSwitcherQuery: p.onSwitcherQuery,
+        onSelectBox: p.onSelectBox,
+        onNewBox: p.onNewBox,
+        onDocs: p.onDocs,
+        onToggleTheme: p.onToggleTheme,
+      }),
+      h.main
+        .class("flex-1 max-w-2xl w-full mx-auto px-6 py-20 flex flex-col items-center justify-center gap-12")
+        .children(
+          h.div
+            .class("flex flex-col items-center text-center gap-4 max-w-md")
+            .children(
+              animatedSporeMark(h, 76, "home-hero-mark"),
+              h.h1.class("text-2xl font-semibold tracking-tight").children("Linux inside a Durable Object"),
+              h.p
+                .class("text-sm text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
+                .children("Public sandbox. Try a Linux 7.3 box here, then fork and deploy your own on Cloudflare."),
+              h.div
+                .class("flex flex-wrap items-center justify-center gap-3 pt-2")
+                .children(
+                  h.button
+                    .attr("type", "button")
+                    .id("btn-empty-create-box")
+                    .class(
+                      "px-5 py-2.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
+                    )
+                    .on("click", p.onNewBox())
+                    .children("+ Create Box"),
+                  h.button
+                    .attr("type", "button")
+                    .id("btn-empty-quick-start")
+                    .class(
+                      "px-4 py-2.5 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
+                    )
+                    .on("click", p.onQuickStart())
+                    .children("Quick start blank box →")
+                )
+            ),
+
+          p.boxes.length > 0
+            ? h.section
+                .class("w-full flex flex-col gap-2.5")
+                .children(
+                  h.div
+                    .class("flex items-center justify-between text-xs text-[#4e6154] dark:text-[#8aa391]")
+                    .children(
+                      h.span.class("font-semibold uppercase tracking-wider text-[11px]").children(`Your boxes (${p.boxes.length})`),
+                      h.span.class("text-[11px]").children("Public demo · saved locally")
+                    ),
+                  h.div
+                    .class(
+                      "border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] divide-y divide-[#dce3d8] dark:divide-[#1e3024]"
+                    )
+                    .children(
+                      ...p.boxes.map((b) =>
+                        h.button
+                          .key(b.name)
+                          .attr("type", "button")
+                          .class(
+                            "w-full text-left px-4 py-3 flex items-center justify-between gap-4 hover:bg-[#f5f7f3] dark:hover:bg-[#101c14] cursor-pointer"
+                          )
+                          .on("click", p.onSelectBox(b.name))
+                          .children(
+                            h.div
+                              .class("flex items-center gap-2.5 min-w-0")
+                              .children(
+                                h.span.class("w-2 h-2 rounded-full bg-[#16a34a] dark:bg-[#84ff4e] shrink-0").children(""),
+                                h.span.class("text-xs font-semibold truncate").children(b.name),
+                                h.span.class("text-[11px] text-[#677b6e] shrink-0").children(b.image)
+                              ),
+                            h.span.class("text-xs text-[#15803d] dark:text-[#84ff4e] shrink-0").children("Open →")
+                          )
+                      )
+                    )
+                )
+            : h.span.children("")
+        ),
+      h.footer
+        .class(
+          "px-6 py-4 border-t border-[#dce3d8] dark:border-[#1e3024] flex flex-wrap items-center justify-center gap-6 text-[11px] text-[#677b6e] dark:text-[#6f8978]"
+        )
+        .children(
+          h.a
+            .attr("href", "/labs")
+            .id("link-footer-labs")
+            .class("hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline")
+            .on(
+              "click",
+              (ev) => {
+                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                return p.onLabs();
+              },
+              { preventDefault: true }
+            )
+            .children("Labs"),
+          h.a
+            .attr("href", deployHref)
+            .attr("target", "_blank")
+            .attr("rel", "noopener noreferrer")
+            .class("hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline")
+            .children("Deploy to Cloudflare ↗"),
+          h.a
+            .attr("href", "https:" + "//github.com/acoyfellow/spore")
+            .attr("target", "_blank")
+            .attr("rel", "noopener noreferrer")
+            .class("hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline")
+            .children("Fork on GitHub ↗"),
+          h.a
+            .attr("href", "/docs")
+            .class("hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline")
+            .on(
+              "click",
+              (ev) => {
+                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                return p.onDocs();
+              },
+              { preventDefault: true }
+            )
+            .children("Docs")
+        )
+    );
+
+export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
+  const addons: ReadonlyArray<{
+    key: "addonR2" | "addonCfDocs" | "addonRepo" | "addonWarm";
+    title: string;
+    detail: string;
+    checked: boolean;
+  }> = [
+    { key: "addonR2", title: "/mnt/r2 Storage", detail: "Persist files to R2", checked: p.form.addonR2 },
+    { key: "addonCfDocs", title: "Cloudflare Docs MCP", detail: "Mount /mnt/mcp/cfdocs", checked: p.form.addonCfDocs },
+    { key: "addonRepo", title: "Lazy Git Repo", detail: "Mount acoyfellow/spore at /repo", checked: p.form.addonRepo },
+    { key: "addonWarm", title: "Pre-warm Tools", detail: "Load MicroPython & ripgrep", checked: p.form.addonWarm },
+  ];
+
+  return h.div
+    .class("min-h-screen bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]")
+    .children(
+      sharedTopBar(h, {
+        activeBox: null,
+        boxes: p.boxes,
+        switcherOpen: p.switcherOpen,
+        switcherQuery: p.switcherQuery,
+        activeNav: "new",
+        onHome: p.onHome,
+        onToggleSwitcher: p.onToggleSwitcher,
+        onCloseSwitcher: p.onCloseSwitcher,
+        onSwitcherQuery: p.onSwitcherQuery,
+        onSelectBox: p.onSelectBox,
+        onNewBox: p.onNewBox,
+        onDocs: p.onDocs,
+        onToggleTheme: p.onToggleTheme,
+      }),
+
+      h.main
+        .class("max-w-3xl mx-auto px-6 py-12 flex flex-col gap-10")
+        .children(
+          h.div
+            .class("flex flex-col gap-1.5")
+            .children(
+              h.h1.class("text-2xl font-semibold tracking-tight").children("Create a Box"),
+              h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391]").children("A Linux 7.3 server inside a Cloudflare Durable Object.")
+            ),
+
+          h.section
+            .class("flex flex-col gap-3")
+            .children(
+              h.div.class("text-xs font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children("1. Choose an image"),
+              h.div
+                .class("grid grid-cols-1 sm:grid-cols-2 gap-3")
+                .children(
+                  ...STARTER_IMAGES.map((img) => {
+                    const selected = p.form.image === img.id;
+                    return h.button
+                      .key(img.id)
+                      .attr("type", "button")
+                      .attr("data-image", img.id)
+                      .class(
+                        selected
+                          ? "text-left p-4 border-2 border-[#16a34a] dark:border-[#84ff4e] bg-white dark:bg-[#0e1711] flex flex-col gap-1 cursor-pointer transition-colors"
+                          : "text-left p-4 border border-[#cdd7c9] dark:border-[#1e3024] bg-white/70 dark:bg-[#0b120d] hover:border-[#16a34a]/60 dark:hover:border-[#84ff4e]/60 flex flex-col gap-1 cursor-pointer transition-colors"
+                      )
+                      .on("click", p.onSelectImage(img.id))
+                      .children(
+                        h.div
+                          .class("flex items-center justify-between")
+                          .children(
+                            h.span.class("text-sm font-semibold").children(img.name),
+                            selected
+                              ? h.span.class("text-[11px] font-semibold text-[#15803d] dark:text-[#84ff4e]").children("Selected")
+                              : h.span.children("")
+                          ),
+                        h.span.class("text-xs text-[#4e6154] dark:text-[#8aa391]").children(img.spec)
+                      );
+                  })
+                )
+            ),
+
+          h.section
+            .class("flex flex-col gap-3")
+            .children(
+              h.div.class("text-xs font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children("2. Add-ons"),
+              h.div
+                .class("grid grid-cols-1 sm:grid-cols-2 gap-2.5")
+                .children(
+                  ...addons.map((a) =>
+                    h.button
+                      .key(a.key)
+                      .attr("type", "button")
+                      .attr("data-addon-check", a.key)
+                      .class(
+                        a.checked
+                          ? "text-left px-4 py-3 border border-[#16a34a] dark:border-[#84ff4e] bg-white dark:bg-[#0e1711] flex items-start gap-3 cursor-pointer"
+                          : "text-left px-4 py-3 border border-[#cdd7c9] dark:border-[#1e3024] bg-white/60 dark:bg-[#0b120d] hover:border-[#16a34a]/50 flex items-start gap-3 cursor-pointer"
+                      )
+                      .on("click", p.onToggleAddon(a.key))
+                      .children(
+                        h.span
+                          .class(
+                            a.checked
+                              ? "mt-0.5 w-4 h-4 shrink-0 inline-flex items-center justify-center bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] text-[10px] font-bold"
+                              : "mt-0.5 w-4 h-4 shrink-0 inline-flex items-center justify-center border border-[#9cb0a3] dark:border-[#34503e]"
+                          )
+                          .children(a.checked ? "✓" : ""),
+                        h.div
+                          .class("flex flex-col gap-0.5")
+                          .children(
+                            h.span.class("text-xs font-semibold").children(a.title),
+                            h.span.class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children(a.detail)
+                          )
+                      )
+                  )
+                )
+            ),
+
+          h.section
+            .class("flex flex-col gap-2.5")
+            .children(
+              h.div.class("text-xs font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children("3. Hostname"),
+              h.input
+                .attrs({
+                  type: "text",
+                  id: "input-box-name",
+                  value: p.form.name,
+                  placeholder: "spore-a4c2",
+                })
+                .class(
+                  "max-w-sm px-3.5 py-2.5 text-sm border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] outline-none focus:border-[#16a34a] dark:focus:border-[#84ff4e]"
+                )
+                .on("input", (ev) => p.onNameChange(ev.value))
+            ),
+
+          h.div
+            .class("flex items-center gap-4 pt-2 border-t border-[#dce3d8] dark:border-[#1e3024]")
+            .children(
+              h.button
+                .attr("type", "button")
+                .id("btn-create-box-submit")
+                .class(
+                  "px-5 py-2.5 text-sm font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
+                )
+                .on("click", p.onSubmit())
+                .children("Create Box"),
+              h.button
+                .attr("type", "button")
+                .class("px-3 py-2.5 text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer")
+                .on("click", p.onCancel())
+                .children("Cancel")
+            )
+        )
+    );
+};
+
+const meterBar = <M>(h: Html.H<M>, label: string, valueText: string, pct: number) =>
+  h.div
+    .class("p-4 border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] flex flex-col gap-2")
+    .children(
+      h.div
+        .class("flex items-baseline justify-between text-xs")
+        .children(
+          h.span.class("text-[#4e6154] dark:text-[#8aa391]").children(label),
+          h.span.class("font-semibold tabular-nums").children(valueText)
+        ),
+      h.div
+        .class("h-1.5 w-full bg-[#e4ece1] dark:bg-[#16241b] overflow-hidden")
+        .children(
+          h.div
+            .attr("style", `width:${Math.max(4, Math.min(100, Math.round(pct)))}%`)
+            .class("h-full bg-[#16a34a] dark:bg-[#84ff4e] transition-all")
+        )
+    );
+
+export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
+  const imgMeta = STARTER_IMAGES.find((i) => i.id === p.image) || STARTER_IMAGES[0];
+  const st = p.status;
+  const hasCfDocs = st.mcpServers.includes("cfdocs");
+  const isConsole = p.tab === "console";
+
+  const tabs: ReadonlyArray<{ id: BoxTab; label: string; count?: string }> = [
+    { id: "console", label: "Console" },
+    { id: "resources", label: "Resources", count: st.snapshots.length ? String(st.snapshots.length) : undefined },
+    { id: "settings", label: "Settings" },
+  ];
+
+  const addonsList: ReadonlyArray<{
+    id: "r2" | "cfdocs" | "repo" | "warm" | "net";
+    title: string;
+    detail: string;
+    active: boolean;
+    statusText: string;
+  }> = [
+    {
+      id: "r2",
+      title: "/mnt/r2 Storage",
+      detail: "Writable Cloudflare R2 bucket mounted inside Linux",
+      active: st.r2Files > 0,
+      statusText: st.r2Files > 0 ? `${st.r2Files} file(s)` : "Ready",
+    },
+    {
+      id: "cfdocs",
+      title: "Cloudflare Docs MCP",
+      detail: "Mount docs.mcp.cloudflare.com as /mnt/mcp/cfdocs",
+      active: hasCfDocs,
+      statusText: hasCfDocs ? "Mounted" : "Off",
+    },
+    {
+      id: "repo",
+      title: "Lazy Git Repo (/repo)",
+      detail: "Mount acoyfellow/spore without cloning",
+      active: Boolean(st.repoMounted),
+      statusText: st.repoMounted ? st.repoMounted : "Off",
+    },
+    {
+      id: "warm",
+      title: "Pre-warmed Tools (/opt/spore)",
+      detail: "Load MicroPython & ripgrep eagerly from R2",
+      active: st.binsFetched >= 2,
+      statusText: `${st.binsFetched} / ${st.binsTotal} loaded`,
+    },
+    {
+      id: "net",
+      title: "Outbound Allowlist",
+      detail: "Allow host-proxied HTTPS to api.github.com",
+      active: st.netAllowed.length > 0,
+      statusText: st.netAllowed.length > 0 ? st.netAllowed.join(", ") : "Deny all",
+    },
+  ];
+
+  return h.div
+    .class(
+      isConsole
+        ? "h-screen flex flex-col overflow-hidden bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]"
+        : "min-h-screen flex flex-col bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]"
+    )
+    .children(
+      sharedTopBar(h, {
+        activeBox: p.box,
+        statusMeta: `64 MB · ${formatBytes(st.wsBytes)}`,
+        boxes: p.boxes,
+        switcherOpen: p.switcherOpen,
+        switcherQuery: p.switcherQuery,
+        activeNav: "box",
+        onHome: p.onHome,
+        onToggleSwitcher: p.onToggleSwitcher,
+        onCloseSwitcher: p.onCloseSwitcher,
+        onSwitcherQuery: p.onSwitcherQuery,
+        onSelectBox: p.onSelectBox,
+        onNewBox: p.onNewBox,
+        onDocs: p.onDocs,
+        onToggleTheme: p.onToggleTheme,
+      }),
+
+      h.nav
+        .class("shrink-0 px-4 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white/75 dark:bg-[#0b120d]/75 flex items-center gap-6")
+        .children(
+          ...tabs.map((t) => {
+            const active = p.tab === t.id;
+            return h.button
+              .key(t.id)
+              .attr("type", "button")
+              .attr("data-tab", t.id)
+              .class(
+                active
+                  ? "shrink-0 py-2.5 text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] border-b-2 border-[#16a34a] dark:border-[#84ff4e] -mb-px flex items-center gap-1.5 cursor-pointer"
+                  : "shrink-0 py-2.5 text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] border-b-2 border-transparent -mb-px flex items-center gap-1.5 cursor-pointer"
+              )
+              .on("click", p.onSelectTab(t.id))
+              .children(
+                h.span.children(t.label),
+                t.count
+                  ? h.span.class("text-[10px] px-1.5 py-0.5 bg-[#e4ece1] dark:bg-[#16241b] tabular-nums").children(t.count)
+                  : h.span.children("")
+              );
+          })
+        ),
+
+      isConsole
+        ? h.div
+            .class("flex-1 min-h-0 flex flex-col")
+            .children(
+              h.main.class("flex-1 min-h-0 relative px-3 py-2").children(p.renderTerminal(h)),
+              h.footer
+                .class(
+                  "shrink-0 flex items-center justify-between gap-3 px-4 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] bg-white/80 dark:bg-[#0b120d] text-[11px] text-[#4e6154] dark:text-[#6f8978]"
+                )
+                .children(
+                  h.div
+                    .class("flex items-center gap-2 overflow-x-auto")
+                    .children(
+                      h.span.class("shrink-0").children("Try:"),
+                      ...imgMeta.starters.map((cmd) =>
+                        h.button
+                          .key(cmd)
+                          .attr("type", "button")
+                          .class(
+                            "shrink-0 border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] px-2 py-0.5 text-xs text-[#0e1711] dark:text-[#dcfce7] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
+                          )
+                          .on("click", p.onRunStarter(cmd))
+                          .children(cmd.length > 44 ? cmd.slice(0, 42) + "…" : cmd)
+                      )
+                    ),
+                  h.span
+                    .class("hidden sm:inline shrink-0 tabular-nums")
+                    .children(p.bootMs !== null ? `Linux 7.3 · ${p.bootMs}ms` : "Linux 7.3 aarch64")
+                )
+            )
+        : p.tab === "resources"
+          ? h.main
+              .class("max-w-4xl w-full mx-auto px-6 py-8 flex flex-col gap-8")
+              .children(
+                h.div
+                  .class("grid grid-cols-1 sm:grid-cols-3 gap-3")
+                  .children(
+                    meterBar(h, "Workspace (SQLite)", `${st.wsFiles} files · ${formatBytes(st.wsBytes)}`, Math.min(100, (st.wsBytes / 65536) * 100)),
+                    meterBar(h, "Tools (/opt/spore)", `${st.binsFetched} / ${st.binsTotal} loaded`, (st.binsFetched / Math.max(1, st.binsTotal)) * 100),
+                    meterBar(h, "Mounts", `${st.mcpServers.length} MCP · ${st.r2Files} R2`, Math.min(100, (st.mcpServers.length + st.r2Files) * 20))
+                  ),
+                st.addonNotice
+                  ? h.div
+                      .class("px-4 py-2.5 text-xs border border-[#16a34a]/40 bg-[#16a34a]/10 text-[#15803d] dark:text-[#84ff4e]")
+                      .children(st.addonNotice)
+                  : h.span.children(""),
+                h.section
+                  .class("flex flex-col gap-2.5")
+                  .children(
+                    h.h2.class("text-xs font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children("Mounts & Add-ons"),
+                    h.div
+                      .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] divide-y divide-[#dce3d8] dark:divide-[#1e3024]")
+                      .children(
+                        ...addonsList.map((a) =>
+                          h.div
+                            .key(a.id)
+                            .class("p-4 flex items-center justify-between gap-4")
+                            .children(
+                              h.div
+                                .class("flex flex-col gap-0.5")
+                                .children(
+                                  h.div
+                                    .class("flex items-center gap-2")
+                                    .children(
+                                      h.span.class("text-sm font-semibold").children(a.title),
+                                      h.span
+                                        .class(
+                                          a.active
+                                            ? "text-[10px] px-1.5 py-0.5 bg-[#16a34a]/15 text-[#15803d] dark:text-[#84ff4e]"
+                                            : "text-[10px] px-1.5 py-0.5 bg-[#e4ece1] dark:bg-[#16241b] text-[#4e6154] dark:text-[#8aa391]"
+                                        )
+                                        .children(a.statusText)
+                                    ),
+                                  h.span.class("text-xs text-[#4e6154] dark:text-[#8aa391]").children(a.detail)
+                                ),
+                              h.button
+                                .attr("type", "button")
+                                .attr("data-enable-addon", a.id)
+                                .class(
+                                  "shrink-0 px-3 py-1.5 text-xs font-semibold border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
+                                )
+                                .on("click", p.onEnableAddon(a.id))
+                                .children(st.busyAddon === a.id ? "Working…" : a.active ? "Refresh" : "Enable")
+                            )
+                        )
+                      )
+                  ),
+                h.section
+                  .class("flex flex-col gap-2.5")
+                  .children(
+                    h.div
+                      .class("flex items-center justify-between")
+                      .children(
+                        h.h2.class("text-xs font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children("VM Snapshots"),
+                        h.button
+                          .attr("type", "button")
+                          .id("btn-take-snapshot")
+                          .class(
+                            "px-3 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
+                          )
+                          .on("click", p.onTakeSnapshot())
+                          .children(st.busyAddon === "snapshot" ? "Saving…" : "Take Snapshot")
+                      ),
+                    h.div
+                      .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] px-4 py-3")
+                      .children(
+                        st.snapshots.length === 0
+                          ? h.div.class("text-xs text-[#4e6154] dark:text-[#8aa391] py-2").children("No snapshots saved yet. Snapshots save compressed 4 KiB RAM page deltas in DO SQLite.")
+                          : h.div
+                              .class("divide-y divide-[#dce3d8] dark:divide-[#1e3024]")
+                              .children(
+                                ...st.snapshots.map((sn) =>
+                                  h.div
+                                    .key(String(sn.generation))
+                                    .class("py-2.5 flex items-center justify-between text-xs")
+                                    .children(
+                                      h.div
+                                        .class("flex items-center gap-3")
+                                        .children(
+                                          h.span.class("font-semibold").children(`gen #${sn.generation}`),
+                                          h.span.class("text-[#4e6154] dark:text-[#8aa391]").children(sn.label || "checkpoint"),
+                                          sn.bytes
+                                            ? h.span.class("text-[#677b6e] tabular-nums").children(formatBytes(sn.bytes))
+                                            : h.span.children("")
+                                        ),
+                                      h.button
+                                        .attr("type", "button")
+                                        .class("px-2.5 py-1 text-xs border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] cursor-pointer")
+                                        .on("click", p.onRestoreSnapshot(sn.generation))
+                                        .children("Restore")
+                                    )
+                                )
+                              )
+                      )
+                  )
+              )
+          : h.main
+              .class("max-w-3xl w-full mx-auto px-6 py-8 flex flex-col gap-6")
+              .children(
+                h.div
+                  .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-5 flex flex-col gap-4")
+                  .children(
+                    h.div
+                      .class("flex flex-col gap-0.5")
+                      .children(
+                        h.h2.class("text-sm font-semibold").children("SSH & connect to this box"),
+                        h.p
+                          .class("text-xs text-[#4e6154] dark:text-[#8aa391]")
+                          .children("Spore exposes an interactive WebSocket shell (/ws), HTTP exec (/api/exec), and 25 MCP tools (/mcp) for every box.")
+                      ),
+                    h.div
+                      .class("flex flex-col gap-2.5 text-xs")
+                      .children(
+                        h.div
+                          .class("flex flex-col gap-1")
+                          .children(
+                            h.span.class("text-[11px] font-semibold text-[#4e6154] dark:text-[#8aa391]").children("1. Interactive SSH shell (Spore CLI)"),
+                            h.pre
+                              .class("p-3 text-xs bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] overflow-x-auto")
+                              .children(
+                                `# From any machine with Node 22+\nnpx github:acoyfellow/spore ssh ${p.box} --url ${location.origin}\n\n# Or from a local clone\nnode bin/spore.mjs ssh ${p.box} --url ${location.origin}\n\n# Against a token-locked fork\nSPORE_AUTH_TOKEN=<token> node bin/spore.mjs ssh ${p.box} --url <your-url>`
+                              )
+                          ),
+                        h.div
+                          .class("flex flex-col gap-1")
+                          .children(
+                            h.span.class("text-[11px] font-semibold text-[#4e6154] dark:text-[#8aa391]").children("2. Direct WebSocket shell (websocat) · HTTP exec · MCP"),
+                            h.pre
+                              .class("p-3 text-xs bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] overflow-x-auto")
+                              .children(
+                                `# Raw interactive WebSocket\nwebsocat "${location.origin.replace(/^http/, "ws")}/ws?box=${encodeURIComponent(p.box)}&format=raw"\n\n# One-shot HTTP exec\ncurl -s -X POST "${location.origin}/api/exec?box=${encodeURIComponent(p.box)}" \\\n  -H 'content-type: application/json' \\\n  -d '{"cmd":"uname -a"}'\n\n# Streamable HTTP MCP (25 tools)\n${location.origin}/mcp?box=${encodeURIComponent(p.box)}`
+                              )
+                          )
+                      )
+                  ),
+
+                h.div
+                  .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-5 flex flex-col gap-4")
+                  .children(
+                    h.div
+                      .class("flex flex-wrap items-center justify-between gap-3")
+                      .children(
+                        h.div
+                          .class("flex flex-col gap-0.5")
+                          .children(
+                            h.h2.class("text-sm font-semibold").children("Fork & make it yours"),
+                            h.p.class("text-xs text-[#4e6154] dark:text-[#8aa391]").children("This site is an open public demo. Fork to run private boxes on your own Cloudflare account.")
+                          ),
+                        h.a
+                          .attr("href", deployHref)
+                          .attr("target", "_blank")
+                          .attr("rel", "noopener noreferrer")
+                          .class("hover:opacity-90")
+                          .children(h.img.attrs({ src: deploySvg, alt: "Deploy to Cloudflare", class: "h-8 w-auto block" }))
+                      ),
+                    h.pre
+                      .class("p-3 text-xs bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] overflow-x-auto")
+                      .children(buildBootstrapRecipe(p.box, st)),
+                    h.div
+                      .class("grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-[#4e6154] dark:text-[#8aa391]")
+                      .children(
+                        h.div.class("p-2.5 border border-[#dce3d8] dark:border-[#1e3024]").children(
+                          h.div.class("font-semibold text-[#0e1711] dark:text-[#ecfdf2]").children("wrangler.jsonc"),
+                          h.div.children("DO, R2 & custom domain")
+                        ),
+                        h.div.class("p-2.5 border border-[#dce3d8] dark:border-[#1e3024]").children(
+                          h.div.class("font-semibold text-[#0e1711] dark:text-[#ecfdf2]").children("src/mcp-fs.mjs"),
+                          h.div.children("Default /mnt/mcp mounts")
+                        ),
+                        h.div.class("p-2.5 border border-[#dce3d8] dark:border-[#1e3024]").children(
+                          h.div.class("font-semibold text-[#0e1711] dark:text-[#ecfdf2]").children("site/src/droplet.ts"),
+                          h.div.children("Images, tabs & console UI")
+                        )
+                      )
+                  ),
+
+                h.div
+                  .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-5 flex flex-col gap-3")
+                  .children(
+                    h.h2.class("text-sm font-semibold").children("Add authentication on your fork (already wired)"),
+                    h.div
+                      .class("grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs")
+                      .children(
+                        h.div
+                          .class("p-3.5 border border-[#dce3d8] dark:border-[#1e3024] flex flex-col gap-1.5")
+                          .children(
+                            h.span.class("font-semibold").children("1. Cloudflare Access (teams & browser)"),
+                            h.span
+                              .class("text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
+                              .children("Put Access in front of your custom domain (0 code changes). Spore reads Cf-Access-Authenticated-User-Email and isolates every user's boxes automatically.")
+                          ),
+                        h.div
+                          .class("p-3.5 border border-[#dce3d8] dark:border-[#1e3024] flex flex-col gap-1.5")
+                          .children(
+                            h.span.class("font-semibold").children("2. Bearer token (agents & CI)"),
+                            h.span
+                              .class("text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
+                              .children("Run `npx wrangler secret put SPORE_AUTH_TOKEN`. When set, /api/*, /mcp, and /ws/* fail closed with 401 unless Authorization: Bearer <token> is sent.")
+                          )
+                      )
+                  ),
+
+                h.div
+                  .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] divide-y divide-[#dce3d8] dark:divide-[#1e3024]")
+                  .children(
+                    h.div
+                      .class("p-5 flex items-center justify-between gap-4")
+                      .children(
+                        h.div
+                          .class("flex flex-col gap-0.5")
+                          .children(
+                            h.span.class("text-sm font-semibold").children("Reboot VM"),
+                            h.span.class("text-xs text-[#4e6154] dark:text-[#8aa391]").children("Restart Linux while keeping /workspace files.")
+                          ),
+                        h.button
+                          .attr("type", "button")
+                          .id("btn-reboot")
+                          .class("px-3.5 py-1.5 text-xs font-semibold border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] cursor-pointer")
+                          .on("click", p.onReboot(false))
+                          .children(p.resetFeedback === "rebooting" ? "Rebooting…" : p.resetFeedback === "rebooted" ? "Rebooted ✓" : "Reboot")
+                      ),
+                    h.div
+                      .class("p-5 flex items-center justify-between gap-4")
+                      .children(
+                        h.div
+                          .class("flex flex-col gap-0.5")
+                          .children(
+                            h.span.class("text-sm font-semibold text-red-700 dark:text-red-400").children("Destroy Box"),
+                            h.span.class("text-xs text-[#4e6154] dark:text-[#8aa391]").children("Wipe workspace files and remove this box from your list.")
+                          ),
+                        h.button
+                          .attr("type", "button")
+                          .id("btn-destroy-box")
+                          .class("px-3.5 py-1.5 text-xs font-semibold border border-red-500/50 text-red-700 dark:text-red-400 hover:bg-red-500/10 cursor-pointer")
+                          .on("click", p.onDestroyBox())
+                          .children("Destroy Box")
+                      )
+                  )
+              )
+    );
+};
+
+export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
+  const pills: ReadonlyArray<{ id: ActiveLabId; label: string }> = [
+    { id: "tcc", label: "tcc 3D Raytracer" },
+    { id: "swarmfs", label: "/mnt/swarm 9p" },
+    { id: "llmfs", label: "/mnt/llm 9p" },
+    { id: "cadical", label: "CaDiCaL SAT" },
+    { id: "redteamc", label: "Red-Team C Arena" },
+    { id: "xray", label: "Syscall X-Ray" },
+    { id: "nats", label: "NATS Hibernate" },
+    { id: "fault", label: "Power-Failure" },
+    { id: "valkey", label: "Valkey Time-Warp" },
+    { id: "heisen", label: "Heisenbug" },
+    { id: "split", label: "Split-Brain" },
+    { id: "detonate", label: "Detonation PDF" },
+    { id: "regret", label: "Regret Button" },
+    { id: "crash", label: "MCP Crash-Test" },
+    { id: "shed", label: "Tool Shed" },
+  ];
+
+  const activeBody =
+    p.activeLab === "tcc"
+      ? renderTccStage(h, p.tcc, p.wave2Actions)
+      : p.activeLab === "swarmfs"
+        ? renderSwarmFsStage(h, p.swarmfs, p.wave2Actions)
+        : p.activeLab === "llmfs"
+          ? renderLlmFsStage(h, p.llmfs, p.wave2Actions)
+          : p.activeLab === "cadical"
+            ? renderCadicalStage(h, p.cadical, p.wave2Actions)
+            : p.activeLab === "nats"
+              ? renderNatsStage(h, p.nats, p.wave2Actions)
+              : p.activeLab === "xray"
+                ? renderXrayStage(h, p.xray, p.wave2Actions)
+                : p.activeLab === "redteamc"
+                  ? renderRedTeamCStage(h, p.redteamc, p.wave2Actions)
+                  : p.activeLab === "fault"
+                    ? renderFaultDiskStage(h, p.fault, p.unhingedActions)
+                    : p.activeLab === "valkey"
+                      ? renderValkeyStage(h, p.valkey, p.unhingedActions)
+                      : p.activeLab === "heisen"
+                        ? renderHeisenbugStage(h, p.heisen, p.unhingedActions)
+                        : p.activeLab === "split"
+                          ? renderSplitBrainStage(h, p.split, p.unhingedActions)
+                          : p.activeLab === "detonate"
+                            ? renderDetonationStage(h, p.detonate, p.unhingedActions)
+                            : p.activeLab === "regret"
+                              ? renderRegretStage(h, p.regret, p.stageActions)
+                              : p.activeLab === "crash"
+                                ? renderCrashTestStage(h, p.crash, p.stageActions)
+                                : renderToolShedStage(h, p.toolshed, p.stageActions);
+
+  return h.div
+    .class("min-h-screen flex flex-col bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]")
+    .children(
+      sharedTopBar(h, {
+        activeBox: null,
+        boxes: p.boxes,
+        switcherOpen: p.switcherOpen,
+        switcherQuery: p.switcherQuery,
+        activeNav: "labs",
+        onHome: p.onHome,
+        onToggleSwitcher: p.onToggleSwitcher,
+        onCloseSwitcher: p.onCloseSwitcher,
+        onSwitcherQuery: p.onSwitcherQuery,
+        onSelectBox: p.onSelectBox,
+        onNewBox: p.onNewBox,
+        onDocs: p.onDocs,
+        onToggleTheme: p.onToggleTheme,
+      }),
+      h.main
+        .class("max-w-5xl w-full mx-auto px-6 py-8 flex flex-col gap-6")
+        .children(
+          h.div
+            .class("flex flex-col gap-3")
+            .children(
+              h.div
+                .class("flex flex-col gap-0.5")
+                .children(
+                  h.h1.class("text-lg font-semibold tracking-tight").children("Labs"),
+                  h.p.class("text-xs text-[#4e6154] dark:text-[#8aa391]").children("15 live Durable Object experiments running real Linux 7.3, Plan 9 9p mounts, native ARM64 C via tcc, CaDiCaL SAT, NATS, Valkey, and parallel forks.")
+                ),
+              h.div
+                .class("flex flex-wrap items-center gap-1.5")
+                .children(
+                  ...pills.map((item) =>
+                    h.button
+                      .key(item.id)
+                      .attr("type", "button")
+                      .attr("data-lab-pill", item.id)
+                      .class(
+                        p.activeLab === item.id
+                          ? "px-2.5 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
+                          : "px-2.5 py-1.5 text-xs border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] cursor-pointer"
+                      )
+                      .on("click", p.onSelectLab(item.id))
+                      .children(item.label)
+                  )
+                )
+            ),
+          h.div
+            .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d]")
+            .children(activeBody)
+        )
+    );
+};
