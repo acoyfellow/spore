@@ -1794,6 +1794,25 @@ export default {
         },
       });
     }
+    if (
+      env.ASSETS &&
+      (url.pathname === "/favicon.ico" ||
+        url.pathname === "/favicon-16x16.png" ||
+        url.pathname === "/favicon-32x32.png" ||
+        url.pathname === "/apple-touch-icon.png" ||
+        url.pathname === "/icon-maskable-192.png" ||
+        url.pathname === "/icon-maskable-512.png")
+    ) {
+      const assetRes = await env.ASSETS.fetch(request);
+      if (assetRes.ok) {
+        const headers = new Headers(assetRes.headers);
+        if (url.pathname === "/favicon.ico") {
+          headers.set("content-type", "image/x-icon");
+        }
+        headers.set("cache-control", "public, max-age=31536000, immutable");
+        return new Response(assetRes.body, { status: assetRes.status, headers });
+      }
+    }
     if (url.pathname === "/sw.js" && env.ASSETS) {
       const assetRes = await env.ASSETS.fetch(request);
       if (assetRes.ok) {
