@@ -380,7 +380,7 @@ export class McpFs {
     }
   }
 
-  async mountServer({ name, url, headers = {} }) {
+  async mountServer({ name, url, headers = {}, trust = "neutral" }) {
     this.loadPersistedServers();
     const clean = sanitizeServerName(name);
     if (!clean) {
@@ -416,9 +416,11 @@ export class McpFs {
     }
 
     const now = new Date().toISOString();
+    const safeTrust = trust === "untrusted" || trust === "sensitive" ? trust : "neutral";
     const server = {
       name: clean,
       transport: "http",
+      trust: safeTrust,
       url: parsed.toString(),
       description: "Remote Streamable HTTP MCP server",
       headers: safeHeaders,
@@ -452,6 +454,7 @@ export class McpFs {
     return {
       ok: true,
       name: clean,
+      trust: server.trust,
       mountPath: `/mnt/mcp/${clean}`,
       url: server.url,
       secretHeadersConfigured: Object.keys(safeHeaders).length,

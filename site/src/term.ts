@@ -15,9 +15,9 @@ const activeControllers = new Map<string, SporeTermController>();
 
 export function syncCloudtermTheme(): void {
   const isDark = document.documentElement.classList.contains("dark");
-  const bg = isDark ? "#090b0f" : "#fafaf9";
-  const fg = isDark ? "#e2e8f0" : "#1c1917";
-  const cursor = isDark ? "#34d399" : "#059669";
+  const bg = isDark ? "#070b08" : "#f5f7f3";
+  const fg = isDark ? "#dcfce7" : "#0e1711";
+  const cursor = isDark ? "#84ff4e" : "#15803d";
   for (const el of document.querySelectorAll<HTMLElement>(".cloudterm")) {
     el.style.setProperty("--ct-bg", bg);
     el.style.setProperty("--ct-fg", fg);
@@ -29,9 +29,9 @@ export function syncCloudtermTheme(): void {
 function currentCloudtermTheme() {
   const isDark = document.documentElement.classList.contains("dark");
   return {
-    background: isDark ? "#090b0f" : "#fafaf9",
-    foreground: isDark ? "#e2e8f0" : "#1c1917",
-    cursor: isDark ? "#34d399" : "#059669",
+    background: isDark ? "#070b08" : "#f5f7f3",
+    foreground: isDark ? "#dcfce7" : "#0e1711",
+    cursor: isDark ? "#84ff4e" : "#15803d",
     fontFamily: '"Obel Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
     fontSize: 13,
   };

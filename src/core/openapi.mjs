@@ -6,6 +6,7 @@ import {
   ExecInput,
   ForkInput,
   McpfsMountInput,
+  McpfsPassportInput,
   MountRepoInput,
   NetFetchInput,
   NetPolicyInput,
@@ -203,6 +204,13 @@ const boxGroup = HttpApiGroup.make("box")
       payload: SemguardCheckInput,
       success: Schema.Unknown,
     })
+  )
+  .add(
+    HttpApiEndpoint.post("mcpfsMintPassport", "/api/mcpfs/passport", {
+      query: BoxQuery,
+      payload: McpfsPassportInput,
+      success: Schema.Unknown,
+    })
   );
 
 export const SporeHttpApi = HttpApi.make("spore").add(boxGroup);
@@ -215,7 +223,7 @@ export function buildOpenApiSpec(origin = "https://spore.customer0.dev") {
       title: "spore — Linux 7.3 inside a Cloudflare Durable Object",
       version: "0.2.0",
       description:
-        "Single Effect v4 SporeBox core exposed identically via REST/OpenAPI, Streamable HTTP MCP (26 tools), WebSocket/SSH interactive shell, CLI, and Browser.",
+        "Single Effect v4 SporeBox core exposed identically via REST/OpenAPI, Streamable HTTP MCP (27 tools), WebSocket/SSH interactive shell, CLI, and Browser.",
     },
     servers: [{ url: origin }],
   };
@@ -264,6 +272,7 @@ export function buildDoorsDiscovery(origin = "https://spore.customer0.dev") {
           "race",
           "receipts",
           "semguard",
+          "passport",
           "reset",
         ],
       },

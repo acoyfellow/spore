@@ -351,5 +351,12 @@ export function makeSporeBoxLayer({ env, box }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(input || {}),
       }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
+
+    mcpfsMintPassport: (input) =>
+      callBoxEffect(stub, `/mcpfs/passport?box=${encodeURIComponent(safeBox)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input || {}),
+      }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
   });
 }

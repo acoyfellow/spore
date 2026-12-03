@@ -9,6 +9,7 @@ import {
   ListFilesInput,
   ListSporesInput,
   McpfsMountInput,
+  McpfsPassportInput,
   McpfsStatusInput,
   MountRepoInput,
   NetFetchInput,
@@ -200,6 +201,13 @@ export const SPORE_OPERATIONS = [
       "Run semguard (whole-program Datalog static analyzer from semguard.leostera.dev) inside Linux 7.3 against /workspace or /repo and return structured JSON violations, symbol/fact counts, and timings.",
     method: "semguardCheck",
     schema: SemguardCheckInput,
+  },
+  {
+    name: "mcpfs_mint_passport",
+    description:
+      "Mint a short-lived Ed25519 Tool Passport bound to (server, tool, canonical argsSha256, maxCalls) so Linux processes can write to sensitive /mnt/mcp/<server> mounts.",
+    method: "mcpfsMintPassport",
+    schema: McpfsPassportInput,
   },
 ];
 

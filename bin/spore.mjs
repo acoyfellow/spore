@@ -52,6 +52,7 @@ function printHelp() {
 Usage:
   spore exec "<cmd>" [--box NAME] [--shadow] [--semguard-gate] [--claims JSON] [--url URL]
   spore semguard [root] [--box NAME]    run whole-program semguard Datalog check
+  spore passport <server> <tool> [argsJson] [--box NAME] mint an Ed25519 Tool Passport
   spore ssh [BOX] [--url URL]           interactive WebSocket terminal into a box
   spore mount <owner/repo> [ref]        lazy-mount any public GitHub repo at /repo
   spore diff [--box NAME]               show /repo copy-on-write diff
@@ -200,6 +201,16 @@ async function main() {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ root }),
+    });
+  } else if (cmd === "passport") {
+    const server = positional[1];
+    const tool = positional[2];
+    if (!server || !tool) throw new Error("passport requires <server> <tool> [argsJson]");
+    const args = positional[3] ? JSON.parse(positional[3]) : {};
+    res = await apiFetch(base, `/api/mcpfs/passport${q}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ server, tool, args }),
     });
   } else if (cmd === "mount") {
     const repo = positional[1];

@@ -724,9 +724,9 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
 
       isConsole
         ? h.div
-            .class("flex-1 min-h-0 flex flex-col")
+            .class("flex-1 min-h-0 flex flex-col bg-[#f5f7f3] dark:bg-[#070b08]")
             .children(
-              h.main.class("flex-1 min-h-0 relative px-3 py-2").children(p.renderTerminal(h)),
+              h.main.class("flex-1 min-h-0 relative px-3 py-2 bg-[#f5f7f3] dark:bg-[#070b08]").children(p.renderTerminal(h)),
               h.footer
                 .class(
                   "shrink-0 flex items-center justify-between gap-3 px-4 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] bg-white/80 dark:bg-[#0b120d] text-[11px] text-[#4e6154] dark:text-[#6f8978]"

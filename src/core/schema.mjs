@@ -170,6 +170,20 @@ export const McpfsMountInput = Schema.Struct({
       description: "Optional host-side auth headers (kept off Linux, attached by DO host)",
     })
   ),
+  trust: Schema.optionalKey(
+    Schema.Literals(["neutral", "untrusted", "sensitive"]).annotate({
+      description:
+        "VFS trust tier: untrusted taints kw_warden on read; sensitive enforces Ed25519 Tool Passports (-EACCES without valid token)",
+    })
+  ),
+});
+
+export const McpfsPassportInput = Schema.Struct({
+  server: Schema.String.annotate({ description: "Sensitive /mnt/mcp/<server> name, e.g. stripe" }),
+  tool: Schema.String.annotate({ description: "Exact tool name authorized by this passport" }),
+  args: Schema.optionalKey(Schema.Unknown.annotate({ description: "Exact canonical arguments hashed into argsSha256" })),
+  maxCalls: Schema.optionalKey(Schema.Number.annotate({ description: "Single-use default 1 (1..20)" })),
+  ttlSec: Schema.optionalKey(Schema.Number.annotate({ description: "Lifetime in seconds (default 60)" })),
 });
 
 export const SemguardCheckInput = Schema.Struct({

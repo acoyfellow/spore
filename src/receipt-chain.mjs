@@ -123,7 +123,7 @@ export function canonicalizeReceiptPayload(payload) {
 }
 
 function payloadOf(receipt) {
-  return {
+  const base = {
     version: receipt.version,
     index: receipt.index,
     ts: receipt.ts,
@@ -135,6 +135,39 @@ function payloadOf(receipt) {
     wardenVerdict: receipt.wardenVerdict,
     afterTreeHash: receipt.afterTreeHash,
   };
+  if (receipt.proofs !== undefined) {
+    base.proofs = receipt.proofs;
+  }
+  return base;
+}
+
+export async function summarizeProofBundle({ grounding = null, semguard = null, mcpFlight = null } = {}) {
+  const bundle = {};
+  if (grounding) {
+    bundle.grounding = {
+      grounded: Boolean(grounding.grounded),
+      checkedCount: Number(grounding.checkedCount ?? 0),
+      contradictionCount: Number(grounding.contradictionCount ?? 0),
+    };
+  }
+  if (semguard) {
+    bundle.semguard = {
+      passed: Boolean(semguard.passed),
+      violations: Number(semguard.violations?.length ?? semguard.counts?.errors ?? 0),
+      symbols: Number(semguard.symbols ?? 0),
+      facts: Number(semguard.facts ?? 0),
+    };
+  }
+  if (Array.isArray(mcpFlight) && mcpFlight.length > 0) {
+    const flightText = mcpFlight.map((e) => canonicalizeReceiptPayload(e)).join("\n");
+    bundle.mcpFlight = {
+      events: mcpFlight.length,
+      denied: mcpFlight.filter((e) => e.decision === "DENY").length,
+      allowed: mcpFlight.filter((e) => e.decision === "ALLOW").length,
+      digest: await sha256Hex(encoder.encode(flightText)),
+    };
+  }
+  return Object.keys(bundle).length > 0 ? canonicalValue(bundle) : undefined;
 }
 
 export async function computeEntryHash(receipt) {
@@ -181,6 +214,7 @@ export async function appendSignedReceipt(chain, entry, privateKey) {
     kernelSummary: canonicalValue(entry.kernelSummary ?? null),
     wardenVerdict: canonicalValue(entry.wardenVerdict ?? null),
     afterTreeHash: await resolveTreeHash(entry.afterTreeHash, entry.afterEntries),
+    ...(entry.proofs !== undefined ? { proofs: canonicalValue(entry.proofs) } : {}),
   };
   const entryHash = await computeEntryHash(receipt);
   const signature = toHex(await subtle.sign(ED25519, privateKey, encoder.encode(entryHash)));

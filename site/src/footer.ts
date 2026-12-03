@@ -162,11 +162,11 @@ export const siteFooter = <M>(h: Html.H<M>) =>
                 .children(
                   cloudflareLogo(h),
                   h.p
-                    .class("m-0 text-xs text-stone-600 dark:text-slate-400 leading-relaxed")
+                    .class("m-0 text-xs text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
                     .children(
                       warningIcon(h),
                       h.strong
-                        .class("font-semibold text-stone-800 dark:text-slate-200")
+                        .class("font-semibold text-[#0e1711] dark:text-[#ecfdf2]")
                         .children("OSS experiment, not officially endorsed by Cloudflare."),
                       " Here be dragons.",
                       dragon(h)
@@ -197,7 +197,7 @@ export const siteFooter = <M>(h: Html.H<M>) =>
             ),
           h.div
             .class(
-              "flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-400 dark:text-slate-500"
+              "flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#687a6e] dark:text-[#6f8978]"
             )
             .children(
               h.span.children("Public demo · fork & self-host on Cloudflare Workers"),

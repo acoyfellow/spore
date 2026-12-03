@@ -21,6 +21,9 @@ export const DEFAULT_BIN_NAMES = [
   "cadical",
   "opa",
   "semguard",
+  "atomvm",
+  "beam-demo.avm",
+  "estdlib.avm",
 ];
 
 function fsErr(code, message) {

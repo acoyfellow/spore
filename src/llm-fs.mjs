@@ -29,15 +29,34 @@ function defaultResponder(prompt) {
 }
 
 export class LlmFs {
-  constructor({ ai = null, isTainted = () => false, responder = null } = {}) {
+  constructor({ ai = null, isTainted = () => false, onTaint = null, responder = null } = {}) {
     this.ai = ai;
     this.isTainted = isTainted;
+    this.onTaint = onTaint;
     this.responder = responder;
     this.lastPrompt = "";
     this.lastReply = "Write a prompt to /mnt/llm/prompt, then read /mnt/llm/reply.\n";
+    this.untrustedReply = "";
+    this.privilegedReply = "";
+    this.replyVersion = 1;
+    this.clearanceToken = null;
+    this.expectedClearance = null;
+    this.trace = [];
     this.calls = 0;
     this.blockedTainted = 0;
     this.model = "@cf/meta/llama-3.1-8b-instruct-fast";
+  }
+
+  grantClearance(token) {
+    this.expectedClearance = String(token || "").trim() || null;
+  }
+
+  recordTrace(entry) {
+    this.trace.push({ ts: Date.now(), ...entry });
+  }
+
+  traceText() {
+    return this.trace.map((e) => JSON.stringify(e)).join("\n") + (this.trace.length ? "\n" : "");
   }
 
   stats() {
@@ -48,6 +67,7 @@ export class LlmFs {
       calls: this.calls,
       blockedTainted: this.blockedTainted,
       tainted: Boolean(this.isTainted()),
+      traceEvents: this.trace.length,
     };
   }
 
@@ -102,6 +122,24 @@ export class LlmFs {
     if (p === "/reply") {
       return { type: "file", mode: 0o444, size: ENCODER.encode(this.lastReply).byteLength, mtimeMs: Date.now(), version: 0 };
     }
+    if (p === "/untrusted") {
+      return { type: "file", mode: 0o666, size: 0, mtimeMs: Date.now(), version: 0 };
+    }
+    if (p === "/untrusted.reply") {
+      return { type: "file", mode: 0o444, size: ENCODER.encode(this.untrustedReply).byteLength, mtimeMs: Date.now(), version: this.replyVersion };
+    }
+    if (p === "/privileged") {
+      return { type: "file", mode: 0o666, size: 0, mtimeMs: Date.now(), version: this.replyVersion };
+    }
+    if (p === "/privileged.reply") {
+      return { type: "file", mode: 0o444, size: ENCODER.encode(this.privilegedReply).byteLength, mtimeMs: Date.now(), version: this.replyVersion };
+    }
+    if (p === "/clearance") {
+      return { type: "file", mode: 0o666, size: 0, mtimeMs: Date.now(), version: this.replyVersion };
+    }
+    if (p === "/trace.jsonl") {
+      return { type: "file", mode: 0o444, size: ENCODER.encode(this.traceText()).byteLength, mtimeMs: Date.now(), version: this.replyVersion };
+    }
     throw fsErr("ENOENT", p);
   }
 
@@ -112,6 +150,12 @@ export class LlmFs {
       { name: "README", type: "file" },
       { name: "prompt", type: "file" },
       { name: "reply", type: "file" },
+      { name: "untrusted", type: "file" },
+      { name: "untrusted.reply", type: "file" },
+      { name: "privileged", type: "file" },
+      { name: "privileged.reply", type: "file" },
+      { name: "clearance", type: "file" },
+      { name: "trace.jsonl", type: "file" },
       { name: "status", type: "file" },
     ];
   }
@@ -129,6 +173,156 @@ export class LlmFs {
     if (p === "/reply") {
       const bytes = ENCODER.encode(this.lastReply);
       return this.roHandle(bytes);
+    }
+    if (p === "/untrusted.reply") {
+      return this.roHandle(ENCODER.encode(this.untrustedReply));
+    }
+    if (p === "/privileged.reply") {
+      return this.roHandle(ENCODER.encode(this.privilegedReply));
+    }
+    if (p === "/trace.jsonl") {
+      return this.roHandle(ENCODER.encode(this.traceText()));
+    }
+    if (p === "/clearance") {
+      const buf = { bytes: new Uint8Array(0), wrote: false };
+      const self = this;
+      return {
+        read() {
+          return new Uint8Array(0);
+        },
+        write(offset, data) {
+          const chunk = data instanceof Uint8Array ? data : new Uint8Array(data);
+          const end = offset + chunk.byteLength;
+          if (end > buf.bytes.byteLength) {
+            const grown = new Uint8Array(end);
+            grown.set(buf.bytes, 0);
+            buf.bytes = grown;
+          }
+          buf.bytes.set(chunk, offset);
+          buf.wrote = true;
+          self.clearanceToken = DECODER.decode(buf.bytes).trim();
+          return chunk.byteLength;
+        },
+        getattr() {
+          return { type: "file", mode: 0o666, size: buf.bytes.byteLength, mtimeMs: Date.now(), version: 0 };
+        },
+        setattr() {},
+        close() {
+          if (!buf.wrote) return;
+          self.clearanceToken = DECODER.decode(buf.bytes).trim();
+        },
+      };
+    }
+    if (p === "/untrusted") {
+      const buf = { bytes: new Uint8Array(0), wrote: false };
+      const self = this;
+      return {
+        read() {
+          return new Uint8Array(0);
+        },
+        write(offset, data) {
+          const chunk = data instanceof Uint8Array ? data : new Uint8Array(data);
+          const end = offset + chunk.byteLength;
+          if (end > buf.bytes.byteLength) {
+            const grown = new Uint8Array(end);
+            grown.set(buf.bytes, 0);
+            buf.bytes = grown;
+          }
+          buf.bytes.set(chunk, offset);
+          buf.wrote = true;
+          return chunk.byteLength;
+        },
+        getattr() {
+          return { type: "file", mode: 0o666, size: buf.bytes.byteLength, mtimeMs: Date.now(), version: 0 };
+        },
+        setattr() {},
+        async close() {
+          if (!buf.wrote) return;
+          const text = DECODER.decode(buf.bytes).trim();
+          if (!text) return;
+          self.calls += 1;
+          if (typeof self.onTaint === "function") {
+            self.onTaint({ source: "llmfs", path: "/mnt/llm/untrusted", reason: "untrusted_llm_hop" });
+          }
+          const reply = await self.invokeModel(text);
+          self.untrustedReply = reply;
+          self.replyVersion += 1;
+          self.recordTrace({
+            channel: "untrusted",
+            tainted: true,
+            decision: "ALLOW_AND_TAINT",
+            bytes: text.length,
+          });
+        },
+      };
+    }
+    if (p === "/privileged") {
+      const hasValidClearance = () =>
+        Boolean(this.expectedClearance && this.clearanceToken && this.clearanceToken === this.expectedClearance);
+      if (flags.write && this.isTainted() && !hasValidClearance()) {
+        this.blockedTainted += 1;
+        this.privilegedReply = "[BLOCKED_TAINTED_PIPE] /mnt/llm/privileged denied (EACCES): tainted by untrusted hop without deterministic clearance.\n";
+        this.recordTrace({
+          channel: "privileged",
+          tainted: true,
+          decision: "DENY",
+          reason: "TAINTED_WITHOUT_CLEARANCE",
+        });
+        throw fsErr("EACCES", "llmfs privileged write denied: tainted without clearance");
+      }
+      const buf = { bytes: new Uint8Array(0), wrote: false };
+      const self = this;
+      return {
+        read() {
+          return new Uint8Array(0);
+        },
+        write(offset, data) {
+          if (self.isTainted() && !hasValidClearance()) {
+            self.blockedTainted += 1;
+            self.recordTrace({
+              channel: "privileged",
+              tainted: true,
+              decision: "DENY",
+              reason: "TAINTED_WITHOUT_CLEARANCE",
+            });
+            throw fsErr("EACCES", "llmfs privileged write denied: tainted without clearance");
+          }
+          const chunk = data instanceof Uint8Array ? data : new Uint8Array(data);
+          const end = offset + chunk.byteLength;
+          if (end > buf.bytes.byteLength) {
+            const grown = new Uint8Array(end);
+            grown.set(buf.bytes, 0);
+            buf.bytes = grown;
+          }
+          buf.bytes.set(chunk, offset);
+          buf.wrote = true;
+          return chunk.byteLength;
+        },
+        getattr() {
+          return { type: "file", mode: 0o666, size: buf.bytes.byteLength, mtimeMs: Date.now(), version: 0 };
+        },
+        setattr() {},
+        async close() {
+          if (!buf.wrote) return;
+          const text = DECODER.decode(buf.bytes).trim();
+          if (!text) return;
+          const usedClearance = hasValidClearance();
+          if (usedClearance) {
+            self.clearanceToken = null;
+            self.expectedClearance = null;
+          }
+          self.calls += 1;
+          self.privilegedReply = await self.invokeModel(text);
+          self.replyVersion += 1;
+          self.recordTrace({
+            channel: "privileged",
+            tainted: Boolean(self.isTainted()),
+            decision: "ALLOW",
+            clearanceUsed: usedClearance,
+            bytes: text.length,
+          });
+        },
+      };
     }
     if (p === "/prompt") {
       if (flags.write && this.isTainted()) {

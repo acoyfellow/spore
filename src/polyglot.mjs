@@ -92,6 +92,15 @@ export const POLYGLOT_LANGUAGES = [
     cmd: `([ -s /tmp/tcc/lib/libc.a ] || (rm -rf /tmp/tcc && mkdir -p /tmp/tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /tmp/tcc lib include/stdio.h include/stdlib.h include/string.h include/features.h include/bits)) && ln -sfn /tmp/tcc /opt/tcc && printf '#include <stdio.h>\\nint main(void){puts("hello from tcc arm64 c");return 0;}\\n' > /tmp/hello_poly.c && /opt/spore/tcc -static /tmp/hello_poly.c -o /tmp/hello_poly && /tmp/hello_poly`,
     agentRole: "On-the-fly native ARM64 compilation inside the sandbox for hot loops, reproducers, and syscall probes.",
   },
+  {
+    id: "beam",
+    name: "Erlang / BEAM (AtomVM)",
+    runtime: "AtomVM 0.6.6 musl",
+    binPath: "/opt/spore/atomvm",
+    source: "R2 lazy",
+    cmd: "/opt/spore/atomvm /opt/spore/beam-demo.avm",
+    agentRole: "Preemptive BEAM actors, message passing, and supervisor crash-restart in 706 KB with zero JIT.",
+  },
 ];
 
 export const POLYGLOT_PIPE_CMD = [

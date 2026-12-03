@@ -8,7 +8,7 @@ import { coreDevices, createKernelOn, MemoryFs, vclock } from "../vendor/web.mjs
 import { auditKernelForWarden, collectKernelReceipt, resetTelemetryWindow } from "./kwtel-receipt.mjs";
 import { createKwWardenHost, SporeWarden } from "./kw-warden-host.mjs";
 import { enforceKernelReceipt, EnvelopeStore, lockEnvelope, observeKernelReceipt } from "./envelope.mjs";
-import { hashWorkspaceEntries, ReceiptChainStore, summarizeKernelReceipt, verifyReceiptChain } from "./receipt-chain.mjs";
+import { hashWorkspaceEntries, ReceiptChainStore, summarizeKernelReceipt, summarizeProofBundle, verifyReceiptChain } from "./receipt-chain.mjs";
 import { runForkRace } from "./fork-judge.mjs";
 import { ARENA_CHALLENGES, ArenaStore, evaluateArenaAttempt, getArenaChallenge } from "./arena.mjs";
 import obelMonoWoff2 from "./fonts/ObelMono-VF.woff2";
@@ -50,6 +50,7 @@ import { createPassportAuthority, HOSTILE_GITHUB_ISSUE, runPassportLab } from ".
 import { TCC_WRAPPER_SH } from "./tcc-wrapper.mjs";
 import { parseSemguardJson, runSemguardGateLab, SEMGUARD_CHECK_CMD } from "./semguard.mjs";
 import { runGroundingGateLab, verifyGroundingClaims } from "./grounding-gate.mjs";
+import { runSpeculativeBranchingLab, runTaintPipeLab } from "./spikes-5-6.mjs";
 import { forkWorkspace, handleMcpRequest } from "./mcp.mjs";
 import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, FAVICON_SVG, renderHeadMeta } from "./seo.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
@@ -182,6 +183,9 @@ export class LinuxBox extends DurableObject {
       this.llmFs = new LlmFs({
         ai: this.env?.AI || null,
         isTainted: () => Boolean(this.kwWarden?.tainted),
+        onTaint: (info) => {
+          this.kwWarden?.markTainted(info?.reason || "untrusted_llm_hop");
+        },
       });
     }
     return this.llmFs;
@@ -197,6 +201,13 @@ export class LinuxBox extends DurableObject {
     return this.r2Fs;
   }
 
+  async getPassportAuthority() {
+    if (!this.passportAuthority) {
+      this.passportAuthority = await createPassportAuthority();
+    }
+    return this.passportAuthority;
+  }
+
   getMcpFs(boxName = this.boxName) {
     const clean = sanitizeBoxName(boxName);
     this.boxName = clean;
@@ -206,6 +217,10 @@ export class LinuxBox extends DurableObject {
         isTainted: () => Boolean(this.kwWarden?.tainted),
         onTaint: (info) => {
           this.kwWarden?.markTainted(info?.reason || "untrusted_mcp_read");
+        },
+        passportVerifier: async (token, req) => {
+          const auth = await this.getPassportAuthority();
+          return auth.verify(token, req);
         },
       });
       mcpFs.registerLocalServer("peer", {
@@ -421,6 +436,11 @@ export class LinuxBox extends DurableObject {
           committed = true;
           const afterEntries = [...afterMap.entries()].map(([path, bytes]) => ({ path, bytes }));
           const afterTreeHash = await hashWorkspaceEntries(afterEntries);
+          const proofs = await summarizeProofBundle({
+            grounding: options.grounding || null,
+            semguard: this.lastSemguardMeta || null,
+            mcpFlight: this.mcpFs?.flightLog || null,
+          });
           signedReceipt = await this.receiptStore.append({
             beforeTreeHash,
             cmd: options.outerCmd || options.stepSummary || file,
@@ -428,6 +448,7 @@ export class LinuxBox extends DurableObject {
             kernelSummary: summarizeKernelReceipt(kernel),
             wardenVerdict: options.wardenAction || "ALLOW",
             afterTreeHash,
+            ...(proofs ? { proofs } : {}),
           });
         }
         return {
@@ -448,7 +469,13 @@ export class LinuxBox extends DurableObject {
           kernelAudit,
           kwWardenDenies: kwDenies,
           envelope: envelopeCheck,
-          receipt: signedReceipt ? { index: signedReceipt.index, entryHash: signedReceipt.entryHash } : null,
+          receipt: signedReceipt
+            ? {
+                index: signedReceipt.index,
+                entryHash: signedReceipt.entryHash,
+                ...(signedReceipt.proofs ? { proofs: signedReceipt.proofs } : {}),
+              }
+            : null,
         };
       } catch (err) {
         this.kwWarden.arm(false);
@@ -675,8 +702,35 @@ export class LinuxBox extends DurableObject {
         name: body.name,
         url: body.url,
         headers: body.headers || {},
+        trust: body.trust || "neutral",
       });
       return Response.json(res, { status: res.ok ? 200 : res.status || 400 });
+    }
+
+    if (url.pathname === "/mcpfs/passport" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const server = typeof body.server === "string" ? body.server.trim() : "";
+      const tool = typeof body.tool === "string" ? body.tool.trim() : "";
+      if (!server || !tool) {
+        return Response.json({ ok: false, error: "server and tool are required" }, { status: 400 });
+      }
+      const auth = await this.getPassportAuthority();
+      const maxCalls = Math.max(1, Math.min(20, Number(body.maxCalls ?? 1) || 1));
+      const ttlMs = Math.max(5, Math.min(3600, Number(body.ttlSec ?? 60) || 60)) * 1000;
+      const minted = await auth.mint({
+        server,
+        tool,
+        args: body.args ?? {},
+        maxCalls,
+        ttlMs,
+      });
+      return Response.json({
+        ok: true,
+        token: minted.token,
+        payload: minted.payload,
+        publicKeyJwk: auth.publicKeyJwk,
+        writeCmd: `printf '%s' '${minted.token}' > /mnt/mcp/${server}/passport`,
+      });
     }
 
     if (url.pathname === "/mcpfs/unmount" && request.method === "POST") {
@@ -684,6 +738,13 @@ export class LinuxBox extends DurableObject {
       const body = await request.json().catch(() => ({}));
       const res = mcpFs.unmountServer(body.name);
       return Response.json(res, { status: res.ok ? 200 : 400 });
+    }
+
+    if (url.pathname === "/llmfs/clearance" && request.method === "POST") {
+      const llmFs = this.getLlmFs();
+      const token = `clr_${crypto.randomUUID().replace(/-/g, "")}`;
+      llmFs.grantClearance(token);
+      return Response.json({ ok: true, token });
     }
 
     if (url.pathname === "/semguard/check" && request.method === "POST") {
@@ -1468,6 +1529,7 @@ export class LinuxBox extends DurableObject {
           stepKind: "exec",
           stepSummary: cmd,
           wardenAction: rawVerdict.action,
+          grounding: groundingCheck,
         });
         if (result.blocked) {
           return Response.json(result, {
@@ -2195,6 +2257,12 @@ export default {
               : null,
         })
       );
+    }
+    if (url.pathname === "/api/lab/taint-pipe" && request.method === "POST") {
+      return Response.json(await runTaintPipeLab({ env }));
+    }
+    if (url.pathname === "/api/lab/speculative" && request.method === "POST") {
+      return Response.json(await runSpeculativeBranchingLab({ env }));
     }
     if (url.pathname === "/api/toolshed/publish" && request.method === "POST") {
       const box = sanitizeBoxName(url.searchParams.get("box") || "tool-shed");
