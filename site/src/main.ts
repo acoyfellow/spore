@@ -58,6 +58,7 @@ import {
 import { INITIAL_POLYGLOT_STATE, type PolyglotState } from "./stages-polyglot";
 import { INITIAL_ASSAY_STATE, type AssayState } from "./stages-assay";
 import { INITIAL_PASSPORT_STATE, type PassportState } from "./stages-passport";
+import { INITIAL_SEMGUARD_STATE, type SemguardState } from "./stages-semguard";
 import { getLabEntry, type LabCategoryId, type LabSortId } from "./labs-catalog";
 
 const BOXES_STORAGE_KEY = "spore-my-boxes-v1";
@@ -111,6 +112,7 @@ type PageKind = typeof PageKind.Type;
 const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
 const StarterImageSchema = Schema.Literals(["blank", "dev", "data", "mcp"]);
 const ActiveLabSchema = Schema.Literals([
+  "semguard",
   "passport",
   "assay",
   "polyglot",
@@ -183,6 +185,7 @@ const AppModel = Schema.Struct({
   polyglot: Schema.Unknown,
   assay: Schema.Unknown,
   passport: Schema.Unknown,
+  semguard: Schema.Unknown,
 });
 
 type AppModel = Omit<
@@ -208,6 +211,7 @@ type AppModel = Omit<
   | "polyglot"
   | "assay"
   | "passport"
+  | "semguard"
 > & {
   readonly boxes: readonly SavedBox[];
   readonly createForm: CreateBoxForm;
@@ -230,6 +234,7 @@ type AppModel = Omit<
   readonly polyglot: PolyglotState;
   readonly assay: AssayState;
   readonly passport: PassportState;
+  readonly semguard: SemguardState;
 };
 
 const AppMessage = UiSchema.TaggedEnum({
@@ -330,6 +335,9 @@ const AppMessage = UiSchema.TaggedEnum({
   PassportAmountChanged: { amount: Schema.String },
   PassportRunClicked: {},
   PassportRunDone: { payload: Schema.Unknown },
+  SemguardRuleChanged: { rule: Schema.String },
+  SemguardRunClicked: {},
+  SemguardRunDone: { payload: Schema.Unknown },
 });
 
 type AppMessage = typeof AppMessage.Type;
@@ -356,6 +364,7 @@ const parseRoute = (
   if (clean === "/labs") {
     const qLab = params.get("lab");
     const validLabs: readonly ActiveLabId[] = [
+      "semguard",
       "passport",
       "assay",
       "polyglot",
@@ -1014,6 +1023,24 @@ const RunPassportCmd = Command.make(
     })
 );
 
+const RunSemguardCmd = Command.make(
+  "RunSemguardCmd",
+  { args: { customRule: Schema.NullOr(Schema.String) } },
+  ({ customRule }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch("/api/lab/semguard", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(customRule ? { customRule } : {}),
+        });
+        return AppMessage.SemguardRunDone({ payload: await res.json() });
+      } catch (err) {
+        return AppMessage.SemguardRunDone({ payload: { ok: false, error: String(err) } });
+      }
+    })
+);
+
 const ApplyTheme = Command.make("ApplyTheme", { args: { theme: Theme } }, ({ theme }) =>
   Effect.sync(() => {
     applyThemeDom(theme);
@@ -1205,6 +1232,7 @@ const SporeApp = Html.component({
       polyglot: INITIAL_POLYGLOT_STATE,
       assay: INITIAL_ASSAY_STATE,
       passport: INITIAL_PASSPORT_STATE,
+      semguard: INITIAL_SEMGUARD_STATE,
     });
     return $.props.initialPage === "box" && $.props.initialBox
       ? base.run(LoadBoxStatusCmd.make({ box: $.props.initialBox }))
@@ -2066,6 +2094,35 @@ const SporeApp = Html.component({
           },
         });
       },
+      SemguardRuleChanged: ({ rule }) => {
+        const cur = $.model.semguard as SemguardState;
+        return $.set({ ...$.model, semguard: { ...cur, customRule: rule } });
+      },
+      SemguardRunClicked: () => {
+        const cur = $.model.semguard as SemguardState;
+        return $.set({ ...$.model, semguard: { ...cur, running: true, error: null } }).run(
+          RunSemguardCmd.make({ customRule: cur.customRule.trim() ? cur.customRule : null })
+        );
+      },
+      SemguardRunDone: ({ payload }) => {
+        const cur = $.model.semguard as SemguardState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.shadowGate) {
+          return $.set({
+            ...$.model,
+            semguard: { ...cur, running: false, error: String(p?.error || "semguard gate failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          semguard: {
+            ...cur,
+            running: false,
+            error: null,
+            data: p as unknown as SemguardState["data"],
+          },
+        });
+      },
     }),
   view: (h, model) => {
     const typed = model as AppModel;
@@ -2177,6 +2234,7 @@ const SporeApp = Html.component({
                 polyglot: typed.polyglot,
                 assay: typed.assay,
                 passport: typed.passport,
+                semguard: typed.semguard,
                 stageActions,
                 unhingedActions,
                 wave2Actions,
@@ -2189,6 +2247,10 @@ const SporeApp = Html.component({
                 passportActions: {
                   onRun: AppMessage.PassportRunClicked(),
                   onChangeAmount: (amount: string) => AppMessage.PassportAmountChanged({ amount }),
+                },
+                semguardActions: {
+                  onRun: AppMessage.SemguardRunClicked(),
+                  onChangeRule: (rule: string) => AppMessage.SemguardRuleChanged({ rule }),
                 },
                 onSelectLab: (lab: ActiveLabId | null) => AppMessage.SelectedLab({ lab }),
                 onLabsQuery: (query: string) => AppMessage.LabsQueryChanged({ query }),

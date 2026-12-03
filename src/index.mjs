@@ -47,6 +47,8 @@ import {
 import { runPolyglotBenchmark } from "./polyglot.mjs";
 import { runAssayRewindLab } from "./assay-rewind.mjs";
 import { createPassportAuthority, HOSTILE_GITHUB_ISSUE, runPassportLab } from "./mcp-trust.mjs";
+import { TCC_WRAPPER_SH } from "./tcc-wrapper.mjs";
+import { parseSemguardJson, runSemguardGateLab, SEMGUARD_CHECK_CMD } from "./semguard.mjs";
 import { forkWorkspace, handleMcpRequest } from "./mcp.mjs";
 import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, FAVICON_SVG, renderHeadMeta } from "./seo.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
@@ -57,8 +59,8 @@ import { canonicalizeSporeStep, WardenStore } from "./warden/warden.mjs";
 const MEMORY_MIB = 64;
 const DEFAULT_EXEC_TIMEOUT_MS = 15000;
 const MAX_EXEC_TIMEOUT_MS = 30000;
-const DEFAULT_PATH = "/opt/spore:/opt/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
-const BUILTIN_TOOLS = ["jq", "qjs", "sqlite3"];
+const DEFAULT_PATH = "/opt/bin:/opt/spore:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+const BUILTIN_TOOLS = ["jq", "qjs", "sqlite3", "tcc"];
 const TELEMETRY_MAX_BYTES = 4 * 1024 * 1024;
 
 vclock.minStepMs = 0.05;
@@ -74,6 +76,7 @@ function createToolsFs() {
   fs.writeFile("/jq", new Uint8Array(jqBin), { mode: 0o755 });
   fs.writeFile("/qjs", new Uint8Array(qjsBin), { mode: 0o755 });
   fs.writeFile("/sqlite3", new Uint8Array(sqlite3Bin), { mode: 0o755 });
+  fs.writeFile("/tcc", new TextEncoder().encode(TCC_WRAPPER_SH), { mode: 0o755 });
   return fs;
 }
 
@@ -1389,6 +1392,8 @@ export class LinuxBox extends DurableObject {
         );
       }
       try {
+        const semguardGate = Boolean(body.semguardGate);
+        const preGateMap = semguardGate ? this.workspaceStore.captureMap() : null;
         const result = await this.runTransactionalSubprocess("/bin/sh", ["-c", cmd], {
           stdin: typeof body.stdin === "string" ? body.stdin : undefined,
           cwd: body.cwd,
@@ -1410,6 +1415,59 @@ export class LinuxBox extends DurableObject {
               "x-warden-source": result.blockSource || "kwtel",
             },
           });
+        }
+        if (semguardGate && !shadow) {
+          const sgRun = await this.runTransactionalSubprocess("/bin/sh", ["-c", SEMGUARD_CHECK_CMD], {
+            cwd: "/workspace",
+            timeoutMs: body.timeoutMs || 25000,
+            shadow: true,
+            outerCmd: SEMGUARD_CHECK_CMD,
+            stepKind: "semguard",
+            stepSummary: "semguard:gate",
+            wardenAction: "ALLOW",
+          });
+          const sg = parseSemguardJson(sgRun.stdout);
+          if (!sg.passed) {
+            if (preGateMap) {
+              this.workspaceStore.restoreMap(preGateMap);
+              if (this.vm) {
+                await this.vm.exec("/bin/sh", ["-c", "echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true"]).catch(() => {});
+              }
+            }
+            return Response.json(
+              {
+                ...result,
+                ok: false,
+                rolledBack: true,
+                gateVerdict: "BLOCKED_BY_SEMGUARD",
+                semguard: sg,
+                warden: rawVerdict,
+              },
+              {
+                headers: {
+                  "x-warden-action": rawVerdict.action,
+                  "x-warden-gen": String(rawVerdict.generation),
+                  "x-semguard-gate": "rolled-back",
+                },
+              }
+            );
+          }
+          return Response.json(
+            {
+              ...result,
+              rolledBack: false,
+              gateVerdict: "PASSED_SEMGUARD",
+              semguard: sg,
+              warden: rawVerdict,
+            },
+            {
+              headers: {
+                "x-warden-action": rawVerdict.action,
+                "x-warden-gen": String(rawVerdict.generation),
+                "x-semguard-gate": "passed",
+              },
+            }
+          );
         }
         return Response.json({ ...result, warden: rawVerdict }, {
           headers: { "x-warden-action": rawVerdict.action, "x-warden-gen": String(rawVerdict.generation) },
@@ -2030,6 +2088,17 @@ export default {
       const rawAmt = body.customAmount ?? body.amount;
       const customAmount = rawAmt !== undefined && rawAmt !== null && rawAmt !== "" ? Number(rawAmt) : null;
       return Response.json(await runPassportLab({ env, customAmount }));
+    }
+    if (url.pathname === "/api/lab/semguard" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      return Response.json(
+        await runSemguardGateLab({
+          env,
+          customRule: typeof body.customRule === "string" && body.customRule.trim() ? body.customRule : null,
+          customServerRs:
+            typeof body.customServerRs === "string" && body.customServerRs.trim() ? body.customServerRs : null,
+        })
+      );
     }
     if (url.pathname === "/api/toolshed/publish" && request.method === "POST") {
       const box = sanitizeBoxName(url.searchParams.get("box") || "tool-shed");

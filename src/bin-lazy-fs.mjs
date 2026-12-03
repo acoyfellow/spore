@@ -20,6 +20,7 @@ export const DEFAULT_BIN_NAMES = [
   "typst",
   "cadical",
   "opa",
+  "semguard",
 ];
 
 function fsErr(code, message) {

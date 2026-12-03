@@ -42,6 +42,7 @@ import {
 import { renderPolyglotStage, type PolyglotState } from "./stages-polyglot";
 import { renderAssayStage, type AssayState } from "./stages-assay";
 import { renderPassportStage, type PassportState } from "./stages-passport";
+import { renderSemguardStage, type SemguardState } from "./stages-semguard";
 import {
   renderLabDetailChrome,
   renderLabsDirectory,
@@ -52,6 +53,7 @@ import {
 export type BoxTab = "console" | "resources" | "settings";
 export type StarterImageId = "blank" | "dev" | "data" | "mcp";
 export type ActiveLabId =
+  | "semguard"
   | "passport"
   | "assay"
   | "polyglot"
@@ -237,6 +239,7 @@ export interface LabsViewProps<M> extends SharedNavActions<M> {
   readonly polyglot: PolyglotState;
   readonly assay: AssayState;
   readonly passport: PassportState;
+  readonly semguard: SemguardState;
   readonly stageActions: StageActions<M>;
   readonly unhingedActions: UnhingedActions<M>;
   readonly wave2Actions: Wave2Actions<M>;
@@ -249,6 +252,10 @@ export interface LabsViewProps<M> extends SharedNavActions<M> {
   readonly passportActions: {
     readonly onRun: M;
     readonly onChangeAmount: (amount: string) => M;
+  };
+  readonly semguardActions: {
+    readonly onRun: M;
+    readonly onChangeRule: (rule: string) => M;
   };
   readonly onSelectLab: (lab: ActiveLabId | null) => M;
   readonly onLabsQuery: (query: string) => M;
@@ -993,7 +1000,9 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
 export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
   const renderActiveStage = (lab: ActiveLabId) => {
     const inner =
-      lab === "passport"
+      lab === "semguard"
+        ? renderSemguardStage(h, p.semguard, p.semguardActions)
+        : lab === "passport"
         ? renderPassportStage(h, p.passport, p.passportActions)
         : lab === "assay"
           ? renderAssayStage(h, p.assay, p.assayActions)
@@ -1028,7 +1037,7 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
                                       : lab === "crash"
                                         ? renderCrashTestStage(h, p.crash, p.stageActions)
                                         : renderToolShedStage(h, p.toolshed, p.stageActions);
-    return lab === "passport" || lab === "assay"
+    return lab === "semguard" || lab === "passport" || lab === "assay"
       ? inner
       : h.div.class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d]").children(inner);
   };

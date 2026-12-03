@@ -107,6 +107,9 @@ if should_build tcc; then
     cp -a include/* "$WORK/tcc-sysroot/include/" 2>/dev/null || true
     cp -a /usr/lib/crt1.o /usr/lib/crti.o /usr/lib/crtn.o /usr/lib/libc.a "$WORK/tcc-sysroot/lib/"
     cp -a libtcc1.a "$WORK/tcc-sysroot/lib/"
+    for obj in runmain.o bt-exe.o bt-log.o; do
+      [ -f "$obj" ] && cp -a "$obj" "$WORK/tcc-sysroot/lib/"
+    done
     tar -czf "$OUT/tcc-sysroot.tar.gz" -C "$WORK/tcc-sysroot" include lib
   ) || echo "FAIL:tcc" >> "$OUT/report.txt"
 fi

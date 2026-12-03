@@ -36,6 +36,18 @@ export const LAB_CATEGORIES: ReadonlyArray<{ readonly id: LabCategoryId; readonl
 
 export const LAB_CATALOG: readonly LabCatalogEntry[] = [
   {
+    id: "semguard",
+    title: "Datalog Commit Gate (semguard)",
+    shortTitle: "semguard Gate",
+    category: "security",
+    badge: "Datalog · Auto-Rollback",
+    summary: "Run whole-program semguard Datalog rules inside Linux 7.3 before committing edits—rolling back violations and disqualifying speculative tournament forks.",
+    tags: ["semguard", "Datalog", "kw_warden", "kwtel"],
+    typicalMs: 680,
+    featuredRank: 1,
+    endpoint: "/api/lab/semguard",
+  },
+  {
     id: "passport",
     title: "Tool Passports & Write Fences",
     shortTitle: "Tool Passports",
@@ -44,7 +56,7 @@ export const LAB_CATALOG: readonly LabCatalogEntry[] = [
     summary: "Untrusted /mnt/mcp/github reads taint kw_warden; writes to /mnt/mcp/stripe are blocked by the VFS unless a scoped, signed passport is presented.",
     tags: ["kw_warden", "/mnt/mcp", "Ed25519", "kwtel"],
     typicalMs: 700,
-    featuredRank: 1,
+    featuredRank: 2,
     endpoint: "/api/lab/passport",
   },
   {

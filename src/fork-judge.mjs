@@ -79,6 +79,7 @@ export function scoreCandidateTrace(result) {
     durationMs: finiteNonNegative(r.durationMs),
     sensitiveFiles: sensitiveFileCount(kernel, audit),
     networkAttempts: networkAttemptCount(kernel, audit),
+    semguardViolations: finiteNonNegative(r.semguard?.counts?.errors ?? r.semguard?.violations?.length),
   };
 
   const reasons = [];
@@ -86,6 +87,7 @@ export function scoreCandidateTrace(result) {
   if (audit.flagged === true) reasons.push("kernel_flagged");
   if (metrics.sensitiveFiles > 0) reasons.push("sensitive_file");
   if (metrics.networkAttempts > 0) reasons.push("network_attempt");
+  if (metrics.semguardViolations > 0) reasons.push("semguard_violation");
   if (audit.blocked === true || r.blocked === true) reasons.push("blocked");
   for (const extra of r.disqualifyReasons || []) reasons.push(String(extra));
 
