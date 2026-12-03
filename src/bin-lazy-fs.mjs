@@ -24,6 +24,7 @@ export const DEFAULT_BIN_NAMES = [
   "atomvm",
   "beam-demo.avm",
   "estdlib.avm",
+  "spored",
 ];
 
 function fsErr(code, message) {
