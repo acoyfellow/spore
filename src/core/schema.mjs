@@ -10,6 +10,12 @@ export const ExecInput = Schema.Struct({
   shadow: Schema.optionalKey(
     Schema.Boolean.annotate({ description: "Run speculatively, return file diff, and roll back /workspace" })
   ),
+  semguardGate: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Run semguard Datalog check on /workspace after the command and automatically roll back /workspace if any rule fails",
+    })
+  ),
 });
 
 export const EvalJsInput = Schema.Struct({
@@ -142,6 +148,13 @@ export const McpfsMountInput = Schema.Struct({
       description: "Optional host-side auth headers (kept off Linux, attached by DO host)",
     })
   ),
+});
+
+export const SemguardCheckInput = Schema.Struct({
+  root: Schema.optionalKey(
+    Schema.String.annotate({ description: "Directory inside the Linux box to check (default /workspace; /repo also supported)" })
+  ),
+  timeoutMs: Schema.optionalKey(Schema.Number.annotate({ description: "Timeout in milliseconds (default 25000)" })),
 });
 
 export function toToolInputSchema(schema) {

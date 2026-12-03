@@ -1,0 +1,2 @@
+% Worker modules in src/ must never import host-only Node builtins (fs, child_process, os).
+ref(From, To, "use", File, Line), startsWith(File, "src/"), forbidden_worker_node_mod(Mod), startsWith(To, Mod)

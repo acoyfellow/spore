@@ -1,0 +1,2 @@
+% Never call eval() inside Spore Worker or UI source.
+ref(From, "eval", "call", File, Line), startsWith(File, "src/")

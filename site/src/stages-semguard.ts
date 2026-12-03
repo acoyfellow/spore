@@ -93,10 +93,21 @@ export function renderSemguardStage<Msg>(
             .class("flex flex-col gap-1.5 max-w-2xl")
             .children(
               h.div
-                .class("flex items-center gap-2")
+                .class("flex flex-wrap items-center gap-2")
                 .children(
                   h.span.class("text-[11px] font-mono uppercase tracking-wider px-2 py-0.5 bg-[#16a34a]/10 dark:bg-[#84ff4e]/15 text-[#15803d] dark:text-[#84ff4e] font-semibold").children("semguard 0.1.0 · Datalog"),
-                  h.span.class("text-[11px] font-mono text-[#4e6154] dark:text-[#8aa391]").children("Lazy /opt/spore/semguard · Auto-Rollback Gate · Fork Judge")
+                  h.a
+                    .attr("href", ["https:", "", "semguard.leostera.dev", ""].join("/"))
+                    .attr("target", "_blank")
+                    .attr("rel", "noreferrer")
+                    .class("text-[11px] font-mono underline underline-offset-2 text-[#15803d] dark:text-[#84ff4e] hover:opacity-80")
+                    .children("semguard.leostera.dev ↗"),
+                  h.a
+                    .attr("href", ["https:", "", "github.com", "leostera", "semguard"].join("/"))
+                    .attr("target", "_blank")
+                    .attr("rel", "noreferrer")
+                    .class("text-[11px] font-mono underline underline-offset-2 text-[#4e6154] dark:text-[#8aa391] hover:opacity-80")
+                    .children("leostera/semguard ↗")
                 ),
               h.h2.class("text-lg font-semibold tracking-tight").children("Whole-Program Datalog Commit Gate (semguard)"),
               h.p

@@ -344,5 +344,12 @@ export function makeSporeBoxLayer({ env, box }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(input || {}),
       }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
+
+    semguardCheck: (input) =>
+      callBoxEffect(stub, `/semguard/check?box=${encodeURIComponent(safeBox)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input || {}),
+      }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
   });
 }

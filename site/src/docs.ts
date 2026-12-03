@@ -23,7 +23,7 @@ export const DOC_PAGES: ReadonlyArray<{
     path: "/docs/mcp",
     label: "MCP & Agents",
     title: "Hand this to your agent (MCP)",
-    summary: "One Streamable HTTP MCP URL gives any AI agent 25 tools inside an isolated Linux 7.3 box, plus Plan 9 /mnt/mcp.",
+    summary: "One Streamable HTTP MCP URL gives any AI agent 26 tools inside an isolated Linux 7.3 box, including semguard Datalog gates and Plan 9 /mnt/mcp.",
   },
   {
     slug: "api",
@@ -83,7 +83,7 @@ OpenAPI Spec: ${origin}/openapi.json
 
 What you can run inside this box:
 - Shell & Unix tools: sh, busybox, jq, qjs (QuickJS), sqlite3
-- Languages & compilers (/opt/spore): micropython, tcc+musl (compile C), esbuild, rg
+- Languages & compilers (/opt/spore): micropython, tcc+musl (tcc -run + static C), esbuild, rg, semguard (Datalog)
 - Data, Daemons & Solvers: mlr, valkey-server/cli (Redis), nats-server/nats, typst (PDF), cadical (SAT), opa
 - Filesystems:
   - /workspace  -> durable DO SQLite (every write is a rewindable step)
@@ -94,7 +94,8 @@ What you can run inside this box:
 
 Safety & isolation rules:
 - Use ?box=<task-name> to keep each task in its own isolated Durable Object.
-- Use exec with shadow=true to dry-run risky commands and inspect the file diff before committing.
+- Use exec with shadow=true to dry-run risky commands, or semguardGate=true to enforce .semguard/rules Datalog files and auto-rollback on violations.
+- Call semguard_check to run whole-program Datalog checks (semguard.leostera.dev) on /workspace or /repo.
 - Outbound internet is denied by default. Call net_policy + net_fetch to access allowlisted HTTPS domains (host injects secrets; kw_warden cuts off network automatically on sensitive file taint).
 - Use snapshot_save / snapshot_restore to checkpoint VM RAM to DO SQLite.
 - Use swarm or race to fan out parallel child Durable Objects and compare results + syscall divergence.
@@ -104,7 +105,7 @@ const MCP_GROUPS = [
   {
     title: "Run & Workspace",
     tools: [
-      ["exec", "cmd, cwd?, stdin?, shadow?, timeoutMs?", "Run any shell command inside Linux 7.3; shadow=true dry-runs and rolls back"],
+      ["exec", "cmd, cwd?, stdin?, shadow?, semguardGate?, timeoutMs?", "Run any shell command inside Linux 7.3; shadow=true dry-runs, semguardGate=true rolls back on Datalog violations"],
       ["eval_js", "code, input?, shadow?", "Execute inline JavaScript in QuickJS-NG"],
       ["read_file", "path", "Read a UTF-8 file from durable /workspace"],
       ["write_file", "path, content", "Write a UTF-8 file into /workspace (recorded in history)"],
@@ -143,6 +144,7 @@ const MCP_GROUPS = [
       ["fork", "to, cmd?", "Clone this box into a new child Durable Object"],
       ["race", "candidates[], expectedStdout?", "Race competing candidates across forked DOs and grade by kernel trace"],
       ["receipts", "verify?", "Read or cryptographically verify Ed25519 hash-chained receipts"],
+      ["semguard_check", "root?, timeoutMs?", "Run whole-program semguard Datalog checks (semguard.leostera.dev) inside Linux 7.3"],
       ["amber", "action, token?, decision?", "Drive durable Amber dq.wasm approval gates"],
     ],
   },
@@ -318,9 +320,43 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
             })
           ),
         h.div
+          .class("flex flex-col gap-3 p-4 border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3]/70 dark:bg-[#070b08]/70")
+          .children(
+            h.div
+              .class("flex flex-wrap items-center justify-between gap-2")
+              .children(
+                h.span.class("text-xs uppercase tracking-widest font-semibold text-[#15803d] dark:text-[#84ff4e]").children("Whole-Program Datalog Gates (semguard)"),
+                h.div
+                  .class("flex items-center gap-3 text-[11px] font-mono")
+                  .children(
+                    h.a
+                      .attr("href", ["https:", "", "semguard.leostera.dev", ""].join("/"))
+                      .attr("target", "_blank")
+                      .attr("rel", "noreferrer")
+                      .class("underline underline-offset-2 text-[#15803d] dark:text-[#84ff4e]")
+                      .children("semguard.leostera.dev ↗"),
+                    h.a
+                      .attr("href", ["https:", "", "github.com", "leostera", "semguard"].join("/"))
+                      .attr("target", "_blank")
+                      .attr("rel", "noreferrer")
+                      .class("underline underline-offset-2 text-[#4e6154] dark:text-[#8aa391]")
+                      .children("leostera/semguard ↗"),
+                    h.a
+                      .attr("href", "/labs?lab=semguard")
+                      .class("underline underline-offset-2 text-[#15803d] dark:text-[#84ff4e]")
+                      .children("Live Lab →")
+                  )
+              ),
+            h.p
+              .class("text-xs text-[#4e6154] dark:text-[#8aa391] m-0")
+              .children(
+                "Call semguard_check on /workspace or /repo, or pass semguardGate: true to exec so architectural Datalog rules automatically roll back bad agent edits before they commit. Spore also dogfoods semguard on its own repo via semguard.toml and npm run semguard."
+              )
+          ),
+        h.div
           .class("flex flex-col gap-8 pt-4 border-t border-[#dce3d8] dark:border-[#1e3024]")
           .children(
-            h.h2.class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0").children("All 25 MCP tools"),
+            h.h2.class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0").children("All 26 MCP tools"),
             ...MCP_GROUPS.map((group) =>
               h.div
                 .key(group.title)

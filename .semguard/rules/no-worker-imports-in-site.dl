@@ -1,0 +1,2 @@
+% Browser frontend (site/src/) must never import Cloudflare Worker or DO runtime files from src/.
+ref(From, To, "use", File, Line), startsWith(File, "site/src/"), startsWith(To, "src/")

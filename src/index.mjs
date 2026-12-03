@@ -683,6 +683,35 @@ export class LinuxBox extends DurableObject {
       return Response.json(res, { status: res.ok ? 200 : 400 });
     }
 
+    if (url.pathname === "/semguard/check" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const rawRoot = typeof body.root === "string" && body.root.trim() ? body.root.trim() : "/workspace";
+      const safeRoot = /^\/[A-Za-z0-9._\/-]+$/.test(rawRoot) && !rawRoot.includes("..") ? rawRoot : "/workspace";
+      const cmd = `RAYON_NUM_THREADS=1 /opt/spore/semguard check --no-server --no-cache --format json --root '${safeRoot}'`;
+      try {
+        const ran = await this.runTransactionalSubprocess("/bin/sh", ["-c", cmd], {
+          cwd: safeRoot,
+          timeoutMs: clampTimeoutMs(body.timeoutMs ?? 25000),
+          shadow: true,
+          outerCmd: cmd,
+          stepKind: "semguard",
+          stepSummary: `semguard:${safeRoot}`,
+          wardenAction: "ALLOW",
+        });
+        const parsed = parseSemguardJson(ran.stdout);
+        return Response.json({
+          ok: parsed.ok,
+          root: safeRoot,
+          ...parsed,
+          stderr: ran.stderr || "",
+          exitCode: ran.exitCode,
+          durationMs: ran.durationMs,
+        });
+      } catch (err) {
+        return Response.json({ ok: false, root: safeRoot, error: String(err?.message || err) }, { status: 500 });
+      }
+    }
+
     if (url.pathname === "/mcpfs/mode" && request.method === "POST") {
       const mcpFs = this.getMcpFs(url.searchParams.get("box") || this.boxName);
       const body = await request.json().catch(() => ({}));

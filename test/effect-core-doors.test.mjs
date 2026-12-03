@@ -7,9 +7,9 @@ import { parseWsFrame } from "../src/doors/ws-ssh.mjs";
 import { handleMcpRequest, MCP_TOOLS } from "../src/mcp.mjs";
 
 describe("Effect v4 SporeBox core & front doors", () => {
-  it("exposes all 25 operations with generated JSON schemas in MCP and OpenAPI", () => {
-    assert.equal(SPORE_OPERATIONS.length, 25);
-    assert.equal(MCP_TOOLS.length, 25);
+  it("exposes all 26 operations with generated JSON schemas in MCP and OpenAPI", () => {
+    assert.equal(SPORE_OPERATIONS.length, 26);
+    assert.equal(MCP_TOOLS.length, 26);
     const defs = getOperationDefinitions();
     const names = defs.map((d) => d.name);
     for (const expected of [
@@ -38,12 +38,14 @@ describe("Effect v4 SporeBox core & front doors", () => {
       "swarm",
       "mcpfs_status",
       "mcpfs_mount",
+      "semguard_check",
     ]) {
       assert.ok(names.includes(expected), `missing operation ${expected}`);
     }
     const execTool = defs.find((d) => d.name === "exec");
     assert.equal(execTool.inputSchema.type, "object");
     assert.ok(execTool.inputSchema.properties.cmd);
+    assert.ok(execTool.inputSchema.properties.semguardGate);
     assert.ok(execTool.inputSchema.required.includes("cmd"));
 
     const spec = buildOpenApiSpec("https://spore.customer0.dev");
@@ -56,9 +58,10 @@ describe("Effect v4 SporeBox core & front doors", () => {
     assert.ok(spec.paths["/api/snapshot/save"]);
     assert.ok(spec.paths["/api/swarm"]);
     assert.ok(spec.paths["/api/mcpfs/mount"]);
+    assert.ok(spec.paths["/api/semguard/check"]);
 
     const discovery = buildDoorsDiscovery("https://spore.customer0.dev");
-    assert.equal(discovery.doors.mcp.tools, 25);
+    assert.equal(discovery.doors.mcp.tools, 26);
     assert.equal(discovery.doors.ws_ssh.url, "wss://spore.customer0.dev/ws?box=demo");
   });
 
@@ -153,7 +156,24 @@ describe("Effect v4 SporeBox core & front doors", () => {
       url
     );
     const listJson = await listRes.json();
-    assert.equal(listJson.result.tools.length, 25);
+    assert.equal(listJson.result.tools.length, 26);
+
+    const sgRes = await handleMcpRequest(
+      new Request(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 4,
+          method: "tools/call",
+          params: { name: "semguard_check", arguments: { root: "/workspace" } },
+        }),
+      }),
+      fakeEnv,
+      url
+    );
+    const sgJson = await sgRes.json();
+    assert.equal(sgJson.result.structuredContent.path, "/semguard/check");
 
     const sporesRes = await handleMcpRequest(
       new Request(url, {

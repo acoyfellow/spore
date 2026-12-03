@@ -4,13 +4,22 @@ import readline from "node:readline";
 const DEFAULT_URL = process.env.SPORE_URL || "https://spore.customer0.dev";
 
 function parseArgs(argv) {
-  const flags = { url: DEFAULT_URL, box: "default", shadow: false, wipe: false, verify: false, json: false };
+  const flags = {
+    url: DEFAULT_URL,
+    box: "default",
+    shadow: false,
+    semguardGate: false,
+    wipe: false,
+    verify: false,
+    json: false,
+  };
   const positional = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--url" && argv[i + 1]) flags.url = argv[++i];
     else if (a === "--box" && argv[i + 1]) flags.box = argv[++i];
     else if (a === "--shadow") flags.shadow = true;
+    else if (a === "--semguard-gate") flags.semguardGate = true;
     else if (a === "--wipe") flags.wipe = true;
     else if (a === "--verify") flags.verify = true;
     else if (a === "--json") flags.json = true;
@@ -39,7 +48,8 @@ function printHelp() {
   console.log(`spore — thin CLI over the Effect v4 SporeBox core
 
 Usage:
-  spore exec "<cmd>" [--box NAME] [--shadow] [--url URL]
+  spore exec "<cmd>" [--box NAME] [--shadow] [--semguard-gate] [--url URL]
+  spore semguard [root] [--box NAME]    run whole-program semguard Datalog check
   spore ssh [BOX] [--url URL]           interactive WebSocket terminal into a box
   spore mount <owner/repo> [ref]        lazy-mount any public GitHub repo at /repo
   spore diff [--box NAME]               show /repo copy-on-write diff
@@ -166,14 +176,28 @@ async function main() {
     res = await apiFetch(base, `/api/exec${q}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ cmd: shellCmd, ...(flags.shadow ? { shadow: true } : {}) }),
+      body: JSON.stringify({
+        cmd: shellCmd,
+        ...(flags.shadow ? { shadow: true } : {}),
+        ...(flags.semguardGate ? { semguardGate: true } : {}),
+      }),
     });
     if (!flags.json && res.data && typeof res.data === "object") {
       if (res.data.stdout) process.stdout.write(res.data.stdout);
       if (res.data.stderr) process.stderr.write(res.data.stderr);
+      if (res.data.gateVerdict === "BLOCKED_BY_SEMGUARD") {
+        console.error(`semguard gate rolled back /workspace (${res.data.semguard?.violations?.length || 0} violation(s))`);
+      }
       if (res.data.error) console.error(res.data.error);
-      process.exit(res.ok && (res.data.exitCode ?? 0) === 0 ? 0 : 1);
+      process.exit(res.ok && res.data.ok !== false && (res.data.exitCode ?? 0) === 0 ? 0 : 1);
     }
+  } else if (cmd === "semguard") {
+    const root = positional[1] || "/workspace";
+    res = await apiFetch(base, `/api/semguard/check${q}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ root }),
+    });
   } else if (cmd === "mount") {
     const repo = positional[1];
     if (!repo) throw new Error("mount requires owner/repo");

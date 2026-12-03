@@ -1,0 +1,2 @@
+% Effect v4 core (src/core/) must never import front doors, Worker entry, or lab runners.
+ref(From, To, "use", File, Line), startsWith(File, "src/core/"), forbidden_core_target(Prefix), startsWith(To, Prefix)

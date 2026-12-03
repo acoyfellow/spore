@@ -9,16 +9,16 @@ That keeps speed, safety (`kw_warden` + Sundog Warden), lazy 9p mounts (`/repo` 
 ```text
 src/core/
   schema.mjs   — Effect v4 Schema definitions + SporeError (Data.TaggedError)
-  service.mjs  — SporeBox Context.Service + 16 canonical operations + runSporeOperation
+  service.mjs  — SporeBox Context.Service + 26 canonical operations + runSporeOperation
   live.mjs     — Single Effect Layer wired to LinuxBox Durable Object + R2 + SQLite
   openapi.mjs  — Effect v4 HttpApi + OpenApi.fromApi() -> live OpenAPI 3.1 + /api discovery
 
 Thin front doors on top:
   Browser      — site/ (effect/ui + cloudterm) at /
   REST API     — /api/* + /api discovery + /openapi.json
-  MCP          — /mcp (Streamable HTTP JSON-RPC, all 16 tools generated from Schema)
+  MCP          — /mcp (Streamable HTTP JSON-RPC, all 26 tools generated from Schema)
   WebSocket    — /ws?box=NAME (JSON frames or format=raw interactive terminal)
-  CLI / SSH    — bin/spore.mjs (exec, ssh, mount, diff, bins, rewind, fork, race, receipts)
+  CLI / SSH    — bin/spore.mjs (exec, semguard, ssh, mount, diff, bins, rewind, fork, race, receipts)
 ```
 
 ## The 5 Front Doors
@@ -42,7 +42,7 @@ curl -sS -X POST "https://spore.customer0.dev/api/exec?box=demo" \
   -d '{"cmd":"micropython -c \"print(sum(x*x for x in range(10)))\""}'
 ```
 
-### 3. Complete MCP (`/mcp`, 16 tools)
+### 3. Complete MCP (`/mcp`, 26 tools)
 Point Claude Code, Pi, Cursor, or any Streamable HTTP MCP client at:
 
 ```json
@@ -55,8 +55,15 @@ Point Claude Code, Pi, Cursor, or any Streamable HTTP MCP client at:
 }
 ```
 
-All 16 tools are generated directly from `src/core/schema.mjs`:
-`exec`, `eval_js`, `read_file`, `write_file`, `list_files`, `mount_repo`, `repo_diff`, `list_spores`, `bins_status`, `history`, `rewind`, `fork`, `race`, `receipts`, `amber`, `reset`.
+All 26 tools are generated directly from `src/core/schema.mjs`:
+`exec` (with optional `shadow` and `semguardGate`), `eval_js`, `read_file`, `write_file`, `list_files`, `mount_repo`, `repo_diff`, `list_spores`, `bins_status`, `history`, `rewind`, `fork`, `race`, `receipts`, `amber`, `reset`, `net_policy`, `net_fetch`, `warm_bins`, `r2_status`, `snapshot_save`, `snapshot_restore`, `swarm`, `mcpfs_status`, `mcpfs_mount`, `semguard_check`.
+
+### Whole-Program Datalog Commit Gate (`semguard`)
+Spore bundles [`semguard`](https://semguard.leostera.dev/) ([`leostera/semguard`](https://github.com/leostera/semguard)) lazily at `/opt/spore/semguard` and exposes it through every front door:
+
+- **MCP / REST / CLI:** call `semguard_check` (`POST /api/semguard/check` or `node bin/spore.mjs semguard /workspace`) to run `.semguard/rules/*.dl` inside Linux 7.3 (~170 ms).
+- **Transactional rollback gate:** pass `semguardGate: true` to `exec` (or `--semguard-gate` in the CLI). Any violation automatically rolls back `/workspace` and clears the 9p page cache.
+- **Live lab:** [`https://spore.customer0.dev/labs?lab=semguard`](https://spore.customer0.dev/labs?lab=semguard).
 
 ### 4. Interactive WebSocket / SSH-style shell (`/ws` + `spore ssh`)
 Open a live interactive terminal into any Durable Object box from your local terminal:

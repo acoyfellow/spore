@@ -15,6 +15,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run semguard
       - run: npm test
       - run: npm --prefix site ci
       - run: npm --prefix site run typecheck

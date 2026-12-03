@@ -20,6 +20,7 @@ import {
   RepoDiffInput,
   ResetInput,
   RewindInput,
+  SemguardCheckInput,
   SnapshotRestoreInput,
   SnapshotSaveInput,
   SporeError,
@@ -36,7 +37,7 @@ export const SPORE_OPERATIONS = [
     name: "exec",
     method: "exec",
     description:
-      "Run a shell command in /workspace inside Linux 7.3 (aarch64 Wasm, 64 MiB). Has BusyBox, jq, qjs, sqlite3, plus lazy R2 binaries in /opt/spore (micropython, rg, esbuild, tcc, mlr, valkey-server, valkey-cli, nats-server, nats, typst, cadical, opa) and any mounted GitHub repo at /repo. Set shadow=true to dry-run and roll back.",
+      "Run a shell command in /workspace inside Linux 7.3 (aarch64 Wasm, 64 MiB). Has BusyBox, jq, qjs, sqlite3, plus lazy R2 binaries in /opt/spore (micropython, rg, esbuild, tcc, mlr, valkey-server, valkey-cli, nats-server, nats, typst, cadical, opa, semguard) and any mounted GitHub repo at /repo. Set shadow=true to dry-run and roll back, or semguardGate=true to enforce .semguard/rules before committing.",
     schema: ExecInput,
   },
   {
@@ -192,6 +193,13 @@ export const SPORE_OPERATIONS = [
       "Mount any remote HTTPS Streamable HTTP MCP server at /mnt/mcp/<name>/ so Linux tools can ls schemas and write JSON to ./call without exposing tokens inside Linux.",
     method: "mcpfsMount",
     schema: McpfsMountInput,
+  },
+  {
+    name: "semguard_check",
+    description:
+      "Run semguard (whole-program Datalog static analyzer from semguard.leostera.dev) inside Linux 7.3 against /workspace or /repo and return structured JSON violations, symbol/fact counts, and timings.",
+    method: "semguardCheck",
+    schema: SemguardCheckInput,
   },
 ];
 

@@ -1,0 +1,8 @@
+forbidden_worker_node_mod("node:child_process").
+forbidden_worker_node_mod("node:fs").
+forbidden_worker_node_mod("node:os").
+
+forbidden_core_target("src/doors/").
+forbidden_core_target("src/mcp.mjs").
+forbidden_core_target("src/index.mjs").
+forbidden_core_target("src/experiments").
