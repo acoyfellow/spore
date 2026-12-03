@@ -116,7 +116,7 @@ export function renderAssayStage<Msg>(
               h.button
                 .attr("type", "button")
                 .attr("data-assay-run", "1")
-                .bool("disabled", state.running)
+                .prop("disabled", state.running)
                 .class("px-4 py-2 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#071109] hover:opacity-90 disabled:opacity-50 cursor-pointer")
                 .on("click", actions.onRunCycle)
                 .children(state.running ? "Running 3-attempt assay…" : "Run 3-Attempt Assay + Rewind")
@@ -244,7 +244,7 @@ export function renderAssayStage<Msg>(
               h.span.class("text-xs font-semibold").children("Test your own normalizeSlug(input) candidate against hidden DO B"),
               h.button
                 .attr("type", "button")
-                .bool("disabled", state.running)
+                .prop("disabled", state.running)
                 .class("px-3 py-1.5 text-xs font-semibold border border-[#16a34a] dark:border-[#84ff4e] text-[#15803d] dark:text-[#84ff4e] hover:bg-[#16a34a]/10 disabled:opacity-50 cursor-pointer")
                 .on("click", actions.onRunCustom)
                 .children("Judge Custom Code")
@@ -253,7 +253,7 @@ export function renderAssayStage<Msg>(
             .attr("rows", "6")
             .class("w-full p-3 text-xs font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#cdd7c9] dark:border-[#1e3024] focus:outline-none focus:border-[#16a34a] dark:focus:border-[#84ff4e]")
             .prop("value", state.customCode)
-            .on("input", (ev: Event) => actions.onChangeCode((ev.target as HTMLTextAreaElement).value))
+            .on("input", ({ value }) => actions.onChangeCode(value))
         )
     );
 }
