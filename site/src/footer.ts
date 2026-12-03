@@ -200,7 +200,7 @@ export const siteFooter = <M>(h: Html.H<M>) =>
               "flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-400 dark:text-slate-500"
             )
             .children(
-              h.span.children("↑/↓ move · Enter open · type 'exit' inside to return"),
+              h.span.children("Public demo · fork & self-host on Cloudflare Workers"),
               h.span.children("Built on Durable Objects · MIT")
             )
         )

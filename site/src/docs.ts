@@ -208,7 +208,7 @@ const codeBlock = <M>(
         ),
       h.pre
         .class(
-          "border-l-2 border-[#16a34a] dark:border-[#84ff4e] pl-4 py-2 text-xs leading-relaxed text-[#0e1711] dark:text-[#dcfce7] overflow-x-auto bg-[#f5f7f3]/75 dark:bg-[#0b120d]/85"
+          "border-l-2 border-[#16a34a] dark:border-[#84ff4e] pl-4 py-2 text-xs leading-relaxed text-[#0e1711] dark:text-[#dcfce7] whitespace-pre-wrap break-words overflow-hidden bg-[#f5f7f3]/75 dark:bg-[#0b120d]/85"
         )
         .children(opts.code)
     );
@@ -295,7 +295,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
               ),
             h.pre
               .class(
-                "border-l-2 border-[#16a34a] dark:border-[#84ff4e] pl-4 py-2 text-[11px] leading-relaxed text-[#0e1711] dark:text-[#dcfce7] overflow-x-auto bg-[#f5f7f3]/90 dark:bg-[#070b08]/85 whitespace-pre-wrap"
+                "border-l-2 border-[#16a34a] dark:border-[#84ff4e] pl-4 py-2 text-[11px] leading-relaxed text-[#0e1711] dark:text-[#dcfce7] whitespace-pre-wrap break-words overflow-hidden bg-[#f5f7f3]/90 dark:bg-[#070b08]/85"
               )
               .children(handoff)
           ),
@@ -546,7 +546,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
       codeBlock(h, p, {
         key: "swarm-example",
         label: "Fan out 3 parallel child Durable Objects",
-        code: `curl -sS -X POST "${origin}/api/swarm?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"workers":[{"id":"fast","cmd":"qjs -e '\''console.log(42)'\''"},{"id":"jq","cmd":"echo 42"},{"id":"mutant","cmd":"cat /workspace/.dev.vars"}]}'`,
+        code: `curl -sS -X POST "${origin}/api/swarm?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{\n    "workers": [\n      { "id": "fast", "cmd": "qjs -e '\''console.log(42)'\''" },\n      { "id": "jq", "cmd": "echo 42" },\n      { "id": "mutant", "cmd": "cat /workspace/.dev.vars" }\n    ]\n  }'`,
       }),
       h.a
         .attr("href", "/spore/swarm")
