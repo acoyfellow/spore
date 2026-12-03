@@ -58,6 +58,7 @@ import {
 import { INITIAL_POLYGLOT_STATE, type PolyglotState } from "./stages-polyglot";
 import { INITIAL_ASSAY_STATE, type AssayState } from "./stages-assay";
 import { INITIAL_PASSPORT_STATE, type PassportState } from "./stages-passport";
+import { getLabEntry, type LabCategoryId, type LabSortId } from "./labs-catalog";
 
 const BOXES_STORAGE_KEY = "spore-my-boxes-v1";
 
@@ -129,6 +130,8 @@ const ActiveLabSchema = Schema.Literals([
   "xray",
   "redteamc",
 ]);
+const LabCategorySchema = Schema.Literals(["all", "security", "timetravel", "plan9", "runtimes"]);
+const LabSortSchema = Schema.Literals(["featured", "az", "fast"]);
 const DocSlugSchema = Schema.Literals(["install", "mcp", "api", "storage", "network", "snapshots", "swarms"]);
 
 const AppProps = Schema.Struct({
@@ -137,7 +140,7 @@ const AppProps = Schema.Struct({
   initialDoc: DocSlugSchema,
   initialBox: Schema.NullOr(Schema.String),
   initialTab: BoxTabSchema,
-  initialLab: ActiveLabSchema,
+  initialLab: Schema.NullOr(ActiveLabSchema),
 });
 
 const AppModel = Schema.Struct({
@@ -149,7 +152,10 @@ const AppModel = Schema.Struct({
   boxes: Schema.Unknown,
   image: StarterImageSchema,
   tab: BoxTabSchema,
-  activeLab: ActiveLabSchema,
+  activeLab: Schema.NullOr(ActiveLabSchema),
+  labsQuery: Schema.String,
+  labsCategory: LabCategorySchema,
+  labsSort: LabSortSchema,
   switcherOpen: Schema.Boolean,
   switcherQuery: Schema.String,
   pendingCmd: Schema.NullOr(Schema.String),
@@ -237,13 +243,17 @@ const AppMessage = UiSchema.TaggedEnum({
     docSlug: DocSlugSchema,
     box: Schema.NullOr(Schema.String),
     tab: BoxTabSchema,
-    lab: ActiveLabSchema,
+    lab: Schema.NullOr(ActiveLabSchema),
   },
   ToggledTheme: {},
   CopiedDocBlock: { key: Schema.String, text: Schema.String },
   DocCopyCleared: {},
   SelectedTab: { tab: BoxTabSchema },
-  SelectedLab: { lab: ActiveLabSchema },
+  SelectedLab: { lab: Schema.NullOr(ActiveLabSchema) },
+  LabsQueryChanged: { query: Schema.String },
+  LabsCategoryChanged: { category: LabCategorySchema },
+  LabsSortChanged: { sort: LabSortSchema },
+  LabsFiltersCleared: {},
   ToggledSwitcher: {},
   ClosedSwitcher: {},
   SwitcherQueryChanged: { query: Schema.String },
@@ -337,11 +347,11 @@ const applyThemeDom = (theme: Theme) => {
 const parseRoute = (
   pathname: string,
   search: string
-): { page: PageKind; docSlug: DocSlug; box: string | null; tab: BoxTab; lab: ActiveLabId } => {
+): { page: PageKind; docSlug: DocSlug; box: string | null; tab: BoxTab; lab: ActiveLabId | null } => {
   const params = new URLSearchParams(search);
   const clean = pathname.replace(/\/+$/, "");
   if (clean === "/new") {
-    return { page: "new", docSlug: "install", box: null, tab: "console", lab: "regret" };
+    return { page: "new", docSlug: "install", box: null, tab: "console", lab: null };
   }
   if (clean === "/labs") {
     const qLab = params.get("lab");
@@ -365,18 +375,18 @@ const parseRoute = (
       "xray",
       "redteamc",
     ];
-    const lab = validLabs.includes(qLab as ActiveLabId) ? (qLab as ActiveLabId) : "polyglot";
+    const lab = qLab && validLabs.includes(qLab as ActiveLabId) ? (qLab as ActiveLabId) : null;
     return { page: "labs", docSlug: "install", box: null, tab: "console", lab };
   }
   const doc = docSlugFromPath(pathname);
   if (doc) {
-    return { page: "docs", docSlug: doc, box: null, tab: "console", lab: "regret" };
+    return { page: "docs", docSlug: doc, box: null, tab: "console", lab: null };
   }
   if (clean.startsWith("/box/")) {
     const name = decodeURIComponent(clean.slice("/box/".length)).replace(/[^a-zA-Z0-9._-]/g, "");
     const qTab = params.get("tab");
     const tab: BoxTab = qTab === "resources" || qTab === "settings" ? qTab : "console";
-    if (name) return { page: "box", docSlug: "install", box: name, tab, lab: "fault" };
+    if (name) return { page: "box", docSlug: "install", box: name, tab, lab: null };
   }
   if (clean.startsWith("/spore/")) {
     const slug = decodeURIComponent(clean.slice("/spore/".length));
@@ -389,12 +399,17 @@ const parseRoute = (
     if (slug === "tool-shed") {
       return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "shed" };
     }
-    return { page: "box", docSlug: "install", box: params.get("box") || slug, tab: "console", lab: "regret" };
+    return { page: "box", docSlug: "install", box: params.get("box") || slug, tab: "console", lab: null };
   }
-  return { page: "home", docSlug: "install", box: null, tab: "console", lab: "regret" };
+  return { page: "home", docSlug: "install", box: null, tab: "console", lab: null };
 };
 
-const syncDocumentTitle = (page: PageKind, docSlug: DocSlug, box: string | null) => {
+const syncDocumentTitle = (
+  page: PageKind,
+  docSlug: DocSlug,
+  box: string | null,
+  lab: ActiveLabId | null = null
+) => {
   if (page === "docs") {
     const meta = DOC_PAGES.find((d) => d.slug === docSlug);
     document.title = meta ? `${meta.label} · docs — spore` : "docs — spore";
@@ -405,7 +420,7 @@ const syncDocumentTitle = (page: PageKind, docSlug: DocSlug, box: string | null)
     return;
   }
   if (page === "labs") {
-    document.title = "Labs — spore";
+    document.title = lab ? `${getLabEntry(lab).title} · Labs — spore` : "Labs Catalog — spore";
     return;
   }
   if (page === "box" && box) {
@@ -415,17 +430,22 @@ const syncDocumentTitle = (page: PageKind, docSlug: DocSlug, box: string | null)
   document.title = "spore — Linux inside a Durable Object";
 };
 
-const pushRouteUrl = (page: PageKind, docSlug: DocSlug, box: string | null) => {
+const pushRouteUrl = (
+  page: PageKind,
+  docSlug: DocSlug,
+  box: string | null,
+  lab: ActiveLabId | null = null
+) => {
   try {
     let target = "/";
     if (page === "docs") target = docPathFromSlug(docSlug);
     else if (page === "new") target = "/new";
-    else if (page === "labs") target = "/labs";
+    else if (page === "labs") target = lab ? `/labs?lab=${encodeURIComponent(lab)}` : "/labs";
     else if (page === "box" && box) target = `/box/${encodeURIComponent(box)}`;
     if (location.pathname + location.search !== target) {
-      history.pushState({ page, docSlug, box }, "", target);
+      history.pushState({ page, docSlug, box, lab }, "", target);
     }
-    syncDocumentTitle(page, docSlug, box);
+    syncDocumentTitle(page, docSlug, box, lab);
   } catch {}
 };
 
@@ -1003,20 +1023,34 @@ const ApplyTheme = Command.make("ApplyTheme", { args: { theme: Theme } }, ({ the
 
 const PushUrl = Command.make(
   "PushUrl",
-  { args: { page: PageKind, docSlug: DocSlugSchema, box: Schema.NullOr(Schema.String) } },
-  ({ page, docSlug, box }) =>
+  {
+    args: {
+      page: PageKind,
+      docSlug: DocSlugSchema,
+      box: Schema.NullOr(Schema.String),
+      lab: Schema.optional(Schema.NullOr(ActiveLabSchema)),
+    },
+  },
+  ({ page, docSlug, box, lab }) =>
     Effect.sync(() => {
-      pushRouteUrl(page, docSlug, box);
+      pushRouteUrl(page, docSlug, box, lab ?? null);
       return Component.noop;
     })
 );
 
 const SyncTitle = Command.make(
   "SyncTitle",
-  { args: { page: PageKind, docSlug: DocSlugSchema, box: Schema.NullOr(Schema.String) } },
-  ({ page, docSlug, box }) =>
+  {
+    args: {
+      page: PageKind,
+      docSlug: DocSlugSchema,
+      box: Schema.NullOr(Schema.String),
+      lab: Schema.optional(Schema.NullOr(ActiveLabSchema)),
+    },
+  },
+  ({ page, docSlug, box, lab }) =>
     Effect.sync(() => {
-      syncDocumentTitle(page, docSlug, box);
+      syncDocumentTitle(page, docSlug, box, lab ?? null);
       return Component.noop;
     })
 );
@@ -1134,6 +1168,9 @@ const SporeApp = Html.component({
       image: "blank",
       tab: $.props.initialTab,
       activeLab: $.props.initialLab,
+      labsQuery: "",
+      labsCategory: "all",
+      labsSort: "featured",
       switcherOpen: false,
       switcherQuery: "",
       pendingCmd: null,
@@ -1195,8 +1232,8 @@ const SporeApp = Html.component({
           },
         }).run(PushUrl.make({ page: "new", docSlug: "install", box: null })),
       NavigatedLabs: () =>
-        $.set({ ...$.model, page: "labs", switcherOpen: false, switcherQuery: "" }).run(
-          PushUrl.make({ page: "labs", docSlug: "install", box: null })
+        $.set({ ...$.model, page: "labs", activeLab: null, switcherOpen: false, switcherQuery: "" }).run(
+          PushUrl.make({ page: "labs", docSlug: "install", box: null, lab: null })
         ),
       NavigatedDoc: ({ slug }) =>
         $.set({ ...$.model, page: "docs", docSlug: slug, switcherOpen: false, switcherQuery: "" }).run(
@@ -1241,8 +1278,8 @@ const SporeApp = Html.component({
           sessionEpoch: box !== $.model.box ? $.model.sessionEpoch + 1 : $.model.sessionEpoch,
         });
         return page === "box" && box
-          ? next.run(SyncTitle.make({ page, docSlug, box }), LoadBoxStatusCmd.make({ box }))
-          : next.run(SyncTitle.make({ page, docSlug, box }));
+          ? next.run(SyncTitle.make({ page, docSlug, box, lab }), LoadBoxStatusCmd.make({ box }))
+          : next.run(SyncTitle.make({ page, docSlug, box, lab }));
       },
       ToggledTheme: () => {
         const next: Theme = $.model.theme === "dark" ? "light" : "dark";
@@ -1257,7 +1294,17 @@ const SporeApp = Html.component({
           ? next.run(LoadBoxStatusCmd.make({ box: $.model.box }))
           : next;
       },
-      SelectedLab: ({ lab }) => $.set({ ...$.model, activeLab: lab }),
+      SelectedLab: ({ lab }) =>
+        $.set({ ...$.model, page: "labs", activeLab: lab }).run(
+          PushUrl.make({ page: "labs", docSlug: "install", box: null, lab })
+        ),
+      LabsQueryChanged: ({ query }) => $.set({ ...$.model, labsQuery: query }),
+      LabsCategoryChanged: ({ category }) =>
+        $.set({ ...$.model, page: "labs", activeLab: null, labsCategory: category }).run(
+          PushUrl.make({ page: "labs", docSlug: "install", box: null, lab: null })
+        ),
+      LabsSortChanged: ({ sort }) => $.set({ ...$.model, labsSort: sort }),
+      LabsFiltersCleared: () => $.set({ ...$.model, labsQuery: "", labsCategory: "all", labsSort: "featured" }),
       ToggledSwitcher: () =>
         $.set({ ...$.model, switcherOpen: !$.model.switcherOpen, switcherQuery: "" }),
       ClosedSwitcher: () => $.set({ ...$.model, switcherOpen: false, switcherQuery: "" }),
@@ -2109,6 +2156,9 @@ const SporeApp = Html.component({
             ? renderLabsView(h, {
                 ...sharedNav,
                 activeLab: typed.activeLab,
+                labsQuery: typed.labsQuery,
+                labsCategory: typed.labsCategory as LabCategoryId,
+                labsSort: typed.labsSort as LabSortId,
                 regret: typed.regret,
                 crash: typed.crash,
                 toolshed: typed.toolshed,
@@ -2140,7 +2190,11 @@ const SporeApp = Html.component({
                   onRun: AppMessage.PassportRunClicked(),
                   onChangeAmount: (amount: string) => AppMessage.PassportAmountChanged({ amount }),
                 },
-                onSelectLab: (lab: ActiveLabId) => AppMessage.SelectedLab({ lab }),
+                onSelectLab: (lab: ActiveLabId | null) => AppMessage.SelectedLab({ lab }),
+                onLabsQuery: (query: string) => AppMessage.LabsQueryChanged({ query }),
+                onLabsCategory: (category: LabCategoryId) => AppMessage.LabsCategoryChanged({ category }),
+                onLabsSort: (sort: LabSortId) => AppMessage.LabsSortChanged({ sort }),
+                onLabsClearFilters: () => AppMessage.LabsFiltersCleared(),
               })
             : typed.page === "docs"
               ? renderDocs(h, {

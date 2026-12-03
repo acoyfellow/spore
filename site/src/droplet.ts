@@ -42,6 +42,12 @@ import {
 import { renderPolyglotStage, type PolyglotState } from "./stages-polyglot";
 import { renderAssayStage, type AssayState } from "./stages-assay";
 import { renderPassportStage, type PassportState } from "./stages-passport";
+import {
+  renderLabDetailChrome,
+  renderLabsDirectory,
+  type LabCategoryId,
+  type LabSortId,
+} from "./labs-catalog";
 
 export type BoxTab = "console" | "resources" | "settings";
 export type StarterImageId = "blank" | "dev" | "data" | "mcp";
@@ -209,7 +215,10 @@ export interface BoxViewProps<M> extends SharedNavActions<M> {
 }
 
 export interface LabsViewProps<M> extends SharedNavActions<M> {
-  readonly activeLab: ActiveLabId;
+  readonly activeLab: ActiveLabId | null;
+  readonly labsQuery: string;
+  readonly labsCategory: LabCategoryId;
+  readonly labsSort: LabSortId;
   readonly regret: RegretStageState;
   readonly crash: CrashStageState;
   readonly toolshed: ToolShedStageState;
@@ -241,7 +250,11 @@ export interface LabsViewProps<M> extends SharedNavActions<M> {
     readonly onRun: M;
     readonly onChangeAmount: (amount: string) => M;
   };
-  readonly onSelectLab: (lab: ActiveLabId) => M;
+  readonly onSelectLab: (lab: ActiveLabId | null) => M;
+  readonly onLabsQuery: (query: string) => M;
+  readonly onLabsCategory: (category: LabCategoryId) => M;
+  readonly onLabsSort: (sort: LabSortId) => M;
+  readonly onLabsClearFilters: () => M;
 }
 
 const formatBytes = (n: number): string => {
@@ -978,63 +991,47 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
 };
 
 export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
-  const pills: ReadonlyArray<{ id: ActiveLabId; label: string }> = [
-    { id: "passport", label: "Tool Passports" },
-    { id: "assay", label: "Assay + Rewind" },
-    { id: "polyglot", label: "Polyglot (9 Langs)" },
-    { id: "tcc", label: "tcc 3D Raytracer" },
-    { id: "swarmfs", label: "/mnt/swarm 9p" },
-    { id: "llmfs", label: "/mnt/llm 9p" },
-    { id: "cadical", label: "CaDiCaL SAT" },
-    { id: "redteamc", label: "Red-Team C Arena" },
-    { id: "xray", label: "Syscall X-Ray" },
-    { id: "nats", label: "NATS Hibernate" },
-    { id: "fault", label: "Power-Failure" },
-    { id: "valkey", label: "Valkey Time-Warp" },
-    { id: "heisen", label: "Heisenbug" },
-    { id: "split", label: "Split-Brain" },
-    { id: "detonate", label: "Detonation PDF" },
-    { id: "regret", label: "Regret Button" },
-    { id: "crash", label: "MCP Crash-Test" },
-    { id: "shed", label: "Tool Shed" },
-  ];
-
-  const activeBody =
-    p.activeLab === "passport"
-      ? renderPassportStage(h, p.passport, p.passportActions)
-      : p.activeLab === "assay"
-      ? renderAssayStage(h, p.assay, p.assayActions)
-      : p.activeLab === "polyglot"
-      ? renderPolyglotStage(h, p.polyglot, p.onRunPolyglot)
-      : p.activeLab === "tcc"
-      ? renderTccStage(h, p.tcc, p.wave2Actions)
-      : p.activeLab === "swarmfs"
-        ? renderSwarmFsStage(h, p.swarmfs, p.wave2Actions)
-        : p.activeLab === "llmfs"
-          ? renderLlmFsStage(h, p.llmfs, p.wave2Actions)
-          : p.activeLab === "cadical"
-            ? renderCadicalStage(h, p.cadical, p.wave2Actions)
-            : p.activeLab === "nats"
-              ? renderNatsStage(h, p.nats, p.wave2Actions)
-              : p.activeLab === "xray"
-                ? renderXrayStage(h, p.xray, p.wave2Actions)
-                : p.activeLab === "redteamc"
-                  ? renderRedTeamCStage(h, p.redteamc, p.wave2Actions)
-                  : p.activeLab === "fault"
-                    ? renderFaultDiskStage(h, p.fault, p.unhingedActions)
-                    : p.activeLab === "valkey"
-                      ? renderValkeyStage(h, p.valkey, p.unhingedActions)
-                      : p.activeLab === "heisen"
-                        ? renderHeisenbugStage(h, p.heisen, p.unhingedActions)
-                        : p.activeLab === "split"
-                          ? renderSplitBrainStage(h, p.split, p.unhingedActions)
-                          : p.activeLab === "detonate"
-                            ? renderDetonationStage(h, p.detonate, p.unhingedActions)
-                            : p.activeLab === "regret"
-                              ? renderRegretStage(h, p.regret, p.stageActions)
-                              : p.activeLab === "crash"
-                                ? renderCrashTestStage(h, p.crash, p.stageActions)
-                                : renderToolShedStage(h, p.toolshed, p.stageActions);
+  const renderActiveStage = (lab: ActiveLabId) => {
+    const inner =
+      lab === "passport"
+        ? renderPassportStage(h, p.passport, p.passportActions)
+        : lab === "assay"
+          ? renderAssayStage(h, p.assay, p.assayActions)
+          : lab === "polyglot"
+            ? renderPolyglotStage(h, p.polyglot, p.onRunPolyglot)
+            : lab === "tcc"
+              ? renderTccStage(h, p.tcc, p.wave2Actions)
+              : lab === "swarmfs"
+                ? renderSwarmFsStage(h, p.swarmfs, p.wave2Actions)
+                : lab === "llmfs"
+                  ? renderLlmFsStage(h, p.llmfs, p.wave2Actions)
+                  : lab === "cadical"
+                    ? renderCadicalStage(h, p.cadical, p.wave2Actions)
+                    : lab === "nats"
+                      ? renderNatsStage(h, p.nats, p.wave2Actions)
+                      : lab === "xray"
+                        ? renderXrayStage(h, p.xray, p.wave2Actions)
+                        : lab === "redteamc"
+                          ? renderRedTeamCStage(h, p.redteamc, p.wave2Actions)
+                          : lab === "fault"
+                            ? renderFaultDiskStage(h, p.fault, p.unhingedActions)
+                            : lab === "valkey"
+                              ? renderValkeyStage(h, p.valkey, p.unhingedActions)
+                              : lab === "heisen"
+                                ? renderHeisenbugStage(h, p.heisen, p.unhingedActions)
+                                : lab === "split"
+                                  ? renderSplitBrainStage(h, p.split, p.unhingedActions)
+                                  : lab === "detonate"
+                                    ? renderDetonationStage(h, p.detonate, p.unhingedActions)
+                                    : lab === "regret"
+                                      ? renderRegretStage(h, p.regret, p.stageActions)
+                                      : lab === "crash"
+                                        ? renderCrashTestStage(h, p.crash, p.stageActions)
+                                        : renderToolShedStage(h, p.toolshed, p.stageActions);
+    return lab === "passport" || lab === "assay"
+      ? inner
+      : h.div.class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d]").children(inner);
+  };
 
   return h.div
     .class("min-h-screen flex flex-col bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]")
@@ -1055,38 +1052,26 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
         onToggleTheme: p.onToggleTheme,
       }),
       h.main
-        .class("max-w-5xl w-full mx-auto px-6 py-8 flex flex-col gap-6")
+        .class("max-w-6xl w-full mx-auto px-6 py-8 flex flex-col gap-6")
         .children(
-          h.div
-            .class("flex flex-col gap-3")
-            .children(
-              h.div
-                .class("flex flex-col gap-0.5")
-                .children(
-                  h.h1.class("text-lg font-semibold tracking-tight").children("Labs"),
-                  h.p.class("text-xs text-[#4e6154] dark:text-[#8aa391]").children("18 live Durable Object experiments running real Linux 7.3, kernel-enforced Tool Passports, Assay + Agent-Rewind, Plan 9 9p mounts, 9 polyglot runtimes, native ARM64 C via tcc, CaDiCaL SAT, NATS, Valkey, and parallel forks.")
-                ),
-              h.div
-                .class("flex flex-wrap items-center gap-1.5")
-                .children(
-                  ...pills.map((item) =>
-                    h.button
-                      .key(item.id)
-                      .attr("type", "button")
-                      .attr("data-lab-pill", item.id)
-                      .class(
-                        p.activeLab === item.id
-                          ? "px-2.5 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
-                          : "px-2.5 py-1.5 text-xs border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] cursor-pointer"
-                      )
-                      .on("click", p.onSelectLab(item.id))
-                      .children(item.label)
-                  )
-                )
-            ),
-          h.div
-            .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d]")
-            .children(activeBody)
+          p.activeLab === null
+            ? renderLabsDirectory(h, {
+                query: p.labsQuery,
+                category: p.labsCategory,
+                sort: p.labsSort,
+                onQuery: p.onLabsQuery,
+                onCategory: p.onLabsCategory,
+                onSort: p.onLabsSort,
+                onOpenLab: (id) => p.onSelectLab(id),
+                onClearFilters: p.onLabsClearFilters,
+              })
+            : renderLabDetailChrome(h, {
+                activeLab: p.activeLab,
+                stageBody: renderActiveStage(p.activeLab),
+                onBackToCatalog: () => p.onSelectLab(null),
+                onOpenCategory: (cat) => p.onLabsCategory(cat),
+                onOpenLab: (id) => p.onSelectLab(id),
+              })
         )
     );
 };
