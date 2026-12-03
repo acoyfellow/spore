@@ -1,0 +1,205 @@
+async function execBox(env, box, cmd, timeoutMs = 25000) {
+  const stub = env.SPORE.get(env.SPORE.idFromName(box));
+  const res = await stub.fetch(
+    new Request(`https://spore.internal/exec?box=${encodeURIComponent(box)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cmd, timeoutMs }),
+    })
+  );
+  return res.json();
+}
+
+export const POLYGLOT_LANGUAGES = [
+  {
+    id: "sh",
+    name: "BusyBox sh",
+    runtime: "ash (builtin)",
+    binPath: "/bin/busybox",
+    source: "rootfs",
+    cmd: "echo 'hello from busybox sh'",
+    agentRole: "Fastest glue and process orchestration (zero cold fetch).",
+  },
+  {
+    id: "lua",
+    name: "Lua 5.4",
+    runtime: "lua 5.4.7 musl",
+    binPath: "/opt/spore/lua",
+    source: "R2 lazy",
+    cmd: `/opt/spore/lua -e 'print("hello from " .. _VERSION)'`,
+    agentRole: "Smallest full scripting VM (283 KB) for safe plugin hooks, routing rules, and text transforms.",
+  },
+  {
+    id: "rust",
+    name: "Static Rust",
+    runtime: "aarch64-linux-musl",
+    binPath: "/opt/spore/hello-rs",
+    source: "R2 lazy",
+    cmd: "/opt/spore/hello-rs",
+    agentRole: "Predictable memory, zero GC pauses, ideal for parsers, validators, and crypto tools.",
+  },
+  {
+    id: "micropython",
+    name: "MicroPython",
+    runtime: "MicroPython 1.24",
+    binPath: "/opt/spore/micropython",
+    source: "R2 lazy",
+    cmd: `/opt/spore/micropython -c 'print("hello from micropython", 6 * 7)'`,
+    agentRole: "Highest LLM code-gen fluency per byte (~460 KB); great for quick data shaping without CPython bloat.",
+  },
+  {
+    id: "qjs",
+    name: "JavaScript (QuickJS)",
+    runtime: "qjs ES2023",
+    binPath: "/opt/bin/qjs",
+    source: "/opt/bin",
+    cmd: `qjs -e 'print("hello from quickjs " + JSON.stringify({ok:true}))'`,
+    agentRole: "Native JSON/ESM fluency with zero V8 JIT memory overhead; top choice for MCP/API transforms.",
+  },
+  {
+    id: "janet",
+    name: "Janet",
+    runtime: "janet 1.37 musl",
+    binPath: "/opt/spore/janet",
+    source: "R2 lazy",
+    cmd: `/opt/spore/janet -e '(print "hello from janet " janet/version)'`,
+    agentRole: "Built-in PEG parser + macros in one 789 KB binary; excels at structured grammar parsing and DSLs.",
+  },
+  {
+    id: "sqlite3",
+    name: "SQLite 3",
+    runtime: "sqlite3 static",
+    binPath: "/opt/bin/sqlite3",
+    source: "/opt/bin",
+    cmd: `sqlite3 :memory: "SELECT 'hello from sqlite ' || sqlite_version();"`,
+    agentRole: "Structured query/join/aggregation sink at the end of POSIX pipelines and durable state checks.",
+  },
+  {
+    id: "go",
+    name: "Static Go",
+    runtime: "linux/arm64 CGO=0",
+    binPath: "/opt/spore/hello-go",
+    source: "R2 lazy",
+    cmd: "GOMAXPROCS=1 /opt/spore/hello-go",
+    agentRole: "Single-binary ops & infra CLIs (NATS, OPA, custom probes); keep GOMAXPROCS=1 inside 64 MiB.",
+  },
+  {
+    id: "c",
+    name: "C (TinyCC)",
+    runtime: "tcc + musl sysroot",
+    binPath: "/opt/spore/tcc",
+    source: "R2 lazy",
+    cmd: `([ -s /tmp/tcc/lib/libc.a ] || (rm -rf /tmp/tcc && mkdir -p /tmp/tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /tmp/tcc lib include/stdio.h include/stdlib.h include/string.h include/features.h include/bits)) && ln -sfn /tmp/tcc /opt/tcc && printf '#include <stdio.h>\\nint main(void){puts("hello from tcc arm64 c");return 0;}\\n' > /tmp/hello_poly.c && /opt/spore/tcc -static /tmp/hello_poly.c -o /tmp/hello_poly && /tmp/hello_poly`,
+    agentRole: "On-the-fly native ARM64 compilation inside the sandbox for hot loops, reproducers, and syscall probes.",
+  },
+];
+
+export const POLYGLOT_PIPE_CMD = [
+  `rm -f /workspace/polyglot.db`,
+  `sqlite3 /workspace/polyglot.db "CREATE TABLE pipe_events(id INTEGER PRIMARY KEY AUTOINCREMENT, item TEXT, doubled INT, rs_hash TEXT, go_len INT);"`,
+  `/opt/spore/micropython -c 'for x in ["alpha:10","beta:25","gamma:40"]: print(x)'` +
+    ` | /opt/spore/lua -e 'for l in io.lines() do local k,v=l:match("([^:]+):(%d+)"); print(k..","..(tonumber(v)*2)) end'` +
+    ` | qjs --std -e 'let l; while((l=std.in.getline())!==null){ let p=l.split(","); print(p[0].toUpperCase()+","+p[1]); }'` +
+    ` | /opt/spore/hello-rs --pipe` +
+    ` | GOMAXPROCS=1 /opt/spore/hello-go --pipe` +
+    ` | awk -F'|' 'BEGIN{q=sprintf("%c",39)}{split($5,a,","); printf "INSERT INTO pipe_events(item,doubled,rs_hash,go_len) VALUES(%s%s%s,%s,%s%s%s,%s);\\n", q, a[1], q, a[2], q, $4, q, $2}'` +
+    ` | sqlite3 /workspace/polyglot.db`,
+  `sqlite3 -header -column /workspace/polyglot.db "SELECT item, doubled, rs_hash, go_len FROM pipe_events ORDER BY id;"`,
+].join(" && ");
+
+export const POLYGLOT_FIELD_NOTE = [
+  {
+    tier: "Tier 1 — Core Agent Workhorses",
+    langs: "QuickJS (JS), MicroPython, SQLite3, BusyBox sh",
+    why: "Highest LLM first-shot accuracy, lowest syscall tax, zero JIT overhead. QuickJS handles JSON/MCP schemas cleanly; MicroPython covers Pythonic data shaping in ~460 KB; SQLite3 gives agents deterministic relational storage and query verification.",
+  },
+  {
+    tier: "Tier 2 — Embedded Specialist Power",
+    langs: "Lua 5.4 (283 KB), Janet (789 KB), TinyCC (C)",
+    why: "Lua is the smallest full language VM for sandboxed user hooks and config filters. Janet ships a built-in PEG parser that beats fragile regexes for log/protocol extraction. TinyCC lets agents synthesize and run real ARM64 C repros in milliseconds.",
+  },
+  {
+    tier: "Tier 3 — Prebuilt Static Tools",
+    langs: "Static Rust (355 KB), Static Go (1.5 MB)",
+    why: "In a 64 MiB no-JIT VM, you do not run rustc or the Go compiler on-box; you ship small static musl/CGO=0 binaries via R2 lazy mounts. Rust wins on footprint and zero-GC determinism (355 KB); Go unlocks huge existing infra CLIs (nats, opa) when pinned to GOMAXPROCS=1.",
+  },
+];
+
+async function wipeBox(env, box) {
+  const stub = env.SPORE.get(env.SPORE.idFromName(box));
+  await stub
+    .fetch(new Request(`https://spore.internal/reset?box=${encodeURIComponent(box)}&wipe=1`, { method: "POST" }))
+    .catch(() => {});
+}
+
+export async function runPolyglotBenchmark({ env, box = null }) {
+  const startedAt = Date.now();
+  const targetBox = box || `polyglot-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+
+  try {
+    const warmCmd = [
+      "rm -rf /tmp/tcc && mkdir -p /tmp/tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /tmp/tcc lib include/stdio.h include/stdlib.h include/string.h include/features.h include/bits",
+      "ln -sfn /tmp/tcc /opt/tcc",
+      ...POLYGLOT_LANGUAGES.map((l) => `printf '%s|%s\\n' '${l.id}' "$(stat -c%s '${l.binPath}' 2>/dev/null || wc -c < '${l.binPath}')"`)
+    ].join(" && ");
+
+    const sizeRes = await execBox(env, targetBox, warmCmd, 30000);
+    const sizeMap = new Map();
+    for (const line of String(sizeRes?.stdout || "").trim().split("\n")) {
+      const [id, bytesStr] = line.split("|");
+      const n = Number(bytesStr);
+      if (id && Number.isFinite(n)) sizeMap.set(id.trim(), n);
+    }
+
+    const warmRun = async (lang) => {
+      await execBox(env, targetBox, lang.cmd, 20000);
+      const res = await execBox(env, targetBox, lang.cmd, 20000);
+      const k = res?.kernel || {};
+      return {
+        id: lang.id,
+        name: lang.name,
+        runtime: lang.runtime,
+        source: lang.source,
+        binPath: lang.binPath,
+        binaryBytes: sizeMap.get(lang.id) ?? null,
+        exitCode: res?.exitCode ?? -1,
+        ok: (res?.exitCode ?? -1) === 0,
+        execMs: Number(res?.execMs ?? 0),
+        syscallsTotal: Number(k.syscalls?.total ?? 0),
+        syscallsUnique: Number(k.syscalls?.unique ?? 0),
+        faults: Number(k.faults ?? 0),
+        stdout: String(res?.stdout || "").trim().slice(0, 160),
+        stderr: String(res?.stderr || "").trim().slice(0, 160),
+        agentRole: lang.agentRole,
+      };
+    };
+
+    const results = [];
+    for (const lang of POLYGLOT_LANGUAGES) {
+      results.push(await warmRun(lang));
+    }
+
+    const pipeRes = await execBox(env, targetBox, POLYGLOT_PIPE_CMD, 25000);
+    const pipeK = pipeRes?.kernel || {};
+
+    return {
+      ok: results.every((r) => r.ok) && (pipeRes?.exitCode ?? -1) === 0,
+      wallMs: Date.now() - startedAt,
+      count: results.length,
+      results,
+      pipe: {
+        stages: ["micropython", "lua", "qjs", "hello-rs", "hello-go", "awk", "sqlite3"],
+        exitCode: pipeRes?.exitCode ?? -1,
+        ok: (pipeRes?.exitCode ?? -1) === 0,
+        execMs: Number(pipeRes?.execMs ?? 0),
+        syscallsTotal: Number(pipeK.syscalls?.total ?? 0),
+        execveCount: Array.isArray(pipeK.execs) ? pipeK.execs.length : 0,
+        stdout: String(pipeRes?.stdout || "").trim(),
+        stderr: String(pipeRes?.stderr || "").trim(),
+      },
+      fieldNote: POLYGLOT_FIELD_NOTE,
+    };
+  } finally {
+    if (!box) await wipeBox(env, targetBox);
+  }
+}

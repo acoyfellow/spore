@@ -3,6 +3,10 @@ export const DEFAULT_SPORE_RELEASE_BASE =
 
 export const DEFAULT_BIN_NAMES = [
   "micropython",
+  "lua",
+  "janet",
+  "hello-rs",
+  "hello-go",
   "rg",
   "esbuild",
   "llrt",

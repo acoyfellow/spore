@@ -115,7 +115,7 @@ export const SPORES = [
     tagline: "Compile & execute real aarch64 C programs in milliseconds",
     ready: true,
     starters: [
-      "[ -d /workspace/.tcc ] || (mkdir -p /workspace/.tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /workspace/.tcc) && ln -sfn /workspace/.tcc /opt/tcc && printf '#include <stdio.h>\\nint main(){printf(\"hello from tcc in linux 7.3\\\\n\");}\\n' > hi.c && /opt/tcc/bin/tcc -B/opt/tcc/lib/tcc -I/opt/tcc/include -L/opt/tcc/lib -static hi.c -o hi && ./hi",
+      "([ -s /tmp/tcc/lib/libc.a ] || (rm -rf /tmp/tcc && mkdir -p /tmp/tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /tmp/tcc lib include/stdio.h include/stdlib.h include/string.h include/features.h include/bits)) && ln -sfn /tmp/tcc /opt/tcc && printf '#include <stdio.h>\\nint main(){printf(\"hello from tcc in linux 7.3\\\\n\");return 0;}\\n' > /tmp/hi.c && /opt/spore/tcc -static /tmp/hi.c -o /tmp/hi && /tmp/hi",
       "ls -lh /opt/spore",
       "uname -a",
     ],

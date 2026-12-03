@@ -44,6 +44,7 @@ import {
   runSyscallXray,
   runTccRaytracer,
 } from "./experiments-p4.mjs";
+import { runPolyglotBenchmark } from "./polyglot.mjs";
 import { forkWorkspace, handleMcpRequest } from "./mcp.mjs";
 import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, FAVICON_SVG, renderHeadMeta } from "./seo.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
@@ -1689,7 +1690,7 @@ export default {
         })
       );
     }
-    if (url.pathname === "/api/lab/tcc-render" && request.method === "POST") {
+    if ((url.pathname === "/api/lab/tcc-render" || url.pathname === "/api/lab/tcc") && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       return Response.json(
         await runTccRaytracer({
@@ -1734,6 +1735,12 @@ export default {
           source: typeof body.source === "string" && body.source.trim() ? body.source : undefined,
         })
       );
+    }
+    if (url.pathname === "/api/lab/polyglot" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const rawBox = body.box || url.searchParams.get("box") || "";
+      const box = rawBox ? sanitizeBoxName(rawBox) : null;
+      return Response.json(await runPolyglotBenchmark({ env, box }));
     }
     if (url.pathname === "/api/toolshed/publish" && request.method === "POST") {
       const box = sanitizeBoxName(url.searchParams.get("box") || "tool-shed");

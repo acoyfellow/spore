@@ -55,6 +55,7 @@ import {
   type TccRenderState,
   type XrayState,
 } from "./stages-unhinged2";
+import { INITIAL_POLYGLOT_STATE, type PolyglotState } from "./stages-polyglot";
 
 const BOXES_STORAGE_KEY = "spore-my-boxes-v1";
 
@@ -107,6 +108,7 @@ type PageKind = typeof PageKind.Type;
 const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
 const StarterImageSchema = Schema.Literals(["blank", "dev", "data", "mcp"]);
 const ActiveLabSchema = Schema.Literals([
+  "polyglot",
   "regret",
   "fault",
   "valkey",
@@ -168,6 +170,7 @@ const AppModel = Schema.Struct({
   nats: Schema.Unknown,
   xray: Schema.Unknown,
   redteamc: Schema.Unknown,
+  polyglot: Schema.Unknown,
 });
 
 type AppModel = Omit<
@@ -190,6 +193,7 @@ type AppModel = Omit<
   | "nats"
   | "xray"
   | "redteamc"
+  | "polyglot"
 > & {
   readonly boxes: readonly SavedBox[];
   readonly createForm: CreateBoxForm;
@@ -209,6 +213,7 @@ type AppModel = Omit<
   readonly nats: NatsState;
   readonly xray: XrayState;
   readonly redteamc: RedTeamCState;
+  readonly polyglot: PolyglotState;
 };
 
 const AppMessage = UiSchema.TaggedEnum({
@@ -296,6 +301,8 @@ const AppMessage = UiSchema.TaggedEnum({
   RedTeamSourceChanged: { source: Schema.String },
   RedTeamRunClicked: {},
   RedTeamRunDone: { payload: Schema.Unknown },
+  PolyglotRunClicked: {},
+  PolyglotRunDone: { payload: Schema.Unknown },
 });
 
 type AppMessage = typeof AppMessage.Type;
@@ -322,6 +329,7 @@ const parseRoute = (
   if (clean === "/labs") {
     const qLab = params.get("lab");
     const validLabs: readonly ActiveLabId[] = [
+      "polyglot",
       "regret",
       "fault",
       "valkey",
@@ -338,7 +346,7 @@ const parseRoute = (
       "xray",
       "redteamc",
     ];
-    const lab = validLabs.includes(qLab as ActiveLabId) ? (qLab as ActiveLabId) : "tcc";
+    const lab = validLabs.includes(qLab as ActiveLabId) ? (qLab as ActiveLabId) : "polyglot";
     return { page: "labs", docSlug: "install", box: null, tab: "console", lab };
   }
   const doc = docSlugFromPath(pathname);
@@ -916,6 +924,21 @@ const RunRedTeamCmd = Command.make("RunRedTeamCmd", { args: { source: Schema.Str
   })
 );
 
+const RunPolyglotCmd = Command.make("RunPolyglotCmd", {}, () =>
+  Effect.promise(async () => {
+    try {
+      const res = await fetch("/api/lab/polyglot", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      return AppMessage.PolyglotRunDone({ payload: await res.json() });
+    } catch (err) {
+      return AppMessage.PolyglotRunDone({ payload: { ok: false, error: String(err) } });
+    }
+  })
+);
+
 const ApplyTheme = Command.make("ApplyTheme", { args: { theme: Theme } }, ({ theme }) =>
   Effect.sync(() => {
     applyThemeDom(theme);
@@ -1087,6 +1110,7 @@ const SporeApp = Html.component({
       nats: INITIAL_NATS_STATE,
       xray: INITIAL_XRAY_STATE,
       redteamc: INITIAL_REDTEAMC_STATE,
+      polyglot: INITIAL_POLYGLOT_STATE,
     });
     return $.props.initialPage === "box" && $.props.initialBox
       ? base.run(LoadBoxStatusCmd.make({ box: $.props.initialBox }))
@@ -1842,6 +1866,36 @@ const SporeApp = Html.component({
           },
         });
       },
+      PolyglotRunClicked: () => {
+        const cur = $.model.polyglot as PolyglotState;
+        return $.set({ ...$.model, polyglot: { ...cur, loading: true, error: null } }).run(
+          RunPolyglotCmd.make({})
+        );
+      },
+      PolyglotRunDone: ({ payload }) => {
+        const cur = $.model.polyglot as PolyglotState;
+        const p = payload as Record<string, unknown>;
+        if (!Array.isArray(p?.results)) {
+          return $.set({
+            ...$.model,
+            polyglot: { ...cur, loading: false, error: String(p?.error || "Polyglot benchmark failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          polyglot: {
+            ...cur,
+            loading: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            results: p.results as PolyglotState["results"],
+            pipe: (p.pipe as PolyglotState["pipe"]) || null,
+            fieldNote: Array.isArray(p.fieldNote)
+              ? (p.fieldNote as PolyglotState["fieldNote"])
+              : cur.fieldNote,
+          },
+        });
+      },
     }),
   view: (h, model) => {
     const typed = model as AppModel;
@@ -1947,9 +2001,11 @@ const SporeApp = Html.component({
                 nats: typed.nats,
                 xray: typed.xray,
                 redteamc: typed.redteamc,
+                polyglot: typed.polyglot,
                 stageActions,
                 unhingedActions,
                 wave2Actions,
+                onRunPolyglot: () => AppMessage.PolyglotRunClicked(),
                 onSelectLab: (lab: ActiveLabId) => AppMessage.SelectedLab({ lab }),
               })
             : typed.page === "docs"

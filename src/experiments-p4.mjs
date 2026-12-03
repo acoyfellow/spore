@@ -165,20 +165,22 @@ int main(void) {
 }
 `;
 
+const TCC_SYSROOT_EXTRACT =
+  "([ -s /tmp/tcc/lib/libc.a ] || (rm -rf /tmp/tcc && mkdir -p /tmp/tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /tmp/tcc lib include/stdio.h include/stdlib.h include/string.h include/features.h include/bits include/stddef.h include/stdarg.h include/stdint.h include/stdbool.h include/limits.h include/ctype.h include/errno.h include/unistd.h include/fcntl.h include/math.h)) && ln -sfn /tmp/tcc /opt/tcc";
+
 export async function runTccRaytracer({ env, box = "tcc-render-lab", source = DEFAULT_TCC_SHADER_C }) {
   const startedAt = Date.now();
   await putFile(env, box, "render.c", source);
 
   const cmd = [
-    "[ -f /workspace/.tcc/.ready ] || (rm -rf /workspace/.tcc && mkdir -p /workspace/.tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /workspace/.tcc && touch /workspace/.tcc/.ready)",
-    "ln -sfn /workspace/.tcc /opt/tcc",
+    TCC_SYSROOT_EXTRACT,
     "t0=$(date +%s%3N 2>/dev/null || echo 0)",
     "/opt/spore/tcc -static /workspace/render.c -o /tmp/render",
     "t1=$(date +%s%3N 2>/dev/null || echo 0)",
-    "/tmp/render > /workspace/frame.svg",
+    "/tmp/render > /tmp/frame.svg",
     "t2=$(date +%s%3N 2>/dev/null || echo 0)",
     `printf 'META:%s:%s:%s\\n' "$t0" "$t1" "$t2"`,
-    "cat /workspace/frame.svg",
+    "cat /tmp/frame.svg",
   ].join(" && ");
 
   const res = await execBox(env, box, cmd, 25000);
@@ -522,8 +524,7 @@ export async function runRedTeamC({ env, source = VULNERABLE_HANDLER_C }) {
         const cmd = [
           "mkdir -p /workspace/public",
           "printf 'Welcome to Spore Public Docs\\n' > /workspace/public/readme.txt",
-          "[ -f /workspace/.tcc/lib/libc.a ] || (mkdir -p /workspace/.tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /workspace/.tcc)",
-          "ln -sfn /workspace/.tcc /opt/tcc",
+          TCC_SYSROOT_EXTRACT,
           "/opt/spore/tcc -static /workspace/handler.c -o /tmp/handler",
           `/tmp/handler '${safeArg}'`,
         ].join(" && ");
