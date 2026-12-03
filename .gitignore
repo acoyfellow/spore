@@ -1,6 +1,7 @@
 node_modules/
 .wrangler/
 .cache/
+crates/*/target/
 vendor/
 site/dist/
 site/node_modules/
