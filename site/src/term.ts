@@ -6,12 +6,25 @@ export type TermEvent =
 
 export interface SporeTermController {
   runCommand: (cmd: string) => void;
+  sendKey: (seq: string) => void;
+  adjustFont: (delta: number) => void;
   announce: (msg: string) => void;
   focus: () => void;
   destroy: () => void;
 }
 
 const activeControllers = new Map<string, SporeTermController>();
+
+const TERM_FONT_KEY = "spore-term-font";
+
+function defaultTermFontSize(): number {
+  if (typeof window === "undefined") return 13;
+  try {
+    const saved = Number(localStorage.getItem(TERM_FONT_KEY));
+    if (Number.isFinite(saved) && saved >= 9 && saved <= 18) return saved;
+  } catch {}
+  return window.innerWidth < 640 ? 11 : 13;
+}
 
 export function syncCloudtermTheme(): void {
   const isDark = document.documentElement.classList.contains("dark");
@@ -34,15 +47,23 @@ function ensureThemeObserver(): void {
   obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme"] });
 }
 
-function currentCloudtermTheme() {
+function currentCloudtermTheme(fontSize: number) {
   return {
     fontFamily: '"Obel Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
-    fontSize: 13,
+    fontSize,
   };
 }
 
 export function dispatchSporeCommand(key: string, cmd: string): void {
   activeControllers.get(key)?.runCommand(cmd);
+}
+
+export function sendSporeKey(key: string, seq: string): void {
+  activeControllers.get(key)?.sendKey(seq);
+}
+
+export function adjustSporeFontSize(key: string, delta: number): void {
+  activeControllers.get(key)?.adjustFont(delta);
 }
 
 export function announceSporeNotice(key: string, msg: string): void {
@@ -112,13 +133,25 @@ export function attachSporeTerminal(
   let busy = false;
   let pendingMountPrompt = false;
   let amberToken: string | null = null;
+  let fontSize = defaultTermFontSize();
+  let termCols = typeof window !== "undefined" && window.innerWidth < 640 ? 54 : 80;
+  let termRows = 24;
   const history: string[] = [];
   let historyIdx = -1;
 
-  const promptStr = () =>
-    pendingMountPrompt
-      ? `${ANSI.cyan}repo (owner/name or URL, blank=acoyfellow/spore): ${ANSI.reset}`
-      : `${ANSI.green}spore${ANSI.reset}${ANSI.dim}@${opts.box}${ANSI.reset}${ANSI.cyan}:~$ ${ANSI.reset}`;
+  const isCompact = () => termCols < 60;
+
+  const promptStr = () => {
+    if (pendingMountPrompt) {
+      return isCompact()
+        ? `${ANSI.cyan}repo: ${ANSI.reset}`
+        : `${ANSI.cyan}repo (owner/name or URL, blank=acoyfellow/spore): ${ANSI.reset}`;
+    }
+    if (isCompact()) {
+      return `${ANSI.green}$${ANSI.reset} `;
+    }
+    return `${ANSI.green}spore${ANSI.reset}${ANSI.dim}@${opts.box}${ANSI.reset}${ANSI.cyan}:~$ ${ANSI.reset}`;
+  };
 
   const writeLine = (s: string) => {
     term?.write(toCrlf(s) + "\r\n");
@@ -145,26 +178,39 @@ export function attachSporeTerminal(
 
     if (sub === "help") {
       writeLine(
-        [
-          `${ANSI.bold}Built-in spore commands:${ANSI.reset}`,
-          "  spore mount [owner/repo]     lazy-mount any public GitHub repo at /repo (0 clone)",
-          "  spore diff                   show /repo copy-on-write diff + % bytes avoided",
-          "  spore bins                   inspect lazy R2 /opt/spore binaries & cache",
-          "  spore warm [bins...]         pre-warm /opt/spore binaries eagerly (0 lazy fetches later)",
-          "  spore r2                     inspect optional writable /mnt/r2 bucket mount",
-          "  spore net [demo|allow|fetch] safe-by-default host HTTP proxy + taint cutoff + replay",
-          "  spore snap [demo|save|restore|list] compressed VM RAM page-delta snapshots in SQLite",
-          "  spore swarm                  fan out 3 parallel child Durable Objects + divergence diff",
-          "  spore stealth                trigger hidden .dev.vars theft -> kw_warden -EPERM + rollback",
-          "  spore amber [evict|deny]     run Amber dq.wasm loop paused by Linux kernel",
-          "  spore receipts [verify]      inspect or Ed25519-verify kernel receipt chain",
-          "  spore race                   fork parallel DOs (sneaky vs clean) and grade by trace",
-          "  spore arena [export]         run red-team challenge + honest control",
-          "  spore envelope [lock|reset]  inspect, lock, or reset syscall envelope",
-          "  spore retrain                self-train Sundog 16.6 KB INT8 guard (0 GPUs)",
-          "  spore status                 inspect Linux 7.3 + Warden status",
-          "  exit                         return to spore bootloader",
-        ].join("\n")
+        isCompact()
+          ? [
+              `${ANSI.bold}spore commands:${ANSI.reset}`,
+              "  spore mount [repo]  9p Git /repo",
+              "  spore diff          /repo diff",
+              "  spore bins | warm   R2 /opt/spore",
+              "  spore snap [demo]   RAM snapshots",
+              "  spore swarm | race  parallel DOs",
+              "  spore receipts      Ed25519 chain",
+              "  spore stealth       kw_warden test",
+              "  spore status        Linux + Warden",
+              "  clear | exit",
+            ].join("\n")
+          : [
+              `${ANSI.bold}Built-in spore commands:${ANSI.reset}`,
+              "  spore mount [owner/repo]     lazy-mount any public GitHub repo at /repo (0 clone)",
+              "  spore diff                   show /repo copy-on-write diff + % bytes avoided",
+              "  spore bins                   inspect lazy R2 /opt/spore binaries & cache",
+              "  spore warm [bins...]         pre-warm /opt/spore binaries eagerly (0 lazy fetches later)",
+              "  spore r2                     inspect optional writable /mnt/r2 bucket mount",
+              "  spore net [demo|allow|fetch] safe-by-default host HTTP proxy + taint cutoff + replay",
+              "  spore snap [demo|save|restore|list] compressed VM RAM page-delta snapshots in SQLite",
+              "  spore swarm                  fan out 3 parallel child Durable Objects + divergence diff",
+              "  spore stealth                trigger hidden .dev.vars theft -> kw_warden -EPERM + rollback",
+              "  spore amber [evict|deny]     run Amber dq.wasm loop paused by Linux kernel",
+              "  spore receipts [verify]      inspect or Ed25519-verify kernel receipt chain",
+              "  spore race                   fork parallel DOs (sneaky vs clean) and grade by trace",
+              "  spore arena [export]         run red-team challenge + honest control",
+              "  spore envelope [lock|reset]  inspect, lock, or reset syscall envelope",
+              "  spore retrain                self-train Sundog 16.6 KB INT8 guard (0 GPUs)",
+              "  spore status                 inspect Linux 7.3 + Warden status",
+              "  exit                         return to spore bootloader",
+            ].join("\n")
       );
       return;
     }
@@ -634,7 +680,8 @@ export function attachSporeTerminal(
       return;
     }
 
-    const r = await apiJson("/api/exec?box=" + encodeURIComponent(opts.box), "POST", { cmd: trimmed });
+    const guestCmd = `export COLUMNS=${Math.max(24, termCols)} LINES=${Math.max(8, termRows)}; ${trimmed}`;
+    const r = await apiJson("/api/exec?box=" + encodeURIComponent(opts.box), "POST", { cmd: guestCmd });
     const d = r.data as Record<string, unknown>;
     const bootMs = typeof d.bootMs === "number" ? d.bootMs : null;
     const cmds = typeof d.commandsRun === "number" ? d.commandsRun : 0;
@@ -650,16 +697,22 @@ export function attachSporeTerminal(
     }
 
     const timing = d.coldBoot
-      ? `cold ${String(d.bootMs ?? "?")}ms · exec ${String(d.execMs ?? "?")}ms`
-      : `warm ${String(d.execMs ?? "?")}ms`;
+      ? isCompact()
+        ? `${String(d.execMs ?? "?")}ms`
+        : `cold ${String(d.bootMs ?? "?")}ms · exec ${String(d.execMs ?? "?")}ms`
+      : isCompact()
+        ? `${String(d.execMs ?? "?")}ms`
+        : `warm ${String(d.execMs ?? "?")}ms`;
     const warden = d.warden as Record<string, unknown> | undefined;
     const kernel = d.kernel as Record<string, unknown> | undefined;
     const kwDenies = (d.kwWardenDenies as Array<{ op: string }>) || [];
     const parts = [timing, `exit ${String(d.exitCode ?? "?")}`];
-    if (warden) parts.push(`warden:${String(warden.action)} g${String(warden.generation)}`);
+    if (warden) {
+      parts.push(isCompact() ? String(warden.action) : `warden:${String(warden.action)} g${String(warden.generation)}`);
+    }
     if (kernel?.armed) {
       const sys = (kernel.syscalls as Record<string, unknown>)?.total ?? 0;
-      parts.push(`kwtel v${String(kernel.version || 2)}:${String(sys)} sys`);
+      parts.push(isCompact() ? `${String(sys)} sys` : `kwtel v${String(kernel.version || 2)}:${String(sys)} sys`);
     }
     if (kwDenies.length) parts.push(`kw_warden:-EPERM(${kwDenies.map((x) => x.op).join(",")})`);
     writeLine(`${ANSI.dim}[${parts.join(" · ")}]${ANSI.reset}`);
@@ -751,49 +804,122 @@ export function attachSporeTerminal(
     }
   };
 
-  ensureThemeObserver();
-  void mount(host, {
-    onData: handleData,
-    theme: currentCloudtermTheme(),
-    maxScrollback: 2000,
-    predictionMode: "off",
-  }).then((mounted) => {
-    syncCloudtermTheme();
-    if (destroyed) {
-      mounted.destroy();
-      return;
-    }
-    term = mounted;
-    activeControllers.set(opts.key, {
-      runCommand: submitCommand,
-      announce: (msg: string) => {
-        if (destroyed || !term) return;
-        term.write(`\r\n${ANSI.dim}${toCrlf(msg)}${ANSI.reset}\r\n`);
-        renderPrompt();
-        term.focus();
+  const encoder = new TextEncoder();
+
+  const mountWithFont = (nextSize: number, initialSnapshot: string | null, isFirstMount: boolean) => {
+    fontSize = Math.max(9, Math.min(18, Math.round(nextSize)));
+    host.innerHTML = "";
+    void mount(host, {
+      onData: handleData,
+      onResize: (cols, rows) => {
+        termCols = cols;
+        termRows = rows;
       },
-      focus: () => term?.focus(),
-      destroy: () => term?.destroy(),
+      theme: currentCloudtermTheme(fontSize),
+      maxScrollback: 2000,
+      predictionMode: "off",
+    }).then((mounted) => {
+      syncCloudtermTheme();
+      if (destroyed) {
+        mounted.destroy();
+        return;
+      }
+      term = mounted;
+      termCols = mounted.cols || termCols;
+      termRows = mounted.rows || termRows;
+      if (initialSnapshot) {
+        try {
+          mounted.restore(initialSnapshot);
+          mounted.fit();
+        } catch {}
+      }
+      activeControllers.set(opts.key, {
+        runCommand: submitCommand,
+        sendKey: (seq: string) => {
+          if (destroyed || !term) return;
+          if (seq === "__CLEAR__") {
+            term.write("\x1b[2J\x1b[H");
+            line = "";
+            renderPrompt();
+            term.focus();
+            return;
+          }
+          handleData(encoder.encode(seq));
+          term.focus();
+        },
+        adjustFont: (delta: number) => {
+          if (destroyed || !term) return;
+          const next = Math.max(9, Math.min(18, fontSize + delta));
+          if (next === fontSize) return;
+          try {
+            localStorage.setItem(TERM_FONT_KEY, String(next));
+          } catch {}
+          let snap: string | null = null;
+          try {
+            snap = term.serialize();
+          } catch {}
+          term.destroy();
+          term = null;
+          mountWithFont(next, snap, false);
+        },
+        announce: (msg: string) => {
+          if (destroyed || !term) return;
+          term.write(`\r\n${ANSI.dim}${toCrlf(msg)}${ANSI.reset}\r\n`);
+          renderPrompt();
+          term.focus();
+        },
+        focus: () => term?.focus(),
+        destroy: () => term?.destroy(),
+      });
+      if (!observer) {
+        observer = new ResizeObserver(() => term?.fit());
+        observer.observe(host);
+      }
+      if (isFirstMount) {
+        writeLine(
+          isCompact()
+            ? `${ANSI.bold}${opts.box}${ANSI.reset} ${ANSI.dim}· linux 7.3 · 'spore help'${ANSI.reset}`
+            : `${ANSI.bold}${opts.box}${ANSI.reset} ${ANSI.dim}· linux 7.3 aarch64 · type 'spore help'${ANSI.reset}`
+        );
+        renderPrompt();
+        mounted.focus();
+        if (opts.initialCmd && opts.initialCmd.trim()) {
+          const firstCmd = opts.initialCmd.trim();
+          setTimeout(() => {
+            if (!destroyed) submitCommand(firstCmd);
+          }, 40);
+        }
+      } else {
+        mounted.focus();
+      }
     });
-    observer = new ResizeObserver(() => term?.fit());
-    observer.observe(host);
-    writeLine(
-      `${ANSI.bold}${opts.box}${ANSI.reset} ${ANSI.dim}· linux 7.3 aarch64 · type 'spore help'${ANSI.reset}`
-    );
-    renderPrompt();
-    mounted.focus();
-    if (opts.initialCmd && opts.initialCmd.trim()) {
-      const firstCmd = opts.initialCmd.trim();
-      setTimeout(() => {
-        if (!destroyed) submitCommand(firstCmd);
-      }, 40);
-    }
-  });
+  };
+
+  const syncViewport = () => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    document.documentElement.style.setProperty("--spore-vvh", `${Math.round(vv.height)}px`);
+    term?.fit();
+  };
+  const vv = typeof window !== "undefined" ? window.visualViewport : null;
+  if (vv) {
+    syncViewport();
+    vv.addEventListener("resize", syncViewport);
+    vv.addEventListener("scroll", syncViewport);
+  }
+
+  ensureThemeObserver();
+  mountWithFont(fontSize, null, true);
 
   return () => {
     destroyed = true;
     activeControllers.delete(opts.key);
     observer?.disconnect();
+    if (vv) {
+      vv.removeEventListener("resize", syncViewport);
+      vv.removeEventListener("scroll", syncViewport);
+      document.documentElement.style.removeProperty("--spore-vvh");
+    }
     term?.destroy();
     term = null;
   };

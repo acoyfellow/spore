@@ -2,7 +2,15 @@ import "./app.css";
 import { Effect, Layer, Queue, Schema, Stream } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
-import { attachSporeTerminal, announceSporeNotice, dispatchSporeCommand, syncCloudtermTheme, type TermEvent } from "./term";
+import {
+  adjustSporeFontSize,
+  announceSporeNotice,
+  attachSporeTerminal,
+  dispatchSporeCommand,
+  sendSporeKey,
+  syncCloudtermTheme,
+  type TermEvent,
+} from "./term";
 import { DOC_PAGES, docPathFromSlug, docSlugFromPath, renderDocs, type DocSlug } from "./docs";
 import type { SavedBox } from "./chrome";
 import {
@@ -274,6 +282,8 @@ const AppMessage = UiSchema.TaggedEnum({
   FormNameChanged: { name: Schema.String },
   FormSubmitted: {},
   RanStarter: { cmd: Schema.String },
+  SentTermKey: { seq: Schema.String },
+  AdjustedTermFont: { delta: Schema.Number },
   RebootedBox: { wipe: Schema.Boolean },
   DestroyedBox: {},
   ResetCompleted: { wipe: Schema.Boolean },
@@ -1129,6 +1139,23 @@ const RunStarterCmd = Command.make("RunStarterCmd", { args: { key: Schema.String
   })
 );
 
+const SendTermKeyCmd = Command.make("SendTermKeyCmd", { args: { key: Schema.String, seq: Schema.String } }, ({ key, seq }) =>
+  Effect.sync(() => {
+    sendSporeKey(key, seq);
+    return Component.noop;
+  })
+);
+
+const AdjustTermFontCmd = Command.make(
+  "AdjustTermFontCmd",
+  { args: { key: Schema.String, delta: Schema.Number } },
+  ({ key, delta }) =>
+    Effect.sync(() => {
+      adjustSporeFontSize(key, delta);
+      return Component.noop;
+    })
+);
+
 const ResetBoxCmd = Command.make(
   "ResetBoxCmd",
   { args: { box: Schema.String, wipe: Schema.Boolean, termKey: Schema.String } },
@@ -1442,6 +1469,16 @@ const SporeApp = Html.component({
         if (!$.model.box) return $;
         const key = `box:${$.model.box}:${$.model.sessionEpoch}`;
         return $.run(RunStarterCmd.make({ key, cmd }));
+      },
+      SentTermKey: ({ seq }) => {
+        if (!$.model.box) return $;
+        const key = `box:${$.model.box}:${$.model.sessionEpoch}`;
+        return $.run(SendTermKeyCmd.make({ key, seq }));
+      },
+      AdjustedTermFont: ({ delta }) => {
+        if (!$.model.box) return $;
+        const key = `box:${$.model.box}:${$.model.sessionEpoch}`;
+        return $.run(AdjustTermFontCmd.make({ key, delta }));
       },
       RebootedBox: ({ wipe }) => {
         if (!$.model.box) return $;
@@ -2346,6 +2383,8 @@ const SporeApp = Html.component({
                     onReboot: (wipe: boolean) => AppMessage.RebootedBox({ wipe }),
                     onDestroyBox: () => AppMessage.DestroyedBox(),
                     onRunStarter: (cmd: string) => AppMessage.RanStarter({ cmd }),
+                    onSendKey: (seq: string) => AppMessage.SentTermKey({ seq }),
+                    onAdjustFont: (delta: number) => AppMessage.AdjustedTermFont({ delta }),
                     onEnableAddon: (addon) => AppMessage.AddonEnableClicked({ addon }),
                     onTakeSnapshot: () => AppMessage.SnapshotTakeClicked(),
                     onRestoreSnapshot: (gen: number) => AppMessage.SnapshotRestoreClicked({ gen }),

@@ -37,6 +37,10 @@
   --ct-cursor: #84ff4e;
 }
 
+.spore-console-shell {
+  height: var(--spore-vvh, 100dvh);
+}
+
 .spore-field {
   background-image:
     radial-gradient(ellipse 80% 42% at 50% -12%, rgba(22, 163, 74, 0.1), transparent 64%),

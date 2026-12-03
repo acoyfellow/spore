@@ -213,6 +213,8 @@ export interface BoxViewProps<M> extends SharedNavActions<M> {
   readonly onReboot: (wipe: boolean) => M;
   readonly onDestroyBox: () => M;
   readonly onRunStarter: (cmd: string) => M;
+  readonly onSendKey: (seq: string) => M;
+  readonly onAdjustFont: (delta: number) => M;
   readonly onEnableAddon: (addon: "r2" | "cfdocs" | "repo" | "warm" | "net") => M;
   readonly onTakeSnapshot: () => M;
   readonly onRestoreSnapshot: (gen: number) => M;
@@ -677,8 +679,8 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
   return h.div
     .class(
       isConsole
-        ? "h-screen flex flex-col overflow-hidden bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]"
-        : "min-h-screen flex flex-col bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]"
+        ? "spore-console-shell flex flex-col overflow-hidden bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]"
+        : "min-h-[100dvh] flex flex-col bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]"
     )
     .children(
       sharedTopBar(h, {
@@ -726,12 +728,58 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
         ? h.div
             .class("flex-1 min-h-0 flex flex-col bg-[#f5f7f3] dark:bg-[#070b08]")
             .children(
-              h.main.class("flex-1 min-h-0 relative px-3 py-2 bg-[#f5f7f3] dark:bg-[#070b08]").children(p.renderTerminal(h)),
+              h.main.class("flex-1 min-h-0 relative px-1.5 py-1.5 sm:px-3 sm:py-2 bg-[#f5f7f3] dark:bg-[#070b08]").children(p.renderTerminal(h)),
               h.footer
                 .class(
-                  "shrink-0 flex items-center justify-between gap-3 px-4 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] bg-white/80 dark:bg-[#0b120d] text-[11px] text-[#4e6154] dark:text-[#6f8978]"
+                  "shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 px-2 sm:px-4 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] bg-white/90 dark:bg-[#0b120d] text-[11px] text-[#4e6154] dark:text-[#6f8978]"
                 )
                 .children(
+                  h.div
+                    .class("flex sm:hidden items-center justify-between gap-1")
+                    .children(
+                      h.div
+                        .class("flex items-center gap-1 overflow-x-auto")
+                        .children(
+                          ...(
+                            [
+                              ["Tab", "\t"],
+                              ["↑", "\x1b[A"],
+                              ["↓", "\x1b[B"],
+                              ["^C", "\x03"],
+                              ["Clear", "__CLEAR__"],
+                            ] as const
+                          ).map(([label, seq]) =>
+                            h.button
+                              .key(`mkey-${label}`)
+                              .attr("type", "button")
+                              .class(
+                                "shrink-0 border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] px-2.5 py-1 text-xs font-medium text-[#0e1711] dark:text-[#dcfce7] active:border-[#16a34a] dark:active:border-[#84ff4e] cursor-pointer"
+                              )
+                              .on("click", p.onSendKey(seq))
+                              .children(label)
+                          )
+                        ),
+                      h.div
+                        .class("flex items-center gap-1 shrink-0")
+                        .children(
+                          h.button
+                            .attr("type", "button")
+                            .attr("aria-label", "Smaller terminal font")
+                            .class(
+                              "border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] px-2 py-1 text-xs text-[#0e1711] dark:text-[#dcfce7] cursor-pointer"
+                            )
+                            .on("click", p.onAdjustFont(-1))
+                            .children("A-"),
+                          h.button
+                            .attr("type", "button")
+                            .attr("aria-label", "Larger terminal font")
+                            .class(
+                              "border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] px-2 py-1 text-xs text-[#0e1711] dark:text-[#dcfce7] cursor-pointer"
+                            )
+                            .on("click", p.onAdjustFont(1))
+                            .children("A+")
+                        )
+                    ),
                   h.div
                     .class("flex items-center gap-2 overflow-x-auto")
                     .children(
@@ -747,9 +795,29 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                           .children(cmd.length > 44 ? cmd.slice(0, 42) + "…" : cmd)
                       )
                     ),
-                  h.span
-                    .class("hidden sm:inline shrink-0 tabular-nums")
-                    .children(p.bootMs !== null ? `Linux 7.3 · ${p.bootMs}ms` : "Linux 7.3 aarch64")
+                  h.div
+                    .class("hidden sm:flex items-center gap-2 shrink-0")
+                    .children(
+                      h.button
+                        .attr("type", "button")
+                        .attr("aria-label", "Smaller terminal font")
+                        .class(
+                          "border border-[#dce3d8] dark:border-[#1e3024] px-1.5 py-0.5 text-[11px] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
+                        )
+                        .on("click", p.onAdjustFont(-1))
+                        .children("A-"),
+                      h.button
+                        .attr("type", "button")
+                        .attr("aria-label", "Larger terminal font")
+                        .class(
+                          "border border-[#dce3d8] dark:border-[#1e3024] px-1.5 py-0.5 text-[11px] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
+                        )
+                        .on("click", p.onAdjustFont(1))
+                        .children("A+"),
+                      h.span
+                        .class("tabular-nums")
+                        .children(p.bootMs !== null ? `Linux 7.3 · ${p.bootMs}ms` : "Linux 7.3 aarch64")
+                    )
                 )
             )
         : p.tab === "resources"
