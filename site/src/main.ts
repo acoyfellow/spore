@@ -56,6 +56,7 @@ import {
   type XrayState,
 } from "./stages-unhinged2";
 import { INITIAL_POLYGLOT_STATE, type PolyglotState } from "./stages-polyglot";
+import { INITIAL_ASSAY_STATE, type AssayState } from "./stages-assay";
 
 const BOXES_STORAGE_KEY = "spore-my-boxes-v1";
 
@@ -108,6 +109,7 @@ type PageKind = typeof PageKind.Type;
 const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
 const StarterImageSchema = Schema.Literals(["blank", "dev", "data", "mcp"]);
 const ActiveLabSchema = Schema.Literals([
+  "assay",
   "polyglot",
   "regret",
   "fault",
@@ -171,6 +173,7 @@ const AppModel = Schema.Struct({
   xray: Schema.Unknown,
   redteamc: Schema.Unknown,
   polyglot: Schema.Unknown,
+  assay: Schema.Unknown,
 });
 
 type AppModel = Omit<
@@ -194,6 +197,7 @@ type AppModel = Omit<
   | "xray"
   | "redteamc"
   | "polyglot"
+  | "assay"
 > & {
   readonly boxes: readonly SavedBox[];
   readonly createForm: CreateBoxForm;
@@ -214,6 +218,7 @@ type AppModel = Omit<
   readonly xray: XrayState;
   readonly redteamc: RedTeamCState;
   readonly polyglot: PolyglotState;
+  readonly assay: AssayState;
 };
 
 const AppMessage = UiSchema.TaggedEnum({
@@ -303,6 +308,10 @@ const AppMessage = UiSchema.TaggedEnum({
   RedTeamRunDone: { payload: Schema.Unknown },
   PolyglotRunClicked: {},
   PolyglotRunDone: { payload: Schema.Unknown },
+  AssayRunCycleClicked: {},
+  AssayRunCustomClicked: {},
+  AssayCodeChanged: { code: Schema.String },
+  AssayRunDone: { payload: Schema.Unknown },
 });
 
 type AppMessage = typeof AppMessage.Type;
@@ -329,6 +338,7 @@ const parseRoute = (
   if (clean === "/labs") {
     const qLab = params.get("lab");
     const validLabs: readonly ActiveLabId[] = [
+      "assay",
       "polyglot",
       "regret",
       "fault",
@@ -939,6 +949,24 @@ const RunPolyglotCmd = Command.make("RunPolyglotCmd", {}, () =>
   })
 );
 
+const RunAssayCmd = Command.make(
+  "RunAssayCmd",
+  { args: { customCode: Schema.NullOr(Schema.String) } },
+  ({ customCode }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch("/api/lab/assay", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(customCode ? { customCode } : {}),
+        });
+        return AppMessage.AssayRunDone({ payload: await res.json() });
+      } catch (err) {
+        return AppMessage.AssayRunDone({ payload: { ok: false, error: String(err) } });
+      }
+    })
+);
+
 const ApplyTheme = Command.make("ApplyTheme", { args: { theme: Theme } }, ({ theme }) =>
   Effect.sync(() => {
     applyThemeDom(theme);
@@ -1111,6 +1139,7 @@ const SporeApp = Html.component({
       xray: INITIAL_XRAY_STATE,
       redteamc: INITIAL_REDTEAMC_STATE,
       polyglot: INITIAL_POLYGLOT_STATE,
+      assay: INITIAL_ASSAY_STATE,
     });
     return $.props.initialPage === "box" && $.props.initialBox
       ? base.run(LoadBoxStatusCmd.make({ box: $.props.initialBox }))
@@ -1896,6 +1925,41 @@ const SporeApp = Html.component({
           },
         });
       },
+      AssayCodeChanged: ({ code }) => {
+        const cur = $.model.assay as AssayState;
+        return $.set({ ...$.model, assay: { ...cur, customCode: code } });
+      },
+      AssayRunCycleClicked: () => {
+        const cur = $.model.assay as AssayState;
+        return $.set({ ...$.model, assay: { ...cur, running: true, error: null } }).run(
+          RunAssayCmd.make({ customCode: null })
+        );
+      },
+      AssayRunCustomClicked: () => {
+        const cur = $.model.assay as AssayState;
+        return $.set({ ...$.model, assay: { ...cur, running: true, error: null } }).run(
+          RunAssayCmd.make({ customCode: cur.customCode })
+        );
+      },
+      AssayRunDone: ({ payload }) => {
+        const cur = $.model.assay as AssayState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok || !Array.isArray(p?.attempts)) {
+          return $.set({
+            ...$.model,
+            assay: { ...cur, running: false, error: String(p?.error || "Assay run failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          assay: {
+            ...cur,
+            running: false,
+            error: null,
+            data: p as unknown as AssayState["data"],
+          },
+        });
+      },
     }),
   view: (h, model) => {
     const typed = model as AppModel;
@@ -2002,10 +2066,16 @@ const SporeApp = Html.component({
                 xray: typed.xray,
                 redteamc: typed.redteamc,
                 polyglot: typed.polyglot,
+                assay: typed.assay,
                 stageActions,
                 unhingedActions,
                 wave2Actions,
                 onRunPolyglot: () => AppMessage.PolyglotRunClicked(),
+                assayActions: {
+                  onRunCycle: AppMessage.AssayRunCycleClicked(),
+                  onRunCustom: AppMessage.AssayRunCustomClicked(),
+                  onChangeCode: (code: string) => AppMessage.AssayCodeChanged({ code }),
+                },
                 onSelectLab: (lab: ActiveLabId) => AppMessage.SelectedLab({ lab }),
               })
             : typed.page === "docs"

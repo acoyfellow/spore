@@ -676,11 +676,11 @@ export class McpFs {
         if (parts[3] === "schema.json") {
           return { kind: "file", bytes: ENC.encode(JSON.stringify(tool.inputSchema, null, 2) + "\n"), mode: 0o444 };
         }
-        if (parts[3] === "last.json") {
+        if (parts[3] === "last.json" || /^last\.[^/]+\.json$/.test(parts[3])) {
           if (tool.pendingCall) await tool.pendingCall.catch(() => {});
           return { kind: "file", bytes: tool.lastJson, mode: 0o444 };
         }
-        if (parts[3] === "last.txt") {
+        if (parts[3] === "last.txt" || /^last\.[^/]+\.txt$/.test(parts[3])) {
           if (tool.pendingCall) await tool.pendingCall.catch(() => {});
           return { kind: "file", bytes: tool.lastTxt, mode: 0o444 };
         }

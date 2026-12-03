@@ -40,10 +40,12 @@ import {
   type XrayState,
 } from "./stages-unhinged2";
 import { renderPolyglotStage, type PolyglotState } from "./stages-polyglot";
+import { renderAssayStage, type AssayState } from "./stages-assay";
 
 export type BoxTab = "console" | "resources" | "settings";
 export type StarterImageId = "blank" | "dev" | "data" | "mcp";
 export type ActiveLabId =
+  | "assay"
   | "polyglot"
   | "regret"
   | "fault"
@@ -222,10 +224,16 @@ export interface LabsViewProps<M> extends SharedNavActions<M> {
   readonly xray: XrayState;
   readonly redteamc: RedTeamCState;
   readonly polyglot: PolyglotState;
+  readonly assay: AssayState;
   readonly stageActions: StageActions<M>;
   readonly unhingedActions: UnhingedActions<M>;
   readonly wave2Actions: Wave2Actions<M>;
   readonly onRunPolyglot: () => M;
+  readonly assayActions: {
+    readonly onRunCycle: M;
+    readonly onRunCustom: M;
+    readonly onChangeCode: (code: string) => M;
+  };
   readonly onSelectLab: (lab: ActiveLabId) => M;
 }
 
@@ -964,6 +972,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
 
 export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
   const pills: ReadonlyArray<{ id: ActiveLabId; label: string }> = [
+    { id: "assay", label: "Assay + Rewind" },
     { id: "polyglot", label: "Polyglot (9 Langs)" },
     { id: "tcc", label: "tcc 3D Raytracer" },
     { id: "swarmfs", label: "/mnt/swarm 9p" },
@@ -983,7 +992,9 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
   ];
 
   const activeBody =
-    p.activeLab === "polyglot"
+    p.activeLab === "assay"
+      ? renderAssayStage(h, p.assay, p.assayActions)
+      : p.activeLab === "polyglot"
       ? renderPolyglotStage(h, p.polyglot, p.onRunPolyglot)
       : p.activeLab === "tcc"
       ? renderTccStage(h, p.tcc, p.wave2Actions)
@@ -1043,7 +1054,7 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
                 .class("flex flex-col gap-0.5")
                 .children(
                   h.h1.class("text-lg font-semibold tracking-tight").children("Labs"),
-                  h.p.class("text-xs text-[#4e6154] dark:text-[#8aa391]").children("16 live Durable Object experiments running real Linux 7.3, Plan 9 9p mounts, 9 polyglot runtimes, native ARM64 C via tcc, CaDiCaL SAT, NATS, Valkey, and parallel forks.")
+                  h.p.class("text-xs text-[#4e6154] dark:text-[#8aa391]").children("17 live Durable Object experiments running real Linux 7.3, kernel-level Assay + Agent-Rewind, Plan 9 9p mounts, 9 polyglot runtimes, native ARM64 C via tcc, CaDiCaL SAT, NATS, Valkey, and parallel forks.")
                 ),
               h.div
                 .class("flex flex-wrap items-center gap-1.5")

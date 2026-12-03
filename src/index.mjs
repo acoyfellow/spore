@@ -45,6 +45,7 @@ import {
   runTccRaytracer,
 } from "./experiments-p4.mjs";
 import { runPolyglotBenchmark } from "./polyglot.mjs";
+import { runAssayRewindLab } from "./assay-rewind.mjs";
 import { forkWorkspace, handleMcpRequest } from "./mcp.mjs";
 import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, FAVICON_SVG, renderHeadMeta } from "./seo.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
@@ -1741,6 +1742,15 @@ export default {
       const rawBox = body.box || url.searchParams.get("box") || "";
       const box = rawBox ? sanitizeBoxName(rawBox) : null;
       return Response.json(await runPolyglotBenchmark({ env, box }));
+    }
+    if (url.pathname === "/api/lab/assay" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      return Response.json(
+        await runAssayRewindLab({
+          env,
+          customCode: typeof body.customCode === "string" && body.customCode.trim() ? body.customCode : null,
+        })
+      );
     }
     if (url.pathname === "/api/toolshed/publish" && request.method === "POST") {
       const box = sanitizeBoxName(url.searchParams.get("box") || "tool-shed");
