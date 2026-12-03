@@ -26,12 +26,16 @@ export function syncCloudtermTheme(): void {
   }
 }
 
+let themeObserverStarted = false;
+function ensureThemeObserver(): void {
+  if (themeObserverStarted || typeof MutationObserver === "undefined") return;
+  themeObserverStarted = true;
+  const obs = new MutationObserver(() => syncCloudtermTheme());
+  obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme"] });
+}
+
 function currentCloudtermTheme() {
-  const isDark = document.documentElement.classList.contains("dark");
   return {
-    background: isDark ? "#070b08" : "#f5f7f3",
-    foreground: isDark ? "#dcfce7" : "#0e1711",
-    cursor: isDark ? "#84ff4e" : "#15803d",
     fontFamily: '"Obel Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
     fontSize: 13,
   };
@@ -747,12 +751,14 @@ export function attachSporeTerminal(
     }
   };
 
+  ensureThemeObserver();
   void mount(host, {
     onData: handleData,
     theme: currentCloudtermTheme(),
     maxScrollback: 2000,
     predictionMode: "off",
   }).then((mounted) => {
+    syncCloudtermTheme();
     if (destroyed) {
       mounted.destroy();
       return;

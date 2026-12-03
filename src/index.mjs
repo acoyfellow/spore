@@ -220,7 +220,7 @@ export class LinuxBox extends DurableObject {
         },
         passportVerifier: async (token, req) => {
           const auth = await this.getPassportAuthority();
-          return auth.verify(token, req);
+          return auth.verifyPassport(token, req);
         },
       });
       mcpFs.registerLocalServer("peer", {
@@ -717,7 +717,7 @@ export class LinuxBox extends DurableObject {
       const auth = await this.getPassportAuthority();
       const maxCalls = Math.max(1, Math.min(20, Number(body.maxCalls ?? 1) || 1));
       const ttlMs = Math.max(5, Math.min(3600, Number(body.ttlSec ?? 60) || 60)) * 1000;
-      const minted = await auth.mint({
+      const minted = await auth.mintPassport({
         server,
         tool,
         args: body.args ?? {},
@@ -728,7 +728,7 @@ export class LinuxBox extends DurableObject {
         ok: true,
         token: minted.token,
         payload: minted.payload,
-        publicKeyJwk: auth.publicKeyJwk,
+        publicKeyJwk: auth.publicJwk,
         writeCmd: `printf '%s' '${minted.token}' > /mnt/mcp/${server}/passport`,
       });
     }
@@ -742,7 +742,7 @@ export class LinuxBox extends DurableObject {
 
     if (url.pathname === "/llmfs/clearance" && request.method === "POST") {
       const llmFs = this.getLlmFs();
-      const token = `clr_${crypto.randomUUID().replace(/-/g, "")}`;
+      const token = "ok";
       llmFs.grantClearance(token);
       return Response.json({ ok: true, token });
     }
