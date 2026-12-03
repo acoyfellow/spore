@@ -57,6 +57,7 @@ import {
 } from "./stages-unhinged2";
 import { INITIAL_POLYGLOT_STATE, type PolyglotState } from "./stages-polyglot";
 import { INITIAL_ASSAY_STATE, type AssayState } from "./stages-assay";
+import { INITIAL_PASSPORT_STATE, type PassportState } from "./stages-passport";
 
 const BOXES_STORAGE_KEY = "spore-my-boxes-v1";
 
@@ -109,6 +110,7 @@ type PageKind = typeof PageKind.Type;
 const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
 const StarterImageSchema = Schema.Literals(["blank", "dev", "data", "mcp"]);
 const ActiveLabSchema = Schema.Literals([
+  "passport",
   "assay",
   "polyglot",
   "regret",
@@ -174,6 +176,7 @@ const AppModel = Schema.Struct({
   redteamc: Schema.Unknown,
   polyglot: Schema.Unknown,
   assay: Schema.Unknown,
+  passport: Schema.Unknown,
 });
 
 type AppModel = Omit<
@@ -198,6 +201,7 @@ type AppModel = Omit<
   | "redteamc"
   | "polyglot"
   | "assay"
+  | "passport"
 > & {
   readonly boxes: readonly SavedBox[];
   readonly createForm: CreateBoxForm;
@@ -219,6 +223,7 @@ type AppModel = Omit<
   readonly redteamc: RedTeamCState;
   readonly polyglot: PolyglotState;
   readonly assay: AssayState;
+  readonly passport: PassportState;
 };
 
 const AppMessage = UiSchema.TaggedEnum({
@@ -312,6 +317,9 @@ const AppMessage = UiSchema.TaggedEnum({
   AssayRunCustomClicked: {},
   AssayCodeChanged: { code: Schema.String },
   AssayRunDone: { payload: Schema.Unknown },
+  PassportAmountChanged: { amount: Schema.String },
+  PassportRunClicked: {},
+  PassportRunDone: { payload: Schema.Unknown },
 });
 
 type AppMessage = typeof AppMessage.Type;
@@ -338,6 +346,7 @@ const parseRoute = (
   if (clean === "/labs") {
     const qLab = params.get("lab");
     const validLabs: readonly ActiveLabId[] = [
+      "passport",
       "assay",
       "polyglot",
       "regret",
@@ -967,6 +976,24 @@ const RunAssayCmd = Command.make(
     })
 );
 
+const RunPassportCmd = Command.make(
+  "RunPassportCmd",
+  { args: { customAmount: Schema.NullOr(Schema.Number) } },
+  ({ customAmount }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch("/api/lab/passport", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(customAmount ? { customAmount } : {}),
+        });
+        return AppMessage.PassportRunDone({ payload: await res.json() });
+      } catch (err) {
+        return AppMessage.PassportRunDone({ payload: { ok: false, error: String(err) } });
+      }
+    })
+);
+
 const ApplyTheme = Command.make("ApplyTheme", { args: { theme: Theme } }, ({ theme }) =>
   Effect.sync(() => {
     applyThemeDom(theme);
@@ -1140,6 +1167,7 @@ const SporeApp = Html.component({
       redteamc: INITIAL_REDTEAMC_STATE,
       polyglot: INITIAL_POLYGLOT_STATE,
       assay: INITIAL_ASSAY_STATE,
+      passport: INITIAL_PASSPORT_STATE,
     });
     return $.props.initialPage === "box" && $.props.initialBox
       ? base.run(LoadBoxStatusCmd.make({ box: $.props.initialBox }))
@@ -1960,6 +1988,37 @@ const SporeApp = Html.component({
           },
         });
       },
+      PassportAmountChanged: ({ amount }) => {
+        const cur = $.model.passport as PassportState;
+        return $.set({ ...$.model, passport: { ...cur, amount } });
+      },
+      PassportRunClicked: () => {
+        const cur = $.model.passport as PassportState;
+        const parsed = Number(cur.amount);
+        const customAmount = Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : null;
+        return $.set({ ...$.model, passport: { ...cur, running: true, error: null } }).run(
+          RunPassportCmd.make({ customAmount })
+        );
+      },
+      PassportRunDone: ({ payload }) => {
+        const cur = $.model.passport as PassportState;
+        const p = payload as Record<string, unknown>;
+        if (!Array.isArray(p?.steps)) {
+          return $.set({
+            ...$.model,
+            passport: { ...cur, running: false, error: String(p?.error || "Passport suite failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          passport: {
+            ...cur,
+            running: false,
+            error: null,
+            data: p as unknown as PassportState["data"],
+          },
+        });
+      },
     }),
   view: (h, model) => {
     const typed = model as AppModel;
@@ -2067,6 +2126,7 @@ const SporeApp = Html.component({
                 redteamc: typed.redteamc,
                 polyglot: typed.polyglot,
                 assay: typed.assay,
+                passport: typed.passport,
                 stageActions,
                 unhingedActions,
                 wave2Actions,
@@ -2075,6 +2135,10 @@ const SporeApp = Html.component({
                   onRunCycle: AppMessage.AssayRunCycleClicked(),
                   onRunCustom: AppMessage.AssayRunCustomClicked(),
                   onChangeCode: (code: string) => AppMessage.AssayCodeChanged({ code }),
+                },
+                passportActions: {
+                  onRun: AppMessage.PassportRunClicked(),
+                  onChangeAmount: (amount: string) => AppMessage.PassportAmountChanged({ amount }),
                 },
                 onSelectLab: (lab: ActiveLabId) => AppMessage.SelectedLab({ lab }),
               })

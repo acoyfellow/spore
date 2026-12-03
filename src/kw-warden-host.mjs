@@ -20,6 +20,7 @@ export const DEFAULT_SENSITIVE_PATHS = [
   /(^|\/)\.netrc$/,
   /^\/etc\/shadow$/,
   /^\/proc\/self\/environ$/,
+  /^\/mnt\/mcp\/(github|untrusted)(\/|$)/,
 ];
 
 export const DEFAULT_DENIED_EXECS = [/(^|\/)(nc|ncat|socat)$/];
@@ -149,6 +150,15 @@ export class KwWardenHost {
     this.armed = Boolean(on);
     if (this.armedCell) this.armedCell.setUint32(0, this.armed ? 1 : 0, true);
     return this.armed;
+  }
+
+  markTainted(reason = "untrusted_read") {
+    if (!this.tainted) {
+      this.tainted = true;
+      this.metrics.taints += 1;
+    }
+    this.lastTaintReason = String(reason);
+    return this.tainted;
   }
 
   decide(op, subject) {

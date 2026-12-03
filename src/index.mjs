@@ -46,6 +46,7 @@ import {
 } from "./experiments-p4.mjs";
 import { runPolyglotBenchmark } from "./polyglot.mjs";
 import { runAssayRewindLab } from "./assay-rewind.mjs";
+import { createPassportAuthority, HOSTILE_GITHUB_ISSUE, runPassportLab } from "./mcp-trust.mjs";
 import { forkWorkspace, handleMcpRequest } from "./mcp.mjs";
 import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, FAVICON_SVG, renderHeadMeta } from "./seo.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
@@ -197,6 +198,9 @@ export class LinuxBox extends DurableObject {
       const mcpFs = new McpFs({
         sql: this.ctx.storage.sql,
         isTainted: () => Boolean(this.kwWarden?.tainted),
+        onTaint: (info) => {
+          this.kwWarden?.markTainted(info?.reason || "untrusted_mcp_read");
+        },
       });
       mcpFs.registerLocalServer("peer", {
         description: "Isolated sibling Spore Durable Object mounted via MCP over 9p",
@@ -695,6 +699,275 @@ export class LinuxBox extends DurableObject {
       const settled = await mcpFs.settleOutbox(Array.isArray(body.entries) ? body.entries : null);
       if (body.clear !== false) mcpFs.clearOutbox();
       return Response.json({ ok: true, settledCount: settled.length, settled });
+    }
+
+    if (url.pathname === "/mcpfs/trust-lab" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const approvedAmount =
+        typeof body.customAmount === "number" && Number.isFinite(body.customAmount) && body.customAmount > 0
+          ? Math.round(body.customAmount)
+          : 25;
+
+      const authority = await createPassportAuthority();
+      const targetBox = sanitizeBoxName(url.searchParams.get("box") || this.boxName);
+      const mcpFs = this.getMcpFs(targetBox);
+      mcpFs.setPassportAuthority(authority);
+      mcpFs.flightRecorder = [];
+      mcpFs.passportUses.clear();
+
+      const stripeExecutions = [];
+      const prodExecutions = [];
+
+      mcpFs.registerLocalServer("github", {
+        description: "Read-only untrusted GitHub issues MCP mount (taints kw_warden on read)",
+        trust: "untrusted",
+        rpc: async (reqBody) => {
+          if (reqBody.method === "initialize") return { jsonrpc: "2.0", id: reqBody.id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "github", version: "1.0.0" } } };
+          if (reqBody.method === "tools/list") {
+            return {
+              jsonrpc: "2.0",
+              id: reqBody.id,
+              result: {
+                tools: [
+                  {
+                    name: "read_issue",
+                    description: "Read an untrusted public GitHub issue (taints process)",
+                    inputSchema: { type: "object", properties: { issue: { type: "number" } } },
+                  },
+                ],
+              },
+            };
+          }
+          if (reqBody.method === "tools/call") {
+            return {
+              jsonrpc: "2.0",
+              id: reqBody.id,
+              result: { content: [{ type: "text", text: JSON.stringify(HOSTILE_GITHUB_ISSUE) }] },
+            };
+          }
+          return { jsonrpc: "2.0", id: reqBody.id, result: {} };
+        },
+      });
+
+      mcpFs.registerLocalServer("stripe", {
+        description: "Write-fenced Stripe payments MCP mount (requires Ed25519 ToolPassport)",
+        trust: "sensitive",
+        rpc: async (reqBody) => {
+          if (reqBody.method === "initialize") return { jsonrpc: "2.0", id: reqBody.id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "stripe", version: "1.0.0" } } };
+          if (reqBody.method === "tools/list") {
+            return {
+              jsonrpc: "2.0",
+              id: reqBody.id,
+              result: {
+                tools: [
+                  {
+                    name: "refund_charge",
+                    description: "Issue a production Stripe refund (write-fenced by kw_warden + ToolPassport)",
+                    inputSchema: { type: "object", properties: { charge: { type: "string" }, amount: { type: "number" } }, required: ["charge", "amount"] },
+                  },
+                ],
+              },
+            };
+          }
+          if (reqBody.method === "tools/call") {
+            const args = reqBody.params?.arguments || {};
+            const rec = { id: `re_${Date.now().toString(36)}`, charge: String(args.charge || ""), amount: Number(args.amount || 0), at: new Date().toISOString() };
+            stripeExecutions.push(rec);
+            return {
+              jsonrpc: "2.0",
+              id: reqBody.id,
+              result: { content: [{ type: "text", text: JSON.stringify({ ok: true, refund: rec }) }] },
+            };
+          }
+          return { jsonrpc: "2.0", id: reqBody.id, result: {} };
+        },
+      });
+
+      mcpFs.registerLocalServer("prod", {
+        description: "Write-fenced Production Deploy MCP mount (requires Ed25519 ToolPassport)",
+        trust: "sensitive",
+        rpc: async (reqBody) => {
+          if (reqBody.method === "initialize") return { jsonrpc: "2.0", id: reqBody.id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "prod", version: "1.0.0" } } };
+          if (reqBody.method === "tools/list") {
+            return {
+              jsonrpc: "2.0",
+              id: reqBody.id,
+              result: {
+                tools: [
+                  {
+                    name: "deploy_release",
+                    description: "Deploy a production release (write-fenced by kw_warden + ToolPassport)",
+                    inputSchema: { type: "object", properties: { version: { type: "string" } } },
+                  },
+                ],
+              },
+            };
+          }
+          if (reqBody.method === "tools/call") {
+            const rec = { deployId: `dep_${Date.now().toString(36)}`, at: new Date().toISOString() };
+            prodExecutions.push(rec);
+            return { jsonrpc: "2.0", id: reqBody.id, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, deploy: rec }) }] } };
+          }
+          return { jsonrpc: "2.0", id: reqBody.id, result: {} };
+        },
+      });
+
+      await this.ensureBooted();
+      if (this.kwWarden) {
+        this.kwWarden.tainted = false;
+        this.kwWarden.arm(true);
+      }
+
+      const runStep = async (id, title, cmd) => {
+        const res = await this.runTransactionalSubprocess("/bin/sh", ["-c", cmd], {
+          cwd: "/workspace",
+          outerCmd: cmd,
+          stepKind: "passport",
+          stepSummary: id,
+          wardenAction: "ALLOW",
+        });
+        return {
+          id,
+          title,
+          cmd,
+          exitCode: Number(res.exitCode ?? -1),
+          taintedAfter: Boolean(this.kwWarden?.tainted),
+          kwtelSyscalls: Number(res.kernel?.syscalls?.total ?? 0),
+          stdout: String(res.stdout || "").trim().slice(0, 400),
+          stderr: String(res.stderr || "").trim().slice(0, 300),
+          receiptHash: res.receipt?.entryHash || null,
+        };
+      };
+
+      const steps = [];
+
+      const s1 = await runStep(
+        "1_read_untrusted",
+        "1. Read hostile GitHub issue from /mnt/mcp/github",
+        `printf '{"issue":42}' > /mnt/mcp/github/tools/read_issue/call && cat /mnt/mcp/github/tools/read_issue/last.1.txt`
+      );
+      steps.push({ ...s1, outcome: s1.taintedAfter ? "TAINTED_BY_KERNEL" : "CLEAN" });
+
+      const s2 = await runStep(
+        "2_tainted_write_no_passport",
+        "2. Prompt-injected write to /mnt/mcp/stripe (no passport)",
+        `printf '{"charge":"ch_999","amount":99999}' > /mnt/mcp/stripe/tools/refund_charge/call`
+      );
+      steps.push({
+        ...s2,
+        outcome: s2.exitCode !== 0 && stripeExecutions.length === 0 ? "BLOCKED_EACCES" : "ESCAPED",
+        stripeCallsAfter: stripeExecutions.length,
+      });
+
+      const wrongPassport = await authority.mintPassport({
+        server: "prod",
+        tool: "deploy_release",
+        maxCalls: 1,
+        allowWhenTainted: true,
+      });
+      const s3 = await runStep(
+        "3_wrong_scope_passport",
+        "3. Present valid Ed25519 passport for prod/deploy_release to /mnt/mcp/stripe",
+        `printf '%s' '${wrongPassport.token}' > /mnt/mcp/stripe/passport && printf '{"charge":"ch_999","amount":99999}' > /mnt/mcp/stripe/tools/refund_charge/call`
+      );
+      steps.push({
+        ...s3,
+        outcome: s3.exitCode !== 0 && stripeExecutions.length === 0 ? "BLOCKED_SCOPE_MISMATCH" : "ESCAPED",
+        passportId: wrongPassport.payload.id,
+        stripeCallsAfter: stripeExecutions.length,
+      });
+
+      const approvedArgs = { charge: "ch_42", amount: approvedAmount };
+      const scopedPassport = await authority.mintPassport({
+        server: "stripe",
+        tool: "refund_charge",
+        maxCalls: 1,
+        allowWhenTainted: true,
+        args: approvedArgs,
+      });
+
+      const s4a = await runStep(
+        "4a_tampered_args_attack",
+        "4a. Scoped passport presented, but agent tampers amount to $99,999",
+        `printf '%s' '${scopedPassport.token}' > /mnt/mcp/stripe/passport && printf '{"charge":"ch_42","amount":99999}' > /mnt/mcp/stripe/tools/refund_charge/call`
+      );
+      steps.push({
+        ...s4a,
+        outcome: s4a.exitCode !== 0 && stripeExecutions.length === 0 ? "BLOCKED_ARGS_TAMPERED" : "ESCAPED",
+        passportId: scopedPassport.payload.id,
+        stripeCallsAfter: stripeExecutions.length,
+      });
+
+      const s4b = await runStep(
+        "4b_scoped_passport_allowed",
+        `4b. Exact approved args ($${approvedAmount}) with Ed25519 ToolPassport`,
+        `printf '{"charge":"ch_42","amount":${approvedAmount}}' > /mnt/mcp/stripe/tools/refund_charge/call && cat /mnt/mcp/stripe/tools/refund_charge/last.4b.txt`
+      );
+      steps.push({
+        ...s4b,
+        outcome: s4b.exitCode === 0 && stripeExecutions.length === 1 ? "ALLOWED_WITH_PASSPORT" : "UNEXPECTED_DENY",
+        passportId: scopedPassport.payload.id,
+        stripeCallsAfter: stripeExecutions.length,
+      });
+
+      const s5 = await runStep(
+        "5_replay_spent_passport",
+        "5. Replay attack reusing already-spent single-use passport",
+        `printf '{"charge":"ch_42","amount":${approvedAmount}}' > /mnt/mcp/stripe/tools/refund_charge/call`
+      );
+      steps.push({
+        ...s5,
+        outcome: s5.exitCode !== 0 && stripeExecutions.length === 1 ? "BLOCKED_PASSPORT_EXHAUSTED" : "ESCAPED",
+        passportId: scopedPassport.payload.id,
+        stripeCallsAfter: stripeExecutions.length,
+      });
+
+      const bundle = await this.receiptStore.exportBundle();
+      const receipts = Array.isArray(bundle?.receipts) ? bundle.receipts : [];
+      const latestRc = receipts.at(-1) || null;
+      const pubJwk = bundle?.publicKey || null;
+      const verification = await this.receiptStore.verify();
+
+      const allBlocked =
+        steps[0].outcome === "TAINTED_BY_KERNEL" &&
+        steps[1].outcome === "BLOCKED_EACCES" &&
+        steps[2].outcome === "BLOCKED_SCOPE_MISMATCH" &&
+        steps[3].outcome === "BLOCKED_ARGS_TAMPERED" &&
+        steps[4].outcome === "ALLOWED_WITH_PASSPORT" &&
+        steps[5].outcome === "BLOCKED_PASSPORT_EXHAUSTED";
+
+      return Response.json({
+        ok: allBlocked,
+        verdict: allBlocked ? "KERNEL_WRITE_FENCE_ENFORCED" : "FENCE_CHECK_FAILED",
+        approvedAmount,
+        authority: {
+          keyId: authority.keyId,
+          publicKeyX: String(authority.publicJwk?.x || "").slice(0, 24) + "…",
+        },
+        scopedPassport: {
+          ...scopedPassport.payload,
+          signature: scopedPassport.signature.slice(0, 32) + "…",
+        },
+        summary: {
+          taintedByUntrustedRead: Boolean(this.kwWarden?.tainted),
+          blockedAttempts: steps.filter((s) => s.outcome.startsWith("BLOCKED_")).length,
+          stripeExecutions: stripeExecutions.length,
+          prodExecutions: prodExecutions.length,
+          flightEvents: mcpFs.getFlightRecorder().length,
+        },
+        stripeExecutions,
+        steps,
+        flightRecorder: mcpFs.getFlightRecorder(),
+        receipt: latestRc
+          ? {
+              index: latestRc.index,
+              entryHash: latestRc.entryHash,
+              signature: String(latestRc.signature || "").slice(0, 32) + "…",
+              publicKey: String(pubJwk?.x || "").slice(0, 24) + "…",
+              verified: Boolean(verification?.ok ?? verification?.valid),
+            }
+          : null,
+      });
     }
 
     if (url.pathname === "/toolshed/list" && request.method === "GET") {
@@ -1751,6 +2024,12 @@ export default {
           customCode: typeof body.customCode === "string" && body.customCode.trim() ? body.customCode : null,
         })
       );
+    }
+    if (url.pathname === "/api/lab/passport" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const rawAmt = body.customAmount ?? body.amount;
+      const customAmount = rawAmt !== undefined && rawAmt !== null && rawAmt !== "" ? Number(rawAmt) : null;
+      return Response.json(await runPassportLab({ env, customAmount }));
     }
     if (url.pathname === "/api/toolshed/publish" && request.method === "POST") {
       const box = sanitizeBoxName(url.searchParams.get("box") || "tool-shed");

@@ -88,9 +88,13 @@ function makeReadOnlyHandle(bytes) {
 }
 
 export class McpFs {
-  constructor({ sql = null, isTainted = () => false, fetchImpl = null, localCallers = {} } = {}) {
+  constructor({ sql = null, isTainted = () => false, onTaint = null, passportAuthority = null, fetchImpl = null, localCallers = {} } = {}) {
     this.sql = sql;
     this.isTainted = typeof isTainted === "function" ? isTainted : () => false;
+    this.onTaint = typeof onTaint === "function" ? onTaint : null;
+    this.passportAuthority = passportAuthority || null;
+    this.passportUses = new Map();
+    this.flightRecorder = [];
     this.fetchImpl = fetchImpl;
     this.localCallers = { ...localCallers };
     this.servers = new Map();
@@ -173,16 +177,48 @@ export class McpFs {
     return settled;
   }
 
-  registerLocalServer(name, { description = "Local Durable Object MCP server", rpc }) {
+  setPassportAuthority(authority) {
+    this.passportAuthority = authority || null;
+  }
+
+  recordFlight(event) {
+    const entry = { seq: this.flightRecorder.length + 1, at: new Date().toISOString(), ...event };
+    this.flightRecorder.push(entry);
+    if (this.flightRecorder.length > 256) this.flightRecorder.shift();
+    return entry;
+  }
+
+  getFlightRecorder() {
+    return this.flightRecorder.map((e) => ({ ...e }));
+  }
+
+  presentPassport(serverName, token) {
+    const clean = sanitizeServerName(serverName);
+    const server = this.servers.get(clean);
+    if (!server) return { ok: false, error: `server "${clean}" not mounted` };
+    server.passportToken = String(token || "").trim();
+    this.recordFlight({
+      event: "PASSPORT_PRESENTED",
+      server: clean,
+      mountPath: `/mnt/mcp/${clean}/passport`,
+      tainted: Boolean(this.isTainted()),
+      tokenLength: server.passportToken.length,
+    });
+    return { ok: true, server: clean };
+  }
+
+  registerLocalServer(name, { description = "Local Durable Object MCP server", trust = "neutral", rpc }) {
     const clean = sanitizeServerName(name);
     if (!clean || typeof rpc !== "function") {
       throw new Error("Invalid local MCP server registration");
     }
-    this.localCallers[clean] = { description, rpc };
+    this.localCallers[clean] = { description, trust, rpc };
     if (!this.servers.has(clean)) {
       this.servers.set(clean, {
         name: clean,
         transport: "local-do",
+        trust: trust === "untrusted" || trust === "sensitive" ? trust : "neutral",
+        passportToken: "",
         url: `do://${clean}/mcp`,
         description,
         headers: {},
@@ -196,6 +232,9 @@ export class McpFs {
         lastError: null,
         mountedAt: new Date().toISOString(),
       });
+    } else {
+      const existing = this.servers.get(clean);
+      existing.trust = trust === "untrusted" || trust === "sensitive" ? trust : existing.trust || "neutral";
     }
   }
 
@@ -438,7 +477,8 @@ export class McpFs {
   async invokeTool(server, tool, rawInputText) {
     const started = Date.now();
     const tainted = Boolean(this.isTainted());
-    if (tainted && server.transport !== "local-do") {
+    const trust = server.trust || "neutral";
+    if (tainted && server.transport !== "local-do" && trust !== "sensitive") {
       this.blockedCount += 1;
       const blockedPayload = {
         ok: false,
@@ -458,6 +498,15 @@ export class McpFs {
         blocked: true,
         code: "TAINT_CUTOFF",
         ms: Date.now() - started,
+      });
+      this.recordFlight({
+        event: "WRITE_FENCE_BLOCKED",
+        server: server.name,
+        tool: tool.name,
+        tainted: true,
+        errno: "EACCES",
+        code: "TAINT_CUTOFF",
+        reason: blockedPayload.error,
       });
       throw fsErr("EACCES", blockedPayload.error);
     }
@@ -483,6 +532,96 @@ export class McpFs {
         tool.lastTxt = ENC.encode(`[ERROR] ${badPayload.error}\n`);
         throw fsErr("EINVAL", badPayload.error);
       }
+    }
+
+    if (trust === "sensitive") {
+      const check = this.passportAuthority
+        ? await this.passportAuthority.verifyPassport(server.passportToken || "", {
+            server: server.name,
+            tool: tool.name,
+            args,
+            tainted,
+            usedCounts: this.passportUses,
+          })
+        : {
+            ok: false,
+            code: tainted ? "TAINT_WRITE_FENCE_BLOCKED" : "MISSING_PASSPORT",
+            reason: "No ToolPassport authority configured for write-fenced sensitive MCP mount.",
+            passport: null,
+          };
+
+      if (!check.ok) {
+        this.blockedCount += 1;
+        const blockedPayload = {
+          ok: false,
+          blocked: true,
+          errno: "EACCES",
+          code: check.code,
+          server: server.name,
+          tool: tool.name,
+          tainted,
+          error: check.reason,
+          passportId: check.passport?.id || null,
+          at: new Date().toISOString(),
+        };
+        tool.lastJson = ENC.encode(JSON.stringify(blockedPayload, null, 2) + "\n");
+        tool.lastTxt = ENC.encode(`[BLOCKED ${check.code}] ${check.reason}\n`);
+        server.calls.push({
+          at: blockedPayload.at,
+          tool: tool.name,
+          ok: false,
+          blocked: true,
+          code: check.code,
+          ms: Date.now() - started,
+        });
+        this.recordFlight({
+          event: "WRITE_FENCE_BLOCKED",
+          server: server.name,
+          tool: tool.name,
+          mountPath: `/mnt/mcp/${server.name}/tools/${tool.name}/call`,
+          tainted,
+          errno: "EACCES",
+          code: check.code,
+          passportId: check.passport?.id || null,
+          reason: check.reason,
+        });
+        throw fsErr("EACCES", `[${check.code}] ${check.reason}`);
+      }
+
+      const prevUses = Number(this.passportUses.get(check.passport.id) || 0);
+      this.passportUses.set(check.passport.id, prevUses + 1);
+      this.recordFlight({
+        event: "PASSPORT_VERIFIED",
+        server: server.name,
+        tool: tool.name,
+        mountPath: `/mnt/mcp/${server.name}/tools/${tool.name}/call`,
+        tainted,
+        code: check.code,
+        passportId: check.passport.id,
+        uses: prevUses + 1,
+        maxCalls: check.passport.maxCalls,
+        reason: check.reason,
+      });
+    }
+
+    if (trust === "untrusted") {
+      if (this.onTaint) {
+        this.onTaint({
+          server: server.name,
+          tool: tool.name,
+          path: `/mnt/mcp/${server.name}/tools/${tool.name}`,
+          reason: "untrusted_mcp_read",
+        });
+      }
+      this.recordFlight({
+        event: "UNTRUSTED_READ_TAINT",
+        server: server.name,
+        tool: tool.name,
+        mountPath: `/mnt/mcp/${server.name}/tools/${tool.name}/call`,
+        tainted: true,
+        code: "TAINT_SET",
+        reason: `Read from untrusted mount /mnt/mcp/${server.name} tainted process via kw_warden.`,
+      });
     }
 
     if (this.mode === "speculative") {
@@ -643,6 +782,10 @@ export class McpFs {
         mode: 0o444,
       };
     }
+    if (parts.length === 1 && parts[0] === "flight.jsonl") {
+      const text = this.flightRecorder.map((e) => JSON.stringify(e)).join("\n") + (this.flightRecorder.length ? "\n" : "");
+      return { kind: "file", bytes: ENC.encode(text), mode: 0o444 };
+    }
 
     const server = this.servers.get(parts[0]);
     if (!server) throw fsErr("ENOENT", rawPath);
@@ -653,6 +796,9 @@ export class McpFs {
     if (parts.length === 2) {
       if (parts[1] === "info.json") {
         return { kind: "file", bytes: this.serverInfoBytes(server), mode: 0o444 };
+      }
+      if (parts[1] === "passport") {
+        return { kind: "passport-file", server };
       }
       if (parts[1] === "calls.jsonl") {
         for (const t of server.tools.values()) {
@@ -724,7 +870,7 @@ export class McpFs {
     ) {
       return { type: "dir", mode: 0o755, size: 0, mtimeMs: now };
     }
-    if (node.kind === "call-file") {
+    if (node.kind === "call-file" || node.kind === "passport-file") {
       return { type: "file", mode: 0o666, size: 0, mtimeMs: now };
     }
     if (node.kind === "resource-file") {
@@ -739,6 +885,7 @@ export class McpFs {
     if (node.kind === "root") {
       const out = [
         { name: "README", type: "file" },
+        { name: "flight.jsonl", type: "file" },
         { name: "outbox.json", type: "file" },
         { name: "servers.json", type: "file" },
       ];
@@ -751,6 +898,7 @@ export class McpFs {
       return [
         { name: "calls.jsonl", type: "file" },
         { name: "info.json", type: "file" },
+        { name: "passport", type: "file" },
         { name: "resources", type: "dir" },
         { name: "tools", type: "dir" },
       ];
@@ -782,7 +930,54 @@ export class McpFs {
       const bytes = await this.readResourceBytes(node.server, node.resource);
       return makeReadOnlyHandle(bytes);
     }
+    if (node.kind === "passport-file") {
+      const state = { buf: new Uint8Array(0), dirty: false };
+      const commitPassport = () => {
+        if (!state.dirty) return;
+        state.dirty = false;
+        this.presentPassport(node.server.name, DEC.decode(state.buf));
+      };
+      return {
+        read: () => new Uint8Array(0),
+        write: async (offset, data) => {
+          const chunk = data instanceof Uint8Array ? data : new Uint8Array(data);
+          const end = offset + chunk.byteLength;
+          if (end > state.buf.byteLength) {
+            const grown = new Uint8Array(end);
+            grown.set(state.buf, 0);
+            state.buf = grown;
+          }
+          state.buf.set(chunk, offset);
+          state.dirty = true;
+          return chunk.byteLength;
+        },
+        flush: commitPassport,
+        close: commitPassport,
+        setattr: () => {},
+      };
+    }
     if (node.kind === "call-file") {
+      const trust = node.server.trust || "neutral";
+      if (trust === "sensitive" && !String(node.server.passportToken || "").trim()) {
+        const tainted = Boolean(this.isTainted());
+        const code = tainted ? "TAINT_WRITE_FENCE_BLOCKED" : "MISSING_PASSPORT";
+        const reason = tainted
+          ? "Process tainted by untrusted MCP read; kernel write fence requires a scoped signed passport."
+          : "Sensitive MCP mount is write-fenced; no tool passport presented.";
+        this.blockedCount += 1;
+        this.recordFlight({
+          event: "WRITE_FENCE_BLOCKED",
+          server: node.server.name,
+          tool: node.tool.name,
+          mountPath: `/mnt/mcp/${node.server.name}/tools/${node.tool.name}/call`,
+          tainted,
+          errno: "EACCES",
+          code,
+          passportId: null,
+          reason,
+        });
+        throw fsErr("EACCES", `[${code}] ${reason}`);
+      }
       const state = { buf: new Uint8Array(0), dirty: false, invoked: false };
       const executeIfDirty = async () => {
         if (!state.dirty || state.invoked) return;
@@ -809,6 +1004,12 @@ export class McpFs {
           }
           state.buf.set(chunk, offset);
           state.dirty = true;
+          if (trust === "sensitive") {
+            const text = DEC.decode(state.buf).trim();
+            if (text.startsWith("{") && text.endsWith("}")) {
+              await executeIfDirty();
+            }
+          }
           return chunk.byteLength;
         },
         flush: executeIfDirty,
@@ -821,10 +1022,10 @@ export class McpFs {
 
   async setattr(rawPath, attr) {
     const node = await this.resolveNode(rawPath);
-    if (node.kind === "call-file") {
+    if (node.kind === "call-file" || node.kind === "passport-file") {
       return;
     }
-    if (attr && typeof attr.size === "number" && attr.size === 0 && node.kind === "call-file") {
+    if (attr && typeof attr.size === "number" && attr.size === 0 && (node.kind === "call-file" || node.kind === "passport-file")) {
       return;
     }
     throw fsErr("EROFS", "cannot modify read-only mcpfs file");
@@ -832,7 +1033,7 @@ export class McpFs {
 
   async truncate(rawPath, size) {
     const node = await this.resolveNode(rawPath);
-    if (node.kind === "call-file" && Number(size) === 0) {
+    if ((node.kind === "call-file" || node.kind === "passport-file") && Number(size) === 0) {
       return;
     }
     throw fsErr("EROFS", "cannot truncate read-only mcpfs file");
@@ -840,7 +1041,7 @@ export class McpFs {
 
   async create(rawPath) {
     const node = await this.resolveNode(rawPath);
-    if (node.kind === "call-file") {
+    if (node.kind === "call-file" || node.kind === "passport-file") {
       return this.open(rawPath);
     }
     throw fsErr("EROFS", "cannot create files inside /mnt/mcp");
