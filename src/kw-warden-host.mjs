@@ -1,4 +1,11 @@
 import { WardenEngine, canonicalizeSporeStep } from "./warden/core.mjs";
+import {
+  EV_CONNECT_EXTERNAL,
+  EV_EXEC_DENIED,
+  EV_OPEN_SENSITIVE,
+  EV_OPEN_UNTRUSTED,
+  TemporalBitboard,
+} from "./bitboard-gate.mjs";
 
 export const KW_WARDEN_OP_OPENAT = 1;
 export const KW_WARDEN_OP_EXECVE = 2;
@@ -127,6 +134,7 @@ export class KwWardenHost {
     this.armed = false;
     this.tainted = false;
     this.armedCell = null;
+    this.bitboard = new TemporalBitboard();
     this.metrics = newMetrics();
     this.kw_host_allow = this.kw_host_allow.bind(this);
   }
@@ -157,6 +165,7 @@ export class KwWardenHost {
       this.tainted = true;
       this.metrics.taints += 1;
     }
+    this.bitboard.step(EV_OPEN_UNTRUSTED);
     this.lastTaintReason = String(reason);
     return this.tainted;
   }
@@ -164,23 +173,30 @@ export class KwWardenHost {
   decide(op, subject) {
     if (op === KW_WARDEN_OP_OPENAT) {
       const sensitive = matchesAny(this.sensitivePaths, subject);
-      if (sensitive && !this.tainted) {
-        this.tainted = true;
-        this.metrics.taints++;
+      if (sensitive) {
+        const isUntrustedMount = /^\/mnt\/mcp\/(github|untrusted)(\/|$)/.test(subject);
+        this.bitboard.step(isUntrustedMount ? EV_OPEN_UNTRUSTED : EV_OPEN_SENSITIVE);
+        if (!this.tainted) {
+          this.tainted = true;
+          this.metrics.taints++;
+        }
       }
       const verdict = this.warden.step("read_file", subject);
       return { allow: true, reason: sensitive ? "taint" : "ok", verdict };
     }
     if (op === KW_WARDEN_OP_EXECVE) {
+      const deniedTool = matchesAny(this.deniedExecs, subject);
+      const bb = this.bitboard.step(deniedTool ? EV_EXEC_DENIED : 0);
       const verdict = this.warden.step("exec", subject);
-      if (matchesAny(this.deniedExecs, subject)) return { allow: false, reason: "policy:exec", verdict };
+      if (deniedTool || !bb.allow) return { allow: false, reason: "policy:exec", verdict };
       if (verdict.blocked) return { allow: false, reason: "warden", verdict };
       return { allow: true, reason: "ok", verdict };
     }
     if (op === KW_WARDEN_OP_CONNECT) {
       const local = matchesAny(this.allowedConnects, subject);
+      const bb = local ? { allow: true } : this.bitboard.step(EV_CONNECT_EXTERNAL);
       const verdict = this.warden.step("http_fetch", subject);
-      if (!local && this.tainted && this.denyEgressWhenTainted) {
+      if (!local && ((!bb.allow || this.tainted) && this.denyEgressWhenTainted)) {
         return { allow: false, reason: "policy:tainted-egress", verdict };
       }
       if (!local && verdict.blocked) return { allow: false, reason: "warden", verdict };
@@ -222,7 +238,12 @@ export class KwWardenHost {
   }
 
   snapshot() {
-    return { armed: this.armed, tainted: this.tainted, metrics: structuredClone(this.metrics) };
+    return {
+      armed: this.armed,
+      tainted: this.tainted,
+      bitboard: this.bitboard.snapshot(),
+      metrics: structuredClone(this.metrics),
+    };
   }
 }
 
