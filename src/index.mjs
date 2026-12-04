@@ -1810,14 +1810,9 @@ export class LinuxBox extends DurableObject {
     }
 
     if (url.pathname === "/wave3/export" && request.method === "GET") {
-      const entries = this.workspaceStore.exportMap();
-      const files = {};
-      for (const [k, v] of entries.entries()) {
-        files[k] = new TextDecoder("utf-8", { fatal: false }).decode(v);
-      }
       return Response.json({
         ok: true,
-        files,
+        bundle: this.workspaceStore.exportBundle(),
         latestGeneration: this.snapshotStore.latestGeneration(),
         frames: this.timetravelFrames,
       });
@@ -1828,18 +1823,9 @@ export class LinuxBox extends DurableObject {
       const result = await this.enqueue(async () => {
         const t0 = Date.now();
         await this.ensureBooted();
-        const incoming = body.files && typeof body.files === "object" ? body.files : {};
-        const nextMap = new Map();
-        const enc = new TextEncoder();
-        for (const [k, v] of Object.entries(incoming)) {
-          nextMap.set(k, enc.encode(String(v)));
-        }
-        this.workspaceStore.restoreMap(nextMap);
-        this.workspaceFs.restoreMap(nextMap);
-        await this.vm.exec("/bin/sh", ["-c", "echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true"], {
-          cwd: "/workspace",
-          timeout: 3000,
-        }).catch(() => {});
+        const bundle = body.bundle && Array.isArray(body.bundle.entries) ? body.bundle : { entries: [] };
+        const imported = this.workspaceStore.importBundle(bundle, String(body.fromBox || "wave3"));
+        await this.flushGuestFsCache();
         const memBuf = this.vm.kernel.memory.buffer;
         const aligned = Math.min(memBuf.byteLength, 2 * 1024 * 1024);
         const delta = await this.snapshotStore.captureNext(new Uint8Array(memBuf, 0, aligned), {
@@ -1848,7 +1834,7 @@ export class LinuxBox extends DurableObject {
         });
         return {
           ok: true,
-          filesCopied: nextMap.size,
+          filesCopied: imported.files ?? bundle.entries.length,
           generation: delta.generation,
           dirtyPages: delta.pages.length,
           hydrateMs: Date.now() - t0,
@@ -1862,7 +1848,7 @@ export class LinuxBox extends DurableObject {
         const t0 = Date.now();
         await this.ensureBooted();
         this.workspaceStore.restoreMap(new Map());
-        this.workspaceFs.restoreMap(new Map());
+        await this.flushGuestFsCache();
         const frames = [];
         let elapsed = 0;
         for (const spec of TIMETRAVEL_STEPS) {
@@ -1880,11 +1866,7 @@ export class LinuxBox extends DurableObject {
             meta: { timetravelStep: spec.step, label: spec.label },
           });
           const compressedBytes = delta.pages.reduce((sum, p) => sum + (p.payload ? p.payload.byteLength : 0), 0);
-          const wsMap = this.workspaceStore.exportMap();
-          const files = {};
-          for (const [k, v] of wsMap.entries()) {
-            files[k] = new TextDecoder("utf-8", { fatal: false }).decode(v);
-          }
+          const bundle = this.workspaceStore.exportBundle();
           elapsed += Date.now() - stepStart;
           frames.push({
             step: spec.step,
@@ -1897,11 +1879,15 @@ export class LinuxBox extends DurableObject {
             dirtyPages: delta.pages.length,
             compressedBytes,
             saveMs: Date.now() - snapStart,
-            files,
+            bundle,
           });
         }
         this.timetravelFrames = frames;
-        return { ok: true, totalMs: Date.now() - t0, frames };
+        return {
+          ok: true,
+          totalMs: Date.now() - t0,
+          frames: frames.map(({ bundle: _b, ...rest }) => rest),
+        };
       });
       return Response.json(result);
     }
@@ -1910,11 +1896,9 @@ export class LinuxBox extends DurableObject {
       const result = await this.enqueue(async () => {
         await this.ensureBooted();
         const enc = new TextEncoder();
-        this.workspaceFs.writeFile("/notes.txt", enc.encode(TUI_NOTES_SEED));
-        this.workspaceFs.writeFile("/tui.sh", enc.encode(TUI_DASHBOARD_SCRIPT));
-        this.workspaceStore.putFile("/notes.txt", enc.encode(TUI_NOTES_SEED));
-        this.workspaceStore.putFile("/tui.sh", enc.encode(TUI_DASHBOARD_SCRIPT));
-        await this.vm.exec("/bin/sh", ["-c", "chmod +x /workspace/tui.sh"], { cwd: "/workspace", timeout: 4000 }).catch(() => {});
+        this.workspaceStore.putFile("/notes.txt", enc.encode(TUI_NOTES_SEED), 0o644);
+        this.workspaceStore.putFile("/tui.sh", enc.encode(TUI_DASHBOARD_SCRIPT), 0o755);
+        await this.flushGuestFsCache();
         return { ok: true, files: ["/workspace/notes.txt", "/workspace/tui.sh"] };
       });
       return Response.json(result);
@@ -1929,21 +1913,17 @@ export class LinuxBox extends DurableObject {
         const enc = new TextEncoder();
         const existing = this.workspaceStore.readFile("/skin.sh");
         if (!existing || action === "reset") {
-          const bytes = enc.encode(DEFAULT_SKIN_HANDLER);
-          this.workspaceFs.writeFile("/skin.sh", bytes);
-          this.workspaceStore.putFile("/skin.sh", bytes);
+          this.workspaceStore.putFile("/skin.sh", enc.encode(DEFAULT_SKIN_HANDLER), 0o755);
+          await this.flushGuestFsCache();
         } else if (action === "rewrite") {
-          const bytes = enc.encode(ALT_SKIN_HANDLER);
-          this.workspaceFs.writeFile("/skin.sh", bytes);
-          this.workspaceStore.putFile("/skin.sh", bytes);
+          this.workspaceStore.putFile("/skin.sh", enc.encode(ALT_SKIN_HANDLER), 0o755);
+          await this.flushGuestFsCache();
         } else if (action === "brick") {
-          const bytes = enc.encode(BRICKED_SKIN_HANDLER);
-          this.workspaceFs.writeFile("/skin.sh", bytes);
-          this.workspaceStore.putFile("/skin.sh", bytes);
+          this.workspaceStore.putFile("/skin.sh", enc.encode(BRICKED_SKIN_HANDLER), 0o755);
+          await this.flushGuestFsCache();
         } else if (typeof body.source === "string" && body.source.trim()) {
-          const bytes = enc.encode(body.source);
-          this.workspaceFs.writeFile("/skin.sh", bytes);
-          this.workspaceStore.putFile("/skin.sh", bytes);
+          this.workspaceStore.putFile("/skin.sh", enc.encode(body.source), 0o755);
+          await this.flushGuestFsCache();
         }
 
         const runHandler = () =>
@@ -1985,13 +1965,8 @@ export class LinuxBox extends DurableObject {
 
         const rewindStart = Date.now();
         const fallbackSource = this.lastCleanSkin?.source || DEFAULT_SKIN_HANDLER;
-        const cleanBytes = enc.encode(fallbackSource);
-        this.workspaceFs.writeFile("/skin.sh", cleanBytes);
-        this.workspaceStore.putFile("/skin.sh", cleanBytes);
-        await this.vm.exec("/bin/sh", ["-c", "echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true"], {
-          cwd: "/workspace",
-          timeout: 3000,
-        }).catch(() => {});
+        this.workspaceStore.putFile("/skin.sh", enc.encode(fallbackSource), 0o755);
+        await this.flushGuestFsCache();
         let restoredGen = this.lastCleanSkin?.generation ?? null;
         if (restoredGen !== null) {
           await this.snapshotStore.restore(restoredGen).catch(() => {});
@@ -2907,13 +2882,13 @@ export default {
       const fromStub = env.SPORE.get(env.SPORE.idFromName(fromBox));
       const exported = await fromStub.fetch("https://spore.internal/wave3/export?box=" + encodeURIComponent(fromBox)).then((r) => r.json());
       const frame = Array.isArray(exported.frames) ? exported.frames.find((f) => f.step === step) : null;
-      const files = frame?.files || exported.files || {};
+      const bundle = frame?.bundle || exported.bundle || { entries: [] };
       const toStub = env.SPORE.get(env.SPORE.idFromName(toBox));
       const hydrated = await toStub
         .fetch("https://spore.internal/wave3/hydrate?box=" + encodeURIComponent(toBox), {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ fromBox, files }),
+          body: JSON.stringify({ fromBox, bundle }),
         })
         .then((r) => r.json());
       return Response.json({
@@ -2951,7 +2926,7 @@ export default {
         .fetch("https://spore.internal/wave3/hydrate?box=" + encodeURIComponent(toBox), {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ fromBox, files: exported.files || {} }),
+          body: JSON.stringify({ fromBox, bundle: exported.bundle || { entries: [] } }),
         })
         .then((r) => r.json());
       return Response.json({
