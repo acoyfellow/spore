@@ -272,7 +272,16 @@ export async function verifyCloudflareAccessJwt(token, env) {
   }
 }
 
-function buildUserObject({ sub, email, name, provider }, env) {
+function normalizeScopes(raw) {
+  if (Array.isArray(raw)) {
+    return [...new Set(raw.map((s) => String(s || "").trim()).filter(Boolean))];
+  }
+  const str = String(raw || "").trim();
+  if (!str) return ["user-details.read"];
+  return [...new Set(str.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))];
+}
+
+function buildUserObject({ sub, email, name, provider, scope, scopes }, env) {
   const cleanEmail = String(email || "").trim().toLowerCase();
   const isAdmin = isAdminEmail(cleanEmail, env);
   return {
@@ -282,6 +291,7 @@ function buildUserObject({ sub, email, name, provider }, env) {
     role: isAdmin ? "admin" : "user",
     isAdmin,
     provider: String(provider || "cloudflare-oauth"),
+    scopes: normalizeScopes(scopes ?? scope),
   };
 }
 

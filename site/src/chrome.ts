@@ -8,6 +8,7 @@ export interface AuthUser {
   readonly role: "admin" | "user";
   readonly isAdmin: boolean;
   readonly provider: string;
+  readonly scopes?: readonly string[];
 }
 
 export interface AuthState {
@@ -38,6 +39,7 @@ export interface SavedBox {
   readonly canManage?: boolean;
   readonly accessRole?: string;
   readonly ownerEmail?: string;
+  readonly sharedWith?: readonly string[];
   readonly createdAt: string;
 }
 

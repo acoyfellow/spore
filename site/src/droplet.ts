@@ -61,6 +61,7 @@ import {
   type AllowlistFormState,
   type BoxDrawerTab,
   type NetAllowlistRule,
+  type NetLogEntry,
 } from "./box-drawer";
 import {
   renderLabDetailChrome,
@@ -70,7 +71,7 @@ import {
 } from "./labs-catalog";
 
 export type BoxTab = "console" | "resources" | "settings";
-export type { BoxDrawerTab, NetAllowlistRule, AllowlistFormState };
+export type { BoxDrawerTab, NetAllowlistRule, NetLogEntry, AllowlistFormState };
 export interface BoxConsoleTab {
   readonly id: string;
   readonly label: string;
@@ -239,8 +240,15 @@ export interface BoxViewProps<M> extends SharedNavActions<M> {
   readonly drawerTab: BoxDrawerTab | null;
   readonly consoles: readonly BoxConsoleTab[];
   readonly activeConsoleId: string;
+  readonly boxDisplayOpen: boolean;
+  readonly boxDisplayBusy: boolean;
+  readonly boxDisplayNotice: string | null;
   readonly netRules: readonly NetAllowlistRule[];
+  readonly netLog: readonly NetLogEntry[];
   readonly allowlistForm: AllowlistFormState;
+  readonly shareEmailInput: string;
+  readonly shareBusy: boolean;
+  readonly shareError: string | null;
   readonly status: BoxStatus;
   readonly boxMeta: SavedBox | null;
   readonly boxAccessError: { readonly status: number; readonly error: string } | null;
@@ -252,9 +260,12 @@ export interface BoxViewProps<M> extends SharedNavActions<M> {
     h: Html.H<M>,
     consoleTab: BoxConsoleTab
   ) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
+  readonly renderBoxDisplay: (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
   readonly onSelectConsole: (id: string) => M;
   readonly onAddConsole: () => M;
   readonly onCloseConsole: (id: string) => M;
+  readonly onToggleBoxDisplay: () => M;
+  readonly onLaunchBoxDisplay: (appId: GuiAppId) => M;
   readonly onOpenDrawer: (tab: BoxDrawerTab | null) => M;
   readonly onAllowlistUrl: (v: string) => M;
   readonly onToggleAllowlistMethod: (method: string) => M;
@@ -264,6 +275,9 @@ export interface BoxViewProps<M> extends SharedNavActions<M> {
   readonly onCreateAllowlistRule: () => M;
   readonly onToggleAllowlistRule: (id: string, enabled: boolean) => M;
   readonly onDeleteAllowlistRule: (id: string) => M;
+  readonly onShareEmailChange: (v: string) => M;
+  readonly onAddShareEmail: () => M;
+  readonly onRemoveShareEmail: (email: string) => M;
   readonly onSelectTab: (tab: BoxTab) => M;
   readonly onSetVisibility: (visibility: "private" | "public") => M;
   readonly onReboot: (wipe: boolean) => M;
@@ -915,7 +929,18 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                         )
                         .on("click", p.onAddConsole())
                         .children("+ Console")
-                    : h.span.class("hidden").children("")
+                    : h.span.class("hidden").children(""),
+                  h.button
+                    .id("btn-toggle-display")
+                    .attr("type", "button")
+                    .attr("title", "Toggle live Linux /dev/fb0 framebuffer display for this box")
+                    .class(
+                      p.boxDisplayOpen
+                        ? "shrink-0 ml-1 px-2 py-1 text-xs font-mono font-semibold border border-[#16a34a] dark:border-[#84ff4e] bg-[#16a34a]/15 dark:bg-[#84ff4e]/15 text-[#15803d] dark:text-[#84ff4e] cursor-pointer"
+                        : "shrink-0 ml-1 px-2 py-1 text-xs font-mono border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] hover:text-[#15803d] dark:hover:border-[#84ff4e] dark:hover:text-[#84ff4e] cursor-pointer"
+                    )
+                    .on("click", p.onToggleBoxDisplay())
+                    .children("Display")
                 ),
 
                 h.div.class("flex items-center gap-1.5 overflow-x-auto shrink-0 py-1 sm:py-1.5 border-t sm:border-t-0 border-[#dce3d8]/70 dark:border-[#1e3024]/70").children(
@@ -959,14 +984,45 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
               .class("flex-1 min-h-0 relative px-1.5 py-1.5 sm:px-3 sm:py-2 bg-[#f5f7f3] dark:bg-[#070b08]")
               .children(
                 h.div
-                  .class(p.activeConsoleId === primaryId ? "w-full h-full" : "hidden")
+                  .class(!p.boxDisplayOpen && p.activeConsoleId === primaryId ? "w-full h-full" : "hidden")
                   .children(p.renderTerminal(h)),
                 ...extraConsoles.map((c) =>
                   h.div
                     .key(`extra-pane-${c.id}`)
-                    .class(p.activeConsoleId === c.id ? "w-full h-full flex flex-col" : "hidden")
+                    .class(!p.boxDisplayOpen && p.activeConsoleId === c.id ? "w-full h-full flex flex-col" : "hidden")
                     .children(p.renderExtraConsole(h, c))
-                )
+                ),
+                h.div
+                  .key("box-display-pane")
+                  .class(p.boxDisplayOpen ? "w-full h-full flex flex-col bg-[#070b08] text-[#ecfdf2] border border-[#1e3024]" : "hidden")
+                  .children(
+                    h.div
+                      .class("shrink-0 px-3 py-2 border-b border-[#1e3024] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono")
+                      .children(
+                        h.span.class("text-[#8aa391]").children(
+                          p.boxDisplayNotice || "Live /dev/fb0 framebuffer · run any C/fb0 app in Console 1 or launch a preset"
+                        ),
+                        h.div.class("flex items-center gap-1.5").children(
+                          h.button
+                            .id("btn-box-launch-hud")
+                            .attr("type", "button")
+                            .attr("disabled", p.boxDisplayBusy ? "true" : undefined)
+                            .class("px-2.5 py-1 text-[11px] bg-[#16a34a] text-white font-semibold disabled:opacity-50 cursor-pointer")
+                            .on("click", p.onLaunchBoxDisplay("hud"))
+                            .children(p.boxDisplayBusy ? "Compiling…" : "Launch HUD"),
+                          h.button
+                            .id("btn-box-launch-invaders")
+                            .attr("type", "button")
+                            .attr("disabled", p.boxDisplayBusy ? "true" : undefined)
+                            .class("px-2.5 py-1 text-[11px] border border-[#1e3024] text-[#84ff4e] hover:border-[#84ff4e] disabled:opacity-50 cursor-pointer")
+                            .on("click", p.onLaunchBoxDisplay("invaders"))
+                            .children("Launch Invaders")
+                        )
+                      ),
+                    h.div.class("flex-1 min-h-0 p-4 flex items-center justify-center overflow-auto").children(
+                      h.div.class("w-full max-w-[720px]").children(p.renderBoxDisplay(h))
+                    )
+                  )
               ),
 
             h.footer
@@ -1077,7 +1133,12 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
             r2Files: st.r2Files,
             repoMounted: st.repoMounted,
             rules: p.netRules,
+            netLog: p.netLog,
             allowlistForm: p.allowlistForm,
+            shareEmailInput: p.shareEmailInput,
+            shareBusy: p.shareBusy,
+            shareError: p.shareError,
+            grantedScopes: p.auth.user?.scopes || ["user-details.read"],
             snapshots: st.snapshots,
             busyAddon: st.busyAddon,
             addonNotice: st.addonNotice,
@@ -1091,6 +1152,9 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
             onCreateAllowlistRule: p.onCreateAllowlistRule,
             onToggleAllowlistRule: p.onToggleAllowlistRule,
             onDeleteAllowlistRule: p.onDeleteAllowlistRule,
+            onShareEmailChange: p.onShareEmailChange,
+            onAddShareEmail: p.onAddShareEmail,
+            onRemoveShareEmail: p.onRemoveShareEmail,
             onEnableAddon: (addon) => p.onEnableAddon(addon),
             onTakeSnapshot: p.onTakeSnapshot,
             onRestoreSnapshot: p.onRestoreSnapshot,

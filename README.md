@@ -6,7 +6,7 @@ Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/acoyfellow/spore)
 
-**Public demo (fork & self-host):** [spore.customer0.dev](https://spore.customer0.dev) · **24 Interactive Labs:** [`/labs`](https://spore.customer0.dev/labs) · **OpenAPI 3.1 (27 paths):** [`/openapi.json`](https://spore.customer0.dev/openapi.json) · **MCP (27 tools):** `POST https://spore.customer0.dev/mcp?box=<name>` · **Front Doors:** [docs/FRONT-DOORS.md](./docs/FRONT-DOORS.md)
+**Public demo (fork & self-host):** [spore.customer0.dev](https://spore.customer0.dev) · **26 Interactive Labs:** [`/labs`](https://spore.customer0.dev/labs) · **OpenAPI 3.1 (27 paths):** [`/openapi.json`](https://spore.customer0.dev/openapi.json) · **MCP (27 tools):** `POST https://spore.customer0.dev/mcp?box=<name>` · **Front Doors:** [docs/FRONT-DOORS.md](./docs/FRONT-DOORS.md)
 
 ![spore running Linux 7.3 aarch64 inside a Cloudflare Durable Object](./assets/demo.png)
 
@@ -39,7 +39,9 @@ Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to
   3. **Streamable HTTP MCP** (`/mcp`, 27 tools with generated JSON schemas)
   4. **WebSocket interactive shell & live PTY** (`/ws` command door + `/ws/pty` raw `/dev/pts/0` stream)
   5. **CLI / SSH** (`bin/spore.mjs`)
-- **24 interactive `/labs` experiments** across **Live PTY**, **Security & Trust**, **Time-Travel & Rewind**, **Plan 9 & Filesystems**, and **Compilers & Runtimes** — including the Wave 3 Live PTY labs:
+- **Pure-DO Linux `/dev/fb0` Framebuffer + `evdev` Display (`/ws/display`, [`?lab=gui`](https://spore.customer0.dev/labs?lab=gui)):** Real Linux 7.3 `480×320 XRGB8888` framebuffer + keyboard/mouse `/dev/input/event*` streamed straight out of a Durable Object (0 containers) with live `tcc` hot-reload, atomic compile rollback, Workers AI (`env.AI`) C generation, and an inline `Display` tab inside every `/box/<name>` workspace.
+- **Console-first multi-console `/box/<name>` + URL-validated Allowlist CRUD + Cloudflare SSO:** Up to 6 independent `/ws/pty` consoles per box, slide-over Workspace Drawer (`Allowlist` with strict `https://` origin+path+method validation, host-injected secret headers, and live outbound request log; `Mounts`; `Snapshots`; `Settings` with Private/Public RBAC, invited collaborator email sharing, and progressive `customer0.dev` OAuth scopes), plus SSR auth hydration and Cloudflare Workers Analytics Engine (`env.ANALYTICS`, dataset `spore_events`).
+- **26 interactive `/labs` experiments** across **Live PTY**, **Security & Trust**, **Time-Travel & Rewind**, **Plan 9 & Filesystems**, and **Compilers & Runtimes** — including [`?lab=gui`](https://spore.customer0.dev/labs?lab=gui) (Self-Evolving Linux OS), [`?lab=thesis`](https://spore.customer0.dev/labs?lab=thesis) (4-in-1 Spore Thesis), and the Wave 3 Live PTY labs:
   - [`?lab=timetravel`](https://spore.customer0.dev/labs?lab=timetravel) — Forkable Asciinema (record steps + RAM snapshots, scrub, click **Take Over Here** to fork a live PTY at that frame)
   - [`?lab=tui`](https://spore.customer0.dev/labs?lab=tui) — Hibernating BusyBox `vi` & ANSI TUI (snapshot RAM to DO SQLite, drop PTY, Wake & Resume live)
   - [`?lab=multiplayer`](https://spore.customer0.dev/labs?lab=multiplayer) — Multiplayer Shared PTY (two side-by-side terminals on one `/dev/pts/0` + **Fork My Universe** into a private sibling DO)

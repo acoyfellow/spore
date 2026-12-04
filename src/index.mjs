@@ -55,7 +55,7 @@ import {
   SPORE_FB_HEADER_C,
   SPORE_GUI_C_SOURCE,
 } from "./gui-lab.mjs";
-import { ANALYTICS_SCHEMA, recordSporeEvent } from "./analytics.mjs";
+import { ANALYTICS_SCHEMA, getAnalyticsSummary, recordSporeEvent } from "./analytics.mjs";
 import { SPORES } from "./spores.mjs";
 import {
   buildOAuthStartResponse,
@@ -2948,6 +2948,12 @@ export default {
       if (request.method === "DELETE") {
         const reg = await callBoxRegistry(env, "delete", { name: boxParam, identity });
         if (reg.ok && reg.data?.doName) {
+          recordSporeEvent(env, {
+            event: "box_delete",
+            target: boxParam,
+            outcome: "ok",
+            actor: identity?.role || "user",
+          });
           const targetStub = env.SPORE.get(env.SPORE.idFromName(reg.data.doName));
           await targetStub
             .fetch(new Request(`https://spore.internal/reset?box=${encodeURIComponent(reg.data.doName)}&wipe=1`, { method: "POST" }))
@@ -3150,6 +3156,11 @@ export default {
         ok: true,
         enabled: Boolean(env?.ANALYTICS && typeof env.ANALYTICS.writeDataPoint === "function"),
         ...ANALYTICS_SCHEMA,
+      });
+    }
+    if (url.pathname === "/api/analytics/summary" && request.method === "GET") {
+      return Response.json(await getAnalyticsSummary(env), {
+        headers: { "cache-control": "no-store" },
       });
     }
     if (url.pathname === "/ws/pty") {

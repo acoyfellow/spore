@@ -16,6 +16,18 @@ export interface NetAllowlistRule {
   readonly note: string;
 }
 
+export interface NetLogEntry {
+  readonly ts?: number;
+  readonly method?: string;
+  readonly url?: string;
+  readonly host?: string;
+  readonly allowed?: boolean;
+  readonly status?: number;
+  readonly code?: string;
+  readonly secretInjected?: boolean;
+  readonly durationMs?: number;
+}
+
 export interface AllowlistFormState {
   readonly url: string;
   readonly methods: readonly string[];
@@ -55,7 +67,12 @@ export interface BoxDrawerProps<M> {
   readonly r2Files: number;
   readonly repoMounted: string | null;
   readonly rules: readonly NetAllowlistRule[];
+  readonly netLog: readonly NetLogEntry[];
   readonly allowlistForm: AllowlistFormState;
+  readonly shareEmailInput: string;
+  readonly shareBusy: boolean;
+  readonly shareError: string | null;
+  readonly grantedScopes: readonly string[];
   readonly snapshots: ReadonlyArray<{
     readonly generation: number;
     readonly label?: string;
@@ -73,6 +90,9 @@ export interface BoxDrawerProps<M> {
   readonly onCreateAllowlistRule: () => M;
   readonly onToggleAllowlistRule: (id: string, enabled: boolean) => M;
   readonly onDeleteAllowlistRule: (id: string) => M;
+  readonly onShareEmailChange: (v: string) => M;
+  readonly onAddShareEmail: () => M;
+  readonly onRemoveShareEmail: (email: string) => M;
   readonly onEnableAddon: (addon: "r2" | "cfdocs" | "repo" | "warm") => M;
   readonly onTakeSnapshot: () => M;
   readonly onRestoreSnapshot: (gen: number) => M;
@@ -413,6 +433,49 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                                 )
                             )
                           )
+                  ),
+
+                  h.div.class("flex flex-col gap-2 pt-2 border-t border-[#dce3d8] dark:border-[#1e3024]").children(
+                    h.div.class("text-[11px] font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children(
+                      `Recent Outbound Requests (${p.netLog.length})`
+                    ),
+                    p.netLog.length === 0
+                      ? h.div
+                          .class("p-3 text-xs text-[#556158] dark:text-[#8aa391] border border-dashed border-[#cdd7c9] dark:border-[#1e3024]")
+                          .children("No proxied outbound requests recorded yet for this box.")
+                      : h.div
+                          .class("flex flex-col gap-1.5 max-h-56 overflow-y-auto")
+                          .children(
+                            ...[...p.netLog].reverse().slice(0, 15).map((entry, idx) =>
+                              h.div
+                                .key(`nlog-${entry.ts || idx}-${idx}`)
+                                .class("p-2.5 border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] flex flex-col gap-1 text-[11px] font-mono")
+                                .children(
+                                  h.div.class("flex items-center justify-between gap-2").children(
+                                    h.span
+                                      .class(
+                                        entry.allowed
+                                          ? "px-1.5 py-0.5 text-[10px] bg-[#16a34a]/15 text-[#15803d] dark:text-[#84ff4e]"
+                                          : "px-1.5 py-0.5 text-[10px] bg-red-500/15 text-red-700 dark:text-red-300"
+                                      )
+                                      .children(
+                                        entry.allowed
+                                          ? `ALLOW ${entry.status || 200}`
+                                          : `DENY ${entry.code || "BLOCKED"}`
+                                      ),
+                                    h.div.class("flex items-center gap-1.5 text-[10px] text-[#677b6e]").children(
+                                      entry.secretInjected
+                                        ? h.span.class("text-amber-600 dark:text-amber-300").children("secret injected")
+                                        : h.span.class("hidden").children(""),
+                                      h.span.children(entry.durationMs != null ? `${entry.durationMs}ms` : "")
+                                    )
+                                  ),
+                                  h.div.class("text-[10px] text-[#4e6154] dark:text-[#8aa391] break-all").children(
+                                    `${entry.method || "GET"} ${entry.url || entry.host || ""}`
+                                  )
+                                )
+                            )
+                          )
                   )
                 )
               : p.tab === "mounts"
@@ -555,9 +618,109 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                                 ? h.div
                                     .class("p-2 text-[11px] font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] truncate")
                                     .children(`${location.origin}/box/${encodeURIComponent(p.boxMeta.id || p.box)}`)
+                                : h.span.class("hidden").children(""),
+                              p.canManage
+                                ? h.div.class("pt-3 border-t border-[#dce3d8] dark:border-[#1e3024] flex flex-col gap-2.5").children(
+                                    h.div.class("text-[11px] font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children(
+                                      `Invited Collaborators (${(p.boxMeta.sharedWith || []).length})`
+                                    ),
+                                    h.form
+                                      .class("flex items-center gap-1.5")
+                                      .on("submit", () => p.onAddShareEmail(), { preventDefault: true })
+                                      .children(
+                                        h.input
+                                          .id("share-email-input")
+                                          .attr("type", "email")
+                                          .attr("placeholder", "teammate@example.com")
+                                          .prop("value", p.shareEmailInput)
+                                          .on("input", (ev) => p.onShareEmailChange(ev.value))
+                                          .class(
+                                            "flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#cdd7c9] dark:border-[#1e3024] focus:outline-none focus:border-[#16a34a]"
+                                          ),
+                                        h.button
+                                          .id("btn-invite-share")
+                                          .attr("type", "submit")
+                                          .attr("disabled", p.shareBusy ? "true" : undefined)
+                                          .class(
+                                            "shrink-0 px-3 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer"
+                                          )
+                                          .children(p.shareBusy ? "Saving…" : "Invite")
+                                      ),
+                                    p.shareError
+                                      ? h.div.class("text-[11px] text-red-600 dark:text-red-400").children(p.shareError)
+                                      : h.span.class("hidden").children(""),
+                                    (p.boxMeta.sharedWith || []).length > 0
+                                      ? h.div.class("flex flex-col gap-1").children(
+                                          ...(p.boxMeta.sharedWith || []).map((em) =>
+                                            h.div
+                                              .key(`share-${em}`)
+                                              .class("px-2.5 py-1.5 text-xs font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] flex items-center justify-between gap-2")
+                                              .children(
+                                                h.span.class("truncate").children(em),
+                                                h.button
+                                                  .attr("type", "button")
+                                                  .attr("data-remove-share", em)
+                                                  .class("text-[10px] text-red-600 dark:text-red-400 hover:underline cursor-pointer shrink-0")
+                                                  .on("click", p.onRemoveShareEmail(em))
+                                                  .children("Remove")
+                                              )
+                                          )
+                                        )
+                                      : h.span.class("text-[11px] text-[#677b6e] dark:text-[#6f8978]").children(
+                                          "No invited emails yet. Invited users can open this private box when signed in."
+                                        )
+                                  )
                                 : h.span.class("hidden").children("")
                             )
                         : h.span.class("hidden").children(""),
+
+                      h.div
+                        .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-4 flex flex-col gap-2.5")
+                        .children(
+                          h.div.class("flex items-center justify-between gap-2").children(
+                            h.h2.class("text-xs font-semibold uppercase tracking-wider").children("Cloudflare OAuth Scopes"),
+                            h.span.class("text-[10px] font-mono text-[#677b6e]").children("PROGRESSIVE")
+                          ),
+                          h.div.class("flex flex-wrap gap-1.5").children(
+                            ...(p.grantedScopes.length ? p.grantedScopes : ["user-details.read"]).map((sc) =>
+                              h.span
+                                .key(`scope-${sc}`)
+                                .class("px-2 py-0.5 text-[10px] font-mono border border-[#16a34a]/40 bg-[#16a34a]/10 text-[#15803d] dark:text-[#84ff4e]")
+                                .children(sc)
+                            )
+                          ),
+                          h.div.class("flex flex-wrap gap-1.5 pt-1").children(
+                            h.a
+                              .attr(
+                                "href",
+                                `/auth/login?scope=${encodeURIComponent("user-details.read r2.read r2.write")}&next=${encodeURIComponent(`/box/${p.box}`)}`
+                              )
+                              .class("px-2.5 py-1 text-[11px] font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] no-underline")
+                              .children("+ Request R2 Scope"),
+                            h.a
+                              .attr(
+                                "href",
+                                `/auth/login?scope=${encodeURIComponent("user-details.read workers_scripts.write")}&next=${encodeURIComponent(`/box/${p.box}`)}`
+                              )
+                              .class("px-2.5 py-1 text-[11px] font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] no-underline")
+                              .children("+ Request Workers Scope")
+                          )
+                        ),
+
+                      h.div
+                        .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-4 flex items-center justify-between gap-2")
+                        .children(
+                          h.div.class("flex flex-col gap-0.5").children(
+                            h.h2.class("text-xs font-semibold uppercase tracking-wider").children("Analytics Engine"),
+                            h.span.class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children("Live dataset: spore_events")
+                          ),
+                          h.a
+                            .attr("href", "/api/analytics/summary")
+                            .attr("target", "_blank")
+                            .attr("rel", "noopener noreferrer")
+                            .class("px-2.5 py-1 text-[11px] font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] no-underline")
+                            .children("JSON Summary ↗")
+                        ),
 
                       h.div
                         .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-4 flex flex-col gap-2.5")

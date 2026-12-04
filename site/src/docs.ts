@@ -2,7 +2,7 @@ import type { Html } from "effect/ui/html";
 import { siteHeader } from "./chrome";
 import { siteFooter } from "./footer";
 
-export type DocSlug = "install" | "mcp" | "api" | "storage" | "network" | "snapshots" | "swarms";
+export type DocSlug = "install" | "mcp" | "api" | "storage" | "network" | "snapshots" | "swarms" | "gvx";
 
 export const DOC_PAGES: ReadonlyArray<{
   readonly slug: DocSlug;
@@ -59,6 +59,13 @@ export const DOC_PAGES: ReadonlyArray<{
     label: "Swarms",
     title: "Parallel Durable Object swarms",
     summary: "Fan out 1–8 child Durable Objects in parallel, diff first syscall divergence, and pick the clean winner.",
+  },
+  {
+    slug: "gvx",
+    path: "/docs/gvx",
+    label: "gvx & Analytics",
+    title: "Local gvx Bridge (HVF) & Analytics Engine",
+    summary: "Run heavy Linux workloads locally with gVisor on Apple Silicon HVF using the same Spore contract, and query live Cloudflare Analytics Engine metrics.",
   },
 ];
 
@@ -534,6 +541,32 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
             { preventDefault: true }
           )
           .children("Run the live snapshot checkpoint dogfood →")
+      );
+  }
+
+  if (p.slug === "gvx") {
+    const httpPrefix = "http:" + String.fromCharCode(47, 47);
+    return h.div
+      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .children(
+        h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
+          "Spore edge runs pure Linux 7.3 inside Durable Objects with zero containers (64 MiB guest RAM, ~40ms cold boot). When a task needs multi-GB RAM locally, the gvx bridge exposes the identical /api/exec, Claim-Before-Act grounding gate, and semguard rollback contract on Apple Silicon HVF."
+        ),
+        codeBlock(h, p, {
+          key: "gvx-start",
+          label: "1. Start & verify the local gvx bridge (Apple Silicon HVF, 0 Docker)",
+          code: `node scripts/gvx-spore-bridge.mjs --port 8945\nnode scripts/verify-gvx-bridge.mjs`,
+        }),
+        codeBlock(h, p, {
+          key: "gvx-exec",
+          label: "2. Same Spore HTTP contract on local gVisor HVF",
+          code: `curl -sS ${httpPrefix}127.0.0.1:8945/api\ncurl -sS -X POST ${httpPrefix}127.0.0.1:8945/api/exec \\\n  -H "content-type: application/json" \\\n  -d '{"cmd":"uname -a && nproc"}'`,
+        }),
+        codeBlock(h, p, {
+          key: "analytics-sql",
+          label: "3. Live Cloudflare Workers Analytics Engine (spore_events)",
+          code: `curl -sS ${origin}/api/analytics/summary\n\nSELECT blob1 AS event, blob2 AS target, blob3 AS outcome,\n       COUNT() AS events, ROUND(AVG(double1), 1) AS avg_ms\nFROM spore_events\nWHERE timestamp >= NOW() - INTERVAL '24' HOUR\nGROUP BY event, target, outcome\nORDER BY events DESC`,
+        })
       );
   }
 

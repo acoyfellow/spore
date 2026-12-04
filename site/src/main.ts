@@ -76,6 +76,7 @@ import {
   type AllowlistFormState,
   type BoxDrawerTab,
   type NetAllowlistRule,
+  type NetLogEntry,
 } from "./box-drawer";
 import type { BoxConsoleTab } from "./droplet";
 import {
@@ -150,7 +151,7 @@ const ActiveLabSchema = Schema.Literals([
 ]);
 const LabCategorySchema = Schema.Literals(["all", "latest", "pty", "security", "timetravel", "plan9", "runtimes"]);
 const LabSortSchema = Schema.Literals(["latest", "featured", "az", "fast"]);
-const DocSlugSchema = Schema.Literals(["install", "mcp", "api", "storage", "network", "snapshots", "swarms"]);
+const DocSlugSchema = Schema.Literals(["install", "mcp", "api", "storage", "network", "snapshots", "swarms", "gvx"]);
 
 const AppProps = Schema.Struct({
   initialTheme: Theme,
@@ -207,8 +208,16 @@ const AppModel = Schema.Struct({
   drawerTab: Schema.NullOr(Schema.Literals(["allowlist", "mounts", "snapshots", "settings"])),
   activeConsoleId: Schema.String,
   nextConsoleSeq: Schema.Number,
+  boxDisplayOpen: Schema.Boolean,
+  boxDisplayBusy: Schema.Boolean,
+  boxDisplayNotice: Schema.NullOr(Schema.String),
+  boxDisplayEpoch: Schema.Number,
+  shareEmailInput: Schema.String,
+  shareBusy: Schema.Boolean,
+  shareError: Schema.NullOr(Schema.String),
   consoles: Schema.Unknown,
   netRules: Schema.Unknown,
+  netLog: Schema.Unknown,
   allowlistForm: Schema.Unknown,
   gui: Schema.Unknown,
   createForm: Schema.Unknown,
@@ -248,6 +257,7 @@ type AppModel = Omit<
   | "boxAccessError"
   | "consoles"
   | "netRules"
+  | "netLog"
   | "allowlistForm"
   | "gui"
   | "createForm"
@@ -284,6 +294,7 @@ type AppModel = Omit<
   readonly boxAccessError: { readonly status: number; readonly error: string } | null;
   readonly consoles: readonly BoxConsoleTab[];
   readonly netRules: readonly NetAllowlistRule[];
+  readonly netLog: readonly NetLogEntry[];
   readonly allowlistForm: AllowlistFormState;
   readonly gui: GuiLabState;
   readonly createForm: CreateBoxForm;
@@ -479,6 +490,13 @@ const AppMessage = UiSchema.TaggedEnum({
   AllowlistRuleToggled: { id: Schema.String, enabled: Schema.Boolean },
   AllowlistRuleDeleted: { id: Schema.String },
   NetRulesUpdated: { payload: Schema.Unknown },
+  BoxDisplayToggled: {},
+  BoxDisplayLaunchClicked: { appId: Schema.Literals(["hud", "paint", "invaders", "calc", "custom"]) },
+  BoxDisplayLaunched: { payload: Schema.Unknown },
+  ShareEmailChanged: { value: Schema.String },
+  ShareEmailAdded: {},
+  ShareEmailRemoved: { email: Schema.String },
+  BoxSharesUpdated: { payload: Schema.Unknown },
 });
 
 type AppMessage = typeof AppMessage.Type;
@@ -609,7 +627,7 @@ const pushRouteUrl = (
 const LoadBoxStatusCmd = Command.make("LoadBoxStatusCmd", { args: { box: Schema.String } }, ({ box }) =>
   Effect.promise(async () => {
     const q = `?box=${encodeURIComponent(box)}`;
-    const [filesRes, binsRes, mcpRes, r2Res, netRes, snapRes, mountRes, rulesRes] = await Promise.all([
+    const [filesRes, binsRes, mcpRes, r2Res, netRes, snapRes, mountRes, rulesRes, logRes] = await Promise.all([
       fetch(`/api/files${q}`).then((r) => r.json()).catch(() => ({})),
       fetch(`/api/bins/status${q}`).then((r) => r.json()).catch(() => ({})),
       fetch(`/api/mcpfs/status${q}`).then((r) => r.json()).catch(() => ({})),
@@ -618,6 +636,7 @@ const LoadBoxStatusCmd = Command.make("LoadBoxStatusCmd", { args: { box: Schema.
       fetch(`/api/snapshot/list${q}`).then((r) => r.json()).catch(() => ({})),
       fetch(`/api/repo/status${q}`).then((r) => r.json()).catch(() => ({})),
       fetch(`/api/net/rules${q}`).then((r) => r.json()).catch(() => ({})),
+      fetch(`/api/net/log${q}`).then((r) => r.json()).catch(() => ({})),
     ]);
     const files = Array.isArray(filesRes?.files) ? (filesRes.files as Array<{ size?: number }>) : [];
     const wsBytes = files.reduce((acc, f) => acc + Number(f?.size || 0), 0);
@@ -636,6 +655,11 @@ const LoadBoxStatusCmd = Command.make("LoadBoxStatusCmd", { args: { box: Schema.
         ? (netRes.allowedHosts as string[])
         : [];
     const rules = Array.isArray(rulesRes?.rules) ? (rulesRes.rules as NetAllowlistRule[]) : [];
+    const netLog = Array.isArray(logRes?.entries)
+      ? (logRes.entries as NetLogEntry[])
+      : Array.isArray(logRes?.log)
+        ? (logRes.log as NetLogEntry[])
+        : [];
     return AppMessage.BoxStatusLoaded({
       payload: {
         loading: false,
@@ -648,10 +672,49 @@ const LoadBoxStatusCmd = Command.make("LoadBoxStatusCmd", { args: { box: Schema.
         repoMounted: mountRes?.mounted ? String(mountRes.repo || "mounted") : null,
         netAllowed: allowed,
         netRules: rules,
+        netLog,
         snapshots: snaps,
       },
     });
   })
+);
+
+const UpdateBoxSharesCmd = Command.make(
+  "UpdateBoxSharesCmd",
+  { args: { box: Schema.String, sharedWith: Schema.Array(Schema.String) } },
+  ({ box, sharedWith }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch(`/api/boxes/${encodeURIComponent(box)}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ sharedWith }),
+        });
+        const payload = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+        return AppMessage.BoxSharesUpdated({ payload });
+      } catch (err) {
+        return AppMessage.BoxSharesUpdated({ payload: { ok: false, error: String(err) } });
+      }
+    })
+);
+
+const LaunchBoxDisplayCmd = Command.make(
+  "LaunchBoxDisplayCmd",
+  { args: { box: Schema.String, appId: Schema.Literals(["hud", "paint", "invaders", "calc", "custom"]) } },
+  ({ box, appId }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch(`/api/lab/gui?box=${encodeURIComponent(box)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "launch", appId }),
+        });
+        const payload = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+        return AppMessage.BoxDisplayLaunched({ payload });
+      } catch (err) {
+        return AppMessage.BoxDisplayLaunched({ payload: { ok: false, error: String(err) } });
+      }
+    })
 );
 
 const EnableAddonCmd = Command.make(
@@ -1865,8 +1928,16 @@ const SporeApp = Html.component({
       drawerTab: null,
       activeConsoleId: "c1",
       nextConsoleSeq: 2,
+      boxDisplayOpen: false,
+      boxDisplayBusy: false,
+      boxDisplayNotice: null,
+      boxDisplayEpoch: 0,
+      shareEmailInput: "",
+      shareBusy: false,
+      shareError: null,
       consoles: [{ id: "c1", label: "Console 1" }],
       netRules: [],
+      netLog: [],
       allowlistForm: INITIAL_ALLOWLIST_FORM,
       gui: INITIAL_GUI_LAB_STATE,
       createForm: {
@@ -2263,13 +2334,20 @@ const SporeApp = Html.component({
       },
       BoxStatusLoaded: ({ payload }) => {
         const cur = $.model.boxStatus as BoxStatus;
-        const incoming = payload as Partial<BoxStatus> & { netRules?: NetAllowlistRule[] };
+        const incoming = payload as Partial<BoxStatus> & {
+          netRules?: NetAllowlistRule[];
+          netLog?: NetLogEntry[];
+        };
         const nextRules = Array.isArray(incoming.netRules)
           ? incoming.netRules
           : ($.model.netRules as NetAllowlistRule[]);
+        const nextLog = Array.isArray(incoming.netLog)
+          ? incoming.netLog
+          : ($.model.netLog as NetLogEntry[]);
         return $.set({
           ...$.model,
           netRules: nextRules,
+          netLog: nextLog,
           boxStatus: {
             ...cur,
             ...incoming,
@@ -3341,7 +3419,7 @@ const SporeApp = Html.component({
           gui: { ...cur, connected, focused, width, height, frames, fps, evSent, error: error ?? cur.error },
         });
       },
-      ConsoleSelected: ({ id }) => $.set({ ...$.model, activeConsoleId: id }),
+      ConsoleSelected: ({ id }) => $.set({ ...$.model, activeConsoleId: id, boxDisplayOpen: false }),
       ConsoleAdded: () => {
         const cur = $.model.consoles as readonly BoxConsoleTab[];
         if (cur.length >= 6) return $.set($.model);
@@ -3351,6 +3429,7 @@ const SporeApp = Html.component({
           ...$.model,
           consoles: [...cur, { id, label: `Console ${seq}` }],
           activeConsoleId: id,
+          boxDisplayOpen: false,
           nextConsoleSeq: seq + 1,
         });
       },
@@ -3433,6 +3512,84 @@ const SporeApp = Html.component({
             netAllowed: Array.isArray(policy.allow) ? policy.allow : st.netAllowed,
           },
           allowlistForm: p.op === "create" ? INITIAL_ALLOWLIST_FORM : { ...f, busy: false, error: null },
+        });
+      },
+      BoxDisplayToggled: () =>
+        $.set({
+          ...$.model,
+          boxDisplayOpen: !$.model.boxDisplayOpen,
+        }),
+      BoxDisplayLaunchClicked: ({ appId }) => {
+        if (!$.model.box) return $.set($.model);
+        return $.set({
+          ...$.model,
+          boxDisplayOpen: true,
+          boxDisplayBusy: true,
+          boxDisplayNotice: `Compiling ${appId}.c with tcc inside ${$.model.box}…`,
+        }).run(LaunchBoxDisplayCmd.make({ box: $.model.box, appId }));
+      },
+      BoxDisplayLaunched: ({ payload }) => {
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({
+            ...$.model,
+            boxDisplayBusy: false,
+            boxDisplayNotice: `Display launch error: ${String(p?.error || "failed")}`,
+          });
+        }
+        return $.set({
+          ...$.model,
+          boxDisplayOpen: true,
+          boxDisplayBusy: false,
+          boxDisplayEpoch: $.model.boxDisplayEpoch + 1,
+          boxDisplayNotice: `Live /dev/fb0 · ${String(p.appId || "hud")}.c (${Number(p.compileMs || 0)}ms compile · ${Math.round(Number(p.binaryBytes || 0) / 1024)} KB ELF)`,
+        });
+      },
+      ShareEmailChanged: ({ value }) =>
+        $.set({ ...$.model, shareEmailInput: value, shareError: null }),
+      ShareEmailAdded: () => {
+        const meta = $.model.boxMeta as SavedBox | null;
+        const email = $.model.shareEmailInput.trim().toLowerCase();
+        if (!$.model.box || !meta) return $.set($.model);
+        if (!email || !email.includes("@") || !email.includes(".")) {
+          return $.set({ ...$.model, shareError: "Enter a valid email address." });
+        }
+        const cur = Array.isArray(meta.sharedWith) ? meta.sharedWith : [];
+        if (cur.includes(email)) {
+          return $.set({ ...$.model, shareEmailInput: "", shareError: null });
+        }
+        const nextList = [...cur, email];
+        return $.set({ ...$.model, shareBusy: true, shareError: null }).run(
+          UpdateBoxSharesCmd.make({ box: $.model.box, sharedWith: nextList })
+        );
+      },
+      ShareEmailRemoved: ({ email }) => {
+        const meta = $.model.boxMeta as SavedBox | null;
+        if (!$.model.box || !meta) return $.set($.model);
+        const cur = Array.isArray(meta.sharedWith) ? meta.sharedWith : [];
+        const nextList = cur.filter((e) => e !== email);
+        return $.set({ ...$.model, shareBusy: true, shareError: null }).run(
+          UpdateBoxSharesCmd.make({ box: $.model.box, sharedWith: nextList })
+        );
+      },
+      BoxSharesUpdated: ({ payload }) => {
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok || !p.box) {
+          return $.set({
+            ...$.model,
+            shareBusy: false,
+            shareError: String(p?.error || "Failed to update collaborators"),
+          });
+        }
+        const updated = p.box as SavedBox;
+        const nextBoxes = ($.model.boxes as SavedBox[]).map((b) => (b.name === updated.name ? updated : b));
+        return $.set({
+          ...$.model,
+          shareBusy: false,
+          shareEmailInput: "",
+          shareError: null,
+          boxMeta: updated,
+          boxes: nextBoxes,
         });
       },
     }),
@@ -3707,8 +3864,15 @@ const SporeApp = Html.component({
                     drawerTab: typed.drawerTab as BoxDrawerTab | null,
                     consoles: typed.consoles,
                     activeConsoleId: typed.activeConsoleId,
+                    boxDisplayOpen: typed.boxDisplayOpen,
+                    boxDisplayBusy: typed.boxDisplayBusy,
+                    boxDisplayNotice: typed.boxDisplayNotice,
                     netRules: typed.netRules,
+                    netLog: typed.netLog,
                     allowlistForm: typed.allowlistForm,
+                    shareEmailInput: typed.shareEmailInput,
+                    shareBusy: typed.shareBusy,
+                    shareError: typed.shareError,
                     status: typed.boxStatus,
                     boxMeta: typed.boxMeta,
                     boxAccessError: typed.boxAccessError,
@@ -3730,9 +3894,16 @@ const SporeApp = Html.component({
                             restoreSnapshot: null,
                           })
                         ),
+                    renderBoxDisplay: (h2) =>
+                      h2.div
+                        .key(`box-display-${typed.box}-${typed.boxDisplayEpoch}`)
+                        .class("w-full")
+                        .onMount(DisplayCanvasMount({ box: typed.box!, epoch: typed.boxDisplayEpoch })),
                     onSelectConsole: (id: string) => AppMessage.ConsoleSelected({ id }),
                     onAddConsole: () => AppMessage.ConsoleAdded(),
                     onCloseConsole: (id: string) => AppMessage.ConsoleClosed({ id }),
+                    onToggleBoxDisplay: () => AppMessage.BoxDisplayToggled(),
+                    onLaunchBoxDisplay: (appId) => AppMessage.BoxDisplayLaunchClicked({ appId }),
                     onOpenDrawer: (tab) => AppMessage.DrawerOpened({ tab }),
                     onAllowlistUrl: (value: string) => AppMessage.AllowlistUrlChanged({ value }),
                     onToggleAllowlistMethod: (method: string) => AppMessage.AllowlistMethodToggled({ method }),
@@ -3743,6 +3914,9 @@ const SporeApp = Html.component({
                     onToggleAllowlistRule: (id: string, enabled: boolean) =>
                       AppMessage.AllowlistRuleToggled({ id, enabled }),
                     onDeleteAllowlistRule: (id: string) => AppMessage.AllowlistRuleDeleted({ id }),
+                    onShareEmailChange: (value: string) => AppMessage.ShareEmailChanged({ value }),
+                    onAddShareEmail: () => AppMessage.ShareEmailAdded(),
+                    onRemoveShareEmail: (email: string) => AppMessage.ShareEmailRemoved({ email }),
                     onSelectTab: (tab: BoxTab) => AppMessage.SelectedTab({ tab }),
                     onSetVisibility: (visibility) => AppMessage.BoxVisibilityClicked({ visibility }),
                     onReboot: (wipe: boolean) => AppMessage.RebootedBox({ wipe }),

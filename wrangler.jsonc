@@ -29,6 +29,9 @@
       "dataset": "spore_events"
     }
   ],
+  "ai": {
+    "binding": "AI"
+  },
   "migrations": [
     {
       "tag": "v1",
