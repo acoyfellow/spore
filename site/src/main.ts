@@ -12,7 +12,7 @@ import {
   type TermEvent,
 } from "./term";
 import { DOC_PAGES, docPathFromSlug, docSlugFromPath, renderDocs, type DocSlug } from "./docs";
-import type { SavedBox } from "./chrome";
+import { INITIAL_AUTH_STATE, type AuthState, type SavedBox } from "./chrome";
 import {
   INITIAL_BOX_STATUS,
   STARTER_IMAGES,
@@ -88,47 +88,20 @@ import {
 } from "./pty-embed";
 import { getLabEntry, type LabCategoryId, type LabSortId } from "./labs-catalog";
 
-const BOXES_STORAGE_KEY = "spore-my-boxes-v1";
-
-const loadSavedBoxes = (): SavedBox[] => {
-  try {
-    const raw = localStorage.getItem(BOXES_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((b) => b && typeof b.name === "string" && b.name.length > 0)
-      .map((b) => ({
-        name: String(b.name),
-        image: (["blank", "dev", "data", "mcp"].includes(b.image) ? b.image : "blank") as StarterImageId,
-        createdAt: typeof b.createdAt === "string" ? b.createdAt : new Date().toISOString(),
-      }));
-  } catch {
-    return [];
-  }
-};
-
-const saveBoxes = (boxes: readonly SavedBox[]) => {
-  try {
-    localStorage.setItem(BOXES_STORAGE_KEY, JSON.stringify(boxes));
-  } catch {}
-};
-
 const randomBoxName = (): string => `spore-${Math.random().toString(36).slice(2, 6)}`;
 
-const upsertBox = (boxes: readonly SavedBox[], name: string, image: StarterImageId = "blank"): SavedBox[] => {
-  const existing = boxes.find((b) => b.name === name);
-  if (existing) return [...boxes];
-  const next = [{ name, image, createdAt: new Date().toISOString() }, ...boxes];
-  saveBoxes(next);
-  return next;
+const upsertBoxInList = (boxes: readonly SavedBox[], box: SavedBox): SavedBox[] => {
+  const idx = boxes.findIndex((b) => (b.id && box.id ? b.id === box.id : b.name === box.name));
+  if (idx >= 0) {
+    const next = [...boxes];
+    next[idx] = { ...next[idx], ...box };
+    return next;
+  }
+  return [box, ...boxes];
 };
 
-const removeBox = (boxes: readonly SavedBox[], name: string): SavedBox[] => {
-  const next = boxes.filter((b) => b.name !== name);
-  saveBoxes(next);
-  return next;
-};
+const removeBoxFromList = (boxes: readonly SavedBox[], name: string): SavedBox[] =>
+  boxes.filter((b) => b.name !== name && b.id !== name);
 
 const Theme = Schema.Literals(["light", "dark"]);
 type Theme = typeof Theme.Type;
@@ -184,7 +157,11 @@ const AppModel = Schema.Struct({
   docSlug: DocSlugSchema,
   copiedDocKey: Schema.NullOr(Schema.String),
   box: Schema.NullOr(Schema.String),
+  auth: Schema.Unknown,
   boxes: Schema.Unknown,
+  boxMeta: Schema.Unknown,
+  boxAccessError: Schema.Unknown,
+  visibilitySaving: Schema.Boolean,
   image: StarterImageSchema,
   tab: BoxTabSchema,
   activeLab: Schema.NullOr(ActiveLabSchema),
@@ -229,7 +206,10 @@ const AppModel = Schema.Struct({
 
 type AppModel = Omit<
   typeof AppModel.Type,
+  | "auth"
   | "boxes"
+  | "boxMeta"
+  | "boxAccessError"
   | "createForm"
   | "boxStatus"
   | "regret"
@@ -258,7 +238,10 @@ type AppModel = Omit<
   | "multiplayer"
   | "skin"
 > & {
+  readonly auth: AuthState;
   readonly boxes: readonly SavedBox[];
+  readonly boxMeta: SavedBox | null;
+  readonly boxAccessError: { readonly status: number; readonly error: string } | null;
   readonly createForm: CreateBoxForm;
   readonly boxStatus: BoxStatus;
   readonly regret: RegretStageState;
@@ -324,6 +307,13 @@ const AppMessage = UiSchema.TaggedEnum({
   AdjustedTermFont: { delta: Schema.Number },
   RebootedBox: { wipe: Schema.Boolean },
   DestroyedBox: {},
+  AuthStateLoaded: { payload: Schema.Unknown },
+  LogoutClicked: {},
+  LogoutDone: {},
+  BoxCreatedServer: { payload: Schema.Unknown },
+  BoxMetaLoaded: { payload: Schema.Unknown },
+  BoxVisibilityClicked: { visibility: Schema.Literals(["private", "public"]) },
+  BoxVisibilityUpdated: { payload: Schema.Unknown },
   ResetCompleted: { wipe: Schema.Boolean },
   ResetFeedbackCleared: {},
   UpdatedStats: { commands: Schema.Number, bootMs: Schema.NullOr(Schema.Number) },
@@ -751,9 +741,123 @@ const RestoreSnapshotCmd = Command.make(
     })
 );
 
+const LoadAuthAndBoxesCmd = Command.make("LoadAuthAndBoxesCmd", {}, () =>
+  Effect.promise(async () => {
+    try {
+      const meRes = await fetch("/api/auth/me", { credentials: "same-origin" });
+      const me = (await meRes.json().catch(() => ({}))) as Record<string, unknown>;
+      const authenticated = Boolean(me.authenticated && me.user);
+      let boxes: SavedBox[] = [];
+      if (authenticated) {
+        const bRes = await fetch("/api/boxes", { credentials: "same-origin" });
+        if (bRes.ok) {
+          const bData = (await bRes.json().catch(() => ({}))) as { boxes?: SavedBox[] };
+          if (Array.isArray(bData.boxes)) boxes = bData.boxes;
+        }
+      }
+      return AppMessage.AuthStateLoaded({
+        payload: {
+          auth: {
+            loaded: true,
+            authenticated,
+            user: authenticated ? me.user : null,
+            loginUrl: typeof me.loginUrl === "string" ? me.loginUrl : "/auth/login",
+            oauthConfigured: Boolean(me.oauthConfigured),
+            localDevAllowed: Boolean(me.localDevAllowed),
+          },
+          boxes,
+        },
+      });
+    } catch {
+      return AppMessage.AuthStateLoaded({
+        payload: { auth: { ...INITIAL_AUTH_STATE, loaded: true }, boxes: [] },
+      });
+    }
+  })
+);
+
+const LoadBoxMetaCmd = Command.make("LoadBoxMetaCmd", { args: { box: Schema.String } }, ({ box }) =>
+  Effect.promise(async () => {
+    try {
+      const res = await fetch(`/api/boxes/${encodeURIComponent(box)}`, { credentials: "same-origin" });
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (res.status === 401 || res.status === 403) {
+        return AppMessage.BoxMetaLoaded({
+          payload: {
+            box,
+            denied: {
+              status: res.status,
+              error: String(data.error || "This box is private. Sign in with Cloudflare to access it."),
+            },
+          },
+        });
+      }
+      if (res.ok && data.box) {
+        return AppMessage.BoxMetaLoaded({ payload: { box, meta: data.box, denied: null } });
+      }
+      return AppMessage.BoxMetaLoaded({ payload: { box, meta: null, denied: null } });
+    } catch {
+      return AppMessage.BoxMetaLoaded({ payload: { box, meta: null, denied: null } });
+    }
+  })
+);
+
+const CreateBoxServerCmd = Command.make(
+  "CreateBoxServerCmd",
+  { args: { name: Schema.String, image: StarterImageSchema } },
+  ({ name, image }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch("/api/boxes", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name, image, visibility: "private" }),
+        });
+        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        return AppMessage.BoxCreatedServer({ payload: { ok: res.ok, status: res.status, ...data } });
+      } catch (err) {
+        return AppMessage.BoxCreatedServer({ payload: { ok: false, error: String(err) } });
+      }
+    })
+);
+
+const UpdateBoxVisibilityCmd = Command.make(
+  "UpdateBoxVisibilityCmd",
+  { args: { box: Schema.String, visibility: Schema.Literals(["private", "public"]) } },
+  ({ box, visibility }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch(`/api/boxes/${encodeURIComponent(box)}`, {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ visibility }),
+        });
+        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        return AppMessage.BoxVisibilityUpdated({ payload: { ok: res.ok, ...data } });
+      } catch (err) {
+        return AppMessage.BoxVisibilityUpdated({ payload: { ok: false, error: String(err) } });
+      }
+    })
+);
+
+const LogoutCmd = Command.make("LogoutCmd", {}, () =>
+  Effect.promise(async () => {
+    await fetch("/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+    return AppMessage.LogoutDone();
+  })
+);
+
 const DestroyBoxApiCmd = Command.make("DestroyBoxApiCmd", { args: { box: Schema.String } }, ({ box }) =>
   Effect.promise(async () => {
-    await fetch(`/api/reset?box=${encodeURIComponent(box)}&wipe=1`, { method: "POST" }).catch(() => {});
+    const delRes = await fetch(`/api/boxes/${encodeURIComponent(box)}`, {
+      method: "DELETE",
+      credentials: "same-origin",
+    }).catch(() => null);
+    if (!delRes || delRes.status === 404) {
+      await fetch(`/api/reset?box=${encodeURIComponent(box)}&wipe=1`, { method: "POST" }).catch(() => {});
+    }
     return Component.noop;
   })
 );
@@ -1525,17 +1629,17 @@ const SporeApp = Html.component({
   message: AppMessage,
 }).make({
   init: ($) => {
-    let boxes = loadSavedBoxes();
-    if ($.props.initialPage === "box" && $.props.initialBox) {
-      boxes = upsertBox(boxes, $.props.initialBox, "blank");
-    }
     const base = $.set({
       theme: $.props.initialTheme,
       page: $.props.initialPage,
       docSlug: $.props.initialDoc,
       copiedDocKey: null,
       box: $.props.initialBox,
-      boxes,
+      auth: INITIAL_AUTH_STATE,
+      boxes: [],
+      boxMeta: null,
+      boxAccessError: null,
+      visibilitySaving: false,
       image: "blank",
       tab: $.props.initialTab,
       activeLab: $.props.initialLab,
@@ -1585,12 +1689,19 @@ const SporeApp = Html.component({
       skin: INITIAL_SKIN_STATE,
     });
     if ($.props.initialPage === "box" && $.props.initialBox) {
-      return base.run(LoadBoxStatusCmd.make({ box: $.props.initialBox }));
+      return base.run(
+        LoadAuthAndBoxesCmd.make({}),
+        LoadBoxMetaCmd.make({ box: $.props.initialBox }),
+        LoadBoxStatusCmd.make({ box: $.props.initialBox })
+      );
     }
     if ($.props.initialPage === "labs" && $.props.initialLab === "skin") {
-      return base.run(RunSkinActionCmd.make({ box: INITIAL_SKIN_STATE.box, action: "render" }));
+      return base.run(
+        LoadAuthAndBoxesCmd.make({}),
+        RunSkinActionCmd.make({ box: INITIAL_SKIN_STATE.box, action: "render" })
+      );
     }
-    return base;
+    return base.run(LoadAuthAndBoxesCmd.make({}));
   },
   update: ($, message) =>
     AppMessage.match(message, {
@@ -1622,13 +1733,28 @@ const SporeApp = Html.component({
           PushUrl.make({ page: "docs", docSlug: slug, box: null })
         ),
       QuickStarted: () => {
+        const auth = $.model.auth as AuthState;
+        if (!auth.authenticated) {
+          location.href = `${auth.loginUrl}?next=${encodeURIComponent("/")}`;
+          return $;
+        }
         const name = randomBoxName();
-        const boxes = upsertBox($.model.boxes as readonly SavedBox[], name, "blank");
+        const optimistic: SavedBox = {
+          name,
+          image: "blank",
+          visibility: "private",
+          canManage: true,
+          accessRole: "owner",
+          createdAt: new Date().toISOString(),
+        };
+        const boxes = upsertBoxInList($.model.boxes as readonly SavedBox[], optimistic);
         return $.set({
           ...$.model,
           page: "box",
           box: name,
           boxes,
+          boxMeta: optimistic,
+          boxAccessError: null,
           image: "blank",
           tab: "console",
           switcherOpen: false,
@@ -1638,17 +1764,19 @@ const SporeApp = Html.component({
           bootMs: null,
           boxStatus: INITIAL_BOX_STATUS,
         }).run(
+          CreateBoxServerCmd.make({ name, image: "blank" }),
           PushUrl.make({ page: "box", docSlug: "install", box: name }),
           LoadBoxStatusCmd.make({ box: name })
         );
       },
       HistoryPopped: ({ page, docSlug, box, tab, lab }) => {
-        const curBoxes = $.model.boxes as readonly SavedBox[];
-        const boxes = page === "box" && box ? upsertBox(curBoxes, box, "blank") : curBoxes;
-        const found = box ? boxes.find((b) => b.name === box) : null;
+        const boxes = $.model.boxes as readonly SavedBox[];
+        const found = box ? boxes.find((b) => b.name === box || b.id === box) : null;
         const next = $.set({
           ...$.model,
           page,
+          boxMeta: found ?? null,
+          boxAccessError: null,
           docSlug,
           box,
           boxes,
@@ -1698,13 +1826,14 @@ const SporeApp = Html.component({
       ClosedSwitcher: () => $.set({ ...$.model, switcherOpen: false, switcherQuery: "" }),
       SwitcherQueryChanged: ({ query }) => $.set({ ...$.model, switcherQuery: query }),
       SwitchedBox: ({ name }) => {
-        const boxes = upsertBox($.model.boxes as readonly SavedBox[], name, "blank");
-        const found = boxes.find((b) => b.name === name);
+        const boxes = $.model.boxes as readonly SavedBox[];
+        const found = boxes.find((b) => b.name === name) || null;
         return $.set({
           ...$.model,
           page: "box",
           box: name,
-          boxes,
+          boxMeta: found,
+          boxAccessError: null,
           image: found?.image || "blank",
           tab: "console",
           switcherOpen: false,
@@ -1715,22 +1844,24 @@ const SporeApp = Html.component({
           boxStatus: INITIAL_BOX_STATUS,
         }).run(
           PushUrl.make({ page: "box", docSlug: "install", box: name }),
+          LoadBoxMetaCmd.make({ box: name }),
           LoadBoxStatusCmd.make({ box: name })
         );
       },
       LaunchedFromDocs: ({ id, cmd }) => {
         const targetBox = id || randomBoxName();
-        const boxes = upsertBox($.model.boxes as readonly SavedBox[], targetBox, "blank");
         return $.set({
           ...$.model,
           page: "box",
           box: targetBox,
-          boxes,
+          boxMeta: null,
+          boxAccessError: null,
           tab: "console",
           pendingCmd: cmd,
           sessionEpoch: $.model.sessionEpoch + 1,
         }).run(
           PushUrl.make({ page: "box", docSlug: "install", box: targetBox }),
+          LoadBoxMetaCmd.make({ box: targetBox }),
           LoadBoxStatusCmd.make({ box: targetBox })
         );
       },
@@ -1743,15 +1874,30 @@ const SporeApp = Html.component({
       FormNameChanged: ({ name }) =>
         $.set({ ...$.model, createForm: { ...($.model.createForm as CreateBoxForm), name } }),
       FormSubmitted: () => {
+        const auth = $.model.auth as AuthState;
+        if (!auth.authenticated) {
+          location.href = `${auth.loginUrl}?next=${encodeURIComponent("/new")}`;
+          return $;
+        }
         const f = $.model.createForm as CreateBoxForm;
-        const cleanName = f.name.trim().replace(/[^a-zA-Z0-9._-]/g, "") || randomBoxName();
+        const cleanName = f.name.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "") || randomBoxName();
         const img = STARTER_IMAGES.find((i) => i.id === f.image) || STARTER_IMAGES[0];
-        const boxes = upsertBox($.model.boxes as readonly SavedBox[], cleanName, f.image);
+        const optimistic: SavedBox = {
+          name: cleanName,
+          image: f.image,
+          visibility: "private",
+          canManage: true,
+          accessRole: "owner",
+          createdAt: new Date().toISOString(),
+        };
+        const boxes = upsertBoxInList($.model.boxes as readonly SavedBox[], optimistic);
         return $.set({
           ...$.model,
           page: "box",
           box: cleanName,
           boxes,
+          boxMeta: optimistic,
+          boxAccessError: null,
           image: f.image,
           tab: "console",
           pendingCmd: img.bootCmd,
@@ -1759,6 +1905,7 @@ const SporeApp = Html.component({
           bootMs: null,
           boxStatus: INITIAL_BOX_STATUS,
         }).run(
+          CreateBoxServerCmd.make({ name: cleanName, image: f.image }),
           PushUrl.make({ page: "box", docSlug: "install", box: cleanName }),
           ProvisionNewBoxAddonsCmd.make({
             box: cleanName,
@@ -1798,12 +1945,14 @@ const SporeApp = Html.component({
       DestroyedBox: () => {
         if (!$.model.box) return $;
         const target = $.model.box;
-        const boxes = removeBox($.model.boxes as readonly SavedBox[], target);
+        const boxes = removeBoxFromList($.model.boxes as readonly SavedBox[], target);
         return $.set({
           ...$.model,
           page: "home",
           box: null,
           boxes,
+          boxMeta: null,
+          boxAccessError: null,
           tab: "console",
           switcherOpen: false,
           resetFeedback: null,
@@ -1811,6 +1960,72 @@ const SporeApp = Html.component({
           DestroyBoxApiCmd.make({ box: target }),
           PushUrl.make({ page: "home", docSlug: "install", box: null })
         );
+      },
+      AuthStateLoaded: ({ payload }) => {
+        const p = payload as { auth?: AuthState; boxes?: SavedBox[] };
+        const nextBoxes = Array.isArray(p.boxes) ? p.boxes : [];
+        const currentMeta = $.model.box
+          ? nextBoxes.find((b) => b.name === $.model.box || b.id === $.model.box) || ($.model.boxMeta as SavedBox | null)
+          : null;
+        return $.set({
+          ...$.model,
+          auth: p.auth || { ...INITIAL_AUTH_STATE, loaded: true },
+          boxes: nextBoxes,
+          boxMeta: currentMeta,
+        });
+      },
+      LogoutClicked: () =>
+        $.set({ ...$.model, switcherOpen: false }).run(LogoutCmd.make({})),
+      LogoutDone: () =>
+        $.set({
+          ...$.model,
+          auth: { ...INITIAL_AUTH_STATE, loaded: true },
+          boxes: [],
+          boxMeta: null,
+          page: $.model.page === "box" ? "home" : $.model.page,
+          box: $.model.page === "box" ? null : $.model.box,
+        }).run(
+          $.model.page === "box"
+            ? PushUrl.make({ page: "home", docSlug: "install", box: null })
+            : LoadAuthAndBoxesCmd.make({})
+        ),
+      BoxCreatedServer: ({ payload }) => {
+        const p = payload as { ok?: boolean; box?: SavedBox };
+        if (!p.ok || !p.box) return $;
+        const boxes = upsertBoxInList($.model.boxes as readonly SavedBox[], p.box);
+        return $.set({
+          ...$.model,
+          boxes,
+          boxMeta: $.model.box === p.box.name ? p.box : $.model.boxMeta,
+        });
+      },
+      BoxMetaLoaded: ({ payload }) => {
+        const p = payload as { box?: string; meta?: SavedBox | null; denied?: { status: number; error: string } | null };
+        if (p.box && $.model.box && p.box !== $.model.box) return $;
+        return $.set({
+          ...$.model,
+          boxMeta: p.meta ?? $.model.boxMeta,
+          boxAccessError: p.denied ?? null,
+        });
+      },
+      BoxVisibilityClicked: ({ visibility }) => {
+        if (!$.model.box) return $;
+        return $.set({ ...$.model, visibilitySaving: true }).run(
+          UpdateBoxVisibilityCmd.make({ box: $.model.box, visibility })
+        );
+      },
+      BoxVisibilityUpdated: ({ payload }) => {
+        const p = payload as { ok?: boolean; box?: SavedBox };
+        if (!p.ok || !p.box) {
+          return $.set({ ...$.model, visibilitySaving: false });
+        }
+        const boxes = upsertBoxInList($.model.boxes as readonly SavedBox[], p.box);
+        return $.set({
+          ...$.model,
+          visibilitySaving: false,
+          boxes,
+          boxMeta: p.box,
+        });
       },
       ResetCompleted: ({ wipe }) => {
         const next = $.set({ ...$.model, resetFeedback: wipe ? "wiped" : "rebooted" });
@@ -2757,6 +2972,7 @@ const SporeApp = Html.component({
   view: (h, model) => {
     const typed = model as AppModel;
     const sharedNav = {
+      auth: typed.auth,
       boxes: typed.boxes,
       switcherOpen: typed.switcherOpen,
       switcherQuery: typed.switcherQuery,
@@ -2766,6 +2982,7 @@ const SporeApp = Html.component({
       onSwitcherQuery: (query: string) => AppMessage.SwitcherQueryChanged({ query }),
       onSelectBox: (name: string) => AppMessage.SwitchedBox({ name }),
       onNewBox: () => AppMessage.NavigatedNew(),
+      onLogout: () => AppMessage.LogoutClicked(),
       onLabs: () => AppMessage.NavigatedLabs(),
       onDocs: () => AppMessage.NavigatedDoc({ slug: "install" }),
       onToggleTheme: () => AppMessage.ToggledTheme(),
@@ -3007,10 +3224,14 @@ const SporeApp = Html.component({
                     image: typed.image,
                     tab: typed.tab,
                     status: typed.boxStatus,
+                    boxMeta: typed.boxMeta,
+                    boxAccessError: typed.boxAccessError,
+                    visibilitySaving: typed.visibilitySaving,
                     bootMs: typed.bootMs,
                     resetFeedback: typed.resetFeedback,
                     renderTerminal,
                     onSelectTab: (tab: BoxTab) => AppMessage.SelectedTab({ tab }),
+                    onSetVisibility: (visibility) => AppMessage.BoxVisibilityClicked({ visibility }),
                     onReboot: (wipe: boolean) => AppMessage.RebootedBox({ wipe }),
                     onDestroyBox: () => AppMessage.DestroyedBox(),
                     onRunStarter: (cmd: string) => AppMessage.RanStarter({ cmd }),

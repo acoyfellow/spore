@@ -1,5 +1,5 @@
 import type { Html } from "effect/ui/html";
-import { animatedSporeMark, sharedTopBar, type SavedBox } from "./chrome";
+import { animatedSporeMark, sharedTopBar, type AuthState, type SavedBox } from "./chrome";
 import {
   renderCrashTestStage,
   renderRegretStage,
@@ -190,6 +190,7 @@ export const INITIAL_BOX_STATUS: BoxStatus = {
 };
 
 export interface SharedNavActions<M> {
+  readonly auth: AuthState;
   readonly boxes: readonly SavedBox[];
   readonly switcherOpen: boolean;
   readonly switcherQuery: string;
@@ -199,6 +200,7 @@ export interface SharedNavActions<M> {
   readonly onSwitcherQuery: (q: string) => M;
   readonly onSelectBox: (name: string) => M;
   readonly onNewBox: () => M;
+  readonly onLogout: () => M;
   readonly onLabs: () => M;
   readonly onDocs: () => M;
   readonly onToggleTheme: () => M;
@@ -222,10 +224,14 @@ export interface BoxViewProps<M> extends SharedNavActions<M> {
   readonly image: StarterImageId;
   readonly tab: BoxTab;
   readonly status: BoxStatus;
+  readonly boxMeta: SavedBox | null;
+  readonly boxAccessError: { readonly status: number; readonly error: string } | null;
+  readonly visibilitySaving: boolean;
   readonly bootMs: number | null;
   readonly resetFeedback: "rebooting" | "rebooted" | "wiping" | "wiped" | null;
   readonly renderTerminal: (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
   readonly onSelectTab: (tab: BoxTab) => M;
+  readonly onSetVisibility: (visibility: "private" | "public") => M;
   readonly onReboot: (wipe: boolean) => M;
   readonly onDestroyBox: () => M;
   readonly onRunStarter: (cmd: string) => M;
@@ -365,6 +371,7 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
     .children(
       sharedTopBar(h, {
         activeBox: null,
+        auth: p.auth,
         boxes: p.boxes,
         switcherOpen: p.switcherOpen,
         switcherQuery: p.switcherQuery,
@@ -375,6 +382,7 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
         onSwitcherQuery: p.onSwitcherQuery,
         onSelectBox: p.onSelectBox,
         onNewBox: p.onNewBox,
+        onLogout: p.onLogout,
         onDocs: p.onDocs,
         onToggleTheme: p.onToggleTheme,
       }),
@@ -388,38 +396,62 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
               h.h1.class("text-2xl font-semibold tracking-tight").children("Linux inside a Durable Object"),
               h.p
                 .class("text-sm text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
-                .children("Public sandbox. Try a Linux 7.3 box here, then fork and deploy your own on Cloudflare."),
+                .children(
+                  p.auth.authenticated
+                    ? "Your Linux 7.3 boxes are saved server-side and private by default. Toggle any box public whenever you want to share it."
+                    : "Sign up with Cloudflare (open to anyone) to spin up private Linux 7.3 boxes saved to your account, or explore public Labs now."
+                ),
               h.div
                 .class("flex flex-wrap items-center justify-center gap-2.5 pt-2")
                 .children(
-                  h.button
-                    .attr("type", "button")
-                    .id("btn-empty-create-box")
-                    .class(
-                      "px-4 py-2.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
-                    )
-                    .on("click", p.onNewBox())
-                    .children("+ Create Box"),
-                  h.button
-                    .attr("type", "button")
-                    .id("btn-empty-browse-labs")
-                    .class(
-                      "px-4 py-2.5 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
-                    )
-                    .on("click", p.onLabs())
-                    .children("Browse Labs"),
-                  h.button
-                    .attr("type", "button")
-                    .id("btn-empty-quick-start")
-                    .class(
-                      "px-4 py-2.5 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
-                    )
-                    .on("click", p.onQuickStart())
-                    .children("Blank Linux →")
+                  ...(p.auth.authenticated
+                    ? [
+                        h.button
+                          .attr("type", "button")
+                          .id("btn-empty-create-box")
+                          .class(
+                            "px-4 py-2.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
+                          )
+                          .on("click", p.onNewBox())
+                          .children("+ Create Box"),
+                        h.button
+                          .attr("type", "button")
+                          .id("btn-empty-browse-labs")
+                          .class(
+                            "px-4 py-2.5 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
+                          )
+                          .on("click", p.onLabs())
+                          .children("Browse Labs"),
+                        h.button
+                          .attr("type", "button")
+                          .id("btn-empty-quick-start")
+                          .class(
+                            "px-4 py-2.5 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
+                          )
+                          .on("click", p.onQuickStart())
+                          .children("Blank Linux →"),
+                      ]
+                    : [
+                        h.a
+                          .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent("/")}`)
+                          .id("btn-empty-signin")
+                          .class(
+                            "px-4 py-2.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 no-underline"
+                          )
+                          .children("Sign in with Cloudflare →"),
+                        h.button
+                          .attr("type", "button")
+                          .id("btn-empty-browse-labs")
+                          .class(
+                            "px-4 py-2.5 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
+                          )
+                          .on("click", p.onLabs())
+                          .children("Browse Labs"),
+                      ])
                 )
             ),
 
-          p.boxes.length > 0
+          p.auth.authenticated && p.boxes.length > 0
             ? h.section
                 .class("w-full flex flex-col gap-2.5")
                 .children(
@@ -427,16 +459,17 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
                     .class("flex items-center justify-between text-xs text-[#4e6154] dark:text-[#8aa391]")
                     .children(
                       h.span.class("font-semibold uppercase tracking-wider text-[11px]").children(`Your boxes (${p.boxes.length})`),
-                      h.span.class("text-[11px]").children("Public demo · saved locally")
+                      h.span.class("text-[11px]").children("Saved server-side · private by default")
                     ),
                   h.div
                     .class(
                       "border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] divide-y divide-[#dce3d8] dark:divide-[#1e3024]"
                     )
                     .children(
-                      ...p.boxes.map((b) =>
-                        h.button
-                          .key(b.name)
+                      ...p.boxes.map((b) => {
+                        const vis = b.visibility === "public" ? "public" : "private";
+                        return h.button
+                          .key(b.id || b.name)
                           .attr("type", "button")
                           .class(
                             "w-full text-left px-4 py-3 flex items-center justify-between gap-4 hover:bg-[#f5f7f3] dark:hover:bg-[#101c14] cursor-pointer"
@@ -448,11 +481,18 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
                               .children(
                                 h.span.class("w-2 h-2 rounded-full bg-[#16a34a] dark:bg-[#84ff4e] shrink-0").children(""),
                                 h.span.class("text-xs font-semibold truncate").children(b.name),
-                                h.span.class("text-[11px] text-[#677b6e] shrink-0").children(b.image)
+                                h.span.class("text-[11px] text-[#677b6e] shrink-0").children(b.image),
+                                h.span
+                                  .class(
+                                    vis === "public"
+                                      ? "text-[10px] px-1.5 py-0.5 border border-[#16a34a]/40 dark:border-[#84ff4e]/40 text-[#15803d] dark:text-[#84ff4e] shrink-0"
+                                      : "text-[10px] px-1.5 py-0.5 border border-[#dce3d8] dark:border-[#1e3024] text-[#677b6e] shrink-0"
+                                  )
+                                  .children(vis)
                               ),
                             h.span.class("text-xs text-[#15803d] dark:text-[#84ff4e] shrink-0").children("Open →")
-                          )
-                      )
+                          );
+                      })
                     )
                 )
             : h.span.children("")
@@ -520,6 +560,7 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
     .children(
       sharedTopBar(h, {
         activeBox: null,
+        auth: p.auth,
         boxes: p.boxes,
         switcherOpen: p.switcherOpen,
         switcherQuery: p.switcherQuery,
@@ -530,19 +571,49 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
         onSwitcherQuery: p.onSwitcherQuery,
         onSelectBox: p.onSelectBox,
         onNewBox: p.onNewBox,
+        onLogout: p.onLogout,
         onDocs: p.onDocs,
         onToggleTheme: p.onToggleTheme,
       }),
 
-      h.main
-        .class("max-w-3xl mx-auto px-6 py-12 flex flex-col gap-10")
-        .children(
-          h.div
-            .class("flex flex-col gap-1.5")
+      !p.auth.authenticated
+        ? h.main
+            .class("max-w-lg mx-auto px-6 py-20 flex flex-col items-center text-center gap-4")
             .children(
-              h.h1.class("text-2xl font-semibold tracking-tight").children("Create a Box"),
-              h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391]").children("A Linux 7.3 server inside a Cloudflare Durable Object.")
-            ),
+              h.h1.class("text-xl font-semibold tracking-tight").children("Sign in to create a private Box"),
+              h.p
+                .class("text-xs text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
+                .children("Boxes are saved server-side to your Cloudflare identity and start private by default. Signup is open to anyone."),
+              h.div
+                .class("flex flex-wrap items-center justify-center gap-2.5 pt-2")
+                .children(
+                  h.a
+                    .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent("/new")}`)
+                    .id("btn-new-signin")
+                    .class(
+                      "px-4 py-2.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 no-underline"
+                    )
+                    .children("Continue with Cloudflare →"),
+                  h.button
+                    .attr("type", "button")
+                    .class(
+                      "px-4 py-2.5 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] cursor-pointer"
+                    )
+                    .on("click", p.onLabs())
+                    .children("Browse Public Labs")
+                )
+            )
+        : h.main
+            .class("max-w-3xl mx-auto px-6 py-12 flex flex-col gap-10")
+            .children(
+              h.div
+                .class("flex flex-col gap-1.5")
+                .children(
+                  h.h1.class("text-2xl font-semibold tracking-tight").children("Create a Box"),
+                  h.p
+                    .class("text-sm text-[#4e6154] dark:text-[#8aa391]")
+                    .children("A Linux 7.3 server inside a Cloudflare Durable Object · private by default.")
+                ),
 
           h.section
             .class("flex flex-col gap-3")
@@ -738,6 +809,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
       sharedTopBar(h, {
         activeBox: p.box,
         statusMeta: `64 MB · ${formatBytes(st.wsBytes)}`,
+        auth: p.auth,
         boxes: p.boxes,
         switcherOpen: p.switcherOpen,
         switcherQuery: p.switcherQuery,
@@ -748,11 +820,42 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
         onSwitcherQuery: p.onSwitcherQuery,
         onSelectBox: p.onSelectBox,
         onNewBox: p.onNewBox,
+        onLogout: p.onLogout,
         onDocs: p.onDocs,
         onToggleTheme: p.onToggleTheme,
       }),
 
-      h.nav
+      p.boxAccessError
+        ? h.main
+            .class("flex-1 max-w-lg w-full mx-auto px-6 py-20 flex flex-col items-center text-center gap-4")
+            .children(
+              h.span
+                .class("px-2 py-0.5 text-[10px] uppercase tracking-wider border border-[#cdd7c9] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391]")
+                .children(`HTTP ${p.boxAccessError.status} · Private Box`),
+              h.h1.class("text-xl font-semibold tracking-tight").children(`"${p.box}" is private`),
+              h.p.class("text-xs text-[#4e6154] dark:text-[#8aa391] leading-relaxed").children(p.boxAccessError.error),
+              h.div
+                .class("flex flex-wrap items-center justify-center gap-2.5 pt-2")
+                .children(
+                  !p.auth.authenticated
+                    ? h.a
+                        .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(`/box/${p.box}`)}`)
+                        .id("btn-private-box-signin")
+                        .class(
+                          "px-4 py-2.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 no-underline"
+                        )
+                        .children("Sign in with Cloudflare →")
+                    : h.span.class("hidden").children(""),
+                  h.button
+                    .attr("type", "button")
+                    .class(
+                      "px-4 py-2.5 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] cursor-pointer"
+                    )
+                    .on("click", p.onLabs())
+                    .children("Browse Public Labs")
+                )
+            )
+        : h.nav
         .class("shrink-0 px-4 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white/75 dark:bg-[#0b120d]/75 flex items-center gap-6")
         .children(
           ...tabs.map((t) => {
@@ -776,9 +879,11 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
           })
         ),
 
-      isConsole
-        ? h.div
-            .class("flex-1 min-h-0 flex flex-col bg-[#f5f7f3] dark:bg-[#070b08]")
+      p.boxAccessError
+        ? h.span.class("hidden").children("")
+        : isConsole
+          ? h.div
+              .class("flex-1 min-h-0 flex flex-col bg-[#f5f7f3] dark:bg-[#070b08]")
             .children(
               h.main.class("flex-1 min-h-0 relative px-1.5 py-1.5 sm:px-3 sm:py-2 bg-[#f5f7f3] dark:bg-[#070b08]").children(p.renderTerminal(h)),
               h.footer
@@ -981,6 +1086,72 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
           : h.main
               .class("max-w-3xl w-full mx-auto px-6 py-8 flex flex-col gap-6")
               .children(
+                p.boxMeta
+                  ? h.div
+                      .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-5 flex flex-col gap-4")
+                      .children(
+                        h.div
+                          .class("flex flex-wrap items-center justify-between gap-3")
+                          .children(
+                            h.div
+                              .class("flex flex-col gap-0.5")
+                              .children(
+                                h.h2.class("text-sm font-semibold").children("Access & Visibility"),
+                                h.p
+                                  .class("text-xs text-[#4e6154] dark:text-[#8aa391]")
+                                  .children(
+                                    p.boxMeta.visibility === "public"
+                                      ? "Anyone with the link can access this box. Only you can change settings or delete it."
+                                      : "Private by default. Only your account can access this box."
+                                  )
+                              ),
+                            p.boxMeta.canManage
+                              ? h.div
+                                  .class("inline-flex border border-[#cdd7c9] dark:border-[#1e3024] text-xs")
+                                  .children(
+                                    h.button
+                                      .attr("type", "button")
+                                      .id("btn-vis-private")
+                                      .attr("disabled", p.visibilitySaving ? "true" : undefined)
+                                      .class(
+                                        p.boxMeta.visibility !== "public"
+                                          ? "px-3 py-1.5 font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
+                                          : "px-3 py-1.5 text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer"
+                                      )
+                                      .on("click", p.onSetVisibility("private"))
+                                      .children("Private"),
+                                    h.button
+                                      .attr("type", "button")
+                                      .id("btn-vis-public")
+                                      .attr("disabled", p.visibilitySaving ? "true" : undefined)
+                                      .class(
+                                        p.boxMeta.visibility === "public"
+                                          ? "px-3 py-1.5 font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
+                                          : "px-3 py-1.5 text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer"
+                                      )
+                                      .on("click", p.onSetVisibility("public"))
+                                      .children("Public")
+                                  )
+                              : h.span
+                                  .class("text-[11px] px-2 py-1 border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391]")
+                                  .children(`Role: ${p.boxMeta.accessRole || "public"}`)
+                          ),
+                        p.boxMeta.visibility === "public"
+                          ? h.div
+                              .class("p-2.5 text-xs bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] flex items-center justify-between gap-2")
+                              .children(
+                                h.span.class("text-[#4e6154] dark:text-[#8aa391] truncate").children(`Share link: ${location.origin}/box/${encodeURIComponent(p.boxMeta.id || p.box)}`),
+                                h.span.class("text-[10px] text-[#15803d] dark:text-[#84ff4e] shrink-0").children("PUBLIC")
+                              )
+                          : h.span.class("hidden").children(""),
+                        h.div
+                          .class("pt-2 border-t border-[#dce3d8] dark:border-[#1e3024] flex items-center justify-between text-[11px] text-[#677b6e] dark:text-[#6f8978]")
+                          .children(
+                            h.span.children("Invited shared boxes (email & team access)"),
+                            h.span.class("uppercase tracking-wider text-[10px]").children("Coming soon")
+                          )
+                      )
+                  : h.span.class("hidden").children(""),
                 h.div
                   .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-5 flex flex-col gap-4")
                   .children(
@@ -1217,6 +1388,7 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
     .children(
       sharedTopBar(h, {
         activeBox: null,
+        auth: p.auth,
         boxes: p.boxes,
         switcherOpen: p.switcherOpen,
         switcherQuery: p.switcherQuery,
@@ -1227,6 +1399,7 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
         onSwitcherQuery: p.onSwitcherQuery,
         onSelectBox: p.onSelectBox,
         onNewBox: p.onNewBox,
+        onLogout: p.onLogout,
         onDocs: p.onDocs,
         onToggleTheme: p.onToggleTheme,
       }),

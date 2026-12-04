@@ -1,9 +1,43 @@
 import type { Html } from "effect/ui/html";
 import { sporeFace } from "./spore-face";
 
-export interface SavedBox {
+export interface AuthUser {
+  readonly sub: string;
+  readonly email: string;
   readonly name: string;
+  readonly role: "admin" | "user";
+  readonly isAdmin: boolean;
+  readonly provider: string;
+}
+
+export interface AuthState {
+  readonly loaded: boolean;
+  readonly authenticated: boolean;
+  readonly user: AuthUser | null;
+  readonly loginUrl: string;
+  readonly oauthConfigured: boolean;
+  readonly localDevAllowed: boolean;
+}
+
+export const INITIAL_AUTH_STATE: AuthState = {
+  loaded: false,
+  authenticated: false,
+  user: null,
+  loginUrl: "/auth/login",
+  oauthConfigured: false,
+  localDevAllowed: false,
+};
+
+export interface SavedBox {
+  readonly id?: string;
+  readonly name: string;
+  readonly doName?: string;
   readonly image: "blank" | "dev" | "data" | "mcp";
+  readonly visibility?: "private" | "public";
+  readonly isLab?: boolean;
+  readonly canManage?: boolean;
+  readonly accessRole?: string;
+  readonly ownerEmail?: string;
   readonly createdAt: string;
 }
 
@@ -55,6 +89,7 @@ export const themeIconButton = <M>(h: Html.H<M>, onToggle: M) =>
 export interface TopBarProps<M> {
   readonly activeBox: string | null;
   readonly statusMeta?: string | null;
+  readonly auth: AuthState;
   readonly boxes: readonly SavedBox[];
   readonly switcherOpen: boolean;
   readonly switcherQuery: string;
@@ -65,6 +100,7 @@ export interface TopBarProps<M> {
   readonly onSwitcherQuery: (q: string) => M;
   readonly onSelectBox: (name: string) => M;
   readonly onNewBox: () => M;
+  readonly onLogout: () => M;
   readonly onDocs: () => M;
   readonly onToggleTheme: () => M;
 }
@@ -108,7 +144,12 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
             )
             .on("click", p.onToggleSwitcher())
             .children(
-              h.span.class("truncate").children(p.activeBox || `Boxes (${p.boxes.length})`),
+              h.span
+                .class("truncate")
+                .children(
+                  p.activeBox ||
+                    (p.auth.authenticated ? `Boxes (${p.boxes.length})` : "Sign in")
+                ),
               h.span.class("text-[#677b6e] shrink-0").children("▾")
             ),
           p.activeBox
@@ -131,97 +172,141 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                   "absolute left-16 top-9 z-50 w-72 border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] shadow-xl flex flex-col overflow-hidden"
                 )
                 .children(
-                  h.div
-                    .class("p-2 border-b border-[#dce3d8] dark:border-[#1e3024]")
-                    .children(
-                      h.input
-                        .attrs({
-                          type: "search",
-                          id: "input-box-switcher-filter",
-                          placeholder: `Search ${p.boxes.length} box${p.boxes.length === 1 ? "" : "es"}…`,
-                          value: p.switcherQuery,
-                        })
-                        .class(
-                          "w-full px-2.5 py-1.5 text-xs bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] outline-none focus:border-[#16a34a] dark:focus:border-[#84ff4e]"
-                        )
-                        .on("input", (ev) => p.onSwitcherQuery(ev.value))
-                    ),
-                  h.div
-                    .class("max-h-64 overflow-y-auto py-1")
-                    .children(
-                      filtered.length === 0
-                        ? h.div
-                            .class("px-3 py-4 text-xs text-[#677b6e] dark:text-[#6f8978] text-center")
-                            .children(p.boxes.length === 0 ? "No boxes yet." : "No matching boxes.")
-                        : h.div
-                            .class("flex flex-col")
-                            .children(
-                              ...filtered.map((b) => {
-                                const isCurrent = b.name === p.activeBox;
-                                return h.button
-                                  .key(b.name)
-                                  .attr("type", "button")
-                                  .attr("data-switch-box", b.name)
-                                  .class(
-                                    isCurrent
-                                      ? "w-full text-left px-3 py-2 text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] bg-[#16a34a]/10 dark:bg-[#84ff4e]/10 flex items-center justify-between gap-2 cursor-pointer"
-                                      : "w-full text-left px-3 py-2 text-xs hover:bg-[#f5f7f3] dark:hover:bg-[#132018] flex items-center justify-between gap-2 cursor-pointer"
-                                  )
-                                  .on("click", p.onSelectBox(b.name))
-                                  .children(
-                                    h.div
-                                      .class("flex items-center gap-2 min-w-0")
-                                      .children(
-                                        h.span
-                                          .class(
-                                            isCurrent
-                                              ? "w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#84ff4e] shrink-0"
-                                              : "w-1.5 h-1.5 rounded-full bg-[#9cb0a3] dark:bg-[#34503e] shrink-0"
-                                          )
-                                          .children(""),
-                                        h.span.class("truncate").children(b.name)
-                                      ),
-                                    h.span.class("text-[10px] text-[#677b6e] shrink-0").children(b.image)
-                                  );
+                  ...(p.auth.authenticated
+                    ? [
+                        h.div
+                          .class("p-2 border-b border-[#dce3d8] dark:border-[#1e3024]")
+                          .children(
+                            h.input
+                              .attrs({
+                                type: "search",
+                                id: "input-box-switcher-filter",
+                                placeholder: `Search ${p.boxes.length} box${p.boxes.length === 1 ? "" : "es"}…`,
+                                value: p.switcherQuery,
                               })
-                            )
-                    ),
-                  h.div
-                    .class("border-t border-[#dce3d8] dark:border-[#1e3024] p-1.5 flex items-center justify-between gap-2 bg-[#f5f7f3]/70 dark:bg-[#070b08]/70")
-                    .children(
-                      h.button
-                        .attr("type", "button")
-                        .id("btn-menu-create-box")
-                        .class(
-                          "px-2.5 py-1.5 text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] hover:bg-[#16a34a]/10 cursor-pointer"
-                        )
-                        .on("click", p.onNewBox())
-                        .children("+ Create Box"),
-                      h.button
-                        .attr("type", "button")
-                        .class("px-2 py-1.5 text-[11px] text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer")
-                        .on("click", p.onHome())
-                        .children("All boxes")
-                    ),
-                  h.div
-                    .class("px-3 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] text-[10px] text-[#677b6e] dark:text-[#5c7865]")
-                    .children("Public demo · saved in this browser · fork for private auth")
+                              .class(
+                                "w-full px-2.5 py-1.5 text-xs bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] outline-none focus:border-[#16a34a] dark:focus:border-[#84ff4e]"
+                              )
+                              .on("input", (ev) => p.onSwitcherQuery(ev.value))
+                          ),
+                        h.div
+                          .class("max-h-64 overflow-y-auto py-1")
+                          .children(
+                            filtered.length === 0
+                              ? h.div
+                                  .class("px-3 py-4 text-xs text-[#677b6e] dark:text-[#6f8978] text-center")
+                                  .children(p.boxes.length === 0 ? "No boxes yet." : "No matching boxes.")
+                              : h.div
+                                  .class("flex flex-col")
+                                  .children(
+                                    ...filtered.map((b) => {
+                                      const isCurrent = b.name === p.activeBox;
+                                      const vis = b.visibility === "public" ? "public" : "private";
+                                      return h.button
+                                        .key(b.id || b.name)
+                                        .attr("type", "button")
+                                        .attr("data-switch-box", b.name)
+                                        .class(
+                                          isCurrent
+                                            ? "w-full text-left px-3 py-2 text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] bg-[#16a34a]/10 dark:bg-[#84ff4e]/10 flex items-center justify-between gap-2 cursor-pointer"
+                                            : "w-full text-left px-3 py-2 text-xs hover:bg-[#f5f7f3] dark:hover:bg-[#132018] flex items-center justify-between gap-2 cursor-pointer"
+                                        )
+                                        .on("click", p.onSelectBox(b.name))
+                                        .children(
+                                          h.div
+                                            .class("flex items-center gap-2 min-w-0")
+                                            .children(
+                                              h.span
+                                                .class(
+                                                  isCurrent
+                                                    ? "w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#84ff4e] shrink-0"
+                                                    : "w-1.5 h-1.5 rounded-full bg-[#9cb0a3] dark:bg-[#34503e] shrink-0"
+                                                )
+                                                .children(""),
+                                              h.span.class("truncate").children(b.name)
+                                            ),
+                                          h.span
+                                            .class(
+                                              vis === "public"
+                                                ? "text-[10px] px-1.5 py-0.5 border border-[#16a34a]/40 dark:border-[#84ff4e]/40 text-[#15803d] dark:text-[#84ff4e] shrink-0"
+                                                : "text-[10px] px-1.5 py-0.5 border border-[#dce3d8] dark:border-[#1e3024] text-[#677b6e] shrink-0"
+                                            )
+                                            .children(vis)
+                                        );
+                                    })
+                                  )
+                          ),
+                        h.div
+                          .class("border-t border-[#dce3d8] dark:border-[#1e3024] p-1.5 flex items-center justify-between gap-2 bg-[#f5f7f3]/70 dark:bg-[#070b08]/70")
+                          .children(
+                            h.button
+                              .attr("type", "button")
+                              .id("btn-menu-create-box")
+                              .class(
+                                "px-2.5 py-1.5 text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] hover:bg-[#16a34a]/10 cursor-pointer"
+                              )
+                              .on("click", p.onNewBox())
+                              .children("+ Create Box"),
+                            h.button
+                              .attr("type", "button")
+                              .id("btn-auth-signout")
+                              .class("px-2 py-1.5 text-[11px] text-[#4e6154] dark:text-[#8aa391] hover:text-red-600 dark:hover:text-red-400 cursor-pointer")
+                              .on("click", p.onLogout())
+                              .children("Sign out")
+                          ),
+                        h.div
+                          .class("px-3 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] text-[10px] text-[#677b6e] dark:text-[#5c7865] flex items-center justify-between gap-2")
+                          .children(
+                            h.span.class("truncate").children(p.auth.user?.email || "Signed in"),
+                            h.span.class("shrink-0 uppercase").children(p.auth.user?.isAdmin ? "admin" : "private")
+                          ),
+                      ]
+                    : [
+                        h.div
+                          .class("p-4 flex flex-col gap-2.5")
+                          .children(
+                            h.div
+                              .class("text-xs font-semibold text-[#0e1711] dark:text-[#ecfdf2]")
+                              .children("Sign up / Sign in with Cloudflare"),
+                            h.p
+                              .class("text-[11px] text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
+                              .children("Open to anyone. Save private Linux boxes to your account and toggle public sharing whenever you want."),
+                            h.a
+                              .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(location.pathname + location.search)}`)
+                              .id("btn-dropdown-cf-oauth")
+                              .class(
+                                "w-full text-center px-3 py-2 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 no-underline block"
+                              )
+                              .children("Continue with Cloudflare →"),
+                            h.div
+                              .class("text-[10px] text-[#677b6e] dark:text-[#5c7865] pt-1 border-t border-[#dce3d8] dark:border-[#1e3024]")
+                              .children("Private by default · Public Labs stay open to everyone")
+                          ),
+                      ])
                 )
             : h.span.children("")
         ),
       h.div
         .class("flex items-center gap-3 shrink-0 z-40")
         .children(
-          p.activeNav !== "new"
-            ? h.button
-                .attr("type", "button")
-                .id("btn-header-new-box")
+          p.auth.authenticated
+            ? p.activeNav !== "new"
+              ? h.button
+                  .attr("type", "button")
+                  .id("btn-header-new-box")
+                  .class(
+                    "px-2.5 py-1 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
+                  )
+                  .on("click", p.onNewBox())
+                  .children("+ Create Box")
+              : h.span.children("")
+            : h.a
+                .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(location.pathname + location.search)}`)
+                .id("btn-header-signin")
                 .class(
-                  "px-2.5 py-1 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
+                  "px-2.5 py-1 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 no-underline"
                 )
-                .on("click", p.onNewBox())
-                .children("+ Create Box")
-            : h.span.children(""),
+                .children("Sign in with Cloudflare"),
           h.a
             .attr("href", "/docs")
             .class(

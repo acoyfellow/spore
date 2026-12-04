@@ -45,7 +45,21 @@ import {
   validateSkinHtml,
 } from "./wave3-pty-labs.mjs";
 import { SPORES } from "./spores.mjs";
-import { checkSporeAuth, resolveScopedBoxName } from "./auth.mjs";
+import {
+  buildOAuthStartResponse,
+  checkSporeAuth,
+  handleDevLogin,
+  handleLogoutResponse,
+  handleOAuthCallback,
+  resolveIdentity,
+  resolveScopedBoxName,
+} from "./auth.mjs";
+import {
+  BoxRegistryStore,
+  canManageBox,
+  canReadBox,
+  serializeBoxForCaller,
+} from "./box-registry.mjs";
 import { runSporeThesisLab } from "./thesis-lab.mjs";
 import { FaultDiskFs } from "./fault-disk-fs.mjs";
 import { SwarmFs } from "./swarm-fs.mjs";
@@ -1759,6 +1773,116 @@ export class LinuxBox extends DurableObject {
       }
     }
 
+    if (url.pathname.startsWith("/_registry/") && request.method === "POST") {
+      if (!this.boxRegistry) {
+        this.boxRegistry = new BoxRegistryStore(this.ctx?.storage?.sql || null);
+      }
+      const action = url.pathname.slice("/_registry/".length);
+      const body = await request.json().catch(() => ({}));
+      const identity = body.identity || { authenticated: false, user: null };
+
+      if (action === "list") {
+        if (!identity.authenticated) {
+          return Response.json(
+            { ok: false, code: "AUTH_REQUIRED", error: "Sign in with Cloudflare to view your boxes.", loginUrl: "/auth/login" },
+            { status: 401 }
+          );
+        }
+        const rows = this.boxRegistry.listForUser(identity);
+        return Response.json({
+          ok: true,
+          boxes: rows.map((r) => serializeBoxForCaller(r, identity)),
+        });
+      }
+
+      if (action === "create") {
+        const created = await this.boxRegistry.createBox({
+          name: body.name,
+          image: body.image,
+          visibility: body.visibility || "private",
+          isLab: Boolean(body.isLab),
+          labTags: body.labTags,
+          sharedWith: body.sharedWith,
+          identity,
+        });
+        if (!created.ok) {
+          return Response.json(created, { status: created.status || 400 });
+        }
+        return Response.json(
+          { ok: true, existed: Boolean(created.existed), box: serializeBoxForCaller(created.record, identity) },
+          { status: created.status || 201 }
+        );
+      }
+
+      if (action === "get") {
+        const rawName = String(body.name || "").trim();
+        let record = null;
+        if (identity?.authenticated && identity?.user?.email) {
+          record = this.boxRegistry.findForOwnerAndName(identity.user.email, rawName);
+        }
+        if (!record) {
+          record = this.boxRegistry.findPublicOrByIdOrName(rawName);
+        }
+        if (!record) {
+          return Response.json({ ok: true, found: false, record: null });
+        }
+        const readCheck = canReadBox(record, identity);
+        const manageCheck = canManageBox(record, identity);
+        return Response.json({
+          ok: true,
+          found: true,
+          record,
+          readCheck,
+          manageCheck,
+          box: readCheck.allow ? serializeBoxForCaller(record, identity) : null,
+        });
+      }
+
+      if (action === "update") {
+        const rawName = String(body.name || "").trim();
+        let record = null;
+        if (identity?.authenticated && identity?.user?.email) {
+          record = this.boxRegistry.findForOwnerAndName(identity.user.email, rawName);
+        }
+        if (!record) {
+          record = this.boxRegistry.findPublicOrByIdOrName(rawName);
+        }
+        if (!record) {
+          return Response.json({ ok: false, code: "BOX_NOT_FOUND", error: "Box not found." }, { status: 404 });
+        }
+        const res = this.boxRegistry.updateBox(record, body.patch || {}, identity);
+        if (!res.ok) return Response.json(res, { status: res.status || 403 });
+        return Response.json({ ok: true, box: serializeBoxForCaller(res.record, identity) });
+      }
+
+      if (action === "delete") {
+        const rawName = String(body.name || "").trim();
+        let record = null;
+        if (identity?.authenticated && identity?.user?.email) {
+          record = this.boxRegistry.findForOwnerAndName(identity.user.email, rawName);
+        }
+        if (!record) {
+          record = this.boxRegistry.findPublicOrByIdOrName(rawName);
+        }
+        if (!record) {
+          return Response.json({ ok: false, code: "BOX_NOT_FOUND", error: "Box not found." }, { status: 404 });
+        }
+        const res = this.boxRegistry.deleteBox(record, identity);
+        if (!res.ok) return Response.json(res, { status: res.status || 403 });
+        return Response.json(res);
+      }
+
+      if (action === "labs") {
+        const labs = this.boxRegistry.listPublicLabs();
+        return Response.json({
+          ok: true,
+          labs: labs.map((r) => serializeBoxForCaller(r, { authenticated: false, user: null })),
+        });
+      }
+
+      return Response.json({ ok: false, error: "Unknown registry action" }, { status: 404 });
+    }
+
     if (url.pathname === "/warden/ringbuf" && request.method === "GET") {
       return Response.json({ ok: true, warden: this.warden.stats(), events: this.warden.readRingbuf() });
     }
@@ -2304,9 +2428,127 @@ ${renderHeadMeta(origin, { title: "404 ENOENT — spore", path: pathname })}
 </html>`;
 }
 
+async function callBoxRegistry(env, action, body) {
+  const stub = env.SPORE.get(env.SPORE.idFromName("__spore_registry__"));
+  const res = await stub.fetch(
+    new Request(`https://spore.internal/_registry/${action}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body || {}),
+    })
+  );
+  const data = await res.json().catch(() => ({ ok: false, error: "Registry error" }));
+  return { status: res.status, ok: res.ok, data };
+}
+
+async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage = false } = {}) {
+  const cleanRaw = String(rawBox || "").trim();
+  const identity = await resolveIdentity(request, env);
+  if (cleanRaw) {
+    const reg = await callBoxRegistry(env, "get", { name: cleanRaw, identity });
+    if (reg.data?.found && reg.data?.record) {
+      const readCheck = reg.data.readCheck;
+      const manageCheck = reg.data.manageCheck;
+      if (!readCheck?.allow) {
+        return {
+          ok: false,
+          status: readCheck?.status || 401,
+          code: readCheck?.code || "AUTH_REQUIRED",
+          error: readCheck?.error || "Private box requires sign-in.",
+          loginUrl: "/auth/login",
+        };
+      }
+      if (requireManage && !manageCheck?.allow) {
+        return {
+          ok: false,
+          status: manageCheck?.status || 403,
+          code: manageCheck?.code || "FORBIDDEN_NOT_OWNER",
+          error: manageCheck?.error || "Only the box owner can perform this action.",
+        };
+      }
+      return { ok: true, box: reg.data.record.doName, record: reg.data.record, identity };
+    }
+  }
+  const fallback = await resolveScopedBoxName(sanitizeBoxName(cleanRaw), request, env);
+  return { ok: true, box: fallback, record: null, identity };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/auth/login" && request.method === "GET") {
+      return buildOAuthStartResponse(request, env);
+    }
+    if (url.pathname === "/auth/callback" && request.method === "GET") {
+      return handleOAuthCallback(request, env);
+    }
+    if (url.pathname === "/auth/logout" && (request.method === "POST" || request.method === "GET")) {
+      return handleLogoutResponse(request);
+    }
+    if (url.pathname === "/auth/dev-login" && request.method === "POST") {
+      return handleDevLogin(request, env);
+    }
+    if (url.pathname === "/api/auth/me" && request.method === "GET") {
+      return Response.json(await resolveIdentity(request, env), {
+        headers: { "cache-control": "no-store" },
+      });
+    }
+    if (url.pathname === "/api/boxes" && request.method === "GET") {
+      const identity = await resolveIdentity(request, env);
+      const reg = await callBoxRegistry(env, "list", { identity });
+      return Response.json(reg.data, { status: reg.status, headers: { "cache-control": "no-store" } });
+    }
+    if (url.pathname === "/api/boxes" && request.method === "POST") {
+      const identity = await resolveIdentity(request, env);
+      const body = await request.json().catch(() => ({}));
+      const reg = await callBoxRegistry(env, "create", {
+        name: body.name,
+        image: body.image,
+        visibility: body.visibility || "private",
+        isLab: Boolean(body.isLab),
+        labTags: body.labTags,
+        sharedWith: body.sharedWith,
+        identity,
+      });
+      return Response.json(reg.data, { status: reg.status });
+    }
+    if (url.pathname.startsWith("/api/boxes/")) {
+      const boxParam = decodeURIComponent(url.pathname.slice("/api/boxes/".length)).replace(/\/+$/, "");
+      const identity = await resolveIdentity(request, env);
+      if (request.method === "GET") {
+        const reg = await callBoxRegistry(env, "get", { name: boxParam, identity });
+        if (!reg.data?.found) {
+          return Response.json({ ok: false, code: "BOX_NOT_FOUND", error: "Box not found." }, { status: 404 });
+        }
+        if (!reg.data.readCheck?.allow) {
+          return Response.json(
+            {
+              ok: false,
+              code: reg.data.readCheck?.code || "AUTH_REQUIRED",
+              error: reg.data.readCheck?.error || "Private box requires sign-in.",
+              loginUrl: "/auth/login",
+            },
+            { status: reg.data.readCheck?.status || 401 }
+          );
+        }
+        return Response.json({ ok: true, box: reg.data.box }, { headers: { "cache-control": "no-store" } });
+      }
+      if (request.method === "PATCH") {
+        const patch = await request.json().catch(() => ({}));
+        const reg = await callBoxRegistry(env, "update", { name: boxParam, patch, identity });
+        return Response.json(reg.data, { status: reg.status });
+      }
+      if (request.method === "DELETE") {
+        const reg = await callBoxRegistry(env, "delete", { name: boxParam, identity });
+        if (reg.ok && reg.data?.doName) {
+          const targetStub = env.SPORE.get(env.SPORE.idFromName(reg.data.doName));
+          await targetStub
+            .fetch(new Request(`https://spore.internal/reset?box=${encodeURIComponent(reg.data.doName)}&wipe=1`, { method: "POST" }))
+            .catch(() => {});
+        }
+        return Response.json(reg.data, { status: reg.status });
+      }
+    }
     if (url.pathname === "/api/spores" && request.method === "GET") {
       return Response.json({ ok: true, spores: SPORES });
     }
@@ -2490,15 +2732,28 @@ export default {
       });
     }
     if (url.pathname === "/ws") {
-      return handleWsUpgrade(request, env, url);
+      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env);
+      if (!target.ok) {
+        return Response.json(target, { status: target.status || 401 });
+      }
+      const scopedUrl = new URL(url.toString());
+      scopedUrl.searchParams.set("box", target.box);
+      return handleWsUpgrade(request, env, scopedUrl);
     }
     if (url.pathname === "/ws/pty") {
-      const box = await resolveScopedBoxName(sanitizeBoxName(url.searchParams.get("box")), request, env);
-      const stub = env.SPORE.get(env.SPORE.idFromName(box));
+      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env);
+      if (!target.ok) {
+        return Response.json(target, { status: target.status || 401 });
+      }
+      const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
       return stub.fetch(request);
     }
     if (url.pathname === "/api/swarm" && request.method === "POST") {
-      const parentBox = sanitizeBoxName(url.searchParams.get("box"));
+      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env);
+      if (!target.ok) {
+        return Response.json(target, { status: target.status || 401 });
+      }
+      const parentBox = target.box;
       const body = await request.json().catch(() => ({}));
       const workers = Array.isArray(body.workers) ? body.workers : [];
       if (!workers.length || workers.length > 8) {
@@ -3139,8 +3394,12 @@ export default {
       if (innerPath.startsWith("/_")) {
         return new Response("Not found", { status: 404 });
       }
-      const box = await resolveScopedBoxName(sanitizeBoxName(url.searchParams.get("box")), request, env);
-      const stub = env.SPORE.get(env.SPORE.idFromName(box));
+      const requireManage = innerPath === "/reset" && url.searchParams.get("wipe") === "1";
+      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env, { requireManage });
+      if (!target.ok) {
+        return Response.json(target, { status: target.status || 401 });
+      }
+      const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
       return stub.fetch(new Request(`https://spore.internal${innerPath}${url.search}`, request));
     }
     const accept = request.headers.get("accept") || "";

@@ -1,13 +1,88 @@
+const ENC = new TextEncoder();
+const DEC = new TextDecoder();
+const SESSION_COOKIE_NAME = "spore_session";
+const OAUTH_TX_COOKIE_NAME = "spore_oauth_tx";
+const SESSION_TTL_SEC = 60 * 60 * 24 * 7;
+const OAUTH_TX_TTL_SEC = 60 * 10;
+
+const jwksKeyCache = new Map();
+
 function timingSafeEqualStr(a, b) {
-  const enc = new TextEncoder();
-  const ab = enc.encode(String(a || ""));
-  const bb = enc.encode(String(b || ""));
+  const ab = ENC.encode(String(a || ""));
+  const bb = ENC.encode(String(b || ""));
   if (ab.length !== bb.length) return false;
   let diff = 0;
-  for (let i = 0; i < ab.length; i++) {
+  for (let i = 0; i < ab.length; i += 1) {
     diff |= ab[i] ^ bb[i];
   }
   return diff === 0;
+}
+
+function toBase64Url(bytes) {
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let bin = "";
+  for (let i = 0; i < arr.length; i += 1) bin += String.fromCharCode(arr[i]);
+  return btoa(bin).split("+").join("-").split("/").join("_").replace(/=+$/, "");
+}
+
+function fromBase64Url(str) {
+  const clean = String(str || "").replace(/-/g, "+").replace(/_/g, "/");
+  const pad = clean.length % 4 === 0 ? "" : "=".repeat(4 - (clean.length % 4));
+  const bin = atob(clean + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function parseCookies(cookieHeader) {
+  const map = new Map();
+  const raw = String(cookieHeader || "");
+  if (!raw) return map;
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) map.set(k, v);
+  }
+  return map;
+}
+
+export function isLoopbackRequest(request) {
+  try {
+    const h = new URL(request.url).hostname.toLowerCase();
+    return h === "localhost" || h === "127.0.0.1" || h === "::1" || h.endsWith(".localhost");
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeSafeNext(rawNext) {
+  const s = String(rawNext || "/").trim();
+  if (!s.startsWith("/") || s.startsWith("//") || s.includes("\\")) return "/";
+  return s;
+}
+
+export function isAdminEmail(email, env) {
+  const normalized = String(email || "").trim().toLowerCase();
+  if (!normalized) return false;
+  const rawList = String(env?.SPORE_ADMIN_EMAILS || "");
+  if (!rawList.trim()) return false;
+  const allowed = rawList
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return allowed.includes(normalized);
+}
+
+export async function ownerScopeHash(seed) {
+  const normalized = String(seed || "").trim().toLowerCase();
+  const digest = await crypto.subtle.digest("SHA-256", ENC.encode(normalized));
+  const hex = Array.from(new Uint8Array(digest))
+    .slice(0, 4)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return `u-${hex}`;
 }
 
 export function extractAuthToken(request) {
@@ -40,10 +115,527 @@ export async function resolveScopedBoxName(rawBox, request, env) {
   if (env && env.SPORE_ACCESS_SCOPE === "off") return clean;
   const email = (request?.headers?.get("cf-access-authenticated-user-email") || "").trim().toLowerCase();
   if (!email) return clean;
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email));
-  const hex = Array.from(new Uint8Array(digest))
-    .slice(0, 4)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-  return `u-${hex}--${clean}`;
+  const prefix = await ownerScopeHash(email);
+  return `${prefix}--${clean}`;
+}
+
+export function resolveSessionSecret(env, request = null) {
+  const explicit =
+    String(env?.SPORE_SESSION_SECRET || "").trim() ||
+    String(env?.CF_OAUTH_CLIENT_SECRET || "").trim() ||
+    String(env?.SPORE_AUTH_TOKEN || "").trim();
+  if (explicit) return explicit;
+  if (request && isLoopbackRequest(request)) {
+    return "spore-local-loopback-dev-session-secret";
+  }
+  return "";
+}
+
+async function importHmacKey(secret) {
+  return crypto.subtle.importKey("raw", ENC.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+    "verify",
+  ]);
+}
+
+export async function signTokenPayload(payload, secret) {
+  if (!secret) throw new Error("Session secret is not configured");
+  const key = await importHmacKey(secret);
+  const body = toBase64Url(ENC.encode(JSON.stringify(payload)));
+  const sig = await crypto.subtle.sign("HMAC", key, ENC.encode(body));
+  return `${body}.${toBase64Url(new Uint8Array(sig))}`;
+}
+
+export async function verifyTokenPayload(token, secret, nowMs = Date.now()) {
+  if (!token || !secret) return null;
+  const parts = String(token).split(".");
+  if (parts.length !== 2) return null;
+  const [body, sigB64] = parts;
+  if (!body || !sigB64) return null;
+  try {
+    const key = await importHmacKey(secret);
+    const sigBytes = fromBase64Url(sigB64);
+    const ok = await crypto.subtle.verify("HMAC", key, sigBytes, ENC.encode(body));
+    if (!ok) return null;
+    const parsed = JSON.parse(DEC.decode(fromBase64Url(body)));
+    if (parsed && typeof parsed.exp === "number" && parsed.exp < nowMs) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function buildCookieHeader(name, value, { maxAge, secure, httpOnly = true, sameSite = "Lax", path = "/" }) {
+  const parts = [`${name}=${value}`, `Path=${path}`, `SameSite=${sameSite}`];
+  if (typeof maxAge === "number") parts.push(`Max-Age=${maxAge}`);
+  if (httpOnly) parts.push("HttpOnly");
+  if (secure) parts.push("Secure");
+  return parts.join("; ");
+}
+
+function getOAuthConfig(env) {
+  const clientId = String(env?.CF_OAUTH_CLIENT_ID || env?.CLOUDFLARE_OAUTH_CLIENT_ID || "").trim();
+  const clientSecret = String(env?.CF_OAUTH_CLIENT_SECRET || env?.CLOUDFLARE_OAUTH_CLIENT_SECRET || "").trim();
+  const authorizeUrl =
+    String(env?.CF_OAUTH_AUTHORIZE_URL || env?.CLOUDFLARE_OAUTH_AUTHORIZE_URL || "").trim() ||
+    "https://dash.cloudflare.com/oauth2/auth";
+  const tokenUrl =
+    String(env?.CF_OAUTH_TOKEN_URL || env?.CLOUDFLARE_OAUTH_TOKEN_URL || "").trim() ||
+    "https://dash.cloudflare.com/oauth2/token";
+  const userinfoUrl =
+    String(env?.CF_OAUTH_USERINFO_URL || env?.CLOUDFLARE_OAUTH_USERINFO_URL || "").trim() ||
+    "https://api.cloudflare.com/client/v4/user";
+  const scope =
+    String(env?.CF_OAUTH_SCOPE || env?.CLOUDFLARE_OAUTH_SCOPE || "").trim() || "user-details.read";
+  const accessIss = String(env?.CF_ACCESS_ISS || "").trim().replace(/\/+$/, "");
+  const accessAud = String(env?.CF_ACCESS_AUD || "").trim();
+  const accessLoginUrl = String(env?.CF_ACCESS_LOGIN_URL || "").trim();
+  return {
+    clientId,
+    clientSecret,
+    authorizeUrl,
+    tokenUrl,
+    userinfoUrl,
+    scope,
+    oauthConfigured: Boolean(clientId && clientSecret),
+    accessIss,
+    accessAud,
+    accessLoginUrl,
+    accessConfigured: Boolean(accessIss && accessAud),
+  };
+}
+
+async function fetchJwksKeys(iss) {
+  const cached = jwksKeyCache.get(iss);
+  if (cached && cached.expiresAt > Date.now()) return cached.keys;
+  const res = await fetch(`${iss}/cdn-cgi/access/certs`);
+  if (!res.ok) return [];
+  const data = await res.json().catch(() => ({}));
+  const keys = Array.isArray(data?.keys) ? data.keys : [];
+  jwksKeyCache.set(iss, { keys, expiresAt: Date.now() + 10 * 60 * 1000 });
+  return keys;
+}
+
+export async function verifyCloudflareAccessJwt(token, env) {
+  const cfg = getOAuthConfig(env);
+  if (!token || !cfg.accessConfigured) return null;
+  const parts = String(token).split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const header = JSON.parse(DEC.decode(fromBase64Url(parts[0])));
+    const payload = JSON.parse(DEC.decode(fromBase64Url(parts[1])));
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (typeof payload.exp === "number" && payload.exp < nowSec) return null;
+    const issList = cfg.accessIss
+      .split(",")
+      .map((s) => s.trim().replace(/\/+$/, ""))
+      .filter(Boolean);
+    const tokenIss = String(payload.iss || "").replace(/\/+$/, "");
+    if (!issList.includes(tokenIss)) return null;
+    const audList = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+    if (!audList.includes(cfg.accessAud)) return null;
+    const jwks = await fetchJwksKeys(tokenIss);
+    const jwk = jwks.find((k) => !header.kid || k.kid === header.kid) || jwks[0];
+    if (!jwk) return null;
+    const key = await crypto.subtle.importKey(
+      "jwk",
+      jwk,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["verify"]
+    );
+    const data = ENC.encode(`${parts[0]}.${parts[1]}`);
+    const sig = fromBase64Url(parts[2]);
+    const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, sig, data);
+    if (!valid) return null;
+    const email = String(payload.email || "").trim().toLowerCase();
+    const sub = String(payload.sub || email || "").trim();
+    if (!sub) return null;
+    return {
+      sub,
+      email: email || `${sub}@cloudflare.access`,
+      name: String(payload.name || (email ? email.split("@")[0] : sub)),
+      provider: "cloudflare-access",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function buildUserObject({ sub, email, name, provider }, env) {
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const isAdmin = isAdminEmail(cleanEmail, env);
+  return {
+    sub: String(sub || cleanEmail),
+    email: cleanEmail,
+    name: String(name || (cleanEmail ? cleanEmail.split("@")[0] : "user")),
+    role: isAdmin ? "admin" : "user",
+    isAdmin,
+    provider: String(provider || "cloudflare-oauth"),
+  };
+}
+
+export async function resolveIdentity(request, env) {
+  const cfg = getOAuthConfig(env);
+  const localDevAllowed = isLoopbackRequest(request);
+  const baseInfo = {
+    oauthConfigured: cfg.oauthConfigured,
+    accessConfigured: cfg.accessConfigured,
+    localDevAllowed,
+    loginUrl: "/auth/login",
+    policy: "anyone",
+  };
+
+  const expectedToken = String(env?.SPORE_AUTH_TOKEN || "").trim();
+  if (expectedToken) {
+    const provided = extractAuthToken(request);
+    if (provided && timingSafeEqualStr(provided, expectedToken)) {
+      return {
+        ...baseInfo,
+        authenticated: true,
+        authMode: "bearer-token",
+        user: {
+          sub: "token-admin",
+          email: "token-admin@spore.local",
+          name: "API Token",
+          role: "admin",
+          isAdmin: true,
+          provider: "bearer-token",
+        },
+      };
+    }
+  }
+
+  const secret = resolveSessionSecret(env, request);
+  const cookies = parseCookies(request.headers.get("cookie") || "");
+  const sessionToken = cookies.get(SESSION_COOKIE_NAME);
+  if (sessionToken && secret) {
+    const parsed = await verifyTokenPayload(sessionToken, secret);
+    if (parsed && parsed.sub && parsed.email) {
+      return {
+        ...baseInfo,
+        authenticated: true,
+        authMode: "session",
+        user: buildUserObject(parsed, env),
+      };
+    }
+  }
+
+  const accessJwt = request.headers.get("cf-access-jwt-assertion") || "";
+  if (accessJwt && cfg.accessConfigured) {
+    const verified = await verifyCloudflareAccessJwt(accessJwt, env);
+    if (verified) {
+      return {
+        ...baseInfo,
+        authenticated: true,
+        authMode: "cloudflare-access",
+        user: buildUserObject(verified, env),
+      };
+    }
+  }
+
+  if (!cfg.accessConfigured) {
+    const accessEmail = (request.headers.get("cf-access-authenticated-user-email") || "").trim().toLowerCase();
+    if (accessEmail && accessJwt) {
+      return {
+        ...baseInfo,
+        authenticated: true,
+        authMode: "cloudflare-access-header",
+        user: buildUserObject(
+          { sub: accessEmail, email: accessEmail, name: accessEmail.split("@")[0], provider: "cloudflare-access" },
+          env
+        ),
+      };
+    }
+  }
+
+  return {
+    ...baseInfo,
+    authenticated: false,
+    authMode: "anonymous",
+    user: null,
+  };
+}
+
+function randomBase64Url(byteLen = 24) {
+  const bytes = new Uint8Array(byteLen);
+  crypto.getRandomValues(bytes);
+  return toBase64Url(bytes);
+}
+
+async function sha256Base64Url(str) {
+  const digest = await crypto.subtle.digest("SHA-256", ENC.encode(str));
+  return toBase64Url(new Uint8Array(digest));
+}
+
+function decodeJwtPayloadUnsafe(jwt) {
+  const parts = String(jwt || "").split(".");
+  if (parts.length < 2) return null;
+  try {
+    return JSON.parse(DEC.decode(fromBase64Url(parts[1])));
+  } catch {
+    return null;
+  }
+}
+
+export async function mintSessionResponse({ user, next = "/", request, env, json = false }) {
+  const secret = resolveSessionSecret(env, request);
+  if (!secret) {
+    return Response.json(
+      { ok: false, error: "SPORE_SESSION_SECRET is not configured on this deployment." },
+      { status: 500 }
+    );
+  }
+  const now = Date.now();
+  const built = buildUserObject(user, env);
+  const token = await signTokenPayload(
+    {
+      sub: built.sub,
+      email: built.email,
+      name: built.name,
+      provider: built.provider,
+      iat: now,
+      exp: now + SESSION_TTL_SEC * 1000,
+    },
+    secret
+  );
+  const secure = new URL(request.url).protocol === "https:";
+  const headers = new Headers();
+  headers.append(
+    "set-cookie",
+    buildCookieHeader(SESSION_COOKIE_NAME, token, { maxAge: SESSION_TTL_SEC, secure })
+  );
+  headers.append(
+    "set-cookie",
+    buildCookieHeader(OAUTH_TX_COOKIE_NAME, "", { maxAge: 0, secure })
+  );
+  if (json) {
+    headers.set("content-type", "application/json");
+    return new Response(JSON.stringify({ ok: true, user: built }), { status: 200, headers });
+  }
+  headers.set("location", normalizeSafeNext(next));
+  return new Response(null, { status: 302, headers });
+}
+
+export async function buildOAuthStartResponse(request, env) {
+  const url = new URL(request.url);
+  const next = normalizeSafeNext(url.searchParams.get("next") || "/");
+  const cfg = getOAuthConfig(env);
+  const secure = url.protocol === "https:";
+
+  const accessJwt = request.headers.get("cf-access-jwt-assertion") || "";
+  if (accessJwt) {
+    const verified = cfg.accessConfigured
+      ? await verifyCloudflareAccessJwt(accessJwt, env)
+      : (() => {
+          const email = (request.headers.get("cf-access-authenticated-user-email") || "").trim().toLowerCase();
+          return email ? { sub: email, email, name: email.split("@")[0], provider: "cloudflare-access" } : null;
+        })();
+    if (verified) {
+      return mintSessionResponse({ user: verified, next, request, env });
+    }
+  }
+
+  if (cfg.oauthConfigured) {
+    const secret = resolveSessionSecret(env, request);
+    const state = randomBase64Url(24);
+    const verifier = randomBase64Url(32);
+    const challenge = await sha256Base64Url(verifier);
+    const txToken = await signTokenPayload(
+      { state, verifier, next, exp: Date.now() + OAUTH_TX_TTL_SEC * 1000 },
+      secret
+    );
+    const redirectUri = `${url.origin}/auth/callback`;
+    const authUrl = new URL(cfg.authorizeUrl);
+    authUrl.searchParams.set("response_type", "code");
+    authUrl.searchParams.set("client_id", cfg.clientId);
+    authUrl.searchParams.set("redirect_uri", redirectUri);
+    authUrl.searchParams.set("scope", cfg.scope);
+    authUrl.searchParams.set("state", state);
+    authUrl.searchParams.set("code_challenge", challenge);
+    authUrl.searchParams.set("code_challenge_method", "S256");
+
+    const headers = new Headers();
+    headers.set("location", authUrl.toString());
+    headers.append(
+      "set-cookie",
+      buildCookieHeader(OAUTH_TX_COOKIE_NAME, txToken, { maxAge: OAUTH_TX_TTL_SEC, secure })
+    );
+    return new Response(null, { status: 302, headers });
+  }
+
+  if (cfg.accessLoginUrl) {
+    const target = new URL(cfg.accessLoginUrl);
+    target.searchParams.set("redirect_url", `${url.origin}/auth/login?next=${encodeURIComponent(next)}`);
+    return Response.redirect(target.toString(), 302);
+  }
+
+  if (isLoopbackRequest(request)) {
+    const headers = new Headers({ "content-type": "text/html; charset=utf-8" });
+    return new Response(
+      `<!doctype html><meta charset="utf-8"><title>Sign in · spore (local dev)</title>
+<style>body{font-family:ui-monospace,SFMono-Regular,monospace;background:#070b08;color:#ecfdf2;display:grid;place-items:center;min-height:100vh;margin:0}
+.card{border:1px solid #1e3024;background:#0b120d;padding:24px;max-width:420px;width:90%}
+input,button{font:inherit;width:100%;box-sizing:border-box;padding:10px;margin-top:10px}
+input{background:#070b08;border:1px solid #1e3024;color:#ecfdf2}
+button{background:#84ff4e;color:#070b08;border:0;font-weight:700;cursor:pointer}
+p{color:#8aa391;font-size:13px;line-height:1.5}</style>
+<div class="card">
+<h2 style="margin:0 0 8px">Sign in with Cloudflare (Local Dev)</h2>
+<p>Cloudflare OAuth secrets are not configured on localhost. Enter any email to test private/public box RBAC locally.</p>
+<form method="POST" action="/auth/dev-login">
+<input type="hidden" name="next" value="${next.replace(/"/g, "&quot;")}" />
+<input name="email" type="email" required value="dev@localhost.test" placeholder="you@example.com" />
+<button type="submit">Continue locally →</button>
+</form></div>`,
+      { status: 200, headers }
+    );
+  }
+
+  const headers = new Headers({ "content-type": "text/html; charset=utf-8" });
+  return new Response(
+    `<!doctype html><meta charset="utf-8"><title>Cloudflare OAuth Setup · spore</title>
+<style>body{font-family:ui-monospace,SFMono-Regular,monospace;background:#070b08;color:#ecfdf2;display:grid;place-items:center;min-height:100vh;margin:0}
+.card{border:1px solid #1e3024;background:#0b120d;padding:24px;max-width:520px;width:90%}
+code{background:#122017;padding:2px 5px}a{color:#84ff4e}</style>
+<div class="card">
+<h2 style="margin:0 0 8px">Cloudflare OAuth not yet connected</h2>
+<p style="color:#8aa391;font-size:13px;line-height:1.6">Set Cloudflare OAuth secrets (<code>CF_OAUTH_CLIENT_ID</code>, <code>CF_OAUTH_CLIENT_SECRET</code>, <code>SPORE_SESSION_SECRET</code>) or attach Cloudflare Access (policy: Anyone) to <code>/auth/login</code>.</p>
+<p style="font-size:13px"><a href="/labs">← Back to public Labs</a></p>
+</div>`,
+    { status: 503, headers }
+  );
+}
+
+export async function handleOAuthCallback(request, env) {
+  const url = new URL(request.url);
+  const code = url.searchParams.get("code") || "";
+  const state = url.searchParams.get("state") || "";
+  const errParam = url.searchParams.get("error") || "";
+  if (errParam) {
+    return Response.json(
+      { ok: false, error: `Cloudflare OAuth error: ${errParam}`, description: url.searchParams.get("error_description") || "" },
+      { status: 400 }
+    );
+  }
+  const cfg = getOAuthConfig(env);
+  if (!cfg.oauthConfigured) {
+    return Response.json({ ok: false, error: "Cloudflare OAuth is not configured" }, { status: 503 });
+  }
+  const secret = resolveSessionSecret(env, request);
+  const cookies = parseCookies(request.headers.get("cookie") || "");
+  const tx = await verifyTokenPayload(cookies.get(OAUTH_TX_COOKIE_NAME) || "", secret);
+  if (!tx || !code || !state || !timingSafeEqualStr(tx.state, state)) {
+    return Response.json({ ok: false, error: "Invalid or expired OAuth state. Please try signing in again." }, { status: 400 });
+  }
+
+  const tokenBody = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: `${url.origin}/auth/callback`,
+    client_id: cfg.clientId,
+    client_secret: cfg.clientSecret,
+    code_verifier: tx.verifier,
+  });
+
+  const tokenRes = await fetch(cfg.tokenUrl, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: tokenBody.toString(),
+  });
+  const tokenData = await tokenRes.json().catch(() => ({}));
+  if (!tokenRes.ok || (!tokenData.access_token && !tokenData.id_token)) {
+    return Response.json(
+      { ok: false, error: "OAuth token exchange failed", status: tokenRes.status },
+      { status: 502 }
+    );
+  }
+
+  let sub = "";
+  let email = "";
+  let name = "";
+
+  if (tokenData.id_token) {
+    const idClaims = decodeJwtPayloadUnsafe(tokenData.id_token);
+    if (idClaims) {
+      sub = String(idClaims.sub || "");
+      email = String(idClaims.email || "").trim().toLowerCase();
+      name = String(idClaims.name || idClaims.preferred_username || "");
+    }
+  }
+
+  if ((!email || !sub) && tokenData.access_token && cfg.userinfoUrl) {
+    const uiRes = await fetch(cfg.userinfoUrl, {
+      headers: { authorization: `Bearer ${tokenData.access_token}`, accept: "application/json" },
+    });
+    const uiData = await uiRes.json().catch(() => ({}));
+    const src = uiData?.result && typeof uiData.result === "object" ? uiData.result : uiData;
+    sub = sub || String(src?.sub || src?.id || "");
+    email = email || String(src?.email || "").trim().toLowerCase();
+    const rawUsername = String(src?.username || "").trim();
+    const cleanUsername = /^[0-9a-f]{24,}$/i.test(rawUsername) ? "" : rawUsername;
+    name =
+      name ||
+      String(src?.name || [src?.first_name, src?.last_name].filter(Boolean).join(" ") || cleanUsername || "");
+  }
+
+  if (!email) {
+    return Response.json({ ok: false, error: "OAuth provider did not return an email address." }, { status: 502 });
+  }
+
+  return mintSessionResponse({
+    user: {
+      sub: sub || email,
+      email,
+      name: name || email.split("@")[0],
+      provider: "cloudflare-oauth",
+    },
+    next: tx.next || "/",
+    request,
+    env,
+  });
+}
+
+export async function handleDevLogin(request, env) {
+  if (!isLoopbackRequest(request)) {
+    return Response.json({ ok: false, error: "Local dev login is disabled outside localhost." }, { status: 403 });
+  }
+  let email = "";
+  let next = "/";
+  let isJson = false;
+  const ct = request.headers.get("content-type") || "";
+  if (ct.includes("application/json")) {
+    isJson = true;
+    const body = await request.json().catch(() => ({}));
+    email = String(body.email || "").trim().toLowerCase();
+    next = normalizeSafeNext(body.next || "/");
+  } else {
+    const form = await request.formData().catch(() => null);
+    email = String(form?.get("email") || "").trim().toLowerCase();
+    next = normalizeSafeNext(String(form?.get("next") || "/"));
+  }
+  if (!email || !email.includes("@")) {
+    return Response.json({ ok: false, error: "Valid email is required." }, { status: 400 });
+  }
+  return mintSessionResponse({
+    user: { sub: `dev:${email}`, email, name: email.split("@")[0], provider: "local-dev" },
+    next,
+    request,
+    env,
+    json: isJson,
+  });
+}
+
+export function handleLogoutResponse(request) {
+  const url = new URL(request.url);
+  const secure = url.protocol === "https:";
+  const headers = new Headers();
+  headers.append("set-cookie", buildCookieHeader(SESSION_COOKIE_NAME, "", { maxAge: 0, secure }));
+  headers.append("set-cookie", buildCookieHeader(OAUTH_TX_COOKIE_NAME, "", { maxAge: 0, secure }));
+  if (request.method === "POST") {
+    headers.set("content-type", "application/json");
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
+  }
+  headers.set("location", "/");
+  return new Response(null, { status: 302, headers });
 }
