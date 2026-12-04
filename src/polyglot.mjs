@@ -152,40 +152,34 @@ export const POLYGLOT_FIELD_NOTE = [
   },
 ];
 
-const POLYGLOT_WARM_BINS = [
-  "lua",
-  "hello-rs",
-  "micropython",
-  "janet",
-  "hello-go",
-  "tcc",
-  "tcc-sysroot.tar.gz",
-  "atomvm",
-  "beam-demo.avm",
-];
+const POLYGLOT_PIPE_BINS = ["micropython", "lua", "hello-rs", "hello-go"];
+
+const LANG_WARM_BINS = {
+  lua: ["lua"],
+  rust: ["hello-rs"],
+  micropython: ["micropython"],
+  janet: ["janet"],
+  go: ["hello-go"],
+  c: ["tcc", "tcc-sysroot.tar.gz"],
+  beam: ["atomvm", "beam-demo.avm"],
+};
 
 export async function runPolyglotBenchmark({ env, box = null }) {
   const startedAt = Date.now();
-  const targetBox = box || "polyglot-bench";
 
   try {
-    await warmBinsBox(env, targetBox, POLYGLOT_WARM_BINS);
-
-    const warmCmd = [
-      "([ -s /tmp/tcc/lib/libc.a ] || (rm -rf /tmp/tcc && mkdir -p /tmp/tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /tmp/tcc lib include/stdio.h include/stdlib.h include/string.h include/features.h include/bits))",
-      "ln -sfn /tmp/tcc /opt/tcc",
-      ...POLYGLOT_LANGUAGES.map((l) => `printf '%s|%s\\n' '${l.id}' "$(stat -c%s '${l.binPath}' 2>/dev/null || wc -c < '${l.binPath}')"`)
-    ].join(" && ");
-
-    const sizeRes = await execBox(env, targetBox, warmCmd, 30000);
-    const sizeMap = new Map();
-    for (const line of String(sizeRes?.stdout || "").trim().split("\n")) {
-      const [id, bytesStr] = line.split("|");
-      const n = Number(bytesStr);
-      if (id && Number.isFinite(n)) sizeMap.set(id.trim(), n);
-    }
-
     const runOne = async (lang) => {
+      const targetBox = box || `polyglot-lang-${lang.id}`;
+      const bins = LANG_WARM_BINS[lang.id];
+      if (bins?.length) await warmBinsBox(env, targetBox, bins);
+      const sizeRes = await execBox(
+        env,
+        targetBox,
+        `stat -c%s '${lang.binPath}' 2>/dev/null || wc -c < '${lang.binPath}'`,
+        15000
+      );
+      const parsedBytes = Number(String(sizeRes?.stdout || "").trim().split(/\s+/)[0]);
+      const binaryBytes = Number.isFinite(parsedBytes) && parsedBytes > 0 ? parsedBytes : null;
       const res = await execBox(env, targetBox, lang.cmd, 20000);
       const k = res?.kernel || {};
       return {
@@ -194,7 +188,7 @@ export async function runPolyglotBenchmark({ env, box = null }) {
         runtime: lang.runtime,
         source: lang.source,
         binPath: lang.binPath,
-        binaryBytes: sizeMap.get(lang.id) ?? null,
+        binaryBytes,
         exitCode: res?.exitCode ?? -1,
         ok: (res?.exitCode ?? -1) === 0,
         execMs: Number(res?.execMs ?? 0),
@@ -207,12 +201,16 @@ export async function runPolyglotBenchmark({ env, box = null }) {
       };
     };
 
-    const results = [];
-    for (const lang of POLYGLOT_LANGUAGES) {
-      results.push(await runOne(lang));
-    }
+    const runPipe = async () => {
+      const pipeBox = box || "polyglot-pipe";
+      await warmBinsBox(env, pipeBox, POLYGLOT_PIPE_BINS);
+      return execBox(env, pipeBox, POLYGLOT_PIPE_CMD, 25000);
+    };
 
-    const pipeRes = await execBox(env, targetBox, POLYGLOT_PIPE_CMD, 25000);
+    const [results, pipeRes] = await Promise.all([
+      Promise.all(POLYGLOT_LANGUAGES.map((lang) => runOne(lang))),
+      runPipe(),
+    ]);
     const pipeK = pipeRes?.kernel || {};
 
     return {
