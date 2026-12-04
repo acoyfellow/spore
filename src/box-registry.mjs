@@ -1,7 +1,14 @@
 import { ownerScopeHash } from "./auth.mjs";
+import { CellRegistryStore } from "./cell/deployer.mjs";
+import { isValidCellUrl } from "./cell/proxy.mjs";
+import { CommunityStore } from "./community.mjs";
 
 export const VALID_VISIBILITIES = new Set(["private", "public"]);
 export const VALID_IMAGES = new Set(["blank", "dev", "data", "mcp"]);
+
+export const REGISTRY_SOCIAL_ROUTES = Object.freeze(["/cell", "/profile", "/star", "/fork-event", "/feed"]);
+
+const SOCIAL_ROUTE_SET = new Set(REGISTRY_SOCIAL_ROUTES);
 
 export function sanitizeRegistryBoxName(raw) {
   const cleaned = String(raw || "")
@@ -238,6 +245,16 @@ export class BoxRegistryStore {
     );
   }
 
+  listPublicBoxes() {
+    const all = this.sql
+      ? this.sql
+          .exec("SELECT * FROM box_registry WHERE visibility = 'public' ORDER BY updated_at DESC")
+          .toArray()
+          .map(rowToRecord)
+      : Array.from(this.mem.values()).filter((r) => r.visibility === "public");
+    return all;
+  }
+
   listPublicLabs() {
     const all = this.sql
       ? this.sql
@@ -373,5 +390,200 @@ export class BoxRegistryStore {
       this.mem.delete(record.id);
     }
     return { ok: true, status: 200, deletedId: record.id, doName: record.doName };
+  }
+}
+
+export function matchRegistrySocialRoute(pathname) {
+  const path = String(pathname || "");
+  if (path.startsWith("/_registry/")) {
+    const route = path.slice("/_registry".length);
+    return SOCIAL_ROUTE_SET.has(route) ? route : null;
+  }
+  return SOCIAL_ROUTE_SET.has(path) ? path : null;
+}
+
+function registryJson(payload, status = 200) {
+  return Response.json(payload, { status, headers: { "cache-control": "no-store" } });
+}
+
+async function readRegistryJson(request) {
+  try {
+    const body = await request.json();
+    return body && typeof body === "object" ? body : {};
+  } catch {
+    return {};
+  }
+}
+
+function normalizeRegistryEmail(raw) {
+  const email = String(raw || "").trim().toLowerCase();
+  if (!email || !email.includes("@")) return "";
+  return email;
+}
+
+export function serializePublicBox(record) {
+  if (!record) return null;
+  return {
+    id: record.id,
+    name: record.name,
+    doName: record.doName,
+    image: record.image,
+    visibility: record.visibility,
+    isLab: record.isLab,
+    labTags: record.labTags,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+}
+
+function handleCellRoute({ request, url, cellRegistry }) {
+  const method = String(request.method || "GET").toUpperCase();
+  if (method === "GET") {
+    const email = normalizeRegistryEmail(url.searchParams.get("email"));
+    const cell = email ? cellRegistry.getCell(email) : null;
+    return registryJson({ ok: true, found: Boolean(cell), cell });
+  }
+  if (method === "POST") {
+    return readRegistryJson(request).then((body) => {
+      const email = normalizeRegistryEmail(body.email);
+      if (!email) {
+        return registryJson({ ok: false, code: "INVALID_EMAIL", error: "A valid email is required." }, 400);
+      }
+      const cellUrl = String(body.cellUrl || "").trim();
+      if (!isValidCellUrl(cellUrl)) {
+        return registryJson(
+          { ok: false, code: "INVALID_CELL_URL", error: "cellUrl must be a public https origin." },
+          400
+        );
+      }
+      const cell = cellRegistry.saveCell(email, {
+        accountId: body.accountId,
+        workerName: body.workerName,
+        cellUrl,
+        bindings: body.bindings,
+      });
+      return registryJson({ ok: true, cell }, 201);
+    });
+  }
+  if (method === "DELETE") {
+    return readRegistryJson(request).then((body) => {
+      const email = normalizeRegistryEmail(url.searchParams.get("email") || body.email);
+      if (!email) {
+        return registryJson({ ok: false, code: "INVALID_EMAIL", error: "A valid email is required." }, 400);
+      }
+      cellRegistry.deleteCell(email);
+      return registryJson({ ok: true, deleted: true, email });
+    });
+  }
+  return registryJson({ ok: false, error: "Method not allowed" }, 405);
+}
+
+function handleProfileRoute({ request, url, communityStore }) {
+  const method = String(request.method || "GET").toUpperCase();
+  if (method === "GET") {
+    const handle = url.searchParams.get("handle") || "";
+    const email = url.searchParams.get("email") || "";
+    const profile = handle
+      ? communityStore.getProfileByHandle(handle)
+      : email
+        ? communityStore.getProfileByEmail(email)
+        : null;
+    return registryJson({ ok: true, found: Boolean(profile), profile });
+  }
+  if (method === "PUT" || method === "POST") {
+    return readRegistryJson(request).then((body) => {
+      const result = communityStore.upsertProfile({
+        email: body.email,
+        handle: body.handle,
+        displayName: body.displayName,
+        bio: body.bio,
+        website: body.website,
+        cellUrl: body.cellUrl,
+      });
+      if (!result.ok) return registryJson(result, result.status || 400);
+      return registryJson({ ok: true, profile: result.profile });
+    });
+  }
+  return registryJson({ ok: false, error: "Method not allowed" }, 405);
+}
+
+function handleStarRoute({ request, communityStore }) {
+  if (String(request.method || "GET").toUpperCase() !== "POST") {
+    return registryJson({ ok: false, error: "Method not allowed" }, 405);
+  }
+  return readRegistryJson(request).then((body) => {
+    const result = communityStore.toggleStar({ boxName: body.boxName, userEmail: body.userEmail });
+    return registryJson(result, result.ok ? 200 : result.status || 400);
+  });
+}
+
+function handleForkEventRoute({ request, communityStore }) {
+  if (String(request.method || "GET").toUpperCase() !== "POST") {
+    return registryJson({ ok: false, error: "Method not allowed" }, 405);
+  }
+  return readRegistryJson(request).then((body) => {
+    const result = communityStore.recordFork({
+      sourceBox: body.sourceBox,
+      targetBox: body.targetBox,
+      actorHandle: body.actorHandle,
+    });
+    return registryJson(result, result.ok ? 200 : result.status || 400);
+  });
+}
+
+function handleFeedRoute({ url, boxRegistry, communityStore }) {
+  const publicBoxes = boxRegistry.listPublicBoxes().map((record) => ({
+    ...serializePublicBox(record),
+    ownerHandle: communityStore.getProfileByEmail(record.ownerEmail)?.handle || "",
+  }));
+  const feed = communityStore.buildFeed({
+    publicBoxes,
+    query: url.searchParams.get("q") || "",
+    sort: url.searchParams.get("sort") || "trending",
+    viewerEmail: url.searchParams.get("viewer") || "",
+    origin: url.searchParams.get("origin") || "",
+  });
+  return registryJson(feed);
+}
+
+export async function handleRegistrySocialRoute({ route, request, url, boxRegistry, cellRegistry, communityStore }) {
+  if (route === "/cell") return handleCellRoute({ request, url, cellRegistry });
+  if (route === "/profile") return handleProfileRoute({ request, url, communityStore });
+  if (route === "/star") return handleStarRoute({ request, communityStore });
+  if (route === "/fork-event") return handleForkEventRoute({ request, communityStore });
+  if (route === "/feed") {
+    if (String(request.method || "GET").toUpperCase() !== "GET") {
+      return registryJson({ ok: false, error: "Method not allowed" }, 405);
+    }
+    return handleFeedRoute({ url, boxRegistry, communityStore });
+  }
+  return registryJson({ ok: false, error: "Unknown registry route" }, 404);
+}
+
+export class RegistryServices {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.boxes = null;
+    this.cells = null;
+    this.community = null;
+  }
+
+  get sql() {
+    return this.ctx?.storage?.sql || null;
+  }
+
+  get boxRegistry() {
+    if (!this.boxes) this.boxes = new BoxRegistryStore(this.sql);
+    return this.boxes;
+  }
+
+  get cellRegistry() {
+    if (!this.cells) this.cells = new CellRegistryStore(this.sql);
+    return this.cells;
+  }
+
+  get communityStore() {
+    if (!this.community) this.community = new CommunityStore(this.sql);
+    return this.community;
   }
 }

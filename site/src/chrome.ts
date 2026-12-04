@@ -95,7 +95,7 @@ export interface TopBarProps<M> {
   readonly boxes: readonly SavedBox[];
   readonly switcherOpen: boolean;
   readonly switcherQuery: string;
-  readonly activeNav: "home" | "box" | "new" | "labs" | "docs";
+  readonly activeNav: "home" | "box" | "new" | "labs" | "docs" | "explore" | "profile" | "cell" | "offline";
   readonly onHome: () => M;
   readonly onToggleSwitcher: () => M;
   readonly onCloseSwitcher: () => M;
@@ -104,6 +104,9 @@ export interface TopBarProps<M> {
   readonly onNewBox: () => M;
   readonly onLogout: () => M;
   readonly onDocs: () => M;
+  readonly onExplore?: () => M;
+  readonly onCell?: () => M;
+  readonly onProfile?: (handle: string) => M;
   readonly onToggleTheme: () => M;
 }
 
@@ -267,7 +270,13 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                         h.div
                           .class("px-3 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] text-[10px] text-[#677b6e] dark:text-[#5c7865] flex items-center justify-between gap-2")
                           .children(
-                            h.span.class("truncate").children(p.auth.user?.email || "Signed in"),
+                            p.onProfile && p.auth.user?.email
+                              ? h.button
+                                  .attr("type", "button")
+                                  .class("truncate hover:text-[#15803d] dark:hover:text-[#84ff4e] cursor-pointer text-left")
+                                  .on("click", p.onProfile(p.auth.user.email.split("@")[0].toLowerCase().replace(/[^a-z0-9-]+/g, "-")))
+                                  .children(p.auth.user.email)
+                              : h.span.class("truncate").children(p.auth.user?.email || "Signed in"),
                             h.span.class("shrink-0 uppercase").children(p.auth.user?.isAdmin ? "admin" : "private")
                           ),
                       ]
@@ -323,6 +332,42 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                   h.span.class("sm:hidden").children("Sign in"),
                   h.span.class("hidden sm:inline").children("Sign in with Cloudflare")
                 ),
+          p.onExplore
+            ? h.a
+                .attr("href", "/explore")
+                .class(
+                  p.activeNav === "explore"
+                    ? "hidden sm:inline text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] no-underline"
+                    : "hidden sm:inline text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline"
+                )
+                .on(
+                  "click",
+                  (ev) => {
+                    if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                    return p.onExplore!();
+                  },
+                  { preventDefault: true }
+                )
+                .children("Explore")
+            : h.span.class("hidden").children(""),
+          p.onCell
+            ? h.a
+                .attr("href", "/cell")
+                .class(
+                  p.activeNav === "cell"
+                    ? "hidden md:inline text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] no-underline"
+                    : "hidden md:inline text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline"
+                )
+                .on(
+                  "click",
+                  (ev) => {
+                    if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                    return p.onCell!();
+                  },
+                  { preventDefault: true }
+                )
+                .children("Cell")
+            : h.span.class("hidden").children(""),
           h.a
             .attr("href", "/docs")
             .class(

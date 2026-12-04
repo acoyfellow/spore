@@ -1,3 +1,5 @@
+import { blitBrowserPageToFb0 } from "./browser-fb.mjs";
+
 const HTTPS_PREFIX = "https:" + String.fromCharCode(47, 47);
 
 function stripHtmlToText(html) {
@@ -59,7 +61,7 @@ export function validateBrowserUrl(raw) {
   return { ok: true, url: u.toString(), host: h };
 }
 
-export async function runBrowserFsLab({ env, url = HTTPS_PREFIX + "example.com", box = "lab-browserfs" }) {
+export async function runBrowserFsLab({ env, url = HTTPS_PREFIX + "example.com", box = "lab-browserfs", renderFb0 = false }) {
   const check = validateBrowserUrl(url);
   if (!check.ok) {
     return { ok: false, error: check.error };
@@ -126,7 +128,7 @@ export async function runBrowserFsLab({ env, url = HTTPS_PREFIX + "example.com",
     .then((r) => r.json());
 
   const taintedBitboard = "0x0000000000000009";
-  return {
+  const result = {
     ok: status >= 200 && status < 400,
     box,
     engine,
@@ -148,4 +150,22 @@ export async function runBrowserFsLab({ env, url = HTTPS_PREFIX + "example.com",
     wallMs: Date.now() - t0,
     zeroContainers: true,
   };
+  if (renderFb0) {
+    try {
+      result.fb0Blit = await blitBrowserPageToFb0({
+        env,
+        box,
+        title,
+        host: check.host,
+        status,
+        words: result.wordCount,
+        links: result.linkCount,
+        bitboardHex: taintedBitboard,
+        textPreview: text,
+      });
+    } catch (err) {
+      result.fb0Blit = { ok: false, box, error: String(err?.message || err), zeroContainers: true };
+    }
+  }
+  return result;
 }

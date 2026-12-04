@@ -63,6 +63,17 @@ import { runSynthLab } from "./spores/synth.mjs";
 import { runKpatchLab } from "./spores/kpatch.mjs";
 import { runSaveTreeLab } from "./spores/savetree.mjs";
 import { runBrowserFsLab } from "./spores/browserfs.mjs";
+import { runWorkflowLab } from "./spores/workflows.mjs";
+import { runMemFsLab } from "./spores/memfs.mjs";
+import { runQueuesLab } from "./spores/queues.mjs";
+import { runIcebergLab } from "./spores/iceberg.mjs";
+import { runMailFsLab } from "./spores/mailfs.mjs";
+import { runAiGwLab } from "./spores/aigw.mjs";
+import { runDeterministicLab } from "./spores/deterministic.mjs";
+import { runGroveFsLab } from "./spores/grovefs.mjs";
+import { runQjsSnapLab } from "./spores/qjs-snap.mjs";
+import { runDualVerifyLab } from "./spores/dual-verify.mjs";
+import { runApkPathLab } from "./spores/apk-path.mjs";
 import { runOscilloscopeLab } from "./spores/oscilloscope.mjs";
 import { runCamLab } from "./spores/cam.mjs";
 import { loadProofBundle, mintProofOfExecution, verifyAndRerunProof } from "./spores/proof.mjs";
@@ -81,8 +92,21 @@ import {
   BoxRegistryStore,
   canManageBox,
   canReadBox,
+  handleRegistrySocialRoute,
+  matchRegistrySocialRoute,
+  RegistryServices,
   serializeBoxForCaller,
 } from "./box-registry.mjs";
+import {
+  buildCellManifest,
+  buildCellWranglerConfig,
+  buildProgressiveScopeString,
+  defaultBindingIds,
+  deployUserSporeCell,
+  normalizeBindingIds,
+} from "./cell/deployer.mjs";
+import { isValidCellUrl, proxyRequestToUserCell } from "./cell/proxy.mjs";
+import { handleGitInfoRefs, handleGitReceivePack, handleGitUploadPack } from "./git-smart-http.mjs";
 import { runSporeThesisLab } from "./thesis-lab.mjs";
 import { FaultDiskFs } from "./fault-disk-fs.mjs";
 import { SwarmFs } from "./swarm-fs.mjs";
@@ -149,6 +173,7 @@ export class LinuxBox extends DurableObject {
     this.r2Prefix = null;
     this.boxName = "default";
     this.mcpFs = null;
+    this.registryServices = null;
     this.netProxy = new NetProxyStore(ctx.storage.sql);
     this.snapshotStore = new HibernateSnapshotStore(ctx.storage.sql);
     this.tracer = new BoxTracer({ env: this.env, sql: ctx.storage.sql, boxId: this.boxName });
@@ -300,6 +325,12 @@ export class LinuxBox extends DurableObject {
       this.passportAuthority = await createPassportAuthority();
     }
     return this.passportAuthority;
+  }
+
+  getRegistryServices() {
+    if (!this.registryServices) this.registryServices = new RegistryServices(this.ctx);
+    if (!this.boxRegistry) this.boxRegistry = this.registryServices.boxRegistry;
+    return this.registryServices;
   }
 
   getMcpFs(boxName = this.boxName) {
@@ -1272,6 +1303,57 @@ export class LinuxBox extends DurableObject {
     if (url.pathname === "/ws/display") {
       return this.handleDisplayWebSocket(request, url);
     }
+    if (
+      url.pathname === "/mcp" &&
+      (request.method === "GET" || request.method === "POST" || request.method === "OPTIONS")
+    ) {
+      const t0 = Date.now();
+      const response = await handleMcpRequest(request, this.env, url);
+      this.tracer.setBoxId(this.boxName);
+      this.tracer.record("mcp", {
+        target: `mcp:${request.method}`,
+        verdict: response.status < 400 ? "ok" : "fail",
+        wallMs: Date.now() - t0,
+        bytesOut: Number(response.headers.get("content-length") || 0),
+        taintLabels: this.kwWarden?.tainted ? "tainted" : "clean",
+        bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
+      });
+      return response;
+    }
+    if (url.pathname === "/fork" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const targets = Array.isArray(body.targets)
+        ? body.targets
+        : typeof body.to === "string" && body.to.trim()
+          ? [{ box: body.to, cmd: body.cmd, shadow: body.shadow, timeoutMs: body.timeoutMs }]
+          : [];
+      const t0 = Date.now();
+      if (!targets.length) {
+        return Response.json({ ok: false, error: "to or targets[] is required" }, { status: 400 });
+      }
+      try {
+        const forked = await forkWorkspace(this.env, sanitizeBoxName(body.sourceBox || this.boxName), targets);
+        this.tracer.setBoxId(this.boxName);
+        this.tracer.record("fork", {
+          target: `fork:${targets.length}`,
+          verdict: forked?.ok === false ? "fail" : "ok",
+          wallMs: Date.now() - t0,
+          count: targets.length,
+          bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
+        });
+        return Response.json(forked);
+      } catch (err) {
+        this.tracer.setBoxId(this.boxName);
+        this.tracer.record("fork", {
+          target: `fork:${targets.length}`,
+          verdict: "fail",
+          wallMs: Date.now() - t0,
+          count: targets.length,
+          bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
+        });
+        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+      }
+    }
     if (url.pathname === "/display/status" && request.method === "GET") {
       return Response.json({
         ok: true,
@@ -1648,7 +1730,7 @@ export class LinuxBox extends DurableObject {
       return Response.json({ ok: true, token });
     }
 
-    if (url.pathname === "/semguard/check" && request.method === "POST") {
+    if ((url.pathname === "/semguard/check" || url.pathname === "/semguard") && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const rawRoot = typeof body.root === "string" && body.root.trim() ? body.root.trim() : "/workspace";
       const safeRoot = /^\/[A-Za-z0-9._\/-]+$/.test(rawRoot) && !rawRoot.includes("..") ? rawRoot : "/workspace";
@@ -1665,6 +1747,15 @@ export class LinuxBox extends DurableObject {
         });
         const parsed = parseSemguardJson(ran.stdout);
         this.lastSemguardMeta = parsed;
+        this.tracer.setBoxId(this.boxName);
+        this.tracer.record("semguard", {
+          target: `semguard:${safeRoot}`,
+          verdict: parsed.ok ? "ok" : "fail",
+          wallMs: Number(ran.durationMs || 0),
+          count: Number(parsed.violations?.length || parsed.count || 0),
+          errnoClass: classifyErrno({ code: ran.exitCode ?? 0, stderr: String(ran.stderr || "") }),
+          bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
+        });
         return Response.json({
           ok: parsed.ok,
           root: safeRoot,
@@ -2031,7 +2122,7 @@ export class LinuxBox extends DurableObject {
       return Response.json({ ok: true, generations: this.snapshotStore.generations() });
     }
 
-    if (url.pathname === "/snapshot/save" && request.method === "POST") {
+    if ((url.pathname === "/snapshot/save" || url.pathname === "/snapshot/take") && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const result = await this.enqueue(async () => {
         await this.ensureBooted();
@@ -2070,6 +2161,15 @@ export class LinuxBox extends DurableObject {
           saveMs: Date.now() - t0,
         };
       });
+      this.tracer.setBoxId(this.boxName);
+      this.tracer.record("snapshot", {
+        target: url.pathname === "/snapshot/take" ? "snapshot:take" : "snapshot:save",
+        verdict: result?.ok === false ? "fail" : "ok",
+        wallMs: Number(result?.saveMs || 0),
+        bytesOut: Number(result?.compressedBytes || 0),
+        dirtyPages: Number(result?.dirtyPages || 0),
+        bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
+      });
       return Response.json(result);
     }
 
@@ -2097,6 +2197,14 @@ export class LinuxBox extends DurableObject {
           verified: true,
           restoreMs: Date.now() - t0,
         };
+      });
+      this.tracer.setBoxId(this.boxName);
+      this.tracer.record("snapshot", {
+        target: "snapshot:restore",
+        verdict: result?.ok === false ? "fail" : "ok",
+        wallMs: Number(result?.restoreMs || 0),
+        bytesIn: Number(result?.restoredBytes || 0),
+        bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
       });
       return Response.json(result, { status: result.ok ? 200 : 400 });
     }
@@ -2222,6 +2330,19 @@ export class LinuxBox extends DurableObject {
       } catch (err) {
         return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
       }
+    }
+
+    const registrySocialRoute = matchRegistrySocialRoute(url.pathname);
+    if (registrySocialRoute) {
+      const services = this.getRegistryServices();
+      return handleRegistrySocialRoute({
+        route: registrySocialRoute,
+        request,
+        url,
+        boxRegistry: services.boxRegistry,
+        cellRegistry: services.cellRegistry,
+        communityStore: services.communityStore,
+      });
     }
 
     if (url.pathname.startsWith("/_registry/") && request.method === "POST") {
@@ -2919,6 +3040,114 @@ async function callBoxRegistry(env, action, body) {
   return { status: res.status, ok: res.ok, data };
 }
 
+async function callBoxRegistryRoute(env, method, path, body) {
+  const stub = env.SPORE.get(env.SPORE.idFromName("__spore_registry__"));
+  const init = { method, headers: {} };
+  if (body !== undefined) {
+    init.headers["content-type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+  const res = await stub.fetch(new Request(`https://spore.internal/_registry${path}`, init));
+  const data = await res.json().catch(() => ({ ok: false, error: "Registry error" }));
+  return { status: res.status, ok: res.ok, data };
+}
+
+async function resolveSignedInEmail(request, env) {
+  const identity = await resolveIdentity(request, env);
+  if (!identity?.authenticated || !identity?.user?.email) return "";
+  return String(identity.user.email).trim().toLowerCase();
+}
+
+function unauthorizedJson(error = "Sign in with Cloudflare to continue.") {
+  return Response.json(
+    { ok: false, code: "AUTH_REQUIRED", error, loginUrl: "/auth/login" },
+    { status: 401, headers: { "cache-control": "no-store" } }
+  );
+}
+
+function splitBoxRef(rawBox) {
+  return sanitizeBoxName(String(rawBox || "").replace(/\.git$/i, ""));
+}
+
+async function readBoxWorkspaceFileMap(env, box) {
+  const stub = env.SPORE.get(env.SPORE.idFromName(box));
+  const query = `?box=${encodeURIComponent(box)}`;
+  const listing = await stub
+    .fetch(new Request(`https://spore.internal/files${query}`, { method: "GET" }))
+    .then((res) => res.json())
+    .catch(() => ({}));
+  const entries = Array.isArray(listing.files) ? listing.files : [];
+  const fileMap = new Map();
+  for (const entry of entries) {
+    const path = String(entry?.path || "");
+    const kind = String(entry?.kind || "file");
+    if (!path || kind !== "file") continue;
+    const rel = path.startsWith("/") ? path : `/${path}`;
+    const res = await stub
+      .fetch(new Request(`https://spore.internal/files${rel}${query}`, { method: "GET" }))
+      .catch(() => null);
+    if (!res || !res.ok) continue;
+    fileMap.set(rel.replace(/^\/+/, ""), new Uint8Array(await res.arrayBuffer()));
+  }
+  return fileMap;
+}
+
+function labBoxName(body, fallback) {
+  const raw = typeof body?.box === "string" && body.box.trim() ? body.box.trim() : fallback;
+  return sanitizeBoxName(raw);
+}
+
+const LAB_RUNNERS = {
+  workflows: ({ env, body }) =>
+    runWorkflowLab({
+      env,
+      action: typeof body.action === "string" ? body.action : "start",
+      runId: typeof body.runId === "string" ? body.runId : "",
+      task: typeof body.task === "string" ? body.task : "",
+    }),
+  memfs: ({ env, body }) =>
+    runMemFsLab({
+      env,
+      action: typeof body.action === "string" ? body.action : "demo",
+      docTitle: typeof body.docTitle === "string" ? body.docTitle : "",
+      docBody: typeof body.docBody === "string" ? body.docBody : "",
+      query: typeof body.query === "string" ? body.query : "",
+      box: labBoxName(body, "lab-memfs"),
+    }),
+  queues: ({ env, body }) =>
+    runQueuesLab({
+      env,
+      action: typeof body.action === "string" ? body.action : "demo",
+      box: labBoxName(body, "lab-queues"),
+    }),
+  iceberg: ({ env, body }) => runIcebergLab({ env, box: labBoxName(body, "lab-iceberg") }),
+  mailfs: ({ env, body }) =>
+    runMailFsLab({
+      env,
+      action: typeof body.action === "string" ? body.action : "demo",
+      from: typeof body.from === "string" ? body.from : undefined,
+      subject: typeof body.subject === "string" ? body.subject : undefined,
+      body: typeof body.body === "string" ? body.body : undefined,
+      box: labBoxName(body, "lab-mailfs"),
+    }),
+  aigw: ({ env, body }) => runAiGwLab({ env, box: labBoxName(body, "lab-aigw") }),
+  grove: ({ env, body }) => runGroveFsLab({ env, box: labBoxName(body, "lab-grove") }),
+  det: ({ env, body }) =>
+    runDeterministicLab({
+      env,
+      seed: body.seed === undefined || body.seed === null ? undefined : Number(body.seed),
+      frozenEpoch: body.frozenEpoch === undefined || body.frozenEpoch === null ? undefined : Number(body.frozenEpoch),
+    }),
+  qjssnap: ({ env, body }) => runQjsSnapLab({ env, box: labBoxName(body, "lab-qjs-snap") }),
+  dualverify: ({ env, body }) => runDualVerifyLab({ env, box: labBoxName(body, "lab-dual-verify") }),
+  apk: ({ env, body }) =>
+    runApkPathLab({
+      env,
+      pkg: typeof body.pkg === "string" && body.pkg.trim() ? body.pkg.trim() : undefined,
+      box: labBoxName(body, "lab-apk"),
+    }),
+};
+
 async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage = false } = {}) {
   const cleanRaw = String(rawBox || "").trim();
   const identity = await resolveIdentity(request, env);
@@ -3011,9 +3240,169 @@ async function serveHydratedSpaHtml(request, env, url) {
   return new Response(hydrated, { status: spaRes.status, headers });
 }
 
+async function lookupUserCellUrl(env, email) {
+  if (!email) return "";
+  const reg = await callBoxRegistryRoute(env, "GET", `/cell?email=${encodeURIComponent(email)}`);
+  const cellUrl = String(reg.data?.cell?.cellUrl || "");
+  return isValidCellUrl(cellUrl) ? cellUrl : "";
+}
+
+async function handleCellForwarding(request, env, url) {
+  const wantsCell = url.searchParams.get("cell") === "1" || request.headers.get("x-spore-use-cell") === "1";
+  const forwardable =
+    url.pathname === "/mcp" || url.pathname.startsWith("/api/files") || url.pathname.startsWith("/api/traces");
+  if (!wantsCell || !forwardable) return null;
+  const email = await resolveSignedInEmail(request, env);
+  const cellUrl = await lookupUserCellUrl(env, email);
+  if (!cellUrl) return null;
+  return proxyRequestToUserCell(request, cellUrl, { "x-spore-cell-user": email });
+}
+
+async function handleCellRoutes(request, env, url) {
+  if (url.pathname === "/api/cell/manifest" && request.method === "GET") {
+    const identity = await resolveIdentity(request, env);
+    const email = identity?.authenticated ? String(identity.user?.email || "").toLowerCase() : "";
+    const reg = email ? await callBoxRegistryRoute(env, "GET", `/cell?email=${encodeURIComponent(email)}`) : null;
+    return Response.json(
+      buildCellManifest({
+        user: identity?.authenticated ? identity.user : null,
+        cellRecord: reg?.data?.cell || null,
+        origin: url.origin,
+      }),
+      { headers: { "cache-control": "no-store" } }
+    );
+  }
+  if (url.pathname === "/api/cell/plan" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const bindings = Array.isArray(body.bindings) ? normalizeBindingIds(body.bindings) : defaultBindingIds();
+    const progressiveScopes = buildProgressiveScopeString(bindings);
+    return Response.json({
+      ok: true,
+      wranglerConfig: buildCellWranglerConfig({ workerName: body.workerName, bindings }),
+      progressiveScopes,
+      oauthStartUrl: `${url.origin}/oauth/start?scope=${encodeURIComponent(progressiveScopes)}`,
+    });
+  }
+  if (url.pathname === "/api/cell/connect" && (request.method === "POST" || request.method === "DELETE")) {
+    const email = await resolveSignedInEmail(request, env);
+    if (!email) return unauthorizedJson();
+    if (request.method === "DELETE") {
+      const reg = await callBoxRegistryRoute(env, "DELETE", `/cell?email=${encodeURIComponent(email)}`);
+      return Response.json(reg.data, { status: reg.status });
+    }
+    const body = await request.json().catch(() => ({}));
+    const reg = await callBoxRegistryRoute(env, "POST", "/cell", {
+      email,
+      accountId: body.accountId,
+      workerName: body.workerName,
+      cellUrl: body.cellUrl,
+      bindings: body.bindings,
+    });
+    return Response.json(reg.data, { status: reg.status });
+  }
+  if (url.pathname === "/api/cell/deploy" && request.method === "POST") {
+    const email = await resolveSignedInEmail(request, env);
+    if (!email) return unauthorizedJson();
+    const body = await request.json().catch(() => ({}));
+    const result = await deployUserSporeCell({
+      accountId: body.accountId,
+      apiToken: body.apiToken,
+      workerName: body.workerName,
+      bindings: body.bindings,
+      accountSubdomain: body.accountSubdomain,
+      dryRun: Boolean(body.dryRun),
+    });
+    return Response.json(result, { status: result.ok ? 200 : 400 });
+  }
+  return null;
+}
+
+async function handleGitRoutes(request, env, url) {
+  const match = url.pathname.match(/^\/git\/([^/]+)\/(info\/refs|git-upload-pack|git-receive-pack)$/);
+  if (!match) return null;
+  const box = splitBoxRef(decodeURIComponent(match[1]));
+  const action = match[2];
+  if (!box) return Response.json({ ok: false, error: "box is required" }, { status: 400 });
+  const fileMap = await readBoxWorkspaceFileMap(env, box);
+  if (action === "info/refs" && request.method === "GET") {
+    return handleGitInfoRefs({ request, url, box, fileMap, service: url.searchParams.get("service") });
+  }
+  if (action === "git-upload-pack" && request.method === "POST") {
+    const reqBody = new Uint8Array(await request.arrayBuffer());
+    return handleGitUploadPack({ request, url, box, fileMap, requestBody: reqBody });
+  }
+  if (action === "git-receive-pack" && request.method === "POST") {
+    const body = new Uint8Array(await request.arrayBuffer());
+    return handleGitReceivePack({ request, url, box, fileMap, bodyBytes: body });
+  }
+  return null;
+}
+
+async function handleCommunityRoutes(request, env, url) {
+  if (url.pathname === "/api/feed" && request.method === "GET") {
+    const email = await resolveSignedInEmail(request, env);
+    const params = new URLSearchParams();
+    params.set("q", url.searchParams.get("q") || "");
+    params.set("sort", url.searchParams.get("sort") || "trending");
+    params.set("viewer", email);
+    params.set("origin", url.origin);
+    const reg = await callBoxRegistryRoute(env, "GET", `/feed?${params.toString()}`);
+    return Response.json(reg.data, { status: reg.status, headers: { "cache-control": "no-store" } });
+  }
+  const starMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/star$/);
+  if (starMatch && request.method === "POST") {
+    const email = await resolveSignedInEmail(request, env);
+    if (!email) return unauthorizedJson();
+    const reg = await callBoxRegistryRoute(env, "POST", "/star", {
+      boxName: decodeURIComponent(starMatch[1]),
+      userEmail: email,
+    });
+    return Response.json(reg.data, { status: reg.status });
+  }
+  const profileMatch = url.pathname.match(/^\/api\/profiles\/([^/]+)$/);
+  if (profileMatch && request.method === "GET") {
+    const handle = decodeURIComponent(profileMatch[1]);
+    const reg = await callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(handle)}`);
+    const profile = reg.data?.profile || null;
+    let boxes = [];
+    if (profile?.handle) {
+      const params = new URLSearchParams({ q: "", sort: "trending", viewer: "", origin: url.origin });
+      const feed = await callBoxRegistryRoute(env, "GET", `/feed?${params.toString()}`);
+      const items = Array.isArray(feed.data?.items) ? feed.data.items : Array.isArray(feed.data?.boxes) ? feed.data.boxes : [];
+      boxes = items.filter((item) => String(item.ownerHandle || "").toLowerCase() === String(profile.handle || "").toLowerCase());
+    }
+    return Response.json({ ...reg.data, boxes }, { status: reg.status, headers: { "cache-control": "no-store" } });
+  }
+  if (url.pathname === "/api/profile" && request.method === "PUT") {
+    const email = await resolveSignedInEmail(request, env);
+    if (!email) return unauthorizedJson();
+    const body = await request.json().catch(() => ({}));
+    const reg = await callBoxRegistryRoute(env, "PUT", "/profile", { ...body, email });
+    return Response.json(reg.data, { status: reg.status });
+  }
+  return null;
+}
+
+async function handleControlPlaneRoutes(request, env, url) {
+  return (
+    (await handleGitRoutes(request, env, url)) ||
+    (await handleCellRoutes(request, env, url)) ||
+    (await handleCellForwarding(request, env, url)) ||
+    (await handleCommunityRoutes(request, env, url))
+  );
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const controlPlane = await handleControlPlaneRoutes(request, env, url);
+    if (controlPlane) return controlPlane;
+    const labMatch = url.pathname.match(/^\/api\/lab\/(workflows|memfs|queues|iceberg|mailfs|aigw|grove|det|qjssnap|dualverify|apk)$/);
+    if (labMatch && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const data = await LAB_RUNNERS[labMatch[1]]({ env, body });
+      return Response.json(data, { status: data?.ok === false ? 400 : 200 });
+    }
     if (url.pathname === "/auth/login" && request.method === "GET") {
       return buildOAuthStartResponse(request, env);
     }
@@ -3138,6 +3527,13 @@ export default {
         url.pathname === "/box/" ||
         url.pathname.startsWith("/box/") ||
         url.pathname.startsWith("/p/") ||
+        url.pathname.startsWith("/u/") ||
+        url.pathname === "/explore" ||
+        url.pathname === "/explore/" ||
+        url.pathname === "/cell" ||
+        url.pathname === "/cell/" ||
+        url.pathname === "/offline" ||
+        url.pathname === "/offline/" ||
         url.pathname === "/spores" ||
         url.pathname === "/spores/" ||
         url.pathname === "/workbench" ||
@@ -3149,6 +3545,9 @@ export default {
           "/docs/network",
           "/docs/snapshots",
           "/docs/swarms",
+          "/docs/git",
+          "/docs/cell",
+          "/docs/bindings",
           "/docs/gvx",
         ].includes(url.pathname.replace(/\/+$/, ""))) &&
       request.method === "GET" &&

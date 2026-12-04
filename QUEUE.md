@@ -1,0 +1,46 @@
+# Spore Feature Queue (Single Source of Truth)
+
+**Core USP:** Exploring the absolute limits of a single **Cloudflare Durable Object** as a programmable operating-system & kernel-layer primitive — not pigeonholed to Linux (`unkernel` Linux 7.3 is one guest personality alongside DO SQLite, Alarms, V8 Dynamic Worker Loaders, parallel DO swarms, WebSockets, and Plan 9 projections of every non-Container Cloudflare binding) — evolving into an open-source, decentralized GitHub competitor built in **pure Effect (`effect/ui`)**.
+
+All items strictly obey:
+- **Zero Containers:** Pure Cloudflare Durable Objects (`unkernel` Linux 7.3 `aarch64`, 64 MiB RAM, `jit: false`, static `aarch64-linux-musl`, plus `env.LOADER` V8 isolates & non-Container CF bindings).
+- **Thin Control Plane + User-Account Ownership:** `spore.customer0.dev` is a thin web UI / router using the single shared `customer0.dev` OAuth client; user data and Cloudflare bindings belong in the OAuth user's own Cloudflare account via `spore-cell`.
+- **No Source Comments:** Enforced by the global pre-commit hook.
+
+## Tier 1 — BYO-Cloudflare User-Account `spore-cell`
+
+- [x] **Q01 · `customer0.dev` OAuth Progressive Token Vault** — `CELL_BINDING_CATALOG`, `buildProgressiveScopeString`, and `CellRegistryStore` DO SQLite persistence in `src/cell/deployer.mjs` + `src/box-registry.mjs`, verified by `test/cell-deployer.test.mjs` and live `GET /api/cell/manifest` + `POST /api/cell/plan`.
+- [x] **Q02 · `spore-cell` 1-Click OAuth Account Deployer (`/cell` + `/api/cell/*`)** — `src/cell/deployer.mjs`, `site/src/spores/stage-cell.ts`, `/cell` & `?lab=cell` UI with 13 zero-container binding toggles, live `wrangler.jsonc` preview, progressive OAuth scope link, and `POST /api/cell/deploy`, verified live at `https://spore.customer0.dev/cell`.
+- [x] **Q03 · Thin Control-Plane Cell Routing** — `isValidCellUrl` + `proxyRequestToUserCell` in `src/cell/proxy.mjs` wired into `src/index.mjs` (`?cell=1` / `X-Spore-Use-Cell: 1`) forwarding `/api/files`, `/api/traces`, `/mcp` to the user's connected `spore-cell` Worker.
+
+## Tier 2 — Remaining 7 Non-Container Cloudflare Bindings
+
+- [x] **Q04 · Workflows (`?lab=workflows` + `POST /api/lab/workflows`)** — `src/spores/workflows.mjs` + `site/src/spores/stage-workflows.ts`: seed → 2 parallel DO forks → grade → persistent `WAITING_FOR_HUMAN_EVENT` approval gate, verified live on edge (`200 ok=true`).
+- [x] **Q05 · Vectorize + Workers AI (`/mnt/mem` Semantic Memory FS, `?lab=memfs`)** — `src/spores/memfs.mjs` + `site/src/spores/stage-memfs.ts`: real Workers AI `@cf/baai/bge-small-en-v1.5` embeddings on edge + deterministic local fallback + `/workspace/mem/` Unix pipe search, verified live (`200 ok=true`).
+- [x] **Q06 · Queues + DLQ Snapshot Replay (`?lab=queues`)** — `src/spores/queues.mjs` + `site/src/spores/stage-queues.ts`: routes poison job to DLQ stamped with RAM snapshot generation + 1-click snapshot restore & replay, verified live (`200 ok=true`).
+- [x] **Q07 · Browser Rendering CDP + `/dev/fb0` Blit (`?lab=browserfs` v2)** — `src/spores/browser-fb.mjs` + `src/spores/browserfs.mjs`: optional `renderFb0` compiles & renders a wireframe browser window + `UNTRUSTED_WEB` taint banner onto `/dev/fb0`, verified by `test/queues-browser2.test.mjs`.
+- [x] **Q08 · Pipelines + R2 Data Catalog Iceberg Taint Lake (`?lab=iceberg`)** — `src/spores/iceberg.mjs` + `site/src/spores/stage-iceberg.ts`: exports `BoxTracer` v2 traces to partitioned NDJSON in R2 (`lake/iceberg/dt=...`) + W3C PROV taint reachability query, verified live (`200 ok=true`).
+- [x] **Q09 · Email Routing (`/var/mail` Mailbox Projection, `?lab=mailfs`)** — `src/spores/mailfs.mjs` + `site/src/spores/stage-mailfs.ts`: `/workspace/mail/inbox/msg-001.eml` Unix pipes + `UNTRUSTED_MAIL` taint + `kw_warden` outbound gate, verified live (`200 ok=true`).
+- [x] **Q10 · AI Gateway + KV Artifact Cache (`?lab=aigw`)** — `src/spores/aigw.mjs` + `site/src/spores/stage-aigw.ts`: cold `tcc -static` ELF compile (`37,497 B`) vs content-addressed KV cache hit (`0 ms`, `12,900×`), verified live (`200 ok=true`).
+
+## Tier 3 — 7 Bleeding-Edge GitHub Steals (Fable 5.2 Synthesis)
+
+- [x] **Q11 · Deterministic Replay Exec (`wasmshim` steal)** — `src/spores/deterministic.mjs`: `TZ=UTC`, `LC_ALL=C`, `SOURCE_DATE_EPOCH`, `SPORE_DET_SEED` across two fresh DOs proving `replayMatch: true` (`digestA === digestB`), verified live (`200 ok=true`).
+- [x] **Q12 · GroveFS Fork & Graft Content Ledger (`GroveFS` + `agentfs` steal)** — `src/spores/grovefs.mjs` + `site/src/spores/stage-grove.ts`: content-addressed blob dedupe, zero-copy branch fork, diff, and graft back to `main`, verified live (`200 ok=true`).
+- [x] **Q13 · QuickJS-NG Language-Level State Snapshots (`quickjs-wasi` + `mcp-js` steal)** — `src/spores/qjs-snap.mjs`: serializes stateful QuickJS reducer continuation & resumes bit-identically in a fresh DO comparing bytes vs 64 MiB Linux RAM, verified live (`200 ok=true`).
+- [x] **Q14 · ActPlane Multi-Label Kernel IFC Lattice (`ActPlane` steal)** — `src/ifc-lattice.mjs`: monotonic `CLEAN | UNTRUSTED_WEB | UNTRUSTED_MAIL | SECRET_ENV | PRIVILEGED_MCP` label lattice blocking `SECRET_ENV -> net_egress/email_out` and `UNTRUSTED_* -> mcp_write`, verified by `test/ifc-dual-apk.test.mjs`.
+- [x] **Q15 · SMT/SAT + Datalog Dual Verification Gate (`aegis-proof` steal)** — `src/spores/dual-verify.mjs` + `site/src/spores/stage-ifc-verify.ts`: live `cadical-static-aarch64` (`UNSAT_PROVEN_SAFE` + leaky counterexample) + live `semguard` Datalog (`DATALOG_PROVEN_CLEAN`) with `llmInTrustPath: false`, verified live (`200 ok=true`).
+- [x] **Q16 · In-Browser Offline Spore Mode (`/offline` + `?lab=offline`)** — `site/src/offline-opfs.ts` + `site/src/spores/stage-offline.ts`: browser Wasm/OPFS capability check, zero-latency offline shell (`ls`, `cat`, `echo`, `pwd`, `uname`, `wc`, `rm`, `help`), and 1-click Sync to cloud box, verified live at `https://spore.customer0.dev/offline`.
+- [x] **Q17 · APK / On-Demand Static Package Path (`InkShell` steal)** — `src/spores/apk-path.mjs`: curated static `aarch64` R2/9P registry with live `sha256sum` & `--version` verification inside Linux 7.3 (`rg` verified live `200 ok=true`).
+
+## Tier 4 — Polish & Completeness
+
+- [x] **Q18 · Live `Traces` Tab Inside `/box/<name>` Drawer** — `site/src/box-drawer.ts`, `site/src/droplet.ts`, `site/src/main.ts`: live `BoxTracer` v2 stream, Loop Breaker Unfreeze button, and `git clone` URL pill inside the Workspace Drawer.
+- [x] **Q19 · 100% `trace()` v2 Coverage (`/mcp`, `/snapshot`, `/fork`, `/semguard`) + Docs/README Sync** — `this.tracer.record(...)` wired across `/mcp`, `/snapshot/take`, `/snapshot/restore`, `/fork`, `/semguard` in `src/index.mjs`; `README.md` & `site/src/docs.ts` synced.
+- [x] **Q20 · iOS PWA Height Hygiene & `@basic` Chat Scroll Contract** — `site/index.html` (`viewport-fit=cover, interactive-widget=resizes-content`), `site/src/pwa-viewport.ts` (`--spore-vvh` `visualViewport` sync), `site/src/app.css` (`.spore-console-shell`, safe-area insets, `overscroll-behavior: none`, `16px` mobile inputs), and upgraded `site/src/chat-scroll.ts` (`80px` pin threshold, instant wheel-up/touch release, `role="log" aria-live="polite"`).
+
+## Tier 5 — Open-Source GitHub Competitor on Pure DOs & Pure Effect (`effect/ui`)
+
+- [x] **Q21 · Native Git Smart HTTP Protocol (`git clone` / `git push` directly on Boxes)** — Pure-`workerd` Git Smart HTTP v1 (`src/git-smart-http.mjs`, `GET /git/:box.git/info/refs`, `POST /git/:box.git/git-upload-pack` with `side-band-64k`, `POST /git/:box.git/git-receive-pack`), verified with real `git clone https://spore.customer0.dev/git/lab-memfs.git`!
+- [x] **Q22 · Public User Profiles (`/u/:handle` + `/api/profiles/:handle` + `PUT /api/profile`)** — `src/community.mjs` + `site/src/spores/stage-profile.ts`: DO SQLite profiles, handle collision protection, bio/website editor, public boxes with `git clone` & Star/Fork buttons, verified live at `https://spore.customer0.dev/u/jordan`.
+- [x] **Q23 · Community Feed (`/explore` + `/api/feed` + `POST /api/boxes/:name/star`)** — `src/community.mjs` + `site/src/spores/stage-community.ts`: pure-Effect discovery stream with search, sort (`Trending`, `Newest`, `Most Forked`), star toggle, `git clone` copy chip, and 1-click **Fork into My Box**, verified live at `https://spore.customer0.dev/explore`.

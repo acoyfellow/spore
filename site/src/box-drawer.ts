@@ -1,7 +1,17 @@
 import type { Html } from "effect/ui/html";
+import { StickyScrollMount } from "./chat-scroll";
 import type { SavedBox } from "./chrome";
 
-export type BoxDrawerTab = "allowlist" | "mounts" | "snapshots" | "settings";
+export type BoxDrawerTab = "allowlist" | "mounts" | "snapshots" | "traces" | "settings";
+
+export interface BoxTraceEntry {
+  readonly ts?: string;
+  readonly kind?: string;
+  readonly detail?: string;
+  readonly bitboardHex?: string;
+  readonly ok?: boolean;
+  readonly ms?: number;
+}
 
 export interface NetAllowlistRule {
   readonly id: string;
@@ -80,6 +90,11 @@ export interface BoxDrawerProps<M> {
   }>;
   readonly busyAddon: string | null;
   readonly addonNotice: string | null;
+  readonly traces?: readonly BoxTraceEntry[];
+  readonly tracesLoading?: boolean;
+  readonly loopFrozen?: boolean;
+  readonly loopReason?: string | null;
+  readonly gitCloneUrl?: string;
   readonly onClose: () => M;
   readonly onSelectDrawerTab: (tab: BoxDrawerTab) => M;
   readonly onAllowlistUrl: (v: string) => M;
@@ -99,6 +114,8 @@ export interface BoxDrawerProps<M> {
   readonly onSetVisibility: (v: "private" | "public") => M;
   readonly onReboot: (wipe: boolean) => M;
   readonly onDestroyBox: () => M;
+  readonly onRefreshTraces?: () => M;
+  readonly onUnfreezeLoop?: () => M;
 }
 
 function fmtBytes(bytes: number): string {
@@ -109,10 +126,15 @@ function fmtBytes(bytes: number): string {
 }
 
 export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
+  const cloneUrl = p.gitCloneUrl ?? `${location.origin}/git/${encodeURIComponent(p.box)}.git`;
+  const cloneCommand = `git clone ${cloneUrl}`;
+  const traceEntries = p.traces ?? [];
+
   const tabs: ReadonlyArray<{ id: BoxDrawerTab; label: string; count?: number }> = [
     { id: "allowlist", label: "Allowlist", count: p.rules.length },
     { id: "mounts", label: "Mounts" },
     { id: "snapshots", label: "Snapshots", count: p.snapshots.length },
+    { id: "traces", label: "Traces", count: traceEntries.length },
     { id: "settings", label: "Settings" },
   ];
 
@@ -173,11 +195,22 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
               "shrink-0 px-4 py-3 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] flex items-center justify-between gap-2"
             )
             .children(
-              h.div.class("flex items-center gap-2 min-w-0").children(
-                h.span.class("text-xs font-semibold uppercase tracking-wider text-[#15803d] dark:text-[#84ff4e]").children(
-                  p.box
+              h.div.class("flex flex-col gap-1 min-w-0").children(
+                h.div.class("flex items-center gap-2 min-w-0").children(
+                  h.span.class("text-xs font-semibold uppercase tracking-wider text-[#15803d] dark:text-[#84ff4e]").children(
+                    p.box
+                  ),
+                  h.span.class("text-[11px] text-[#677b6e] dark:text-[#7f9a87]").children("Workspace Controls")
                 ),
-                h.span.class("text-[11px] text-[#677b6e] dark:text-[#7f9a87]").children("Workspace Controls")
+                h.code
+                  .attr("title", cloneCommand)
+                  .class(
+                    "inline-flex items-center gap-1.5 max-w-full px-2 py-0.5 text-[10px] font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] text-[#2c4334] dark:text-[#9fc3a8]"
+                  )
+                  .children(
+                    h.span.class("shrink-0 text-[#677b6e] dark:text-[#6f8978]").children("git clone"),
+                    h.span.class("min-w-0 truncate").children(cloneUrl)
+                  )
               ),
               h.button
                 .attr("type", "button")
@@ -571,7 +604,111 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                               )
                         )
                     )
-                  : h.div.class("flex flex-col gap-4").children(
+                  : p.tab === "traces"
+                    ? h.div.class("flex flex-col gap-4").children(
+                        h.div.class("flex items-start justify-between gap-2").children(
+                          h.div.class("flex flex-col gap-0.5").children(
+                            h.h2.class("text-sm font-semibold").children("Box Traces"),
+                            h.p.class("text-xs text-[#4e6154] dark:text-[#8aa391] leading-relaxed").children(
+                              "Schema v2 events from exec, file writes, outbound flows, and warden denies. 0 PII."
+                            )
+                          ),
+                          p.onRefreshTraces
+                            ? h.button
+                                .attr("type", "button")
+                                .id("btn-refresh-traces")
+                                .attr("disabled", p.tracesLoading ? "true" : undefined)
+                                .class(
+                                  "shrink-0 px-3 py-1.5 text-xs font-semibold border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] dark:hover:border-[#84ff4e] disabled:opacity-50 cursor-pointer"
+                                )
+                                .on("click", p.onRefreshTraces())
+                                .children(p.tracesLoading ? "Loading…" : "Refresh")
+                            : h.span.class("hidden").children("")
+                        ),
+
+                        p.loopFrozen
+                          ? h.div
+                              .class("p-3 border border-amber-500/50 bg-amber-500/10 flex flex-col gap-2")
+                              .children(
+                                h.div.class("flex items-center justify-between gap-2").children(
+                                  h.span
+                                    .class("text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300")
+                                    .children("Loop Circuit Breaker · LOOP_FROZEN"),
+                                  p.onUnfreezeLoop
+                                    ? h.button
+                                        .attr("type", "button")
+                                        .id("btn-unfreeze-loop")
+                                        .class(
+                                          "shrink-0 px-2.5 py-1 text-[11px] font-semibold border border-amber-600/60 bg-white dark:bg-[#0b120d] text-amber-800 dark:text-amber-300 hover:bg-amber-500/15 cursor-pointer"
+                                        )
+                                        .on("click", p.onUnfreezeLoop())
+                                        .children("Unfreeze Box")
+                                    : h.span.class("hidden").children("")
+                                ),
+                                h.span.class("text-[11px] font-mono text-amber-900 dark:text-amber-200 break-words").children(
+                                  p.loopReason || "Repeated identical command sequence detected; exec is paused until unfrozen."
+                                )
+                              )
+                          : h.span.class("hidden").children(""),
+
+                        h.div.class("flex flex-col gap-2").children(
+                          h.div.class("text-[11px] font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children(
+                            `Live Trace Stream (${traceEntries.length})`
+                          ),
+                          traceEntries.length === 0
+                            ? h.div
+                                .class("p-4 text-xs text-[#556158] dark:text-[#8aa391] border border-dashed border-[#cdd7c9] dark:border-[#1e3024]")
+                                .children(
+                                  p.tracesLoading
+                                    ? "Loading traces for this box…"
+                                    : p.onRefreshTraces
+                                      ? "No traces recorded yet. Run a command in the console, then refresh."
+                                      : "No traces recorded yet for this box."
+                                )
+                            : h.div
+                                .class(
+                                  "max-h-72 overflow-y-auto font-mono text-[11px] flex flex-col divide-y divide-[#dce3d8] dark:divide-[#1e3024] border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d]"
+                                )
+                                .onMount(StickyScrollMount({ id: "box-drawer-traces" }))
+                                .children(
+                                  ...[...traceEntries].reverse().map((t, idx) =>
+                                    h.div
+                                      .key(`box-trace-${t.ts || idx}-${idx}`)
+                                      .class("px-2.5 py-2 flex flex-col gap-1")
+                                      .children(
+                                        h.div.class("flex items-center justify-between gap-2").children(
+                                          h.div.class("flex items-center gap-1.5 min-w-0").children(
+                                            h.span
+                                              .class(
+                                                t.ok === false
+                                                  ? "shrink-0 px-1.5 py-0.5 text-[10px] bg-red-500/15 text-red-700 dark:text-red-300"
+                                                  : "shrink-0 px-1.5 py-0.5 text-[10px] bg-[#16a34a]/15 text-[#15803d] dark:text-[#84ff4e]"
+                                              )
+                                              .children(t.kind || "event"),
+                                            h.span.class("text-[10px] text-[#677b6e] dark:text-[#6f8978] truncate").children(
+                                              t.ts || ""
+                                            )
+                                          ),
+                                          h.span.class("shrink-0 text-[10px] tabular-nums text-[#677b6e] dark:text-[#6f8978]").children(
+                                            t.ms != null ? `${t.ms}ms` : ""
+                                          )
+                                        ),
+                                        t.bitboardHex
+                                          ? h.span
+                                              .class("text-[10px] break-all text-[#2c4334] dark:text-[#9fc3a8]")
+                                              .children(`bitboard ${t.bitboardHex}`)
+                                          : h.span.class("hidden").children(""),
+                                        t.detail
+                                          ? h.span
+                                              .class("text-[10px] break-all text-[#4e6154] dark:text-[#8aa391]")
+                                              .children(t.detail)
+                                          : h.span.class("hidden").children("")
+                                      )
+                                  )
+                                )
+                        )
+                    )
+                    : h.div.class("flex flex-col gap-4").children(
                       p.boxMeta
                         ? h.div
                             .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-4 flex flex-col gap-3")
@@ -725,11 +862,11 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                       h.div
                         .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-4 flex flex-col gap-2.5")
                         .children(
-                          h.h2.class("text-xs font-semibold uppercase tracking-wider").children("Connect (CLI · WebSocket · MCP)"),
+                          h.h2.class("text-xs font-semibold uppercase tracking-wider").children("Connect (Git · CLI · WebSocket · MCP)"),
                           h.pre
                             .class("p-2.5 text-[11px] font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] overflow-x-auto")
                             .children(
-                              `npx github:acoyfellow/spore ssh ${p.box} --url ${location.origin}\nwebsocat "${wsOrigin}/ws?box=${encodeURIComponent(p.box)}&format=raw"\n${location.origin}/mcp?box=${encodeURIComponent(p.box)}`
+                              `${cloneCommand}\nnpx github:acoyfellow/spore ssh ${p.box} --url ${location.origin}\nwebsocat "${wsOrigin}/ws?box=${encodeURIComponent(p.box)}&format=raw"\n${location.origin}/mcp?box=${encodeURIComponent(p.box)}`
                             )
                         ),
 

@@ -15,6 +15,11 @@
   --font-mono: "Obel Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+html,
+body {
+  overscroll-behavior-y: none;
+}
+
 :root {
   color-scheme: light;
 }
@@ -39,6 +44,37 @@
 
 .spore-console-shell {
   height: var(--spore-vvh, 100dvh);
+  min-height: 0;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  overscroll-behavior: none;
+}
+
+.spore-safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 640px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html,
+  body,
+  .spore-console-shell {
+    scroll-behavior: auto;
+  }
+
+  .dragon .wing-up,
+  .dragon .wing-down,
+  .dragon .belly,
+  .dragon .fire rect {
+    animation: none;
+  }
 }
 
 .spore-field {

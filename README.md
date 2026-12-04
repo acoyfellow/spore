@@ -1,6 +1,6 @@
 # spore
 
-**Exploration in pure Cloudflare Durable Object hacking: real Linux 7.3 (`aarch64`) + live `/dev/pts/0` WebSocket PTY + Plan 9 filesystems + in-kernel security hooks + compressed RAM snapshots inside a single Durable Object, with zero containers.**
+**Open-source, zero-container Durable Object compute platform and decentralized GitHub alternative, built in pure Effect (`effect/ui`).** Spore explores what one Cloudflare Durable Object can do at the kernel layer: a Linux 7.3 `aarch64` Wasm guest, DO SQLite, Alarms, V8 Dynamic Worker Loaders (`env.LOADER`), parallel DO forking, Plan 9 projections of every non-Container binding, native Git Smart HTTP (`git clone` / `git push`) on live boxes, public `/u/:handle` profiles, an `/explore` community feed, and 1-click user-owned `spore-cell` deployment.
 
 Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to WebAssembly + JSPI) running inside `workerd` — no containers to schedule, no Docker daemon, and every file in `/workspace` persists in DO SQLite across VM reboots and evictions.
 
@@ -46,6 +46,31 @@ Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to
   - [`?lab=tui`](https://spore.customer0.dev/labs?lab=tui) — Hibernating BusyBox `vi` & ANSI TUI (snapshot RAM to DO SQLite, drop PTY, Wake & Resume live)
   - [`?lab=multiplayer`](https://spore.customer0.dev/labs?lab=multiplayer) — Multiplayer Shared PTY (two side-by-side terminals on one `/dev/pts/0` + **Fork My Universe** into a private sibling DO)
   - [`?lab=skin`](https://spore.customer0.dev/labs?lab=skin) — Self-Rewriting Page (live DO HTML preview beside a PTY editor with automatic RAM rewind if a handler bricks)
+
+---
+
+## Community, Git, Cell & Offline
+
+| Route | What it does |
+| --- | --- |
+| `/explore` | Community feed of public boxes. Search, sort, star, and fork. |
+| `/u/:handle` | Public profile with bio, public boxes, clone URLs, and `/p/<hash>` proofs. |
+| `/git/:box.git` | Git Smart HTTP. `git clone` and `git push` read and write `/workspace` in DO SQLite. |
+| `/cell` | 1-click deploy of a `spore-cell` Worker + SQLite DO into your own Cloudflare account, with progressive OAuth bindings. |
+| `/offline` | Local shell in the browser tab (OPFS). Press Sync to cell to send files to your cell. |
+
+```bash
+git clone https://spore.customer0.dev/git/demo.git
+cd demo
+echo "hello" > hello.txt
+git add hello.txt
+git commit -m "hello from a Durable Object"
+git push origin main
+```
+
+### Non-Container binding labs
+
+Each lab mounts a binding as files in Linux 7.3 and returns a receipt: `workflows` (Workflows), `memfs` (Vectorize + Workers AI), `queues` (Queues + dead-letter), `browserfs` (Browser Rendering), `iceberg` (Pipelines + R2), `mailfs` (Email Routing), `aigw` (AI Gateway + KV), `v8sidecar` (Worker Loader at `/mnt/v8`), `grovefs`, `deterministic`, `dual-verify`, `apk-path`, `qjs-snap`, and `ifc-verify`. See [`/docs/bindings`](https://spore.customer0.dev/docs/bindings), [`/docs/git`](https://spore.customer0.dev/docs/git), and [`/docs/cell`](https://spore.customer0.dev/docs/cell).
 
 ---
 
@@ -135,9 +160,10 @@ Full OpenAPI 3.1 schema: `GET /openapi.json` (27 core operations) + Wave 1–3 l
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/`, `/new`, `/box/<name>`, `/labs`, `/docs/*` | Web UI (`effect/ui` + `cloudterm` + PWA) |
+| `GET` | `/`, `/new`, `/box/<name>`, `/labs`, `/explore`, `/u/<handle>`, `/cell`, `/offline`, `/docs/*` | Web UI (`effect/ui` + `cloudterm` + PWA) |
 | `GET` | `/ws/pty` | Live bidirectional `/dev/pts/0` WebSocket PTY (`?box=&cols=&rows=&session=`) |
 | `GET` | `/ws` | Interactive command/SSH WebSocket door |
+| `GET/POST` | `/git/<box>.git` | Git Smart HTTP: `git clone` / `git push` |
 | `POST` | `/mcp` | Streamable HTTP MCP server (27 tools) |
 | `GET` | `/api`, `/openapi.json` | Front-door discovery & OpenAPI 3.1 spec |
 | `POST` | `/api/exec` | Run shell command in `/workspace` (`shadow`, `semguardGate`, `claims` grounding) |

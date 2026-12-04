@@ -1,0 +1,701 @@
+import type { Html } from "effect/ui/html";
+import { renderCellStage, INITIAL_CELL_STATE, type CellLabState } from "./stage-cell";
+import { renderWorkflowsStage, INITIAL_WORKFLOW_STATE, type WorkflowLabState } from "./stage-workflows";
+import { renderMemFsStage, INITIAL_MEMFS_STATE, type MemFsLabState } from "./stage-memfs";
+import { renderQueuesStage, INITIAL_QUEUES_STATE, type QueuesLabState } from "./stage-queues";
+import { renderIcebergStage, INITIAL_ICEBERG_STATE, type IcebergLabState } from "./stage-iceberg";
+import { renderMailFsStage, INITIAL_MAILFS_STATE, type MailFsLabState } from "./stage-mailfs";
+import { renderAiGwStage, INITIAL_AIGW_STATE, type AiGwLabState } from "./stage-aigw";
+import { renderGroveStage, INITIAL_GROVE_STATE, type GroveLabState } from "./stage-grove";
+import { renderIfcVerifyStage, INITIAL_IFC_VERIFY_STATE, type IfcVerifyState } from "./stage-ifc-verify";
+import { renderOfflineStage, INITIAL_OFFLINE_STATE, type OfflineLabState } from "./stage-offline";
+import { INITIAL_COMMUNITY_STATE, type CommunityFeedState, type CommunitySort, type FeedBoxItem } from "./stage-community";
+import { INITIAL_PROFILE_STATE, type ProfilePageState, type PublicProfileData } from "./stage-profile";
+import { checkBrowserOfflineCaps, OfflineWorkspaceStore } from "../offline-opfs";
+
+export interface BoxDrawerTraceEntry {
+  readonly ts?: string;
+  readonly kind?: string;
+  readonly detail?: string;
+  readonly bitboardHex?: string;
+  readonly ok?: boolean;
+  readonly ms?: number;
+}
+
+export interface WaveHubState {
+  readonly cell: CellLabState;
+  readonly workflows: WorkflowLabState;
+  readonly memfs: MemFsLabState;
+  readonly queues: QueuesLabState;
+  readonly iceberg: IcebergLabState;
+  readonly mailfs: MailFsLabState;
+  readonly aigw: AiGwLabState;
+  readonly grove: GroveLabState;
+  readonly ifcverify: IfcVerifyState;
+  readonly offline: OfflineLabState;
+  readonly community: CommunityFeedState;
+  readonly profile: ProfilePageState;
+  readonly boxTraces: readonly BoxDrawerTraceEntry[];
+  readonly boxTracesLoading: boolean;
+  readonly boxLoopFrozen: boolean;
+  readonly boxLoopReason: string | null;
+}
+
+export const INITIAL_WAVE_HUB_STATE: WaveHubState = {
+  cell: INITIAL_CELL_STATE,
+  workflows: INITIAL_WORKFLOW_STATE,
+  memfs: INITIAL_MEMFS_STATE,
+  queues: INITIAL_QUEUES_STATE,
+  iceberg: INITIAL_ICEBERG_STATE,
+  mailfs: INITIAL_MAILFS_STATE,
+  aigw: INITIAL_AIGW_STATE,
+  grove: INITIAL_GROVE_STATE,
+  ifcverify: INITIAL_IFC_VERIFY_STATE,
+  offline: INITIAL_OFFLINE_STATE,
+  community: INITIAL_COMMUNITY_STATE,
+  profile: INITIAL_PROFILE_STATE,
+  boxTraces: [],
+  boxTracesLoading: false,
+  boxLoopFrozen: false,
+  boxLoopReason: null,
+};
+
+let offlineStoreSingleton: OfflineWorkspaceStore | null = null;
+function getOfflineStore(): OfflineWorkspaceStore {
+  if (!offlineStoreSingleton) {
+    offlineStoreSingleton = new OfflineWorkspaceStore();
+  }
+  return offlineStoreSingleton;
+}
+
+export function applyWaveFieldChange(st: WaveHubState, field: string, value: string): WaveHubState {
+  switch (field) {
+    case "cell.workerName":
+      return { ...st, cell: { ...st.cell, workerName: value } };
+    case "cell.accountId":
+      return { ...st, cell: { ...st.cell, accountId: value } };
+    case "cell.cellUrl":
+      return { ...st, cell: { ...st.cell, cellUrl: value } };
+    case "cell.toggleBinding": {
+      if (value === "durable_objects") return st;
+      const has = st.cell.enabledBindings.includes(value);
+      const next = has
+        ? st.cell.enabledBindings.filter((x) => x !== value)
+        : [...st.cell.enabledBindings, value];
+      return { ...st, cell: { ...st.cell, enabledBindings: next } };
+    }
+    case "memfs.query":
+      return { ...st, memfs: { ...st.memfs, query: value } };
+    case "memfs.docTitle":
+      return { ...st, memfs: { ...st.memfs, docTitle: value } };
+    case "memfs.docBody":
+      return { ...st, memfs: { ...st.memfs, docBody: value } };
+    case "offline.cmd":
+      return { ...st, offline: { ...st.offline, cmd: value } };
+    case "community.query":
+      return { ...st, community: { ...st.community, query: value } };
+    case "community.sort":
+      return { ...st, community: { ...st.community, sort: value as CommunitySort } };
+    case "community.copiedBox":
+      return { ...st, community: { ...st.community, copiedBox: value } };
+    case "profile.bio":
+      return { ...st, profile: { ...st.profile, editBio: value } };
+    case "profile.displayName":
+      return { ...st, profile: { ...st.profile, editDisplayName: value } };
+    case "profile.website":
+      return { ...st, profile: { ...st.profile, editWebsite: value } };
+    default:
+      return st;
+  }
+}
+
+export function markWaveBusy(st: WaveHubState, action: string, arg: string): WaveHubState {
+  switch (action) {
+    case "cell.plan":
+    case "cell.connect":
+    case "cell.disconnect":
+    case "cell.load":
+      return { ...st, cell: { ...st.cell, busy: true, error: null, notice: null } };
+    case "workflows.start":
+    case "workflows.approve":
+    case "workflows.reject":
+      return { ...st, workflows: { ...st.workflows, running: true, error: null } };
+    case "memfs.search":
+    case "memfs.upsert":
+      return { ...st, memfs: { ...st.memfs, running: true, error: null } };
+    case "queues.demo":
+    case "queues.replay":
+      return { ...st, queues: { ...st.queues, running: true, error: null } };
+    case "iceberg.run":
+      return { ...st, iceberg: { ...st.iceberg, running: true, error: null } };
+    case "mailfs.run":
+      return { ...st, mailfs: { ...st.mailfs, running: true, error: null } };
+    case "aigw.run":
+      return { ...st, aigw: { ...st.aigw, running: true, error: null } };
+    case "grove.run":
+      return { ...st, grove: { ...st.grove, running: "grove", error: null } };
+    case "grove.det":
+      return { ...st, grove: { ...st.grove, running: "det", error: null } };
+    case "grove.qjs":
+      return { ...st, grove: { ...st.grove, running: "qjs", error: null } };
+    case "ifc.dual":
+    case "ifc.apk":
+      return { ...st, ifcverify: { ...st.ifcverify, running: true, error: null } };
+    case "offline.run":
+      return { ...st, offline: { ...st.offline, syncMessage: null } };
+    case "offline.sync":
+      return { ...st, offline: { ...st.offline, syncing: true, syncMessage: null } };
+    case "community.load":
+      return { ...st, community: { ...st.community, loading: true, error: null } };
+    case "community.fork":
+      return { ...st, community: { ...st.community, forkingBox: arg, error: null } };
+    case "profile.load":
+      return { ...st, profile: { ...st.profile, loading: true, handle: arg || st.profile.handle, error: null, savedNotice: null } };
+    case "profile.save":
+      return { ...st, profile: { ...st.profile, saving: true, error: null, savedNotice: null } };
+    case "traces.refresh":
+    case "traces.unfreeze":
+      return { ...st, boxTracesLoading: true };
+    default:
+      return st;
+  }
+}
+
+async function fetchJsonSafe(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
+  try {
+    const res = await fetch(url, init);
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok && data.ok !== true) {
+      return { ok: false, status: res.status, error: String(data.error || `HTTP ${res.status}`), ...data };
+    }
+    return { status: res.status, ...data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function runWaveActionAsync(
+  action: string,
+  arg: string,
+  st: WaveHubState,
+  activeBox: string | null
+): Promise<Record<string, unknown>> {
+  const jsonPost = (url: string, body: Record<string, unknown>) =>
+    fetchJsonSafe(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  switch (action) {
+    case "cell.load":
+      return fetchJsonSafe("/api/cell/manifest");
+    case "cell.plan":
+      return jsonPost("/api/cell/plan", {
+        workerName: st.cell.workerName || "spore-cell",
+        bindings: st.cell.enabledBindings,
+      });
+    case "cell.connect":
+      return jsonPost("/api/cell/connect", {
+        accountId: st.cell.accountId,
+        workerName: st.cell.workerName || "spore-cell",
+        cellUrl: st.cell.cellUrl,
+        bindings: st.cell.enabledBindings,
+      });
+    case "cell.disconnect":
+      return fetchJsonSafe("/api/cell/connect", { method: "DELETE" });
+    case "workflows.start":
+      return jsonPost("/api/lab/workflows", { action: "start" });
+    case "workflows.approve":
+      return jsonPost("/api/lab/workflows", { action: "approve", runId: st.workflows.runId || "" });
+    case "workflows.reject":
+      return jsonPost("/api/lab/workflows", { action: "reject", runId: st.workflows.runId || "" });
+    case "memfs.search":
+      return jsonPost("/api/lab/memfs", { action: "demo", query: st.memfs.query });
+    case "memfs.upsert":
+      return jsonPost("/api/lab/memfs", {
+        action: "upsert",
+        docTitle: st.memfs.docTitle,
+        docBody: st.memfs.docBody,
+        query: st.memfs.query,
+      });
+    case "queues.demo":
+      return jsonPost("/api/lab/queues", { action: "demo" });
+    case "queues.replay":
+      return jsonPost("/api/lab/queues", { action: "replay" });
+    case "iceberg.run":
+      return jsonPost("/api/lab/iceberg", {});
+    case "mailfs.run":
+      return jsonPost("/api/lab/mailfs", { action: "demo" });
+    case "aigw.run":
+      return jsonPost("/api/lab/aigw", {});
+    case "grove.run":
+      return jsonPost("/api/lab/grove", {});
+    case "grove.det":
+      return jsonPost("/api/lab/det", {});
+    case "grove.qjs":
+      return jsonPost("/api/lab/qjssnap", {});
+    case "ifc.dual":
+      return jsonPost("/api/lab/dualverify", {});
+    case "ifc.apk":
+      return jsonPost("/api/lab/apk", { pkg: arg || "rg" });
+    case "offline.run": {
+      const store = getOfflineStore();
+      const caps = checkBrowserOfflineCaps();
+      const cmd = st.offline.cmd.trim() || "help";
+      const out = await store.runLocalCommand(cmd);
+      const files = await store.listFiles();
+      return { ok: true, caps, cmd, output: out.output, files };
+    }
+    case "offline.sync": {
+      const store = getOfflineStore();
+      const payload = await store.buildSyncPayload();
+      const targetBox = activeBox || "offline-sync";
+      let synced = 0;
+      for (const f of payload.files) {
+        const res = await fetch(`/api/files/${encodeURIComponent(f.path)}?box=${encodeURIComponent(targetBox)}`, {
+          method: "PUT",
+          body: f.content,
+        }).catch(() => null);
+        if (res && res.ok) synced += 1;
+      }
+      return { ok: true, synced, total: payload.files.length, targetBox };
+    }
+    case "community.load": {
+      const qs = new URLSearchParams();
+      if (st.community.query.trim()) qs.set("q", st.community.query.trim());
+      qs.set("sort", st.community.sort);
+      return fetchJsonSafe(`/api/feed?${qs.toString()}`);
+    }
+    case "community.star":
+      return jsonPost(`/api/boxes/${encodeURIComponent(arg)}/star`, {});
+    case "community.fork": {
+      const target = `${arg}-fork-${Math.random().toString(36).slice(2, 6)}`;
+      return jsonPost("/api/fork", { source: arg, target });
+    }
+    case "profile.load": {
+      const handle = arg || st.profile.handle;
+      return fetchJsonSafe(`/api/profiles/${encodeURIComponent(handle)}`);
+    }
+    case "profile.save":
+      return fetchJsonSafe("/api/profile", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          handle: st.profile.handle,
+          displayName: st.profile.editDisplayName,
+          bio: st.profile.editBio,
+          website: st.profile.editWebsite,
+        }),
+      });
+    case "traces.refresh": {
+      const box = arg || activeBox || "default";
+      return fetchJsonSafe(`/api/traces?box=${encodeURIComponent(box)}&limit=40`);
+    }
+    case "traces.unfreeze": {
+      const box = arg || activeBox || "default";
+      await jsonPost("/api/lab/traces", { action: "unfreeze", box });
+      return fetchJsonSafe(`/api/traces?box=${encodeURIComponent(box)}&limit=40`);
+    }
+    default:
+      return { ok: false, error: `Unknown action: ${action}` };
+  }
+}
+
+export function applyWaveActionResult(
+  st: WaveHubState,
+  action: string,
+  arg: string,
+  p: Record<string, unknown>
+): WaveHubState {
+  const errStr = p.ok === false ? String(p.error || "Request failed") : null;
+  switch (action) {
+    case "cell.load": {
+      const uc = (p.userCell || null) as Record<string, unknown> | null;
+      return {
+        ...st,
+        cell: {
+          ...st.cell,
+          busy: false,
+          error: errStr,
+          progressiveScopeUrl: String(p.oauthStartUrl || st.cell.progressiveScopeUrl),
+          connectedCellUrl: uc?.cellUrl ? String(uc.cellUrl) : null,
+          accountId: uc?.accountId ? String(uc.accountId) : st.cell.accountId,
+          workerName: uc?.workerName ? String(uc.workerName) : st.cell.workerName,
+          cellUrl: uc?.cellUrl ? String(uc.cellUrl) : st.cell.cellUrl,
+        },
+      };
+    }
+    case "cell.plan":
+      return {
+        ...st,
+        cell: {
+          ...st.cell,
+          busy: false,
+          error: errStr,
+          wranglerPreview: p.wranglerConfig ? JSON.stringify(p.wranglerConfig, null, 2) : st.cell.wranglerPreview,
+          progressiveScopeUrl: String(p.oauthStartUrl || st.cell.progressiveScopeUrl),
+          notice: errStr ? null : `Generated zero-container cell plan (${String(p.progressiveScopes || "")})`,
+        },
+      };
+    case "cell.connect":
+      return {
+        ...st,
+        cell: {
+          ...st.cell,
+          busy: false,
+          error: errStr,
+          connectedCellUrl: errStr ? st.cell.connectedCellUrl : String(p.cellUrl || st.cell.cellUrl || ""),
+          notice: errStr ? null : "Connected your spore-cell Worker to thin control-plane routing.",
+        },
+      };
+    case "cell.disconnect":
+      return {
+        ...st,
+        cell: {
+          ...st.cell,
+          busy: false,
+          error: errStr,
+          connectedCellUrl: null,
+          notice: errStr ? null : "Disconnected personal spore-cell.",
+        },
+      };
+    case "workflows.start":
+    case "workflows.approve":
+    case "workflows.reject":
+      return {
+        ...st,
+        workflows: {
+          running: false,
+          error: errStr,
+          runId: p.runId ? String(p.runId) : st.workflows.runId,
+          status: p.status ? String(p.status) : st.workflows.status,
+          task: p.task ? String(p.task) : st.workflows.task,
+          steps: Array.isArray(p.steps) ? (p.steps as WorkflowLabState["steps"]) : st.workflows.steps,
+          candidates: Array.isArray(p.candidates) ? (p.candidates as WorkflowLabState["candidates"]) : st.workflows.candidates,
+          winnerId: p.winnerId ? String(p.winnerId) : st.workflows.winnerId,
+          candidateDiff: p.candidateDiff ? String(p.candidateDiff) : st.workflows.candidateDiff,
+          committedPath: p.committedPath ? String(p.committedPath) : st.workflows.committedPath,
+          wallMs: Number(p.wallMs || 0),
+        },
+      };
+    case "memfs.search":
+    case "memfs.upsert":
+      return {
+        ...st,
+        memfs: {
+          ...st.memfs,
+          running: false,
+          error: errStr,
+          engine: p.engine ? String(p.engine) : st.memfs.engine,
+          docCount: Number(p.docCount ?? st.memfs.docCount),
+          matches: Array.isArray(p.matches) ? (p.matches as MemFsLabState["matches"]) : st.memfs.matches,
+          unixPipeOut: p.unixPipeOut ? String(p.unixPipeOut) : st.memfs.unixPipeOut,
+          wallMs: Number(p.wallMs || 0),
+          docTitle: action === "memfs.upsert" && !errStr ? "" : st.memfs.docTitle,
+          docBody: action === "memfs.upsert" && !errStr ? "" : st.memfs.docBody,
+        },
+      };
+    case "queues.demo":
+      return {
+        ...st,
+        queues: {
+          running: false,
+          error: errStr,
+          result: errStr
+            ? st.queues.result
+            : {
+                ...(p as unknown as NonNullable<QueuesLabState["result"]>),
+                replayOutput: null,
+              },
+        },
+      };
+    case "queues.replay": {
+      const prev = st.queues.result;
+      return {
+        ...st,
+        queues: {
+          running: false,
+          error: errStr,
+          result: prev
+            ? {
+                ...prev,
+                dlq: prev.dlq.map((d) => ({ ...d, replayed: errStr ? d.replayed : true })),
+                replayOutput: errStr ? prev.replayOutput : String(p.output || "Replayed cleanly"),
+              }
+            : prev,
+        },
+      };
+    }
+    case "iceberg.run":
+      return {
+        ...st,
+        iceberg: {
+          running: false,
+          error: errStr,
+          result: errStr ? st.iceberg.result : (p as unknown as IcebergLabState["result"]),
+        },
+      };
+    case "mailfs.run":
+      return {
+        ...st,
+        mailfs: {
+          running: false,
+          error: errStr,
+          result: errStr ? st.mailfs.result : (p as unknown as MailFsLabState["result"]),
+        },
+      };
+    case "aigw.run":
+      return {
+        ...st,
+        aigw: {
+          running: false,
+          error: errStr,
+          result: errStr ? st.aigw.result : (p as unknown as AiGwLabState["result"]),
+        },
+      };
+    case "grove.run":
+      return {
+        ...st,
+        grove: {
+          ...st.grove,
+          running: null,
+          error: errStr,
+          grove: errStr ? st.grove.grove : (p as unknown as GroveLabState["grove"]),
+        },
+      };
+    case "grove.det":
+      return {
+        ...st,
+        grove: {
+          ...st.grove,
+          running: null,
+          error: errStr,
+          det: errStr ? st.grove.det : (p as unknown as GroveLabState["det"]),
+        },
+      };
+    case "grove.qjs":
+      return {
+        ...st,
+        grove: {
+          ...st.grove,
+          running: null,
+          error: errStr,
+          qjs: errStr ? st.grove.qjs : (p as unknown as GroveLabState["qjs"]),
+        },
+      };
+    case "ifc.dual":
+      return {
+        ...st,
+        ifcverify: {
+          ...st.ifcverify,
+          running: false,
+          error: errStr,
+          dual: errStr ? st.ifcverify.dual : (p as unknown as IfcVerifyState["dual"]),
+        },
+      };
+    case "ifc.apk":
+      return {
+        ...st,
+        ifcverify: {
+          ...st.ifcverify,
+          running: false,
+          error: errStr,
+          apk: errStr ? st.ifcverify.apk : (p as unknown as IfcVerifyState["apk"]),
+        },
+      };
+    case "offline.run": {
+      const cmd = String(p.cmd || "");
+      const out = String(p.output || "");
+      const nextLog = [...st.offline.transcript, `$ ${cmd}`, ...(out ? [out] : [])].slice(-40);
+      return {
+        ...st,
+        offline: {
+          ...st.offline,
+          caps: (p.caps as OfflineLabState["caps"]) || st.offline.caps,
+          cmd: "",
+          transcript: nextLog,
+          files: Array.isArray(p.files) ? (p.files as readonly string[]) : st.offline.files,
+          syncMessage: errStr,
+        },
+      };
+    }
+    case "offline.sync":
+      return {
+        ...st,
+        offline: {
+          ...st.offline,
+          syncing: false,
+          syncMessage: errStr
+            ? errStr
+            : `Synced ${String(p.synced ?? 0)}/${String(p.total ?? 0)} OPFS files to /box/${String(p.targetBox || "offline-sync")}`,
+        },
+      };
+    case "community.load":
+      return {
+        ...st,
+        community: {
+          ...st.community,
+          loading: false,
+          error: errStr,
+          items: Array.isArray(p.items) ? (p.items as readonly FeedBoxItem[]) : st.community.items,
+        },
+      };
+    case "community.star": {
+      if (errStr) {
+        return { ...st, community: { ...st.community, error: errStr } };
+      }
+      const starred = Boolean(p.starred);
+      const starCount = Number(p.starCount ?? 0);
+      return {
+        ...st,
+        community: {
+          ...st.community,
+          items: st.community.items.map((item) =>
+            item.name === arg ? { ...item, starredByViewer: starred, stars: starCount } : item
+          ),
+        },
+        profile: st.profile.profile
+          ? {
+              ...st.profile,
+              profile: {
+                ...st.profile.profile,
+                boxes: st.profile.profile.boxes.map((item) =>
+                  item.name === arg ? { ...item, starredByViewer: starred, stars: starCount } : item
+                ),
+              },
+            }
+          : st.profile,
+      };
+    }
+    case "community.fork":
+      return {
+        ...st,
+        community: {
+          ...st.community,
+          forkingBox: null,
+          error: errStr,
+        },
+      };
+    case "profile.load": {
+      const prof = (p.profile || null) as PublicProfileData | null;
+      return {
+        ...st,
+        profile: {
+          ...st.profile,
+          loading: false,
+          error: errStr,
+          profile: prof,
+          editDisplayName: prof ? prof.displayName : st.profile.editDisplayName,
+          editBio: prof ? prof.bio : st.profile.editBio,
+          editWebsite: prof ? prof.website : st.profile.editWebsite,
+        },
+      };
+    }
+    case "profile.save": {
+      const prof = (p.profile || st.profile.profile) as PublicProfileData | null;
+      return {
+        ...st,
+        profile: {
+          ...st.profile,
+          saving: false,
+          error: errStr,
+          profile: prof,
+          savedNotice: errStr ? null : "Profile saved.",
+        },
+      };
+    }
+    case "traces.refresh":
+    case "traces.unfreeze": {
+      const rawTraces = Array.isArray(p.traces) ? (p.traces as readonly Record<string, unknown>[]) : [];
+      const mapped: BoxDrawerTraceEntry[] = rawTraces.map((t) => ({
+        ts: String(t.ts || t.created_at || ""),
+        kind: String(t.kind || t.event_kind || "event"),
+        detail: String(t.detail || t.argv0 || t.path_shape || ""),
+        bitboardHex: t.bitboardHex ? String(t.bitboardHex) : undefined,
+        ok: t.ok === undefined ? true : Boolean(t.ok),
+        ms: typeof t.ms === "number" ? t.ms : typeof t.duration_ms === "number" ? t.duration_ms : undefined,
+      }));
+      return {
+        ...st,
+        boxTracesLoading: false,
+        boxTraces: mapped,
+        boxLoopFrozen: Boolean(p.loopFrozen),
+        boxLoopReason: p.loopReason ? String(p.loopReason) : null,
+      };
+    }
+    default:
+      return st;
+  }
+}
+
+export function renderWaveLabStage<M>(
+  h: Html.H<M>,
+  lab: string,
+  st: WaveHubState,
+  onAction: (action: string, arg?: string) => M,
+  onField: (field: string, value: string) => M
+) {
+  switch (lab) {
+    case "cell":
+      return renderCellStage(h, st.cell, {
+        onWorkerName: (v) => onField("cell.workerName", v),
+        onAccountId: (v) => onField("cell.accountId", v),
+        onCellUrl: (v) => onField("cell.cellUrl", v),
+        onToggleBinding: (id) => onField("cell.toggleBinding", id),
+        onGeneratePlan: () => onAction("cell.plan"),
+        onConnectCell: () => onAction("cell.connect"),
+        onDisconnectCell: () => onAction("cell.disconnect"),
+      });
+    case "workflows":
+      return renderWorkflowsStage(h, st.workflows, {
+        onStart: () => onAction("workflows.start"),
+        onApprove: () => onAction("workflows.approve"),
+        onReject: () => onAction("workflows.reject"),
+      });
+    case "memfs":
+      return renderMemFsStage(h, st.memfs, {
+        onQueryChange: (v) => onField("memfs.query", v),
+        onSearch: () => onAction("memfs.search"),
+        onDocTitle: (v) => onField("memfs.docTitle", v),
+        onDocBody: (v) => onField("memfs.docBody", v),
+        onUpsert: () => onAction("memfs.upsert"),
+      });
+    case "queues":
+      return renderQueuesStage(h, st.queues, {
+        onRunDemo: () => onAction("queues.demo"),
+        onReplayDlq: () => onAction("queues.replay"),
+      });
+    case "iceberg":
+      return renderIcebergStage(h, st.iceberg, {
+        onRun: () => onAction("iceberg.run"),
+      });
+    case "mailfs":
+      return renderMailFsStage(h, st.mailfs, {
+        onRun: () => onAction("mailfs.run"),
+      });
+    case "aigw":
+      return renderAiGwStage(h, st.aigw, {
+        onRun: () => onAction("aigw.run"),
+      });
+    case "grove":
+      return renderGroveStage(h, st.grove, {
+        onRunGrove: () => onAction("grove.run"),
+        onRunDet: () => onAction("grove.det"),
+        onRunQjsSnap: () => onAction("grove.qjs"),
+      });
+    case "ifcverify":
+      return renderIfcVerifyStage(h, st.ifcverify, {
+        onRunDual: () => onAction("ifc.dual"),
+        onRunApk: () => onAction("ifc.apk", "rg"),
+      });
+    case "offline":
+      return renderOfflineStage(h, st.offline, {
+        onCmdChange: (v) => onField("offline.cmd", v),
+        onRunLocal: () => onAction("offline.run"),
+        onSyncToCell: () => onAction("offline.sync"),
+      });
+    default:
+      return h.div.class("p-4 text-xs text-[#4e6154]").children("Select a lab to run.");
+  }
+}

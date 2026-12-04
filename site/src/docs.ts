@@ -2,7 +2,18 @@ import type { Html } from "effect/ui/html";
 import { siteHeader } from "./chrome";
 import { siteFooter } from "./footer";
 
-export type DocSlug = "install" | "mcp" | "api" | "storage" | "network" | "snapshots" | "swarms" | "gvx";
+export type DocSlug =
+  | "install"
+  | "mcp"
+  | "api"
+  | "storage"
+  | "network"
+  | "snapshots"
+  | "swarms"
+  | "git"
+  | "cell"
+  | "bindings"
+  | "gvx";
 
 export const DOC_PAGES: ReadonlyArray<{
   readonly slug: DocSlug;
@@ -23,7 +34,7 @@ export const DOC_PAGES: ReadonlyArray<{
     path: "/docs/mcp",
     label: "MCP & Agents",
     title: "Hand this to your agent (MCP)",
-    summary: "One Streamable HTTP MCP URL gives any AI agent 26 tools inside an isolated Linux 7.3 box, including semguard Datalog gates and Plan 9 /mnt/mcp.",
+    summary: "One Streamable HTTP MCP URL gives any AI agent 27 tools inside an isolated Linux 7.3 box, including semguard Datalog gates and Plan 9 /mnt/mcp.",
   },
   {
     slug: "api",
@@ -59,6 +70,27 @@ export const DOC_PAGES: ReadonlyArray<{
     label: "Swarms",
     title: "Parallel Durable Object swarms",
     summary: "Fan out 1–8 child Durable Objects in parallel, diff first syscall divergence, and pick the clean winner.",
+  },
+  {
+    slug: "git",
+    path: "/docs/git",
+    label: "Git & Community",
+    title: "git clone, git push & public profiles",
+    summary: "Spore is a decentralized GitHub alternative. Clone and push real Git onto a live box, then share it from /explore and /u/:handle.",
+  },
+  {
+    slug: "cell",
+    path: "/docs/cell",
+    label: "Cell & Offline",
+    title: "1-click spore-cell & in-browser /offline",
+    summary: "Deploy a spore-cell into your own Cloudflare account with one OAuth click, then keep working in the browser tab when the network drops.",
+  },
+  {
+    slug: "bindings",
+    path: "/docs/bindings",
+    label: "Binding Labs",
+    title: "Every non-Container binding as a Plan 9 file",
+    summary: "Workflows, Vectorize, Queues, Pipelines, Email, AI Gateway, KV, Browser Rendering, and Worker Loaders each land as files inside the box, with zero containers.",
   },
   {
     slug: "gvx",
@@ -133,6 +165,7 @@ const MCP_GROUPS = [
       ["r2_status", "(none)", "Inspect files & stats on the writable /mnt/r2 mount"],
       ["mcpfs_status", "(none)", "Inspect Plan 9 /mnt/mcp servers (including built-in /mnt/mcp/peer)"],
       ["mcpfs_mount", "name, url, headers?", "Mount any remote HTTPS MCP server at /mnt/mcp/<name> (tokens stay on host)"],
+      ["mcpfs_mint_passport", "name, tool, ttlMs?", "Mint a one-shot Ed25519 passport for one fenced /mnt/mcp write"],
     ],
   },
   {
@@ -229,7 +262,12 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
         h.p
           .class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0")
           .children(
-            "Spore is designed to be deployed straight to your own Cloudflare account. One click auto-provisions the SQLite Durable Object and R2 bucket (requires Cloudflare Workers Paid for the 8 MB Wasm bundle + SQLite DOs)."
+            "Spore is an open-source, zero-container Durable Object compute platform and a decentralized GitHub alternative. It is built in pure Effect (effect/ui). It shows what one Durable Object can do at the kernel layer: Linux 7.3 aarch64 Wasm guest, DO SQLite, Alarms, V8 Dynamic Worker Loaders (env.LOADER), parallel DO forking, Plan 9 projections of every non-Container binding, native git clone and git push on live boxes, public /u/:handle profiles, an /explore feed, and 1-click user-owned spore-cell deployment."
+          ),
+        h.p
+          .class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0")
+          .children(
+            "Deploy it straight to your own Cloudflare account. One click auto-provisions the SQLite Durable Object and R2 bucket (requires Cloudflare Workers Paid for the 8 MB Wasm bundle + SQLite DOs)."
           ),
         h.div
           .class("flex items-center gap-4 flex-wrap")
@@ -363,7 +401,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
         h.div
           .class("flex flex-col gap-8 pt-4 border-t border-[#dce3d8] dark:border-[#1e3024]")
           .children(
-            h.h2.class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0").children("All 26 MCP tools"),
+            h.h2.class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0").children("All 27 MCP tools"),
             ...MCP_GROUPS.map((group) =>
               h.div
                 .key(group.title)
@@ -567,6 +605,185 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
           label: "3. Live Cloudflare Workers Analytics Engine (spore_events)",
           code: `curl -sS ${origin}/api/analytics/summary\n\nSELECT blob1 AS event, blob2 AS target, blob3 AS outcome,\n       COUNT() AS events, ROUND(AVG(double1), 1) AS avg_ms\nFROM spore_events\nWHERE timestamp >= NOW() - INTERVAL '24' HOUR\nGROUP BY event, target, outcome\nORDER BY events DESC`,
         })
+      );
+  }
+
+  if (p.slug === "git") {
+    return h.div
+      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .children(
+        h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
+          "Every box is a Git remote. The Worker answers Git Smart HTTP v1 on /git/<box>.git and reads and writes the object store straight from /workspace inside DO SQLite. There is no separate Git server, no shared volume, and no container."
+        ),
+        codeBlock(h, p, {
+          key: "git-clone",
+          label: "1. Clone a live box",
+          code: `git clone ${origin}/git/demo.git\ncd demo\ngit log --oneline`,
+        }),
+        codeBlock(h, p, {
+          key: "git-push",
+          label: "2. Commit and push back into DO SQLite",
+          code: `echo "hello from a Durable Object" > hello.txt\ngit add hello.txt\ngit commit -m "write straight into DO SQLite"\ngit push origin main`,
+        }),
+        h.div
+          .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .children(
+            ...[
+              ["GET", "/git/<box>.git/info/refs", "Advertises refs/heads/main for git-upload-pack or git-receive-pack."],
+              ["POST", "/git/<box>.git/git-upload-pack", "Builds blobs, trees, and a commit from /workspace, deflates them with zlib, and returns a PACK v2 stream."],
+              ["POST", "/git/<box>.git/git-receive-pack", "Parses ref updates, validates the incoming packfile, and reports unpack ok for each ref."],
+            ].map(([method, path, note]) =>
+              h.div
+                .key(method + path)
+                .class("py-3 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                .children(
+                  h.div
+                    .class("sm:col-span-5 flex items-baseline gap-2.5")
+                    .children(
+                      h.span.class("text-[10px] font-semibold text-[#15803d] dark:text-[#84ff4e] w-12 shrink-0").children(method),
+                      h.code.class("text-[#0e1711] dark:text-[#ecfdf2] break-all").children(path)
+                    ),
+                  h.span.class("sm:col-span-7 text-[#4e6154] dark:text-[#8aa391]").children(note)
+                )
+            )
+          ),
+        h.div
+          .class("flex flex-col gap-4 pt-4 border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .children(
+            h.h2.class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0").children("Share it: /explore & /u/:handle"),
+            h.div
+              .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+              .children(
+                ...[
+                  ["/explore", "Community feed of public boxes. Search, sort by trending, newest, or most forked, star a box, and fork it into your own box in one click."],
+                  ["/u/:handle", "Public profile. Shows the handle, display name, bio, website, connected spore-cell badge, public boxes with their clone URL, and verified /p/<hash> proofs."],
+                  ["/box/<name>", "Box drawer holds the same clone URL, so a fork, a star, and a Git remote always point at the same live object."],
+                ].map(([route, note]) =>
+                  h.div
+                    .key(route)
+                    .class("py-3 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                    .children(
+                      h.code.class("sm:col-span-3 font-semibold text-[#15803d] dark:text-[#84ff4e]").children(route),
+                      h.span.class("sm:col-span-9 text-[#4e6154] dark:text-[#8aa391]").children(note)
+                    )
+                )
+              ),
+            h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
+              "Stars, forks, and profiles are rows in DO SQLite, so a handle keeps the same boxes and the same Git history across evictions. Handles come from the signed-in email and stay editable."
+            ),
+            h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
+              "Routes: /explore, /u/:handle, and /git/:box.git (git clone, git push). Modules: src/git-smart-http.mjs and src/community.mjs, with tests."
+            )
+          )
+      );
+  }
+
+  if (p.slug === "cell") {
+    return h.div
+      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .children(
+        h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
+          "Spore stays a thin control plane. /cell asks the signed-in user for progressive OAuth scopes, then generates and deploys a spore-cell Worker with its own SQLite Durable Object into that user's Cloudflare account. Box state, R2 objects, and analytics then live in that account, not in a shared multi-tenant silo."
+        ),
+        h.div
+          .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .children(
+            ...[
+              ["durable_objects", "Core. SQLite-backed LinuxBox cells in your account. This binding cannot be turned off."],
+              ["r2", "Bucket for /opt/spore binaries, snapshots, and workspace blobs."],
+              ["analytics_engine", "Append-only dataset for cell telemetry and receipts."],
+              ["ai", "Workers AI inference from inside the cell."],
+              ["worker_loaders", "env.LOADER dynamic isolates with globalOutbound: null."],
+              ["workflows", "Durable multi-step jobs with a human waitForEvent gate."],
+              ["vectorize", "Vector index for retrieval over cell documents."],
+              ["queues", "Producer and consumer queue for deferred cell work."],
+              ["browser_rendering", "Headless browser sessions driven by the cell."],
+              ["pipelines", "Stream ingestion pipeline for cell output."],
+              ["email_routing", "Outbound email delivery from the cell."],
+              ["ai_gateway", "Gateway-routed model calls with caching and logs."],
+              ["kv", "Low-latency key/value namespace for cell config."],
+            ].map(([id, note]) =>
+              h.div
+                .key(id)
+                .class("py-2.5 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                .children(
+                  h.code.class("sm:col-span-4 font-semibold text-[#15803d] dark:text-[#84ff4e]").children(id),
+                  h.span.class("sm:col-span-8 text-[#4e6154] dark:text-[#8aa391]").children(note)
+                )
+            )
+          ),
+        h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
+          "Each toggle adds its OAuth scope to one consent screen, then adds the matching binding block to the generated wrangler config. The preview stays readable before you deploy."
+        ),
+        codeBlock(h, p, {
+          key: "cell-wrangler",
+          label: "Generated config shape (durable_objects + r2 + ai)",
+          code: `{\n  "name": "spore-cell",\n  "main": "worker.mjs",\n  "compatibility_date": "2026-11-01",\n  "durable_objects": { "bindings": [{ "name": "LINUX_BOX", "class_name": "LinuxBox" }] },\n  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LinuxBox"] }],\n  "r2_buckets": [{ "binding": "SPORE_R2", "bucket_name": "spore-cell-r2" }],\n  "ai": { "binding": "SPORE_AI" },\n  "vars": { "SPORE_ENABLED_BINDINGS": "durable_objects,r2,ai" }\n}`,
+        }),
+        h.div
+          .class("flex flex-col gap-4 pt-4 border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .children(
+            h.h2.class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0").children("/offline: the box in your tab"),
+            h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
+              "/offline boots a local shell in the browser tab and keeps files in OPFS, with a localStorage fallback when OPFS is not available. Nothing leaves the tab until you press Sync to cell."
+            ),
+            codeBlock(h, p, {
+              key: "offline-shell",
+              label: "Local shell, zero network round trips",
+              code: `help\nuname\necho "note from the tab" > note.txt\nls\ncat note.txt\nwc note.txt`,
+            }),
+            h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
+              "Sync to cell sends { files: [{ path, content }] } to your cell, so a draft made offline becomes a normal rewindable /workspace step."
+            ),
+            h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
+              "Routes: /cell (deploy) and /offline (local shell). Modules: src/cell/ and site/src/offline-opfs.ts, with tests."
+            )
+          )
+      );
+  }
+
+  if (p.slug === "bindings") {
+    return h.div
+      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .children(
+        h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
+          "Spore treats every non-Container Cloudflare binding as a file tree. A lab mounts the binding inside Linux 7.3, runs real work against it, and returns a receipt. No container is scheduled at any step."
+        ),
+        h.div
+          .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .children(
+            ...[
+              ["workflows", "Cloudflare Workflows", "Parallel DO fork pipeline with a semguard grading step and a waitForEvent human merge gate that survives eviction."],
+              ["memfs", "Vectorize + Workers AI", "Write a document, embed it, then query across past workspaces and receipts. Results land in /workspace/mem/query_result.json."],
+              ["queues", "Queues + dead-letter", "Enqueue work that wakes a hibernated box. A dead-letter entry carries its RAM snapshot id, so replay starts from the exact state."],
+              ["browserfs", "Browser Rendering", "Snapshot, markdown, and screenshot of a page blitted onto /dev/fb0 with an UNTRUSTED_WEB kernel taint."],
+              ["iceberg", "Pipelines + R2 lake", "Trace export into a partitioned R2 lake, then fleet-wide taint reachability queries."],
+              ["mailfs", "Email Routing", "Per-box inbox at /workspace/mail/inbox with UNTRUSTED_MAIL taint and a kw_warden gate on outbound send_email."],
+              ["aigw", "AI Gateway + KV", "Gateway-routed model calls with cost caps and logs, plus a content-addressed KV cache for compiled static ELFs."],
+              ["v8sidecar", "Worker Loader", "Ephemeral V8 isolates through env.LOADER with globalOutbound: null, mounted at /mnt/v8."],
+              ["grovefs", "GroveFS ledger", "Content-addressed blob ledger so parallel forks dedupe files and graft the winning diff back into the parent box."],
+              ["deterministic", "Replay", "Seeded RNG and a frozen clock make each kwtel receipt bit-for-bit replayable."],
+              ["dual-verify", "cadical + semguard", "One proof gate that combines a CNF SAT verdict with a Datalog verdict and signs both."],
+              ["apk-path", "Static package path", "Verified static Alpine aarch64 packages land in /opt/spore with SHA-256 checks and R2 caching."],
+              ["qjs-snap", "QuickJS state", "KB-scale JS continuations in qjs, measured against 64 MiB Linux RAM page deltas."],
+              ["ifc-verify", "IFC lattice", "kw_warden moves from one taint boolean to a label lattice: UNTRUSTED_WEB, UNTRUSTED_MAIL, SECRET_ENV, PRIVILEGED_MCP."],
+            ].map(([lab, binding, note]) =>
+              h.div
+                .key(lab)
+                .class("py-3 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                .children(
+                  h.code.class("sm:col-span-3 font-semibold text-[#15803d] dark:text-[#84ff4e]").children(lab),
+                  h.span.class("sm:col-span-3 text-[#0e1711] dark:text-[#ecfdf2]").children(binding),
+                  h.span.class("sm:col-span-6 text-[#4e6154] dark:text-[#8aa391]").children(note)
+                )
+            )
+          ),
+        h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
+          "Each lab obeys the same limits: 64 MiB guest RAM, jit: false, static aarch64-linux-musl binaries, and no container in the path."
+        ),
+        h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
+          "Each lab has a module with tests in src/spores/ and a stage view in site/src/spores/. Labs are listed in /labs and served from /api/lab/*."
+        )
       );
   }
 

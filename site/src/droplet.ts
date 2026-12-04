@@ -66,6 +66,11 @@ import { renderProofStage, type ProofLabState } from "./spores/stage-proof";
 import { renderTracesStage, type TraceToolsState } from "./spores/stage-traces";
 import { renderV8SidecarStage, type V8SidecarState } from "./spores/stage-v8sidecar";
 import {
+  renderWaveLabStage,
+  type BoxDrawerTraceEntry,
+  type WaveHubState,
+} from "./spores/stage-wave-interactive";
+import {
   renderBoxDrawer,
   type AllowlistFormState,
   type BoxDrawerTab,
@@ -121,7 +126,30 @@ export type ActiveLabId =
   | "cadical"
   | "nats"
   | "xray"
-  | "redteamc";
+  | "redteamc"
+  | "cell"
+  | "workflows"
+  | "memfs"
+  | "queues"
+  | "iceberg"
+  | "mailfs"
+  | "aigw"
+  | "grove"
+  | "ifcverify"
+  | "offline";
+
+export const SPEC_ONLY_LABS: readonly ActiveLabId[] = [
+  "cell",
+  "workflows",
+  "memfs",
+  "queues",
+  "iceberg",
+  "mailfs",
+  "aigw",
+  "grove",
+  "ifcverify",
+  "offline",
+];
 
 export interface StarterImage {
   readonly id: StarterImageId;
@@ -235,6 +263,9 @@ export interface SharedNavActions<M> {
   readonly onLogout: () => M;
   readonly onLabs: () => M;
   readonly onDocs: () => M;
+  readonly onExplore?: () => M;
+  readonly onCell?: () => M;
+  readonly onProfile?: (handle: string) => M;
   readonly onToggleTheme: () => M;
 }
 
@@ -263,6 +294,12 @@ export interface BoxViewProps<M> extends SharedNavActions<M> {
   readonly boxDisplayNotice: string | null;
   readonly netRules: readonly NetAllowlistRule[];
   readonly netLog: readonly NetLogEntry[];
+  readonly traces?: readonly BoxDrawerTraceEntry[];
+  readonly tracesLoading?: boolean;
+  readonly loopFrozen?: boolean;
+  readonly loopReason?: string | null;
+  readonly onRefreshTraces?: () => M;
+  readonly onUnfreezeLoop?: () => M;
   readonly allowlistForm: AllowlistFormState;
   readonly shareEmailInput: string;
   readonly shareBusy: boolean;
@@ -424,6 +461,9 @@ export interface LabsViewProps<M> extends SharedNavActions<M> {
   readonly onLabsCategory: (category: LabCategoryId) => M;
   readonly onLabsSort: (sort: LabSortId) => M;
   readonly onLabsClearFilters: () => M;
+  readonly waveHub: WaveHubState;
+  readonly onWaveAction: (action: string, arg?: string) => M;
+  readonly onWaveField: (field: string, value: string) => M;
 }
 
 const formatBytes = (n: number): string => {
@@ -487,6 +527,9 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
         onNewBox: p.onNewBox,
         onLogout: p.onLogout,
         onDocs: p.onDocs,
+        onExplore: p.onExplore,
+        onCell: p.onCell,
+        onProfile: p.onProfile,
         onToggleTheme: p.onToggleTheme,
       }),
       h.main
@@ -858,6 +901,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
     { id: "allowlist", label: "Allowlist", count: enabledRulesCount },
     { id: "mounts", label: "Mounts" },
     { id: "snapshots", label: "Snapshots", count: st.snapshots.length || undefined },
+    { id: "traces", label: "Traces", count: p.traces?.length || undefined },
     { id: "settings", label: "Settings" },
   ];
 
@@ -882,6 +926,9 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
         onNewBox: p.onNewBox,
         onLogout: p.onLogout,
         onDocs: p.onDocs,
+        onExplore: p.onExplore,
+        onCell: p.onCell,
+        onProfile: p.onProfile,
         onToggleTheme: p.onToggleTheme,
       }),
 
@@ -1072,7 +1119,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
 
             h.footer
               .class(
-                "shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 px-2 sm:px-4 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] bg-white/90 dark:bg-[#0b120d] text-[11px] text-[#4e6154] dark:text-[#6f8978]"
+                "spore-safe-bottom shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 px-2 sm:px-4 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] bg-white/90 dark:bg-[#0b120d] text-[11px] text-[#4e6154] dark:text-[#6f8978]"
               )
               .children(
                 h.div
@@ -1179,6 +1226,13 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
             repoMounted: st.repoMounted,
             rules: p.netRules,
             netLog: p.netLog,
+            traces: p.traces,
+            tracesLoading: p.tracesLoading,
+            loopFrozen: p.loopFrozen,
+            loopReason: p.loopReason,
+            onRefreshTraces: p.onRefreshTraces,
+            onUnfreezeLoop: p.onUnfreezeLoop,
+            gitCloneUrl: `${typeof location !== "undefined" ? location.origin : ""}/git/${p.box}.git`,
             allowlistForm: p.allowlistForm,
             shareEmailInput: p.shareEmailInput,
             shareBusy: p.shareBusy,
@@ -1330,7 +1384,9 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
                                       ? renderRegretStage(h, p.regret, p.stageActions)
                                       : lab === "crash"
                                         ? renderCrashTestStage(h, p.crash, p.stageActions)
-                                        : renderToolShedStage(h, p.toolshed, p.stageActions);
+                                        : SPEC_ONLY_LABS.includes(lab)
+                                          ? renderWaveLabStage(h, lab, p.waveHub, p.onWaveAction, p.onWaveField)
+                                          : renderToolShedStage(h, p.toolshed, p.stageActions);
     return lab === "gui" ||
       lab === "timetravel" ||
       lab === "tui" ||
@@ -1339,7 +1395,8 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
       lab === "grounding" ||
       lab === "semguard" ||
       lab === "passport" ||
-      lab === "assay"
+      lab === "assay" ||
+      SPEC_ONLY_LABS.includes(lab)
       ? inner
       : h.div.class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d]").children(inner);
   };
