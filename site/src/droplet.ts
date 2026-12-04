@@ -551,7 +551,7 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
                       .attr("data-image", img.id)
                       .class(
                         selected
-                          ? "text-left p-4 border-2 border-[#16a34a] dark:border-[#84ff4e] bg-white dark:bg-[#0e1711] flex flex-col gap-1 cursor-pointer transition-colors"
+                          ? "text-left p-4 border border-[#16a34a] dark:border-[#84ff4e] ring-1 ring-inset ring-[#16a34a] dark:ring-[#84ff4e] bg-white dark:bg-[#0e1711] flex flex-col gap-1 cursor-pointer transition-colors"
                           : "text-left p-4 border border-[#cdd7c9] dark:border-[#1e3024] bg-white/70 dark:bg-[#0b120d] hover:border-[#16a34a]/60 dark:hover:border-[#84ff4e]/60 flex flex-col gap-1 cursor-pointer transition-colors"
                       )
                       .on("click", p.onSelectImage(img.id))

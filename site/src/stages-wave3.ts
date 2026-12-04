@@ -185,7 +185,7 @@ export const renderTimeTravelStage = <M>(
                           .attr("data-tt-step", String(f.step))
                           .class(
                             selected
-                              ? "text-left p-2.5 border-2 border-[#16a34a] dark:border-[#84ff4e] bg-[#eef8ed] dark:bg-[#122017] cursor-pointer flex flex-col gap-1"
+                              ? "text-left p-2.5 border border-[#16a34a] dark:border-[#84ff4e] ring-1 ring-inset ring-[#16a34a] dark:ring-[#84ff4e] bg-[#eef8ed] dark:bg-[#122017] cursor-pointer flex flex-col gap-1"
                               : "text-left p-2.5 border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] hover:border-[#16a34a] cursor-pointer flex flex-col gap-1"
                           )
                           .on("click", p.onSelectStep(f.step))
@@ -410,7 +410,7 @@ export const renderMultiplayerStage = <M>(
           h.div
             .class(
               st.bobForkedBox
-                ? "border-2 border-[#16a34a] dark:border-[#84ff4e] bg-white dark:bg-[#0b120d] flex flex-col"
+                ? "border border-[#16a34a] dark:border-[#84ff4e] ring-1 ring-inset ring-[#16a34a] dark:ring-[#84ff4e] bg-white dark:bg-[#0b120d] flex flex-col"
                 : "border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] flex flex-col"
             )
             .children(
