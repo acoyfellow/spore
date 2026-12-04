@@ -56,6 +56,13 @@ import { renderSemguardStage, type SemguardState } from "./stages-semguard";
 import { renderGroundingStage, type GroundingState } from "./stages-grounding";
 import { renderThesisStage, type ThesisState } from "./stages-thesis";
 import { renderGuiLabStage, type GuiAppId, type GuiLabState } from "./stages-gui";
+import { renderSynthStage, type SynthLabState } from "./spores/stage-synth";
+import { renderKpatchStage, type KpatchLabState } from "./spores/stage-kpatch";
+import { renderSaveTreeStage, type SaveTreeLabState } from "./spores/stage-savetree";
+import { renderBrowserFsStage, type BrowserFsLabState } from "./spores/stage-browserfs";
+import { renderOscilloscopeStage, type OscilloscopeLabState } from "./spores/stage-oscilloscope";
+import { renderCamStage, type CamLabState } from "./spores/stage-cam";
+import { renderProofStage, type ProofLabState } from "./spores/stage-proof";
 import {
   renderBoxDrawer,
   type AllowlistFormState,
@@ -78,6 +85,13 @@ export interface BoxConsoleTab {
 }
 export type StarterImageId = "blank" | "dev" | "data" | "mcp";
 export type ActiveLabId =
+  | "synth"
+  | "kpatch"
+  | "savetree"
+  | "browserfs"
+  | "oscilloscope"
+  | "cam"
+  | "proof"
   | "gui"
   | "thesis"
   | "timetravel"
@@ -303,6 +317,27 @@ export interface LabsViewProps<M> extends SharedNavActions<M> {
     readonly onPromptChange: (value: string) => M;
     readonly onEvolve: (prompt?: string) => M;
     readonly onToggleSource: () => M;
+  };
+  readonly synth: SynthLabState;
+  readonly kpatch: KpatchLabState;
+  readonly savetree: SaveTreeLabState;
+  readonly browserfs: BrowserFsLabState;
+  readonly oscilloscope: OscilloscopeLabState;
+  readonly cam: CamLabState;
+  readonly proof: ProofLabState;
+  readonly researchActions: {
+    readonly onSynthPreset: (preset: string, expr: string) => M;
+    readonly onSynthExpr: (value: string) => M;
+    readonly onSynthRun: () => M;
+    readonly onKpatchRun: () => M;
+    readonly onSaveTreeRun: () => M;
+    readonly onBrowserFsUrl: (value: string) => M;
+    readonly onBrowserFsRun: (url?: string) => M;
+    readonly renderOscCanvas: (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
+    readonly onOscFault: (fault: string) => M;
+    readonly onCamFilter: (filter: string, frame: number) => M;
+    readonly onProofMint: (preset: string) => M;
+    readonly onProofVerify: (hash: string) => M;
   };
   readonly regret: RegretStageState;
   readonly crash: CrashStageState;
@@ -1169,7 +1204,34 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
 export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
   const renderActiveStage = (lab: ActiveLabId) => {
     const inner =
-      lab === "gui"
+      lab === "synth"
+        ? renderSynthStage(h, p.synth, {
+            onSelectPreset: p.researchActions.onSynthPreset,
+            onExprChange: p.researchActions.onSynthExpr,
+            onRun: p.researchActions.onSynthRun,
+          })
+        : lab === "kpatch"
+        ? renderKpatchStage(h, p.kpatch, { onRun: p.researchActions.onKpatchRun })
+        : lab === "savetree"
+        ? renderSaveTreeStage(h, p.savetree, { onRun: p.researchActions.onSaveTreeRun })
+        : lab === "browserfs"
+        ? renderBrowserFsStage(h, p.browserfs, {
+            onUrlChange: p.researchActions.onBrowserFsUrl,
+            onRun: p.researchActions.onBrowserFsRun,
+          })
+        : lab === "oscilloscope"
+        ? renderOscilloscopeStage(h, p.oscilloscope, {
+            canvasMount: p.researchActions.renderOscCanvas(h),
+            onSelectFault: p.researchActions.onOscFault,
+          })
+        : lab === "cam"
+        ? renderCamStage(h, p.cam, { onRunFilter: p.researchActions.onCamFilter })
+        : lab === "proof"
+        ? renderProofStage(h, p.proof, {
+            onMint: p.researchActions.onProofMint,
+            onVerify: p.researchActions.onProofVerify,
+          })
+        : lab === "gui"
         ? renderGuiLabStage(h, p.gui, {
             canvasMount: p.guiActions.renderCanvas(h),
             onLaunch: p.guiActions.onLaunch,

@@ -56,6 +56,13 @@ import {
   SPORE_GUI_C_SOURCE,
 } from "./gui-lab.mjs";
 import { ANALYTICS_SCHEMA, getAnalyticsSummary, recordSporeEvent } from "./analytics.mjs";
+import { runSynthLab } from "./spores/synth.mjs";
+import { runKpatchLab } from "./spores/kpatch.mjs";
+import { runSaveTreeLab } from "./spores/savetree.mjs";
+import { runBrowserFsLab } from "./spores/browserfs.mjs";
+import { runOscilloscopeLab } from "./spores/oscilloscope.mjs";
+import { runCamLab } from "./spores/cam.mjs";
+import { loadProofBundle, mintProofOfExecution, verifyAndRerunProof } from "./spores/proof.mjs";
 import { SPORES } from "./spores.mjs";
 import {
   buildOAuthStartResponse,
@@ -1268,13 +1275,21 @@ export class LinuxBox extends DurableObject {
     }
     if (url.pathname === "/display/evolve" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
-      const gen = await generateEvolvedGuiC({
-        prompt: body.prompt || "",
-        currentApp: body.appId || this.guiAppId,
-        currentTheme: body.theme || this.guiTheme,
-        currentSource: this.guiSource,
-        ai: this.env?.AI || null,
-      });
+      const gen = body.customSource
+        ? {
+            appId: body.appId || "custom",
+            theme: body.theme || this.guiTheme,
+            source: String(body.customSource),
+            engine: "direct-c",
+            reply: String(body.summary || "Loaded live custom C framebuffer binary."),
+          }
+        : await generateEvolvedGuiC({
+            prompt: body.prompt || "",
+            currentApp: body.appId || this.guiAppId,
+            currentTheme: body.theme || this.guiTheme,
+            currentSource: this.guiSource,
+            ai: this.env?.AI || null,
+          });
       const result = await this.launchGuiDesktop({
         appId: gen.appId,
         theme: gen.theme,
@@ -1288,6 +1303,21 @@ export class LinuxBox extends DurableObject {
           : `Compile failed (${result.compilerError?.split("\n")[0] || "error"}). Rolled back and kept ${this.guiAppId}.c live.`,
       });
     }
+    if (url.pathname === "/warden/policy" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      if (typeof body.blockSecretRead === "boolean") {
+        this.kwWarden.denySensitiveOpen = body.blockSecretRead;
+      }
+      if (typeof body.denyEgressWhenTainted === "boolean") {
+        this.kwWarden.denyEgressWhenTainted = body.denyEgressWhenTainted;
+      }
+      return Response.json({
+        ok: true,
+        bootedAt: this.bootedAt,
+        denySensitiveOpen: this.kwWarden.denySensitiveOpen,
+        bitboardHex: this.kwWarden.bitboard.snapshot().hex,
+      });
+    }
     if (url.pathname === "/display/stop" && request.method === "POST") {
       return Response.json(await this.stopGuiDesktop());
     }
@@ -1295,8 +1325,10 @@ export class LinuxBox extends DurableObject {
       const ws = this.workspaceStore.stats();
       return Response.json({
         booted: Boolean(this.vm),
+        bootedAt: this.bootedAt,
         bootMs: this.bootMs,
         uptimeMs: this.bootedAt ? Date.now() - this.bootedAt : 0,
+        bitboardHex: this.kwWarden.bitboard.snapshot().hex,
         commandsRun: this.commandsRun,
         memoryMiB: MEMORY_MIB,
         tools: BUILTIN_TOOLS,
@@ -3006,6 +3038,7 @@ export default {
         url.pathname === "/box" ||
         url.pathname === "/box/" ||
         url.pathname.startsWith("/box/") ||
+        url.pathname.startsWith("/p/") ||
         url.pathname === "/spores" ||
         url.pathname === "/spores/" ||
         url.pathname === "/workbench" ||
@@ -3017,6 +3050,7 @@ export default {
           "/docs/network",
           "/docs/snapshots",
           "/docs/swarms",
+          "/docs/gvx",
         ].includes(url.pathname.replace(/\/+$/, ""))) &&
       request.method === "GET" &&
       env.ASSETS
@@ -3763,6 +3797,110 @@ export default {
         count: Number(data?.reloads || 1),
       });
       return Response.json({ ...data, box, action }, { status: res.status });
+    }
+    if (url.pathname === "/api/lab/synth" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const data = await runSynthLab({
+        env,
+        preset: body.preset,
+        expr: body.expr,
+        sampleRate: body.sampleRate,
+        durationSec: body.durationSec,
+      });
+      recordSporeEvent(env, {
+        event: "lab_run",
+        target: "synth",
+        outcome: data.ok ? "ok" : "error",
+        durationMs: Number(data.wallMs || 0),
+        bytes: Number(data.wavBytes || 0),
+      });
+      return Response.json(data, { status: data.ok ? 200 : 400 });
+    }
+    if (url.pathname === "/api/lab/kpatch" && request.method === "POST") {
+      const data = await runKpatchLab({ env });
+      recordSporeEvent(env, {
+        event: "lab_run",
+        target: "kpatch",
+        outcome: data.ok ? "ok" : "error",
+        durationMs: Number(data.wallMs || 0),
+      });
+      return Response.json(data);
+    }
+    if (url.pathname === "/api/lab/savetree" && request.method === "POST") {
+      const data = await runSaveTreeLab({ env });
+      recordSporeEvent(env, {
+        event: "lab_run",
+        target: "savetree",
+        outcome: data.ok ? "ok" : "error",
+        durationMs: Number(data.wallMs || 0),
+        count: Array.isArray(data.branches) ? data.branches.length : 0,
+      });
+      return Response.json(data);
+    }
+    if (url.pathname === "/api/lab/browserfs" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const data = await runBrowserFsLab({ env, url: body.url });
+      recordSporeEvent(env, {
+        event: "lab_run",
+        target: "browserfs",
+        outcome: data.ok ? "ok" : "error",
+        durationMs: Number(data.wallMs || 0),
+      });
+      return Response.json(data, { status: data.ok ? 200 : 400 });
+    }
+    if (url.pathname === "/api/lab/oscilloscope" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const data = await runOscilloscopeLab({ env, fault: body.fault });
+      recordSporeEvent(env, {
+        event: "lab_run",
+        target: `oscilloscope:${body.fault || "steady"}`,
+        outcome: data.ok ? "ok" : "error",
+        durationMs: Number(data.compileMs || 0),
+      });
+      return Response.json(data);
+    }
+    if (url.pathname === "/api/lab/cam" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const data = await runCamLab({ env, filter: body.filter, frame: body.frame });
+      recordSporeEvent(env, {
+        event: "lab_run",
+        target: `cam:${body.filter || "sobel"}`,
+        outcome: data.ok ? "ok" : "error",
+        durationMs: Number(data.wallMs || 0),
+      });
+      return Response.json(data);
+    }
+    if (url.pathname === "/api/lab/proof" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      if (body.action === "verify" && body.hash) {
+        const data = await verifyAndRerunProof({ env, hash: body.hash });
+        recordSporeEvent(env, {
+          event: "lab_run",
+          target: "proof:verify",
+          outcome: data.ok ? "ok" : "error",
+          durationMs: Number(data.rerun?.wallMs || 0),
+        });
+        return Response.json(data, { status: data.ok ? 200 : 400 });
+      }
+      const data = await mintProofOfExecution({
+        env,
+        preset: body.preset,
+        cmd: body.cmd,
+        origin: url.origin,
+      });
+      recordSporeEvent(env, {
+        event: "lab_run",
+        target: "proof:mint",
+        outcome: data.ok ? "ok" : "error",
+        durationMs: Number(data.bundle?.wallMs || 0),
+      });
+      return Response.json(data);
+    }
+    if (url.pathname.startsWith("/api/proof/") && request.method === "GET") {
+      const hash = url.pathname.slice("/api/proof/".length);
+      const bundle = await loadProofBundle(env, hash);
+      if (!bundle) return Response.json({ ok: false, error: "Proof not found" }, { status: 404 });
+      return Response.json({ ok: true, bundle });
     }
     if (url.pathname === "/api/toolshed/publish" && request.method === "POST") {
       const box = sanitizeBoxName(url.searchParams.get("box") || "tool-shed");

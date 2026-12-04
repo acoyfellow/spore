@@ -130,6 +130,7 @@ export class KwWardenHost {
     this.deniedExecs = policy.deniedExecs ?? DEFAULT_DENIED_EXECS;
     this.allowedConnects = policy.allowedConnects ?? DEFAULT_ALLOWED_CONNECTS;
     this.denyEgressWhenTainted = policy.denyEgressWhenTainted ?? true;
+    this.denySensitiveOpen = Boolean(policy.denySensitiveOpen ?? false);
     this.failClosed = policy.failClosed ?? true;
     this.armed = false;
     this.tainted = false;
@@ -188,6 +189,9 @@ export class KwWardenHost {
         if (!this.tainted) {
           this.tainted = true;
           this.metrics.taints++;
+        }
+        if (this.denySensitiveOpen) {
+          return { allow: false, reason: "policy:kpatch-secret-read", verdict: { action: "DENY" } };
         }
       }
       const verdict = this.warden.step("read_file", subject);

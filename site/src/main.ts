@@ -70,6 +70,13 @@ import { INITIAL_SEMGUARD_STATE, type SemguardState } from "./stages-semguard";
 import { INITIAL_GROUNDING_STATE, type GroundingState } from "./stages-grounding";
 import { INITIAL_THESIS_STATE, type ThesisState } from "./stages-thesis";
 import { INITIAL_GUI_LAB_STATE, type GuiAppId, type GuiLabState } from "./stages-gui";
+import { INITIAL_SYNTH_STATE, type SynthLabState } from "./spores/stage-synth";
+import { INITIAL_KPATCH_STATE, type KpatchLabState } from "./spores/stage-kpatch";
+import { INITIAL_SAVETREE_STATE, type SaveTreeLabState } from "./spores/stage-savetree";
+import { INITIAL_BROWSERFS_STATE, type BrowserFsLabState } from "./spores/stage-browserfs";
+import { INITIAL_OSCILLOSCOPE_STATE, type OscilloscopeLabState } from "./spores/stage-oscilloscope";
+import { INITIAL_CAM_STATE, type CamLabState } from "./spores/stage-cam";
+import { INITIAL_PROOF_STATE, type ProofBundleView, type ProofLabState } from "./spores/stage-proof";
 import { attachDisplayCanvas } from "./display-embed";
 import {
   INITIAL_ALLOWLIST_FORM,
@@ -148,6 +155,13 @@ const ActiveLabSchema = Schema.Literals([
   "nats",
   "xray",
   "redteamc",
+  "synth",
+  "kpatch",
+  "savetree",
+  "browserfs",
+  "oscilloscope",
+  "cam",
+  "proof",
 ]);
 const LabCategorySchema = Schema.Literals(["all", "latest", "pty", "security", "timetravel", "plan9", "runtimes"]);
 const LabSortSchema = Schema.Literals(["latest", "featured", "az", "fast"]);
@@ -220,6 +234,13 @@ const AppModel = Schema.Struct({
   netLog: Schema.Unknown,
   allowlistForm: Schema.Unknown,
   gui: Schema.Unknown,
+  synth: Schema.Unknown,
+  kpatch: Schema.Unknown,
+  savetree: Schema.Unknown,
+  browserfs: Schema.Unknown,
+  oscilloscope: Schema.Unknown,
+  cam: Schema.Unknown,
+  proof: Schema.Unknown,
   createForm: Schema.Unknown,
   boxStatus: Schema.Unknown,
   regret: Schema.Unknown,
@@ -260,6 +281,13 @@ type AppModel = Omit<
   | "netLog"
   | "allowlistForm"
   | "gui"
+  | "synth"
+  | "kpatch"
+  | "savetree"
+  | "browserfs"
+  | "oscilloscope"
+  | "cam"
+  | "proof"
   | "createForm"
   | "boxStatus"
   | "regret"
@@ -297,6 +325,13 @@ type AppModel = Omit<
   readonly netLog: readonly NetLogEntry[];
   readonly allowlistForm: AllowlistFormState;
   readonly gui: GuiLabState;
+  readonly synth: SynthLabState;
+  readonly kpatch: KpatchLabState;
+  readonly savetree: SaveTreeLabState;
+  readonly browserfs: BrowserFsLabState;
+  readonly oscilloscope: OscilloscopeLabState;
+  readonly cam: CamLabState;
+  readonly proof: ProofLabState;
   readonly createForm: CreateBoxForm;
   readonly boxStatus: BoxStatus;
   readonly regret: RegretStageState;
@@ -497,6 +532,25 @@ const AppMessage = UiSchema.TaggedEnum({
   ShareEmailAdded: {},
   ShareEmailRemoved: { email: Schema.String },
   BoxSharesUpdated: { payload: Schema.Unknown },
+  SynthPresetSelected: { preset: Schema.String, expr: Schema.String },
+  SynthExprChanged: { value: Schema.String },
+  SynthRunClicked: {},
+  SynthRunDone: { payload: Schema.Unknown },
+  KpatchRunClicked: {},
+  KpatchRunDone: { payload: Schema.Unknown },
+  SaveTreeRunClicked: {},
+  SaveTreeRunDone: { payload: Schema.Unknown },
+  BrowserFsUrlChanged: { value: Schema.String },
+  BrowserFsRunClicked: { url: Schema.NullOr(Schema.String) },
+  BrowserFsRunDone: { payload: Schema.Unknown },
+  OscFaultSelected: { fault: Schema.String },
+  OscRunDone: { payload: Schema.Unknown },
+  CamFilterClicked: { filter: Schema.String, frame: Schema.Number },
+  CamRunDone: { payload: Schema.Unknown },
+  ProofMintClicked: { preset: Schema.String },
+  ProofMintDone: { payload: Schema.Unknown },
+  ProofVerifyClicked: { hash: Schema.String },
+  ProofVerifyDone: { payload: Schema.Unknown },
 });
 
 type AppMessage = typeof AppMessage.Type;
@@ -549,9 +603,19 @@ const parseRoute = (
       "nats",
       "xray",
       "redteamc",
+      "synth",
+      "kpatch",
+      "savetree",
+      "browserfs",
+      "oscilloscope",
+      "cam",
+      "proof",
     ];
     const lab = qLab && validLabs.includes(qLab as ActiveLabId) ? (qLab as ActiveLabId) : null;
     return { page: "labs", docSlug: "install", box: null, tab: "console", lab };
+  }
+  if (clean.startsWith("/p/")) {
+    return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "proof" };
   }
   const doc = docSlugFromPath(pathname);
   if (doc) {
@@ -714,6 +778,154 @@ const LaunchBoxDisplayCmd = Command.make(
       } catch (err) {
         return AppMessage.BoxDisplayLaunched({ payload: { ok: false, error: String(err) } });
       }
+    })
+);
+
+const RunSynthCmd = Command.make(
+  "RunSynthCmd",
+  { args: { preset: Schema.String, expr: Schema.String } },
+  ({ preset, expr }) =>
+    Effect.promise(async () => {
+      const payload = await fetchLabJson(
+        "/api/lab/synth",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ preset, expr }),
+        },
+        "C Audio Synth"
+      );
+      return AppMessage.SynthRunDone({ payload });
+    })
+);
+
+const RunKpatchCmd = Command.make("RunKpatchCmd", {}, () =>
+  Effect.promise(async () => {
+    const payload = await fetchLabJson(
+      "/api/lab/kpatch",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      },
+      "Zero-Reboot kpatch"
+    );
+    return AppMessage.KpatchRunDone({ payload });
+  })
+);
+
+const RunSaveTreeCmd = Command.make("RunSaveTreeCmd", {}, () =>
+  Effect.promise(async () => {
+    const payload = await fetchLabJson(
+      "/api/lab/savetree",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      },
+      "Save-State Tree"
+    );
+    return AppMessage.SaveTreeRunDone({ payload });
+  })
+);
+
+const RunBrowserFsCmd = Command.make(
+  "RunBrowserFsCmd",
+  { args: { url: Schema.String } },
+  ({ url }) =>
+    Effect.promise(async () => {
+      const payload = await fetchLabJson(
+        "/api/lab/browserfs",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ url }),
+        },
+        "Plan 9 /mnt/browser"
+      );
+      return AppMessage.BrowserFsRunDone({ payload });
+    })
+);
+
+const RunOscilloscopeCmd = Command.make(
+  "RunOscilloscopeCmd",
+  { args: { fault: Schema.String } },
+  ({ fault }) =>
+    Effect.promise(async () => {
+      const payload = await fetchLabJson(
+        "/api/lab/oscilloscope",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ fault }),
+        },
+        "Kernel Oscilloscope"
+      );
+      return AppMessage.OscRunDone({ payload });
+    })
+);
+
+const RunCamCmd = Command.make(
+  "RunCamCmd",
+  { args: { filter: Schema.String, frame: Schema.Number } },
+  ({ filter, frame }) =>
+    Effect.promise(async () => {
+      const payload = await fetchLabJson(
+        "/api/lab/cam",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ filter, frame }),
+        },
+        "Vision Shader"
+      );
+      return AppMessage.CamRunDone({ payload });
+    })
+);
+
+const RunProofMintCmd = Command.make(
+  "RunProofMintCmd",
+  { args: { preset: Schema.String } },
+  ({ preset }) =>
+    Effect.promise(async () => {
+      const payload = await fetchLabJson(
+        "/api/lab/proof",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "mint", preset }),
+        },
+        "Proof of Execution"
+      );
+      return AppMessage.ProofMintDone({ payload });
+    })
+);
+
+const RunProofVerifyCmd = Command.make(
+  "RunProofVerifyCmd",
+  { args: { hash: Schema.String } },
+  ({ hash }) =>
+    Effect.promise(async () => {
+      const payload = await fetchLabJson(
+        "/api/lab/proof",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "verify", hash }),
+        },
+        "Proof Verify & Diff"
+      );
+      return AppMessage.ProofVerifyDone({ payload });
+    })
+);
+
+const LoadProofHashCmd = Command.make(
+  "LoadProofHashCmd",
+  { args: { hash: Schema.String } },
+  ({ hash }) =>
+    Effect.promise(async () => {
+      const payload = await fetchLabJson(`/api/proof/${encodeURIComponent(hash)}`, { method: "GET" }, "Load Proof");
+      return AppMessage.ProofMintDone({ payload });
     })
 );
 
@@ -1940,6 +2152,13 @@ const SporeApp = Html.component({
       netLog: [],
       allowlistForm: INITIAL_ALLOWLIST_FORM,
       gui: INITIAL_GUI_LAB_STATE,
+      synth: INITIAL_SYNTH_STATE,
+      kpatch: INITIAL_KPATCH_STATE,
+      savetree: INITIAL_SAVETREE_STATE,
+      browserfs: INITIAL_BROWSERFS_STATE,
+      oscilloscope: INITIAL_OSCILLOSCOPE_STATE,
+      cam: INITIAL_CAM_STATE,
+      proof: INITIAL_PROOF_STATE,
       createForm: {
         image: "blank",
         name: randomBoxName(),
@@ -1992,6 +2211,14 @@ const SporeApp = Html.component({
             LoadAuthAndBoxesCmd.make({}),
             RunSkinActionCmd.make({ box: INITIAL_SKIN_STATE.box, action: "render" })
           );
+    }
+    if ($.props.initialPage === "labs" && $.props.initialLab === "proof" && typeof location !== "undefined" && location.pathname.startsWith("/p/")) {
+      const hash = location.pathname.slice(3).replace(/[^a-f0-9]/gi, "");
+      if (hash) {
+        return hydratedAuth
+          ? base.run(LoadProofHashCmd.make({ hash }))
+          : base.run(LoadAuthAndBoxesCmd.make({}), LoadProofHashCmd.make({ hash }));
+      }
     }
     return hydratedAuth ? base : base.run(LoadAuthAndBoxesCmd.make({}));
   },
@@ -3592,6 +3819,197 @@ const SporeApp = Html.component({
           boxes: nextBoxes,
         });
       },
+      SynthPresetSelected: ({ preset, expr }) => {
+        const st = $.model.synth as SynthLabState;
+        return $.set({ ...$.model, synth: { ...st, preset, expr, error: null } });
+      },
+      SynthExprChanged: ({ value }) => {
+        const st = $.model.synth as SynthLabState;
+        return $.set({ ...$.model, synth: { ...st, expr: value, error: null } });
+      },
+      SynthRunClicked: () => {
+        const st = $.model.synth as SynthLabState;
+        return $.set({ ...$.model, synth: { ...st, running: true, error: null } }).run(
+          RunSynthCmd.make({ preset: st.preset, expr: st.expr })
+        );
+      },
+      SynthRunDone: ({ payload }) => {
+        const st = $.model.synth as SynthLabState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({ ...$.model, synth: { ...st, running: false, error: String(p?.error || "Compile failed") } });
+        }
+        return $.set({
+          ...$.model,
+          synth: {
+            ...st,
+            running: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            binaryBytes: Number(p.binaryBytes || 0),
+            wavBytes: Number(p.wavBytes || 0),
+            sampleRate: Number(p.sampleRate || 22050),
+            durationSec: Number(p.durationSec || 3),
+            peaks: Array.isArray(p.peaks) ? (p.peaks as number[]) : [],
+            wavBase64: String(p.wavBase64 || ""),
+            source: String(p.source || ""),
+          },
+        });
+      },
+      KpatchRunClicked: () => {
+        const st = $.model.kpatch as KpatchLabState;
+        return $.set({ ...$.model, kpatch: { ...st, running: true, error: null } }).run(RunKpatchCmd.make());
+      },
+      KpatchRunDone: ({ payload }) => {
+        const st = $.model.kpatch as KpatchLabState;
+        const p = payload as Record<string, unknown>;
+        if (p?.error && !p?.before) {
+          return $.set({ ...$.model, kpatch: { ...st, running: false, error: String(p.error) } });
+        }
+        return $.set({
+          ...$.model,
+          kpatch: { ...st, running: false, error: null, result: p as KpatchLabState["result"] },
+        });
+      },
+      SaveTreeRunClicked: () => {
+        const st = $.model.savetree as SaveTreeLabState;
+        return $.set({ ...$.model, savetree: { ...st, running: true, error: null } }).run(RunSaveTreeCmd.make());
+      },
+      SaveTreeRunDone: ({ payload }) => {
+        const st = $.model.savetree as SaveTreeLabState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok && !p?.root) {
+          return $.set({ ...$.model, savetree: { ...st, running: false, error: String(p?.error || "Fork failed") } });
+        }
+        return $.set({
+          ...$.model,
+          savetree: {
+            running: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            root: (p.root as SaveTreeLabState["root"]) || null,
+            branches: Array.isArray(p.branches) ? (p.branches as SaveTreeLabState["branches"]) : [],
+          },
+        });
+      },
+      BrowserFsUrlChanged: ({ value }) => {
+        const st = $.model.browserfs as BrowserFsLabState;
+        return $.set({ ...$.model, browserfs: { ...st, url: value, error: null } });
+      },
+      BrowserFsRunClicked: ({ url }) => {
+        const st = $.model.browserfs as BrowserFsLabState;
+        const target = url || st.url;
+        return $.set({ ...$.model, browserfs: { ...st, url: target, running: true, error: null } }).run(
+          RunBrowserFsCmd.make({ url: target })
+        );
+      },
+      BrowserFsRunDone: ({ payload }) => {
+        const st = $.model.browserfs as BrowserFsLabState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({
+            ...$.model,
+            browserfs: { ...st, running: false, error: String(p?.error || "Fetch failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          browserfs: { ...st, running: false, error: null, result: p as BrowserFsLabState["result"] },
+        });
+      },
+      OscFaultSelected: ({ fault }) => {
+        const st = $.model.oscilloscope as OscilloscopeLabState;
+        return $.set({ ...$.model, oscilloscope: { ...st, fault, running: true, error: null } }).run(
+          RunOscilloscopeCmd.make({ fault })
+        );
+      },
+      OscRunDone: ({ payload }) => {
+        const st = $.model.oscilloscope as OscilloscopeLabState;
+        const p = payload as Record<string, unknown>;
+        const faultObj = (p?.fault || {}) as { label?: string };
+        return $.set({
+          ...$.model,
+          oscilloscope: {
+            ...st,
+            running: false,
+            error: p?.ok ? null : String(p?.error || "Oscilloscope error"),
+            compileMs: typeof p?.compileMs === "number" ? p.compileMs : st.compileMs,
+            label: faultObj.label || st.label,
+            epoch: p?.ok ? st.epoch + 1 : st.epoch,
+          },
+        });
+      },
+      CamFilterClicked: ({ filter, frame }) => {
+        const st = $.model.cam as CamLabState;
+        return $.set({ ...$.model, cam: { ...st, filter, frame, running: true, error: null } }).run(
+          RunCamCmd.make({ filter, frame })
+        );
+      },
+      CamRunDone: ({ payload }) => {
+        const st = $.model.cam as CamLabState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({ ...$.model, cam: { ...st, running: false, error: String(p?.error || "Vision shader failed") } });
+        }
+        return $.set({
+          ...$.model,
+          cam: {
+            ...st,
+            running: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            ascii: String(p.ascii || ""),
+          },
+        });
+      },
+      ProofMintClicked: ({ preset }) => {
+        const st = $.model.proof as ProofLabState;
+        return $.set({
+          ...$.model,
+          proof: { ...st, preset, running: true, error: null, verifyResult: null },
+        }).run(RunProofMintCmd.make({ preset }));
+      },
+      ProofMintDone: ({ payload }) => {
+        const st = $.model.proof as ProofLabState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok || !p.bundle) {
+          return $.set({ ...$.model, proof: { ...st, running: false, error: String(p?.error || "Proof failed") } });
+        }
+        return $.set({
+          ...$.model,
+          proof: { ...st, running: false, error: null, bundle: p.bundle as ProofBundleView },
+        });
+      },
+      ProofVerifyClicked: ({ hash }) => {
+        const st = $.model.proof as ProofLabState;
+        return $.set({ ...$.model, proof: { ...st, verifying: true, error: null } }).run(
+          RunProofVerifyCmd.make({ hash })
+        );
+      },
+      ProofVerifyDone: ({ payload }) => {
+        const st = $.model.proof as ProofLabState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.verdict) {
+          return $.set({ ...$.model, proof: { ...st, verifying: false, error: String(p?.error || "Verify failed") } });
+        }
+        const rerun = (p.rerun || {}) as { box?: string; wallMs?: number };
+        return $.set({
+          ...$.model,
+          proof: {
+            ...st,
+            verifying: false,
+            error: null,
+            verifyResult: {
+              ok: Boolean(p.ok),
+              verdict: String(p.verdict),
+              signatureValid: Boolean(p.signatureValid),
+              bitIdentical: Boolean(p.bitIdentical),
+              rerunBox: String(rerun.box || ""),
+              rerunWallMs: Number(rerun.wallMs || 0),
+            },
+          },
+        });
+      },
     }),
   view: (h, model) => {
     const typed = model as AppModel;
@@ -3721,6 +4139,31 @@ const SporeApp = Html.component({
                 semguard: typed.semguard,
                 grounding: typed.grounding,
                 thesis: typed.thesis,
+                synth: typed.synth,
+                kpatch: typed.kpatch,
+                savetree: typed.savetree,
+                browserfs: typed.browserfs,
+                oscilloscope: typed.oscilloscope,
+                cam: typed.cam,
+                proof: typed.proof,
+                researchActions: {
+                  onSynthPreset: (preset: string, expr: string) => AppMessage.SynthPresetSelected({ preset, expr }),
+                  onSynthExpr: (value: string) => AppMessage.SynthExprChanged({ value }),
+                  onSynthRun: () => AppMessage.SynthRunClicked(),
+                  onKpatchRun: () => AppMessage.KpatchRunClicked(),
+                  onSaveTreeRun: () => AppMessage.SaveTreeRunClicked(),
+                  onBrowserFsUrl: (value: string) => AppMessage.BrowserFsUrlChanged({ value }),
+                  onBrowserFsRun: (url?: string) => AppMessage.BrowserFsRunClicked({ url: url ?? null }),
+                  renderOscCanvas: (h2) =>
+                    h2.div
+                      .key(`osc-canvas-${typed.oscilloscope.box}-${typed.oscilloscope.epoch}`)
+                      .class("w-full")
+                      .onMount(DisplayCanvasMount({ box: typed.oscilloscope.box, epoch: typed.oscilloscope.epoch })),
+                  onOscFault: (fault: string) => AppMessage.OscFaultSelected({ fault }),
+                  onCamFilter: (filter: string, frame: number) => AppMessage.CamFilterClicked({ filter, frame }),
+                  onProofMint: (preset: string) => AppMessage.ProofMintClicked({ preset }),
+                  onProofVerify: (hash: string) => AppMessage.ProofVerifyClicked({ hash }),
+                },
                 stageActions,
                 unhingedActions,
                 wave2Actions,
