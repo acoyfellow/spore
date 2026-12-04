@@ -17,7 +17,7 @@ int main(void) {
   return 0;
 }
 EOF
-/opt/spore/tcc -B/opt/spore/tcc-lib -I/opt/spore/tcc-inc /workspace/job.c -o /tmp/job && /tmp/job`,
+PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -static /workspace/job.c -o /tmp/job && /tmp/job`,
   },
   sqlite: {
     id: "sqlite",

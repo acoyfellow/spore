@@ -88,31 +88,27 @@ export async function runBrowserFsLab({ env, url = HTTPS_PREFIX + "example.com",
 
   await Promise.all([
     stub.fetch(
-      new Request(`https://spore.internal/file${q}`, {
+      new Request(`https://spore.internal/files/browser/url${q}`, {
         method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ path: "/workspace/browser/url", content: check.url + "\n" }),
+        body: check.url + "\n",
       })
     ),
     stub.fetch(
-      new Request(`https://spore.internal/file${q}`, {
+      new Request(`https://spore.internal/files/browser/title${q}`, {
         method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ path: "/workspace/browser/title", content: title + "\n" }),
+        body: title + "\n",
       })
     ),
     stub.fetch(
-      new Request(`https://spore.internal/file${q}`, {
+      new Request(`https://spore.internal/files/browser/text${q}`, {
         method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ path: "/workspace/browser/text", content: text + "\n" }),
+        body: text + "\n",
       })
     ),
     stub.fetch(
-      new Request(`https://spore.internal/file${q}`, {
+      new Request(`https://spore.internal/files/browser/links${q}`, {
         method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ path: "/workspace/browser/links", content: links.join("\n") + "\n" }),
+        body: links.join("\n") + "\n",
       })
     ),
   ]);

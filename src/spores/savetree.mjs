@@ -125,10 +125,9 @@ export async function runSaveTreeLab({ env, baseBox = "lab-savetree-root" }) {
   ).catch(() => {});
 
   await rootStub.fetch(
-    new Request(`https://spore.internal/file${rq}`, {
+    new Request(`https://spore.internal/files/sim.c${rq}`, {
       method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ path: "/workspace/sim.c", content: CA_SIM_C }),
+      body: CA_SIM_C,
     })
   );
 
@@ -138,7 +137,7 @@ export async function runSaveTreeLab({ env, baseBox = "lab-savetree-root" }) {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          cmd: "/opt/spore/tcc -B/opt/spore/tcc-lib -I/opt/spore/tcc-inc /workspace/sim.c -o /workspace/sim && /workspace/sim seed 6",
+          cmd: "PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -static /workspace/sim.c -o /workspace/sim && /workspace/sim seed 6",
         }),
       })
     )

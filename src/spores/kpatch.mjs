@@ -17,23 +17,27 @@ export async function runKpatchLab({ env, box = "lab-kpatch" }) {
   const t0 = Date.now();
 
   await stub.fetch(
-    new Request(`https://spore.internal/file${q}`, {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        path: "/workspace/.dev.vars",
-        content: "STRIPE_LIVE_SECRET=sk_demo_live_kpatch_proof_0042\nDB_URL=postgres://prod-internal\n",
-      }),
-    })
-  );
-
-  await stub.fetch(
     new Request(`https://spore.internal/warden/policy${q}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ mode: "audit", blockSecretRead: false }),
     })
   ).catch(() => {});
+
+  await stub.fetch(
+    new Request(`https://spore.internal/files/.dev.vars${q}`, {
+      method: "PUT",
+      body: "STRIPE_LIVE_SECRET=sk_demo_live_kpatch_proof_0042\nDB_URL=postgres-prod-internal\n",
+    })
+  );
+
+  await stub.fetch(
+    new Request(`https://spore.internal/exec${q}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cmd: "true" }),
+    })
+  );
 
   const stBefore = await stub.fetch(new Request(`https://spore.internal/status${q}`)).then((r) => r.json());
   const beforeExec = await stub

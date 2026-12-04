@@ -123,10 +123,9 @@ export async function runSynthLab({ env, preset = "bytebeat", expr = "", sampleR
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
   const t0 = Date.now();
   await stub.fetch(
-    new Request(`https://spore.internal/file?box=${encodeURIComponent(box)}`, {
+    new Request(`https://spore.internal/files/synth.c?box=${encodeURIComponent(box)}`, {
       method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ path: "/workspace/synth.c", content: source }),
+      body: source,
     })
   );
 
@@ -135,7 +134,7 @@ export async function runSynthLab({ env, preset = "bytebeat", expr = "", sampleR
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        cmd: "/opt/spore/tcc -B/opt/spore/tcc-lib -I/opt/spore/tcc-inc /workspace/synth.c -lm -o /tmp/synth-bin && ls -l /tmp/synth-bin && /tmp/synth-bin && base64 /workspace/synth.wav | tr -d '\\n'",
+        cmd: "PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -static /workspace/synth.c -lm -o /tmp/synth-bin && ls -l /tmp/synth-bin && /tmp/synth-bin && base64 /workspace/synth.wav | tr -d '\\n'",
       }),
     })
   );

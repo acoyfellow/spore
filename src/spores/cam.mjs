@@ -156,10 +156,9 @@ export async function runCamLab({ env, filter = "sobel", frame = 1, box = "lab-c
   const t0 = Date.now();
 
   await stub.fetch(
-    new Request(`https://spore.internal/file${q}`, {
+    new Request(`https://spore.internal/files/cam_shader.c${q}`, {
       method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ path: "/workspace/cam_shader.c", content: CAM_SHADER_C }),
+      body: CAM_SHADER_C,
     })
   );
 
@@ -170,7 +169,7 @@ export async function runCamLab({ env, filter = "sobel", frame = 1, box = "lab-c
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          cmd: `if [ ! -x /tmp/cam-shader ]; then /opt/spore/tcc -B/opt/spore/tcc-lib -I/opt/spore/tcc-inc /workspace/cam_shader.c -lm -o /tmp/cam-shader; fi && /tmp/cam-shader ${chosen.id} ${fNum} && echo PPM_B64_START && base64 /workspace/cam_out.ppm | tr -d '\\n' && echo ""`,
+          cmd: `if [ ! -x /tmp/cam-shader ]; then PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -static /workspace/cam_shader.c -lm -o /tmp/cam-shader; fi && /tmp/cam-shader ${chosen.id} ${fNum} && echo PPM_B64_START && base64 /workspace/cam_out.ppm | tr -d '\\n' && echo ""`,
         }),
       })
     )
