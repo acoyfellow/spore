@@ -7,7 +7,25 @@ async function execBox(env, box, cmd, timeoutMs = 25000) {
       body: JSON.stringify({ cmd, timeoutMs }),
     })
   );
-  return res.json();
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { ok: false, exitCode: -1, stderr: `DO HTTP ${res.status}: ${text.slice(0, 160)}` };
+  }
+}
+
+async function warmBinsBox(env, box, names) {
+  const stub = env.SPORE.get(env.SPORE.idFromName(box));
+  await stub
+    .fetch(
+      new Request(`https://spore.internal/bins/warm?box=${encodeURIComponent(box)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ names }),
+      })
+    )
+    .catch(() => {});
 }
 
 export const POLYGLOT_LANGUAGES = [
@@ -134,20 +152,27 @@ export const POLYGLOT_FIELD_NOTE = [
   },
 ];
 
-async function wipeBox(env, box) {
-  const stub = env.SPORE.get(env.SPORE.idFromName(box));
-  await stub
-    .fetch(new Request(`https://spore.internal/reset?box=${encodeURIComponent(box)}&wipe=1`, { method: "POST" }))
-    .catch(() => {});
-}
+const POLYGLOT_WARM_BINS = [
+  "lua",
+  "hello-rs",
+  "micropython",
+  "janet",
+  "hello-go",
+  "tcc",
+  "tcc-sysroot.tar.gz",
+  "atomvm",
+  "beam-demo.avm",
+];
 
 export async function runPolyglotBenchmark({ env, box = null }) {
   const startedAt = Date.now();
-  const targetBox = box || `polyglot-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+  const targetBox = box || "polyglot-bench";
 
   try {
+    await warmBinsBox(env, targetBox, POLYGLOT_WARM_BINS);
+
     const warmCmd = [
-      "rm -rf /tmp/tcc && mkdir -p /tmp/tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /tmp/tcc lib include/stdio.h include/stdlib.h include/string.h include/features.h include/bits",
+      "([ -s /tmp/tcc/lib/libc.a ] || (rm -rf /tmp/tcc && mkdir -p /tmp/tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /tmp/tcc lib include/stdio.h include/stdlib.h include/string.h include/features.h include/bits))",
       "ln -sfn /tmp/tcc /opt/tcc",
       ...POLYGLOT_LANGUAGES.map((l) => `printf '%s|%s\\n' '${l.id}' "$(stat -c%s '${l.binPath}' 2>/dev/null || wc -c < '${l.binPath}')"`)
     ].join(" && ");
@@ -160,8 +185,7 @@ export async function runPolyglotBenchmark({ env, box = null }) {
       if (id && Number.isFinite(n)) sizeMap.set(id.trim(), n);
     }
 
-    const warmRun = async (lang) => {
-      await execBox(env, targetBox, lang.cmd, 20000);
+    const runOne = async (lang) => {
       const res = await execBox(env, targetBox, lang.cmd, 20000);
       const k = res?.kernel || {};
       return {
@@ -185,7 +209,7 @@ export async function runPolyglotBenchmark({ env, box = null }) {
 
     const results = [];
     for (const lang of POLYGLOT_LANGUAGES) {
-      results.push(await warmRun(lang));
+      results.push(await runOne(lang));
     }
 
     const pipeRes = await execBox(env, targetBox, POLYGLOT_PIPE_CMD, 25000);
@@ -208,7 +232,12 @@ export async function runPolyglotBenchmark({ env, box = null }) {
       },
       fieldNote: POLYGLOT_FIELD_NOTE,
     };
-  } finally {
-    if (!box) await wipeBox(env, targetBox);
+  } catch (err) {
+    return {
+      ok: false,
+      wallMs: Date.now() - startedAt,
+      error: `Polyglot benchmark failed inside Durable Object: ${String(err?.message || err)}`,
+      results: [],
+    };
   }
 }

@@ -1045,18 +1045,76 @@ const RunRedTeamCmd = Command.make("RunRedTeamCmd", { args: { source: Schema.Str
   })
 );
 
+async function fetchLabJson(
+  url: string,
+  init: RequestInit,
+  label: string,
+  timeoutMs = 45000
+): Promise<Record<string, unknown>> {
+  let lastErr = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { ...init, signal: controller.signal });
+      clearTimeout(timer);
+      const raw = await res.text();
+      if (!res.ok) {
+        try {
+          const parsed = JSON.parse(raw) as Record<string, unknown>;
+          return {
+            ...parsed,
+            ok: false,
+            error: String(parsed.error || `${label} returned HTTP ${res.status}`),
+          };
+        } catch {
+          return {
+            ok: false,
+            error: `${label} failed with HTTP ${res.status} (${raw.trim().slice(0, 140) || "empty response"}). Try running again.`,
+          };
+        }
+      }
+      try {
+        return JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        return {
+          ok: false,
+          error: `${label} returned invalid JSON (HTTP ${res.status}). Try running again.`,
+        };
+      }
+    } catch (err) {
+      clearTimeout(timer);
+      const msg = err instanceof Error ? err.message : String(err);
+      const isAbort = err instanceof Error && err.name === "AbortError";
+      const isTransient = /load failed|failed to fetch|networkerror|connection/i.test(msg);
+      if (isTransient && attempt === 0) {
+        await new Promise((r) => setTimeout(r, 400));
+        continue;
+      }
+      lastErr = isAbort
+        ? `${label} timed out after ${Math.round(timeoutMs / 1000)}s while warming runtimes. Click Run again (the DO is now warm).`
+        : isTransient
+          ? `Connection interrupted during ${label} (${msg}). The Durable Object may have cold-started—click Run again to retry.`
+          : `${label} error: ${msg}`;
+      break;
+    }
+  }
+  return { ok: false, error: lastErr || `${label} failed unexpectedly.` };
+}
+
 const RunPolyglotCmd = Command.make("RunPolyglotCmd", {}, () =>
   Effect.promise(async () => {
-    try {
-      const res = await fetch("/api/lab/polyglot", {
+    const payload = await fetchLabJson(
+      "/api/lab/polyglot",
+      {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({}),
-      });
-      return AppMessage.PolyglotRunDone({ payload: await res.json() });
-    } catch (err) {
-      return AppMessage.PolyglotRunDone({ payload: { ok: false, error: String(err) } });
-    }
+      },
+      "Polyglot benchmark",
+      45000
+    );
+    return AppMessage.PolyglotRunDone({ payload });
   })
 );
 
