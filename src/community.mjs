@@ -29,6 +29,67 @@ const SCHEMA = [
   )`,
 ];
 
+const SPORE_EMAIL = "spore@customer0.dev";
+const SPORE_ORIGIN = `${URL_PREFIX_HTTPS}spore.customer0.dev`;
+
+export const SHOWCASE_PUBLIC_BOXES = [
+  {
+    name: "lab-memfs",
+    ownerEmail: SPORE_EMAIL,
+    ownerHandle: "spore",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Plan 9 /mnt/mem semantic memory FS backed by Workers AI @cf/baai/bge-small-en-v1.5 inside a Durable Object",
+    tags: ["vectorize", "ai", "plan9"],
+  },
+  {
+    name: "lab-aigw",
+    ownerEmail: SPORE_EMAIL,
+    ownerHandle: "spore",
+    image: "dev",
+    visibility: "public",
+    description: "Zero-container tcc -static ELF compiler + content-addressed KV artifact cache on Cloudflare DOs",
+    tags: ["tcc", "kv", "aigw"],
+  },
+  {
+    name: "lab-queues",
+    ownerEmail: SPORE_EMAIL,
+    ownerHandle: "spore",
+    image: "dev",
+    visibility: "public",
+    description: "Durable Queue + Dead-Letter Queue with RAM snapshot restore & deterministic replay",
+    tags: ["queues", "snapshots", "dlq"],
+  },
+  {
+    name: "lab-mailfs",
+    ownerEmail: SPORE_EMAIL,
+    ownerHandle: "spore",
+    image: "mcp",
+    visibility: "public",
+    description: "Email Routing projected into /workspace/mail with UNTRUSTED_MAIL kernel taint & kw_warden gate",
+    tags: ["email", "warden", "plan9"],
+  },
+  {
+    name: "lab-iceberg",
+    ownerEmail: SPORE_EMAIL,
+    ownerHandle: "spore",
+    image: "data",
+    visibility: "public",
+    description: "BoxTracer v2 partitioned NDJSON Iceberg lake export + W3C PROV taint reachability",
+    tags: ["iceberg", "r2", "traces"],
+  },
+];
+
+export const DEFAULT_SPORE_PROFILE = Object.freeze({
+  handle: "spore",
+  email: SPORE_EMAIL,
+  displayName: "Spore Core",
+  bio: "Zero-container programmable Durable Objects · Linux 7.3 aarch64 · Pure Effect · Native Git Smart HTTP",
+  website: SPORE_ORIGIN,
+  cellUrl: SPORE_ORIGIN,
+});
+
 export function sanitizeHandle(raw) {
   const cleaned = String(raw ?? "")
     .trim()
@@ -105,6 +166,29 @@ function boxTags(box) {
   return source.map((tag) => String(tag ?? "")).filter(Boolean);
 }
 
+function shouldIncludeShowcase({ hasList, listLength, includeShowcase }) {
+  if (includeShowcase === false) return false;
+  if (includeShowcase === true) return true;
+  return hasList && listLength === 0;
+}
+
+function mergeShowcaseBoxes(boxes) {
+  const seen = new Set();
+  const merged = [];
+  for (const box of boxes) {
+    const name = box && typeof box === "object" ? normalizeBoxName(box.name) : "";
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    merged.push(box);
+  }
+  for (const box of SHOWCASE_PUBLIC_BOXES) {
+    if (seen.has(box.name)) continue;
+    seen.add(box.name);
+    merged.push(box);
+  }
+  return merged;
+}
+
 function sortFeedItems(items, sort) {
   const byName = (a, b) => compareText(a.name, b.name);
   if (sort === "newest") {
@@ -136,7 +220,10 @@ export class CommunityStore {
       "SELECT handle, email, display_name, bio, website, cell_url, updated_at FROM profiles WHERE handle = ?",
       clean
     );
-    return rowToProfile(row);
+    const profile = rowToProfile(row);
+    if (profile) return profile;
+    if (clean === DEFAULT_SPORE_PROFILE.handle) return { ...DEFAULT_SPORE_PROFILE };
+    return null;
   }
 
   getProfileByEmail(email) {
@@ -253,8 +340,14 @@ export class CommunityStore {
     return { ok: true, fork: { sourceBox: source, targetBox: target, actorHandle: handle, createdAt }, forkCount: forks };
   }
 
-  buildFeed({ publicBoxes, query = "", sort = "trending", viewerEmail = "", origin = "" } = {}) {
-    const boxes = Array.isArray(publicBoxes) ? publicBoxes : [];
+  buildFeed({ publicBoxes, includeShowcase, query = "", sort = "trending", viewerEmail = "", origin = "" } = {}) {
+    const provided = Array.isArray(publicBoxes) ? publicBoxes : [];
+    const showcase = shouldIncludeShowcase({
+      hasList: Array.isArray(publicBoxes),
+      listLength: provided.length,
+      includeShowcase,
+    });
+    const boxes = showcase ? mergeShowcaseBoxes(provided) : provided;
     const viewer = normalizeEmail(viewerEmail);
     const base = trimTrailingSlashes(origin);
 

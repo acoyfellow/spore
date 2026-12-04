@@ -3333,7 +3333,23 @@ async function handleGitRoutes(request, env, url) {
   }
   if (action === "git-receive-pack" && request.method === "POST") {
     const body = new Uint8Array(await request.arrayBuffer());
-    return handleGitReceivePack({ request, url, box, fileMap, bodyBytes: body });
+    const res = await handleGitReceivePack({ request, url, box, existingFileMap: fileMap, bodyBytes: body });
+    if (res.ok && res.pushedFiles) {
+      const stub = env.SPORE.get(env.SPORE.idFromName(box));
+      for (const [relPath, content] of Object.entries(res.pushedFiles)) {
+        const encodedPath = relPath.split("/").map(encodeURIComponent).join("/");
+        await stub.fetch(
+          new Request(`https://spore.internal/files/${encodedPath}?box=${encodeURIComponent(box)}`, {
+            method: "PUT",
+            body: content,
+          }),
+        );
+      }
+    }
+    return new Response(res.responseBytes, {
+      status: 200,
+      headers: { "content-type": "application/x-git-receive-pack-result", "cache-control": "no-store" },
+    });
   }
   return null;
 }

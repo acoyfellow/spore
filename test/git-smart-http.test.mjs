@@ -19,6 +19,8 @@ import {
   handleGitUploadPack,
   parsePktLines,
   handleGitReceivePack,
+  unpackPackfile,
+  extractFilesFromCommit,
 } from "../src/git-smart-http.mjs";
 
 const encoder = new TextEncoder();
@@ -293,8 +295,10 @@ test("handleGitReceivePack parses ref updates and validates the packfile", async
   assert.equal(result.packHeader.count, snapshot.objects.length);
   assert.equal(bytesToHex(result.packBytes), bytesToHex(pack));
   assert.equal(result.responseText, "000eunpack ok\n" + "0017ok refs/heads/main\n" + "0000");
-  assert.equal(decoder.decode(result.responseBytes), result.responseText);
-  assert.equal(parsePktLines(result.responseBytes).lines.length, 2);
+  const sideBandLines = parsePktLines(result.responseBytes).lines;
+  assert.equal(sideBandLines.length, 1);
+  assert.equal(sideBandLines[0].data[0], 1);
+  assert.equal(decoder.decode(sideBandLines[0].data.subarray(1)), result.responseText);
 });
 
 test("handleGitReceivePack rejects a corrupt pack signature", async () => {
@@ -359,4 +363,40 @@ test("git accepts the generated packfile and tree objects", { skip: !gitAvailabl
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("unpackPackfile and extractFilesFromCommit round-trip buildPackfile and git pack-objects", { skip: !gitAvailable() }, async () => {
+  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1700000000 });
+  const built = await buildPackfile(snapshot.objects);
+  const dir = mkdtempSync(join(tmpdir(), "spore-git-"));
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: dir, stdio: "pipe" });
+    execFileSync("git", ["unpack-objects"], { cwd: dir, input: Buffer.from(built), stdio: "pipe" });
+    const real = execFileSync("git", ["pack-objects", "--stdout", "--revs"], {
+      cwd: dir,
+      input: Buffer.from(snapshot.headOid + "\n"),
+      stdio: "pipe",
+      maxBuffer: 1 << 24,
+    });
+    for (const pack of [built, new Uint8Array(real)]) {
+      const objects = await unpackPackfile(pack);
+      const files = extractFilesFromCommit(objects, snapshot.headOid);
+      assert.deepEqual(Object.keys(files).sort(), Object.keys(workspace).sort());
+      for (const [path, text] of Object.entries(workspace)) {
+        assert.deepEqual(files[path], encoder.encode(text));
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("handleGitReceivePack returns pushedFiles from the pushed commit", async () => {
+  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1700000000 });
+  const pack = await buildPackfile(snapshot.objects);
+  const command = pktLine(`${ZERO_OID} ${snapshot.headOid} refs/heads/main\0report-status\n`);
+  const body = concatBytes([encoder.encode(command + PKT_FLUSH), pack]);
+  const result = await handleGitReceivePack({ bodyBytes: body, existingFileMap: {} });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.pushedFiles["README.md"], encoder.encode(workspace["README.md"]));
 });

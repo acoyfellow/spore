@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { CommunityStore, deriveDefaultHandle, sanitizeHandle } from "../src/community.mjs";
+import {
+  CommunityStore,
+  DEFAULT_SPORE_PROFILE,
+  SHOWCASE_PUBLIC_BOXES,
+  deriveDefaultHandle,
+  sanitizeHandle,
+} from "../src/community.mjs";
 
 const SLASH = String.fromCharCode(47);
 const ORIGIN = `https:${SLASH}${SLASH}spore.customer0.dev`;
@@ -304,6 +310,77 @@ test("buildFeed tolerates junk input and missing origin", () => {
   assert.equal(junk.items[0].gitCloneUrl, "/git/alpha.git");
   const notArray = store.buildFeed({ publicBoxes: "nope" });
   assert.equal(notArray.total, 0);
+});
+
+test("getProfileByHandle resolves the built-in spore profile until one is stored", () => {
+  const { store } = newStore();
+  const profile = store.getProfileByHandle("spore");
+  assert.deepEqual(profile, { ...DEFAULT_SPORE_PROFILE });
+  assert.equal(profile.handle, "spore");
+  assert.equal(profile.email, "spore@customer0.dev");
+  assert.equal(profile.displayName, "Spore Core");
+  assert.equal(profile.website, ORIGIN);
+  assert.equal(profile.cellUrl, ORIGIN);
+  assert.equal(store.getProfileByHandle("Spore").handle, "spore");
+  assert.equal(store.getProfileByEmail("spore@customer0.dev"), null);
+
+  const stored = store.upsertProfile({
+    email: "spore@customer0.dev",
+    handle: "spore",
+    displayName: "Spore Core Team",
+  });
+  assert.equal(stored.ok, true);
+  assert.equal(store.getProfileByHandle("spore").displayName, "Spore Core Team");
+
+  const taken = store.upsertProfile({ email: "mallory@example.com", handle: "spore" });
+  assert.equal(taken.ok, false);
+  assert.equal(taken.code, "HANDLE_TAKEN");
+  assert.equal(store.getProfileByHandle("spore").email, "spore@customer0.dev");
+});
+
+test("buildFeed shows the spore showcase when the public box list is empty", () => {
+  const { store } = newStore();
+  assert.equal(SHOWCASE_PUBLIC_BOXES.length, 5);
+  const feed = store.buildFeed({ publicBoxes: [], origin: ORIGIN });
+  assert.equal(feed.ok, true);
+  assert.equal(feed.total, SHOWCASE_PUBLIC_BOXES.length);
+  const byName = new Map(feed.items.map((item) => [item.name, item]));
+  for (const box of SHOWCASE_PUBLIC_BOXES) {
+    const item = byName.get(box.name);
+    assert.ok(item, `showcase box ${box.name} is missing`);
+    assert.equal(item.ownerEmail, "spore@customer0.dev");
+    assert.equal(item.ownerHandle, "spore");
+    assert.equal(item.profileUrl, "/u/spore");
+    assert.equal(item.gitCloneUrl, `${ORIGIN}/git/${box.name}.git`);
+    assert.equal(item.image, box.image);
+    assert.deepEqual(item.tags, box.tags);
+    assert.equal(item.description, box.description);
+    assert.equal(item.stars, 0);
+    assert.equal(item.forks, 0);
+    assert.equal(item.starredByViewer, false);
+  }
+
+  store.toggleStar({ boxName: "lab-memfs", userEmail: "alice@example.com" });
+  store.recordFork({ sourceBox: "lab-aigw", targetBox: "alice-aigw", actorHandle: "alice" });
+  const live = store.buildFeed({ publicBoxes: [], viewerEmail: "alice@example.com", origin: ORIGIN });
+  const memfs = live.items.find((item) => item.name === "lab-memfs");
+  assert.equal(memfs.stars, 1);
+  assert.equal(memfs.starredByViewer, true);
+  assert.equal(live.items.find((item) => item.name === "lab-aigw").forks, 1);
+
+  const hidden = store.buildFeed({ publicBoxes: [], includeShowcase: false, origin: ORIGIN });
+  assert.deepEqual(hidden, { ok: true, items: [], total: 0 });
+
+  const merged = store.buildFeed({ publicBoxes: BOXES, includeShowcase: true, origin: ORIGIN });
+  assert.equal(merged.total, BOXES.length + SHOWCASE_PUBLIC_BOXES.length);
+
+  const deduped = store.buildFeed({
+    publicBoxes: [{ name: "lab-memfs", ownerEmail: "spore@customer0.dev" }],
+    includeShowcase: true,
+    origin: ORIGIN,
+  });
+  assert.equal(deduped.total, SHOWCASE_PUBLIC_BOXES.length);
+  assert.equal(deduped.items.filter((item) => item.name === "lab-memfs").length, 1);
 });
 
 test("buildFeed reads stars and forks for boxes added after seeding", () => {
