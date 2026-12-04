@@ -788,7 +788,17 @@ export function attachSporeTerminal(
         return;
       }
       if (ev.data instanceof ArrayBuffer) {
-        term?.write(new Uint8Array(ev.data));
+        const bytes = new Uint8Array(ev.data);
+        term?.write(bytes);
+        if (bytes.length >= 4) {
+          for (let i = 0; i <= bytes.length - 4; i++) {
+            if (bytes[i] === 0x1b && bytes[i + 1] === 0x5b && bytes[i + 2] === 0x36 && bytes[i + 3] === 0x6e) {
+              const col = isCompact() ? 3 : Math.min(termCols, opts.box.length + 11);
+              ws.send(encoder.encode(`\x1b[1;${col}R`));
+              break;
+            }
+          }
+        }
       }
     };
 
