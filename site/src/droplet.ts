@@ -382,16 +382,24 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
                 .class("text-sm text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
                 .children("Public sandbox. Try a Linux 7.3 box here, then fork and deploy your own on Cloudflare."),
               h.div
-                .class("flex flex-wrap items-center justify-center gap-3 pt-2")
+                .class("flex flex-wrap items-center justify-center gap-2.5 pt-2")
                 .children(
                   h.button
                     .attr("type", "button")
                     .id("btn-empty-create-box")
                     .class(
-                      "px-5 py-2.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
+                      "px-4 py-2.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
                     )
                     .on("click", p.onNewBox())
                     .children("+ Create Box"),
+                  h.button
+                    .attr("type", "button")
+                    .id("btn-empty-browse-labs")
+                    .class(
+                      "px-4 py-2.5 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
+                    )
+                    .on("click", p.onLabs())
+                    .children("Browse Labs"),
                   h.button
                     .attr("type", "button")
                     .id("btn-empty-quick-start")
@@ -399,7 +407,7 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
                       "px-4 py-2.5 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
                     )
                     .on("click", p.onQuickStart())
-                    .children("Quick start blank box →")
+                    .children("Blank Linux →")
                 )
             ),
 

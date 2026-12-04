@@ -1,14 +1,15 @@
 import type { Html } from "effect/ui/html";
 import type { ActiveLabId } from "./droplet";
 
-export type LabCategoryId = "all" | "pty" | "security" | "timetravel" | "plan9" | "runtimes";
-export type LabSortId = "featured" | "az" | "fast";
+export type LabCategoryId = "all" | "latest" | "pty" | "security" | "timetravel" | "plan9" | "runtimes";
+export type LabSortId = "latest" | "featured" | "az" | "fast";
 
 export interface LabCatalogEntry {
   readonly id: ActiveLabId;
   readonly title: string;
   readonly shortTitle: string;
-  readonly category: Exclude<LabCategoryId, "all">;
+  readonly category: Exclude<LabCategoryId, "all" | "latest">;
+  readonly isLatest?: boolean;
   readonly badge: string;
   readonly summary: string;
   readonly tags: readonly string[];
@@ -29,6 +30,7 @@ export const LAB_PRIMITIVE_FILTERS: readonly string[] = [
 
 export const LAB_CATEGORIES: ReadonlyArray<{ readonly id: LabCategoryId; readonly label: string }> = [
   { id: "all", label: "All Labs" },
+  { id: "latest", label: "Latest" },
   { id: "pty", label: "Live PTY" },
   { id: "security", label: "Security & Trust" },
   { id: "timetravel", label: "Time-Travel & Rewind" },
@@ -42,7 +44,8 @@ export const LAB_CATALOG: readonly LabCatalogEntry[] = [
     title: "Forkable Asciinema",
     shortTitle: "Forkable Asciinema",
     category: "pty",
-    badge: "PTY · RAM Fork",
+    isLatest: true,
+    badge: "NEW · PTY Fork",
     summary: "Record a 3-step Linux session with RAM page-delta snapshots per step, scrub the replay, and click Take Over Here to fork a live /dev/pts/0 shell at that exact moment.",
     tags: ["/ws/pty", "RAM snapshot", "Time-Travel"],
     typicalMs: 260,
@@ -54,7 +57,8 @@ export const LAB_CATALOG: readonly LabCatalogEntry[] = [
     title: "Hibernating BusyBox vi & ANSI TUI",
     shortTitle: "Hibernating TUI",
     category: "pty",
-    badge: "PTY · Hibernate",
+    isLatest: true,
+    badge: "NEW · Hibernate",
     summary: "Run BusyBox vi or a live ANSI TUI on /dev/pts/0, snapshot VM RAM to DO SQLite and drop the PTY, then Wake & Resume right back into your live terminal.",
     tags: ["/ws/pty", "RAM snapshot", "vi"],
     typicalMs: 90,
@@ -66,7 +70,8 @@ export const LAB_CATALOG: readonly LabCatalogEntry[] = [
     title: "Multiplayer Shared PTY + Fork My Universe",
     shortTitle: "Multiplayer PTY",
     category: "pty",
-    badge: "PTY · Shared Room",
+    isLatest: true,
+    badge: "NEW · Shared PTY",
     summary: "Two side-by-side cloudterm terminals attached to the same live DO /dev/pts/0 PTY, plus a Fork My Universe button that clones Bob into his own private sibling DO.",
     tags: ["/ws/pty", "Multiplayer", "DO Fork"],
     typicalMs: 75,
@@ -78,7 +83,8 @@ export const LAB_CATALOG: readonly LabCatalogEntry[] = [
     title: "Self-Rewriting Page + Auto-Rewind",
     shortTitle: "Self-Rewriting Page",
     category: "pty",
-    badge: "PTY · Auto-Rewind",
+    isLatest: true,
+    badge: "NEW · Auto-Rewind",
     summary: "Live HTML preview served directly by /workspace/skin.sh inside the DO alongside a PTY editor — rewrite the page live, or brick it to trigger automatic RAM rewind.",
     tags: ["/ws/pty", "RAM snapshot", "Auto-Rewind"],
     typicalMs: 120,
@@ -342,7 +348,11 @@ export function filterLabsCatalog(
 ): readonly LabCatalogEntry[] {
   const q = query.trim().toLowerCase();
   const filtered = LAB_CATALOG.filter((item) => {
-    if (category !== "all" && item.category !== category) return false;
+    if (category === "latest") {
+      if (!item.isLatest) return false;
+    } else if (category !== "all" && item.category !== category) {
+      return false;
+    }
     if (!q) return true;
     const haystack = `${item.title} ${item.summary} ${item.badge} ${item.tags.join(" ")} ${item.id} ${item.category}`.toLowerCase();
     return haystack.includes(q);
@@ -351,6 +361,7 @@ export function filterLabsCatalog(
   const sorted = [...filtered];
   if (sort === "az") sorted.sort((a, b) => a.title.localeCompare(b.title));
   else if (sort === "fast") sorted.sort((a, b) => a.typicalMs - b.typicalMs);
+  else if (sort === "latest") return sorted;
   else sorted.sort((a, b) => a.featuredRank - b.featuredRank);
   return sorted;
 }
@@ -370,7 +381,11 @@ export function renderLabsDirectory<M>(
 ) {
   const visible = filterLabsCatalog(p.query, p.category, p.sort);
   const categoryCount = (cat: LabCategoryId): number =>
-    cat === "all" ? LAB_CATALOG.length : LAB_CATALOG.filter((x) => x.category === cat).length;
+    cat === "all"
+      ? LAB_CATALOG.length
+      : cat === "latest"
+        ? LAB_CATALOG.filter((x) => x.isLatest).length
+        : LAB_CATALOG.filter((x) => x.category === cat).length;
 
   const hasFilters = p.query.trim().length > 0 || p.category !== "all";
 
@@ -407,6 +422,7 @@ export function renderLabsDirectory<M>(
                 .children(
                   ...(
                     [
+                      { id: "latest", label: "Latest" },
                       { id: "featured", label: "Featured" },
                       { id: "az", label: "A–Z" },
                       { id: "fast", label: "Fastest" },

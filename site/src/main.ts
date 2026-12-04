@@ -163,8 +163,8 @@ const ActiveLabSchema = Schema.Literals([
   "xray",
   "redteamc",
 ]);
-const LabCategorySchema = Schema.Literals(["all", "pty", "security", "timetravel", "plan9", "runtimes"]);
-const LabSortSchema = Schema.Literals(["featured", "az", "fast"]);
+const LabCategorySchema = Schema.Literals(["all", "latest", "pty", "security", "timetravel", "plan9", "runtimes"]);
+const LabSortSchema = Schema.Literals(["latest", "featured", "az", "fast"]);
 const DocSlugSchema = Schema.Literals(["install", "mcp", "api", "storage", "network", "snapshots", "swarms"]);
 
 const AppProps = Schema.Struct({
@@ -1454,7 +1454,7 @@ const SporeApp = Html.component({
       activeLab: $.props.initialLab,
       labsQuery: "",
       labsCategory: "all",
-      labsSort: "featured",
+      labsSort: "latest",
       switcherOpen: false,
       switcherQuery: "",
       pendingCmd: null,
