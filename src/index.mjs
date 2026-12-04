@@ -46,6 +46,7 @@ import {
 } from "./wave3-pty-labs.mjs";
 import { SPORES } from "./spores.mjs";
 import { checkSporeAuth, resolveScopedBoxName } from "./auth.mjs";
+import { runSporeThesisLab } from "./thesis-lab.mjs";
 import { FaultDiskFs } from "./fault-disk-fs.mjs";
 import { SwarmFs } from "./swarm-fs.mjs";
 import { LlmFs } from "./llm-fs.mjs";
@@ -1762,6 +1763,11 @@ export class LinuxBox extends DurableObject {
       return Response.json({ ok: true, warden: this.warden.stats(), events: this.warden.readRingbuf() });
     }
 
+    if (url.pathname === "/warden/reset" && request.method === "POST") {
+      this.kwWarden?.reset();
+      return Response.json({ ok: true, kwWarden: this.kwWarden?.snapshot() || null });
+    }
+
     if (url.pathname === "/warden/swap" && request.method === "POST") {
       try {
         const bytes = new Uint8Array(await request.arrayBuffer());
@@ -3017,6 +3023,12 @@ export default {
     }
     if (url.pathname === "/api/lab/speculative" && request.method === "POST") {
       return Response.json(await runSpeculativeBranchingLab({ env }));
+    }
+    if (url.pathname === "/api/lab/thesis" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const rawAmt = body.customAmount ?? body.amount;
+      const customAmount = rawAmt !== undefined && rawAmt !== null && rawAmt !== "" ? Number(rawAmt) : 25;
+      return Response.json(await runSporeThesisLab({ env, customAmount }));
     }
     if (url.pathname === "/api/toolshed/publish" && request.method === "POST") {
       const box = sanitizeBoxName(url.searchParams.get("box") || "tool-shed");

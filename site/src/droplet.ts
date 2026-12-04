@@ -54,6 +54,7 @@ import { renderAssayStage, type AssayState } from "./stages-assay";
 import { renderPassportStage, type PassportState } from "./stages-passport";
 import { renderSemguardStage, type SemguardState } from "./stages-semguard";
 import { renderGroundingStage, type GroundingState } from "./stages-grounding";
+import { renderThesisStage, type ThesisState } from "./stages-thesis";
 import {
   renderLabDetailChrome,
   renderLabsDirectory,
@@ -64,6 +65,7 @@ import {
 export type BoxTab = "console" | "resources" | "settings";
 export type StarterImageId = "blank" | "dev" | "data" | "mcp";
 export type ActiveLabId =
+  | "thesis"
   | "timetravel"
   | "tui"
   | "multiplayer"
@@ -259,6 +261,7 @@ export interface LabsViewProps<M> extends SharedNavActions<M> {
   readonly passport: PassportState;
   readonly semguard: SemguardState;
   readonly grounding: GroundingState;
+  readonly thesis: ThesisState;
   readonly stageActions: StageActions<M>;
   readonly unhingedActions: UnhingedActions<M>;
   readonly wave2Actions: Wave2Actions<M>;
@@ -279,6 +282,11 @@ export interface LabsViewProps<M> extends SharedNavActions<M> {
   readonly groundingActions: {
     readonly onRun: M;
     readonly onChangeClaim: (text: string) => M;
+  };
+  readonly thesisActions: {
+    readonly onAmountChange: (v: string) => M;
+    readonly onViewMode: (mode: "human" | "agent") => M;
+    readonly onRun: () => M;
   };
   readonly timetravel: TimeTravelState;
   readonly tui: TuiState;
@@ -1119,7 +1127,9 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
 export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
   const renderActiveStage = (lab: ActiveLabId) => {
     const inner =
-      lab === "timetravel"
+      lab === "thesis"
+        ? renderThesisStage(h, p.thesis, p.thesisActions)
+        : lab === "timetravel"
         ? renderTimeTravelStage(h, {
             state: p.timetravel,
             onRecord: p.wave3Actions.onTtRecord,

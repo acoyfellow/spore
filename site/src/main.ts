@@ -68,6 +68,7 @@ import { INITIAL_ASSAY_STATE, type AssayState } from "./stages-assay";
 import { INITIAL_PASSPORT_STATE, type PassportState } from "./stages-passport";
 import { INITIAL_SEMGUARD_STATE, type SemguardState } from "./stages-semguard";
 import { INITIAL_GROUNDING_STATE, type GroundingState } from "./stages-grounding";
+import { INITIAL_THESIS_STATE, type ThesisState } from "./stages-thesis";
 import {
   INITIAL_MULTIPLAYER_STATE,
   INITIAL_SKIN_STATE,
@@ -138,6 +139,7 @@ type PageKind = typeof PageKind.Type;
 const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
 const StarterImageSchema = Schema.Literals(["blank", "dev", "data", "mcp"]);
 const ActiveLabSchema = Schema.Literals([
+  "thesis",
   "timetravel",
   "tui",
   "multiplayer",
@@ -218,6 +220,7 @@ const AppModel = Schema.Struct({
   passport: Schema.Unknown,
   semguard: Schema.Unknown,
   grounding: Schema.Unknown,
+  thesis: Schema.Unknown,
   timetravel: Schema.Unknown,
   tui: Schema.Unknown,
   multiplayer: Schema.Unknown,
@@ -249,6 +252,7 @@ type AppModel = Omit<
   | "passport"
   | "semguard"
   | "grounding"
+  | "thesis"
   | "timetravel"
   | "tui"
   | "multiplayer"
@@ -277,6 +281,7 @@ type AppModel = Omit<
   readonly passport: PassportState;
   readonly semguard: SemguardState;
   readonly grounding: GroundingState;
+  readonly thesis: ThesisState;
   readonly timetravel: TimeTravelState;
   readonly tui: TuiState;
   readonly multiplayer: MultiplayerState;
@@ -389,6 +394,10 @@ const AppMessage = UiSchema.TaggedEnum({
   GroundingClaimChanged: { text: Schema.String },
   GroundingRunClicked: {},
   GroundingRunDone: { payload: Schema.Unknown },
+  ThesisAmountChanged: { amount: Schema.String },
+  ThesisViewModeChanged: { mode: Schema.Literals(["human", "agent"]) },
+  ThesisRunClicked: {},
+  ThesisRunDone: { payload: Schema.Unknown },
   TtRecordClicked: {},
   TtRecordDone: { payload: Schema.Unknown },
   TtStepSelected: { step: Schema.Number },
@@ -432,6 +441,7 @@ const parseRoute = (
   if (clean === "/labs") {
     const qLab = params.get("lab");
     const validLabs: readonly ActiveLabId[] = [
+      "thesis",
       "timetravel",
       "tui",
       "multiplayer",
@@ -1136,6 +1146,25 @@ const RunAssayCmd = Command.make(
     })
 );
 
+const RunThesisCmd = Command.make(
+  "RunThesisCmd",
+  { args: { customAmount: Schema.NullOr(Schema.Number) } },
+  ({ customAmount }) =>
+    Effect.promise(async () => {
+      const payload = await fetchLabJson(
+        "/api/lab/thesis",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(customAmount ? { customAmount } : {}),
+        },
+        "4-in-1 Spore Thesis lab",
+        45000
+      );
+      return AppMessage.ThesisRunDone({ payload });
+    })
+);
+
 const RunPassportCmd = Command.make(
   "RunPassportCmd",
   { args: { customAmount: Schema.NullOr(Schema.Number) } },
@@ -1549,6 +1578,7 @@ const SporeApp = Html.component({
       passport: INITIAL_PASSPORT_STATE,
       semguard: INITIAL_SEMGUARD_STATE,
       grounding: INITIAL_GROUNDING_STATE,
+      thesis: INITIAL_THESIS_STATE,
       timetravel: INITIAL_TIMETRAVEL_STATE,
       tui: INITIAL_TUI_STATE,
       multiplayer: INITIAL_MULTIPLAYER_STATE,
@@ -2434,6 +2464,41 @@ const SporeApp = Html.component({
           },
         });
       },
+      ThesisAmountChanged: ({ amount }) => {
+        const cur = $.model.thesis as ThesisState;
+        return $.set({ ...$.model, thesis: { ...cur, amount } });
+      },
+      ThesisViewModeChanged: ({ mode }) => {
+        const cur = $.model.thesis as ThesisState;
+        return $.set({ ...$.model, thesis: { ...cur, viewMode: mode } });
+      },
+      ThesisRunClicked: () => {
+        const cur = $.model.thesis as ThesisState;
+        const parsed = Number(cur.amount);
+        const customAmount = Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 25;
+        return $.set({ ...$.model, thesis: { ...cur, running: true, error: null } }).run(
+          RunThesisCmd.make({ customAmount })
+        );
+      },
+      ThesisRunDone: ({ payload }) => {
+        const cur = $.model.thesis as ThesisState;
+        const p = payload as Record<string, unknown>;
+        if (!Array.isArray(p?.pillars)) {
+          return $.set({
+            ...$.model,
+            thesis: { ...cur, running: false, error: String(p?.error || "Thesis lab failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          thesis: {
+            ...cur,
+            running: false,
+            error: null,
+            data: p as unknown as ThesisState["data"],
+          },
+        });
+      },
       SemguardRuleChanged: ({ rule }) => {
         const cur = $.model.semguard as SemguardState;
         return $.set({ ...$.model, semguard: { ...cur, customRule: rule } });
@@ -2801,6 +2866,7 @@ const SporeApp = Html.component({
                 passport: typed.passport,
                 semguard: typed.semguard,
                 grounding: typed.grounding,
+                thesis: typed.thesis,
                 stageActions,
                 unhingedActions,
                 wave2Actions,
@@ -2821,6 +2887,11 @@ const SporeApp = Html.component({
                 groundingActions: {
                   onRun: AppMessage.GroundingRunClicked(),
                   onChangeClaim: (text: string) => AppMessage.GroundingClaimChanged({ text }),
+                },
+                thesisActions: {
+                  onAmountChange: (amount: string) => AppMessage.ThesisAmountChanged({ amount }),
+                  onViewMode: (mode: "human" | "agent") => AppMessage.ThesisViewModeChanged({ mode }),
+                  onRun: () => AppMessage.ThesisRunClicked(),
                 },
                 timetravel: typed.timetravel,
                 tui: typed.tui,

@@ -170,6 +170,15 @@ export class KwWardenHost {
     return this.tainted;
   }
 
+  reset() {
+    this.tainted = false;
+    this.lastTaintReason = null;
+    this.metrics = newMetrics();
+    this.bitboard.reset();
+    if (typeof this.warden?.reset === "function") this.warden.reset();
+    return this;
+  }
+
   decide(op, subject) {
     if (op === KW_WARDEN_OP_OPENAT) {
       const sensitive = matchesAny(this.sensitivePaths, subject);

@@ -40,6 +40,19 @@ export const LAB_CATEGORIES: ReadonlyArray<{ readonly id: LabCategoryId; readonl
 
 export const LAB_CATALOG: readonly LabCatalogEntry[] = [
   {
+    id: "thesis",
+    title: "Spore Thesis · 4-in-1 Agent Systems Run",
+    shortTitle: "4-in-1 Spore Thesis",
+    category: "security",
+    isLatest: true,
+    badge: "NEW · 4-in-1 Thesis",
+    summary: "Unifies all 4 arXiv pillars in one live Durable Object run: RAM snapshot + N-way fork (DeltaBox/SPROUT), Linux 7.3 kw_warden kernel IFC taint cutoff, Plan 9 /mnt/mcp write-fence + single-use Ed25519 Tool Passport, and sibling-DO hidden-test oracle + Ed25519 kwtel receipt.",
+    tags: ["DeltaBox", "kw_warden", "MCP-DPT", "SpecBench", "PAPER.md"],
+    typicalMs: 250,
+    featuredRank: 0,
+    endpoint: "/api/lab/thesis",
+  },
+  {
     id: "timetravel",
     title: "Forkable Asciinema",
     shortTitle: "Forkable Asciinema",
