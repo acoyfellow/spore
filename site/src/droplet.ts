@@ -39,6 +39,16 @@ import {
   type Wave2Actions,
   type XrayState,
 } from "./stages-unhinged2";
+import {
+  renderMultiplayerStage,
+  renderSkinStage,
+  renderTimeTravelStage,
+  renderTuiStage,
+  type MultiplayerState,
+  type SkinState,
+  type TimeTravelState,
+  type TuiState,
+} from "./stages-wave3";
 import { renderPolyglotStage, type PolyglotState } from "./stages-polyglot";
 import { renderAssayStage, type AssayState } from "./stages-assay";
 import { renderPassportStage, type PassportState } from "./stages-passport";
@@ -54,6 +64,10 @@ import {
 export type BoxTab = "console" | "resources" | "settings";
 export type StarterImageId = "blank" | "dev" | "data" | "mcp";
 export type ActiveLabId =
+  | "timetravel"
+  | "tui"
+  | "multiplayer"
+  | "skin"
   | "grounding"
   | "semguard"
   | "passport"
@@ -265,6 +279,28 @@ export interface LabsViewProps<M> extends SharedNavActions<M> {
   readonly groundingActions: {
     readonly onRun: M;
     readonly onChangeClaim: (text: string) => M;
+  };
+  readonly timetravel: TimeTravelState;
+  readonly tui: TuiState;
+  readonly multiplayer: MultiplayerState;
+  readonly skin: SkinState;
+  readonly wave3Actions: {
+    readonly onTtRecord: () => M;
+    readonly onTtSelectStep: (step: number) => M;
+    readonly onTtTakeOver: (step: number) => M;
+    readonly renderTtForkPty: (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
+    readonly onTuiLaunch: () => M;
+    readonly onTuiVi: () => M;
+    readonly onTuiHibernate: () => M;
+    readonly onTuiWake: () => M;
+    readonly renderTuiPty: (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
+    readonly onMpAliceDemo: () => M;
+    readonly onMpBobDemo: () => M;
+    readonly onMpForkUniverse: () => M;
+    readonly renderMpAlicePty: (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
+    readonly renderMpBobPty: (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
+    readonly onSkinRender: (action: "render" | "rewrite" | "brick" | "reset") => M;
+    readonly renderSkinPty: (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
   };
   readonly onSelectLab: (lab: ActiveLabId | null) => M;
   readonly onLabsQuery: (query: string) => M;
@@ -1075,7 +1111,39 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
 export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
   const renderActiveStage = (lab: ActiveLabId) => {
     const inner =
-      lab === "grounding"
+      lab === "timetravel"
+        ? renderTimeTravelStage(h, {
+            state: p.timetravel,
+            onRecord: p.wave3Actions.onTtRecord,
+            onSelectStep: p.wave3Actions.onTtSelectStep,
+            onTakeOver: p.wave3Actions.onTtTakeOver,
+            renderForkPty: p.wave3Actions.renderTtForkPty,
+          })
+        : lab === "tui"
+          ? renderTuiStage(h, {
+              state: p.tui,
+              onLaunchTui: p.wave3Actions.onTuiLaunch,
+              onLaunchVi: p.wave3Actions.onTuiVi,
+              onHibernate: p.wave3Actions.onTuiHibernate,
+              onWake: p.wave3Actions.onTuiWake,
+              renderTuiPty: p.wave3Actions.renderTuiPty,
+            })
+          : lab === "multiplayer"
+            ? renderMultiplayerStage(h, {
+                state: p.multiplayer,
+                onAliceDemo: p.wave3Actions.onMpAliceDemo,
+                onBobDemo: p.wave3Actions.onMpBobDemo,
+                onForkUniverse: p.wave3Actions.onMpForkUniverse,
+                renderAlicePty: p.wave3Actions.renderMpAlicePty,
+                renderBobPty: p.wave3Actions.renderMpBobPty,
+              })
+            : lab === "skin"
+              ? renderSkinStage(h, {
+                  state: p.skin,
+                  onRender: p.wave3Actions.onSkinRender,
+                  renderSkinPty: p.wave3Actions.renderSkinPty,
+                })
+              : lab === "grounding"
         ? renderGroundingStage(h, p.grounding, p.groundingActions)
         : lab === "semguard"
         ? renderSemguardStage(h, p.semguard, p.semguardActions)
@@ -1114,7 +1182,14 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
                                       : lab === "crash"
                                         ? renderCrashTestStage(h, p.crash, p.stageActions)
                                         : renderToolShedStage(h, p.toolshed, p.stageActions);
-    return lab === "grounding" || lab === "semguard" || lab === "passport" || lab === "assay"
+    return lab === "timetravel" ||
+      lab === "tui" ||
+      lab === "multiplayer" ||
+      lab === "skin" ||
+      lab === "grounding" ||
+      lab === "semguard" ||
+      lab === "passport" ||
+      lab === "assay"
       ? inner
       : h.div.class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d]").children(inner);
   };

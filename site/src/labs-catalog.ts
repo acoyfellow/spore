@@ -1,7 +1,7 @@
 import type { Html } from "effect/ui/html";
 import type { ActiveLabId } from "./droplet";
 
-export type LabCategoryId = "all" | "security" | "timetravel" | "plan9" | "runtimes";
+export type LabCategoryId = "all" | "pty" | "security" | "timetravel" | "plan9" | "runtimes";
 export type LabSortId = "featured" | "az" | "fast";
 
 export interface LabCatalogEntry {
@@ -18,6 +18,7 @@ export interface LabCatalogEntry {
 }
 
 export const LAB_PRIMITIVE_FILTERS: readonly string[] = [
+  "/ws/pty",
   "kw_warden",
   "/mnt/mcp",
   "9p VFS",
@@ -28,6 +29,7 @@ export const LAB_PRIMITIVE_FILTERS: readonly string[] = [
 
 export const LAB_CATEGORIES: ReadonlyArray<{ readonly id: LabCategoryId; readonly label: string }> = [
   { id: "all", label: "All Labs" },
+  { id: "pty", label: "Live PTY" },
   { id: "security", label: "Security & Trust" },
   { id: "timetravel", label: "Time-Travel & Rewind" },
   { id: "plan9", label: "Plan 9 & Filesystems" },
@@ -35,6 +37,54 @@ export const LAB_CATEGORIES: ReadonlyArray<{ readonly id: LabCategoryId; readonl
 ];
 
 export const LAB_CATALOG: readonly LabCatalogEntry[] = [
+  {
+    id: "timetravel",
+    title: "Forkable Asciinema",
+    shortTitle: "Forkable Asciinema",
+    category: "pty",
+    badge: "PTY · RAM Fork",
+    summary: "Record a 3-step Linux session with RAM page-delta snapshots per step, scrub the replay, and click Take Over Here to fork a live /dev/pts/0 shell at that exact moment.",
+    tags: ["/ws/pty", "RAM snapshot", "Time-Travel"],
+    typicalMs: 260,
+    featuredRank: 1,
+    endpoint: "/api/lab/timetravel/record",
+  },
+  {
+    id: "tui",
+    title: "Hibernating BusyBox vi & ANSI TUI",
+    shortTitle: "Hibernating TUI",
+    category: "pty",
+    badge: "PTY · Hibernate",
+    summary: "Run BusyBox vi or a live ANSI TUI on /dev/pts/0, snapshot VM RAM to DO SQLite and drop the PTY, then Wake & Resume right back into your live terminal.",
+    tags: ["/ws/pty", "RAM snapshot", "vi"],
+    typicalMs: 90,
+    featuredRank: 2,
+    endpoint: "/api/snapshot/save",
+  },
+  {
+    id: "multiplayer",
+    title: "Multiplayer Shared PTY + Fork My Universe",
+    shortTitle: "Multiplayer PTY",
+    category: "pty",
+    badge: "PTY · Shared Room",
+    summary: "Two side-by-side cloudterm terminals attached to the same live DO /dev/pts/0 PTY, plus a Fork My Universe button that clones Bob into his own private sibling DO.",
+    tags: ["/ws/pty", "Multiplayer", "DO Fork"],
+    typicalMs: 75,
+    featuredRank: 3,
+    endpoint: "/api/lab/wave3/fork",
+  },
+  {
+    id: "skin",
+    title: "Self-Rewriting Page + Auto-Rewind",
+    shortTitle: "Self-Rewriting Page",
+    category: "pty",
+    badge: "PTY · Auto-Rewind",
+    summary: "Live HTML preview served directly by /workspace/skin.sh inside the DO alongside a PTY editor — rewrite the page live, or brick it to trigger automatic RAM rewind.",
+    tags: ["/ws/pty", "RAM snapshot", "Auto-Rewind"],
+    typicalMs: 120,
+    featuredRank: 4,
+    endpoint: "/api/lab/skin/render",
+  },
   {
     id: "grounding",
     title: "Claim-Before-Act Grounding Gate",

@@ -28,7 +28,22 @@ import { HibernateSnapshotStore } from "./hibernate-snapshot.mjs";
 import { runSwarm } from "./swarm.mjs";
 import { buildDoorsDiscovery, buildOpenApiSpec } from "./core/openapi.mjs";
 import { handleWsUpgrade } from "./doors/ws-ssh.mjs";
-import { buildPtyEnv, clampPtyDimensions, parsePtyControlMessage } from "./doors/ws-pty.mjs";
+import {
+  appendPtyReplay,
+  buildPtyEnv,
+  clampPtyDimensions,
+  parsePtyControlMessage,
+  sanitizePtySession,
+} from "./doors/ws-pty.mjs";
+import {
+  ALT_SKIN_HANDLER,
+  BRICKED_SKIN_HANDLER,
+  DEFAULT_SKIN_HANDLER,
+  TIMETRAVEL_STEPS,
+  TUI_DASHBOARD_SCRIPT,
+  TUI_NOTES_SEED,
+  validateSkinHtml,
+} from "./wave3-pty-labs.mjs";
 import { SPORES } from "./spores.mjs";
 import { checkSporeAuth, resolveScopedBoxName } from "./auth.mjs";
 import { FaultDiskFs } from "./fault-disk-fs.mjs";
@@ -140,6 +155,9 @@ export class LinuxBox extends DurableObject {
     });
     this.kwDenies = [];
     this.activePtySockets = new Set();
+    this.sharedPtyRooms = new Map();
+    this.timetravelFrames = [];
+    this.lastCleanSkin = null;
     this.lastExecMeta = null;
     this.lastSemguardMeta = null;
     this.kwWarden = createKwWardenHost({
@@ -549,11 +567,16 @@ export class LinuxBox extends DurableObject {
     }
 
     const box = sanitizeBoxName(url.searchParams.get("box"));
+    const session = sanitizePtySession(url.searchParams.get("session"));
     const { cols, rows } = clampPtyDimensions(url.searchParams.get("cols"), url.searchParams.get("rows"));
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
     server.accept();
+
+    if (session) {
+      return this.attachSharedPtySocket(server, client, { box, session, cols, rows });
+    }
 
     this.activePtySockets.add(server);
     let closed = false;
@@ -704,6 +727,232 @@ export class LinuxBox extends DurableObject {
         cleanup();
       }
     })();
+
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  attachSharedPtySocket(server, client, { box, session, cols, rows }) {
+    this.activePtySockets.add(server);
+    let room = this.sharedPtyRooms.get(session);
+    if (!room) {
+      room = {
+        session,
+        box,
+        cols,
+        rows,
+        pty: null,
+        reader: null,
+        bootMs: null,
+        coldBoot: false,
+        sockets: new Set(),
+        replay: { chunks: [], bytes: 0 },
+        pendingInputs: [],
+        writeChain: Promise.resolve(),
+        closed: false,
+        starting: false,
+      };
+      this.sharedPtyRooms.set(session, room);
+    }
+
+    room.sockets.add(server);
+
+    const broadcastJson = (payload) => {
+      const encoded = JSON.stringify(payload);
+      for (const sock of room.sockets) {
+        try {
+          sock.send(encoded);
+        } catch {}
+      }
+    };
+
+    const writeToRoom = (data) => {
+      if (room.closed) return;
+      if (!room.pty) {
+        if (room.pendingInputs.length < 64) room.pendingInputs.push(data);
+        return;
+      }
+      room.writeChain = room.writeChain.then(() =>
+        room.pty && !room.closed ? room.pty.write(data).catch(() => {}) : undefined
+      );
+    };
+
+    const detach = () => {
+      if (!room.sockets.has(server)) return;
+      room.sockets.delete(server);
+      this.activePtySockets.delete(server);
+      try {
+        server.close(1000, "closed");
+      } catch {}
+      if (room.sockets.size > 0) {
+        broadcastJson({ type: "peers", count: room.sockets.size });
+        return;
+      }
+      room.closed = true;
+      this.sharedPtyRooms.delete(session);
+      if (this.activePtySockets.size === 0) this.kwWarden.arm(false);
+      if (room.reader) {
+        try {
+          void room.reader.cancel();
+        } catch {}
+        room.reader = null;
+      }
+      if (room.pty) {
+        try {
+          void room.pty.close();
+        } catch {}
+        room.pty = null;
+      }
+    };
+
+    server.addEventListener("message", (event) => {
+      if (room.closed) return;
+      if (typeof event.data === "string") {
+        const ctrl = parsePtyControlMessage(event.data);
+        if (!ctrl) {
+          writeToRoom(event.data);
+          return;
+        }
+        if (ctrl.type === "ping") {
+          try {
+            server.send(JSON.stringify({ type: "pong" }));
+          } catch {}
+          return;
+        }
+        if (ctrl.type === "input") {
+          writeToRoom(ctrl.data);
+          return;
+        }
+        if (ctrl.type === "resize" && room.pty) {
+          room.cols = ctrl.cols;
+          room.rows = ctrl.rows;
+          try {
+            room.pty.resize(ctrl.cols, ctrl.rows);
+          } catch {}
+          return;
+        }
+        if (ctrl.type === "signal" && room.pty) {
+          try {
+            room.pty.kill(ctrl.signal);
+          } catch {}
+        }
+        return;
+      }
+      if (event.data instanceof ArrayBuffer || Object.prototype.toString.call(event.data) === "[object ArrayBuffer]") {
+        writeToRoom(new Uint8Array(event.data).slice());
+        return;
+      }
+      if (ArrayBuffer.isView(event.data)) {
+        writeToRoom(new Uint8Array(event.data.buffer, event.data.byteOffset, event.data.byteLength).slice());
+      }
+    });
+
+    server.addEventListener("close", detach);
+    server.addEventListener("error", detach);
+
+    if (room.pty) {
+      try {
+        server.send(
+          JSON.stringify({
+            type: "ready",
+            box,
+            session,
+            peers: room.sockets.size,
+            coldBoot: false,
+            bootMs: room.bootMs ?? this.bootMs ?? 0,
+            pid: room.pty.pid,
+            pts: room.pty.pts,
+            cols: room.cols,
+            rows: room.rows,
+            bitboard: this.kwWarden.bitboard.snapshot().hex,
+          })
+        );
+        for (const chunk of room.replay.chunks) {
+          server.send(chunk);
+        }
+      } catch {}
+      broadcastJson({ type: "peers", count: room.sockets.size });
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    if (!room.starting) {
+      room.starting = true;
+      void (async () => {
+        try {
+          const { coldBoot, bootMs } = await this.ensureBooted();
+          if (room.closed) return;
+          room.coldBoot = coldBoot;
+          room.bootMs = bootMs;
+          this.kwWarden.arm(false);
+          const pty = await this.vm.spawn("/bin/sh", ["-i"], {
+            cols: room.cols,
+            rows: room.rows,
+            cwd: "/workspace",
+            term: "xterm-256color",
+            env: buildPtyEnv({ box, cols: room.cols, pathEnv: DEFAULT_PATH }),
+          });
+          if (room.closed) {
+            void pty.close().catch(() => {});
+            return;
+          }
+          room.pty = pty;
+          this.kwWarden.arm(true);
+          broadcastJson({
+            type: "ready",
+            box,
+            session,
+            peers: room.sockets.size,
+            coldBoot,
+            bootMs,
+            pid: pty.pid,
+            pts: pty.pts,
+            cols: pty.cols,
+            rows: pty.rows,
+            bitboard: this.kwWarden.bitboard.snapshot().hex,
+          });
+
+          while (room.pendingInputs.length > 0 && room.pty && !room.closed) {
+            const item = room.pendingInputs.shift();
+            await room.pty.write(item).catch(() => {});
+          }
+
+          room.reader = pty.output.getReader();
+          while (!room.closed) {
+            const { value, done } = await room.reader.read();
+            if (done) break;
+            if (value && value.byteLength > 0 && !room.closed) {
+              appendPtyReplay(room.replay, value);
+              for (const sock of room.sockets) {
+                try {
+                  sock.send(value);
+                } catch {}
+              }
+            }
+          }
+
+          if (!room.closed && room.pty) {
+            const outcome = await room.pty.ended.catch(() => ({ exitCode: 0, signal: null }));
+            broadcastJson({
+              type: "exit",
+              exitCode: outcome?.exitCode ?? room.pty.exitCode ?? 0,
+              signal: outcome?.signal ?? null,
+            });
+          }
+        } catch (err) {
+          broadcastJson({ type: "error", message: String(err?.message || err) });
+        } finally {
+          for (const sock of Array.from(room.sockets)) {
+            try {
+              sock.close(1000, "closed");
+            } catch {}
+            this.activePtySockets.delete(sock);
+          }
+          room.sockets.clear();
+          room.closed = true;
+          this.sharedPtyRooms.delete(session);
+          if (this.activePtySockets.size === 0) this.kwWarden.arm(false);
+        }
+      })();
+    }
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -1558,6 +1807,218 @@ export class LinuxBox extends DurableObject {
         source: this.binsSource,
         ...this.binsFs.stats(),
       });
+    }
+
+    if (url.pathname === "/wave3/export" && request.method === "GET") {
+      const entries = this.workspaceStore.exportMap();
+      const files = {};
+      for (const [k, v] of entries.entries()) {
+        files[k] = new TextDecoder("utf-8", { fatal: false }).decode(v);
+      }
+      return Response.json({
+        ok: true,
+        files,
+        latestGeneration: this.snapshotStore.latestGeneration(),
+        frames: this.timetravelFrames,
+      });
+    }
+
+    if (url.pathname === "/wave3/hydrate" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const result = await this.enqueue(async () => {
+        const t0 = Date.now();
+        await this.ensureBooted();
+        const incoming = body.files && typeof body.files === "object" ? body.files : {};
+        const nextMap = new Map();
+        const enc = new TextEncoder();
+        for (const [k, v] of Object.entries(incoming)) {
+          nextMap.set(k, enc.encode(String(v)));
+        }
+        this.workspaceStore.restoreMap(nextMap);
+        this.workspaceFs.restoreMap(nextMap);
+        await this.vm.exec("/bin/sh", ["-c", "echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true"], {
+          cwd: "/workspace",
+          timeout: 3000,
+        }).catch(() => {});
+        const memBuf = this.vm.kernel.memory.buffer;
+        const aligned = Math.min(memBuf.byteLength, 2 * 1024 * 1024);
+        const delta = await this.snapshotStore.captureNext(new Uint8Array(memBuf, 0, aligned), {
+          compress: true,
+          meta: { hydratedAt: Date.now(), sourceBox: body.fromBox || null },
+        });
+        return {
+          ok: true,
+          filesCopied: nextMap.size,
+          generation: delta.generation,
+          dirtyPages: delta.pages.length,
+          hydrateMs: Date.now() - t0,
+        };
+      });
+      return Response.json(result);
+    }
+
+    if (url.pathname === "/lab/timetravel/record" && request.method === "POST") {
+      const result = await this.enqueue(async () => {
+        const t0 = Date.now();
+        await this.ensureBooted();
+        this.workspaceStore.restoreMap(new Map());
+        this.workspaceFs.restoreMap(new Map());
+        const frames = [];
+        let elapsed = 0;
+        for (const spec of TIMETRAVEL_STEPS) {
+          const stepStart = Date.now();
+          const execRes = await this.vm.exec("/bin/sh", ["-c", spec.cmd], {
+            cwd: "/workspace",
+            env: { PATH: DEFAULT_PATH, HOME: "/workspace" },
+            timeout: 12000,
+          });
+          const snapStart = Date.now();
+          const memBuf = this.vm.kernel.memory.buffer;
+          const aligned = Math.min(memBuf.byteLength, 2 * 1024 * 1024);
+          const delta = await this.snapshotStore.captureNext(new Uint8Array(memBuf, 0, aligned), {
+            compress: true,
+            meta: { timetravelStep: spec.step, label: spec.label },
+          });
+          const compressedBytes = delta.pages.reduce((sum, p) => sum + (p.payload ? p.payload.byteLength : 0), 0);
+          const wsMap = this.workspaceStore.exportMap();
+          const files = {};
+          for (const [k, v] of wsMap.entries()) {
+            files[k] = new TextDecoder("utf-8", { fatal: false }).decode(v);
+          }
+          elapsed += Date.now() - stepStart;
+          frames.push({
+            step: spec.step,
+            label: spec.label,
+            timeMs: elapsed,
+            cmd: spec.cmd,
+            output: String(execRes.stdout || "") + String(execRes.stderr || ""),
+            exitCode: execRes.exitCode ?? 0,
+            generation: delta.generation,
+            dirtyPages: delta.pages.length,
+            compressedBytes,
+            saveMs: Date.now() - snapStart,
+            files,
+          });
+        }
+        this.timetravelFrames = frames;
+        return { ok: true, totalMs: Date.now() - t0, frames };
+      });
+      return Response.json(result);
+    }
+
+    if (url.pathname === "/lab/tui/seed" && request.method === "POST") {
+      const result = await this.enqueue(async () => {
+        await this.ensureBooted();
+        const enc = new TextEncoder();
+        this.workspaceFs.writeFile("/notes.txt", enc.encode(TUI_NOTES_SEED));
+        this.workspaceFs.writeFile("/tui.sh", enc.encode(TUI_DASHBOARD_SCRIPT));
+        this.workspaceStore.putFile("/notes.txt", enc.encode(TUI_NOTES_SEED));
+        this.workspaceStore.putFile("/tui.sh", enc.encode(TUI_DASHBOARD_SCRIPT));
+        await this.vm.exec("/bin/sh", ["-c", "chmod +x /workspace/tui.sh"], { cwd: "/workspace", timeout: 4000 }).catch(() => {});
+        return { ok: true, files: ["/workspace/notes.txt", "/workspace/tui.sh"] };
+      });
+      return Response.json(result);
+    }
+
+    if ((url.pathname === "/lab/skin/render" || url.pathname === "/lab/skin/page") && (request.method === "POST" || request.method === "GET")) {
+      const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
+      const action = String(body.action || "render");
+      const result = await this.enqueue(async () => {
+        const t0 = Date.now();
+        await this.ensureBooted();
+        const enc = new TextEncoder();
+        const existing = this.workspaceStore.readFile("/skin.sh");
+        if (!existing || action === "reset") {
+          const bytes = enc.encode(DEFAULT_SKIN_HANDLER);
+          this.workspaceFs.writeFile("/skin.sh", bytes);
+          this.workspaceStore.putFile("/skin.sh", bytes);
+        } else if (action === "rewrite") {
+          const bytes = enc.encode(ALT_SKIN_HANDLER);
+          this.workspaceFs.writeFile("/skin.sh", bytes);
+          this.workspaceStore.putFile("/skin.sh", bytes);
+        } else if (action === "brick") {
+          const bytes = enc.encode(BRICKED_SKIN_HANDLER);
+          this.workspaceFs.writeFile("/skin.sh", bytes);
+          this.workspaceStore.putFile("/skin.sh", bytes);
+        } else if (typeof body.source === "string" && body.source.trim()) {
+          const bytes = enc.encode(body.source);
+          this.workspaceFs.writeFile("/skin.sh", bytes);
+          this.workspaceStore.putFile("/skin.sh", bytes);
+        }
+
+        const runHandler = () =>
+          this.vm.exec("/bin/sh", ["/workspace/skin.sh"], {
+            cwd: "/workspace",
+            env: { PATH: DEFAULT_PATH, HOME: "/workspace" },
+            timeout: 8000,
+          });
+
+        const execRes = await runHandler();
+        const check = validateSkinHtml(execRes);
+        if (check.ok) {
+          const snapStart = Date.now();
+          const memBuf = this.vm.kernel.memory.buffer;
+          const aligned = Math.min(memBuf.byteLength, 2 * 1024 * 1024);
+          const delta = await this.snapshotStore.captureNext(new Uint8Array(memBuf, 0, aligned), {
+            compress: true,
+            meta: { cleanSkin: true, savedAt: Date.now() },
+          });
+          const sourceBytes = this.workspaceStore.readFile("/skin.sh") || enc.encode(DEFAULT_SKIN_HANDLER);
+          const sourceText = new TextDecoder("utf-8", { fatal: false }).decode(sourceBytes);
+          this.lastCleanSkin = {
+            generation: delta.generation,
+            source: sourceText,
+            html: String(execRes.stdout || ""),
+          };
+          return {
+            ok: true,
+            healthy: true,
+            autoRewound: false,
+            generation: delta.generation,
+            dirtyPages: delta.pages.length,
+            saveMs: Date.now() - snapStart,
+            execMs: Date.now() - t0,
+            html: this.lastCleanSkin.html,
+            source: sourceText,
+          };
+        }
+
+        const rewindStart = Date.now();
+        const fallbackSource = this.lastCleanSkin?.source || DEFAULT_SKIN_HANDLER;
+        const cleanBytes = enc.encode(fallbackSource);
+        this.workspaceFs.writeFile("/skin.sh", cleanBytes);
+        this.workspaceStore.putFile("/skin.sh", cleanBytes);
+        await this.vm.exec("/bin/sh", ["-c", "echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true"], {
+          cwd: "/workspace",
+          timeout: 3000,
+        }).catch(() => {});
+        let restoredGen = this.lastCleanSkin?.generation ?? null;
+        if (restoredGen !== null) {
+          await this.snapshotStore.restore(restoredGen).catch(() => {});
+        }
+        const recovered = await runHandler();
+        const html = String(recovered.stdout || this.lastCleanSkin?.html || "");
+        return {
+          ok: true,
+          healthy: true,
+          autoRewound: true,
+          brickError: check.reason,
+          restoredGeneration: restoredGen,
+          rewindMs: Date.now() - rewindStart,
+          execMs: Date.now() - t0,
+          html,
+          source: fallbackSource,
+        };
+      });
+      if (url.pathname === "/lab/skin/page") {
+        return new Response(result.html || "<main>empty</main>", {
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "x-spore-auto-rewound": String(Boolean(result.autoRewound)),
+          },
+        });
+      }
+      return Response.json(result);
     }
 
     if (url.pathname === "/files" && request.method === "GET") {
@@ -2424,6 +2885,99 @@ export default {
           cmd: typeof body.cmd === "string" && body.cmd.trim() ? body.cmd : undefined,
         })
       );
+    }
+    if (url.pathname === "/api/lab/timetravel/record" && request.method === "POST") {
+      const box = await resolveScopedBoxName(sanitizeBoxName(url.searchParams.get("box") || "lab-timetravel"), request, env);
+      const stub = env.SPORE.get(env.SPORE.idFromName(box));
+      const res = await stub.fetch("https://spore.internal/lab/timetravel/record?box=" + encodeURIComponent(box), {
+        method: "POST",
+      });
+      const data = await res.json();
+      return Response.json({ ...data, box }, { status: res.status });
+    }
+    if (url.pathname === "/api/lab/timetravel/takeover" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const fromBox = await resolveScopedBoxName(sanitizeBoxName(body.fromBox || "lab-timetravel"), request, env);
+      const step = Number(body.step || 1);
+      const toBox = await resolveScopedBoxName(
+        sanitizeBoxName(body.toBox || `${fromBox}-s${step}-${Date.now().toString(36).slice(-4)}`),
+        request,
+        env
+      );
+      const fromStub = env.SPORE.get(env.SPORE.idFromName(fromBox));
+      const exported = await fromStub.fetch("https://spore.internal/wave3/export?box=" + encodeURIComponent(fromBox)).then((r) => r.json());
+      const frame = Array.isArray(exported.frames) ? exported.frames.find((f) => f.step === step) : null;
+      const files = frame?.files || exported.files || {};
+      const toStub = env.SPORE.get(env.SPORE.idFromName(toBox));
+      const hydrated = await toStub
+        .fetch("https://spore.internal/wave3/hydrate?box=" + encodeURIComponent(toBox), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ fromBox, files }),
+        })
+        .then((r) => r.json());
+      return Response.json({
+        ok: true,
+        fromBox,
+        toBox,
+        step,
+        label: frame?.label || `Step ${step}`,
+        sourceGeneration: frame?.generation ?? null,
+        ...hydrated,
+      });
+    }
+    if (url.pathname === "/api/lab/tui/seed" && request.method === "POST") {
+      const box = await resolveScopedBoxName(sanitizeBoxName(url.searchParams.get("box") || "lab-tui"), request, env);
+      const stub = env.SPORE.get(env.SPORE.idFromName(box));
+      const res = await stub.fetch("https://spore.internal/lab/tui/seed?box=" + encodeURIComponent(box), {
+        method: "POST",
+      });
+      const data = await res.json();
+      return Response.json({ ...data, box }, { status: res.status });
+    }
+    if (url.pathname === "/api/lab/wave3/fork" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const fromBox = await resolveScopedBoxName(sanitizeBoxName(body.fromBox || "lab-mp"), request, env);
+      const toBox = await resolveScopedBoxName(
+        sanitizeBoxName(body.toBox || `${fromBox}-fork-${Date.now().toString(36).slice(-4)}`),
+        request,
+        env
+      );
+      const t0 = Date.now();
+      const fromStub = env.SPORE.get(env.SPORE.idFromName(fromBox));
+      const exported = await fromStub.fetch("https://spore.internal/wave3/export?box=" + encodeURIComponent(fromBox)).then((r) => r.json());
+      const toStub = env.SPORE.get(env.SPORE.idFromName(toBox));
+      const hydrated = await toStub
+        .fetch("https://spore.internal/wave3/hydrate?box=" + encodeURIComponent(toBox), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ fromBox, files: exported.files || {} }),
+        })
+        .then((r) => r.json());
+      return Response.json({
+        ok: true,
+        fromBox,
+        toBox,
+        forkMs: Date.now() - t0,
+        ...hydrated,
+      });
+    }
+    if (url.pathname === "/api/lab/skin/render" && request.method === "POST") {
+      const box = await resolveScopedBoxName(sanitizeBoxName(url.searchParams.get("box") || "lab-skin"), request, env);
+      const bodyText = await request.text();
+      const stub = env.SPORE.get(env.SPORE.idFromName(box));
+      const res = await stub.fetch("https://spore.internal/lab/skin/render?box=" + encodeURIComponent(box), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: bodyText || "{}",
+      });
+      const data = await res.json();
+      return Response.json({ ...data, box }, { status: res.status });
+    }
+    if (url.pathname === "/api/lab/skin/page" && request.method === "GET") {
+      const box = await resolveScopedBoxName(sanitizeBoxName(url.searchParams.get("box") || "lab-skin"), request, env);
+      const stub = env.SPORE.get(env.SPORE.idFromName(box));
+      return stub.fetch("https://spore.internal/lab/skin/page?box=" + encodeURIComponent(box));
     }
     if (url.pathname === "/api/lab/redteam-c" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));

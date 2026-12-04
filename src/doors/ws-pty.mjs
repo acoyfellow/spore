@@ -50,3 +50,23 @@ export function buildPtyEnv({ box, cols, pathEnv }) {
     COLUMNS: String(cols),
   };
 }
+
+export function sanitizePtySession(raw) {
+  const clean = String(raw || "")
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]/g, "")
+    .slice(0, 48);
+  return clean || null;
+}
+
+export function appendPtyReplay(ring, chunk, maxBytes = 16384) {
+  if (!chunk || chunk.byteLength === 0) return ring;
+  const copy = chunk instanceof Uint8Array ? chunk.slice() : new Uint8Array(chunk);
+  ring.chunks.push(copy);
+  ring.bytes += copy.byteLength;
+  while (ring.bytes > maxBytes && ring.chunks.length > 1) {
+    const dropped = ring.chunks.shift();
+    ring.bytes -= dropped.byteLength;
+  }
+  return ring;
+}

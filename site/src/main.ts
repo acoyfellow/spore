@@ -68,6 +68,23 @@ import { INITIAL_ASSAY_STATE, type AssayState } from "./stages-assay";
 import { INITIAL_PASSPORT_STATE, type PassportState } from "./stages-passport";
 import { INITIAL_SEMGUARD_STATE, type SemguardState } from "./stages-semguard";
 import { INITIAL_GROUNDING_STATE, type GroundingState } from "./stages-grounding";
+import {
+  INITIAL_MULTIPLAYER_STATE,
+  INITIAL_SKIN_STATE,
+  INITIAL_TIMETRAVEL_STATE,
+  INITIAL_TUI_STATE,
+  type MultiplayerState,
+  type SkinState,
+  type TimeTravelFrame,
+  type TimeTravelState,
+  type TuiState,
+} from "./stages-wave3";
+import {
+  attachEmbeddedPty,
+  disconnectEmbeddedPty,
+  sendEmbeddedPtyInput,
+  serializeEmbeddedPty,
+} from "./pty-embed";
 import { getLabEntry, type LabCategoryId, type LabSortId } from "./labs-catalog";
 
 const BOXES_STORAGE_KEY = "spore-my-boxes-v1";
@@ -121,6 +138,10 @@ type PageKind = typeof PageKind.Type;
 const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
 const StarterImageSchema = Schema.Literals(["blank", "dev", "data", "mcp"]);
 const ActiveLabSchema = Schema.Literals([
+  "timetravel",
+  "tui",
+  "multiplayer",
+  "skin",
   "grounding",
   "semguard",
   "passport",
@@ -142,7 +163,7 @@ const ActiveLabSchema = Schema.Literals([
   "xray",
   "redteamc",
 ]);
-const LabCategorySchema = Schema.Literals(["all", "security", "timetravel", "plan9", "runtimes"]);
+const LabCategorySchema = Schema.Literals(["all", "pty", "security", "timetravel", "plan9", "runtimes"]);
 const LabSortSchema = Schema.Literals(["featured", "az", "fast"]);
 const DocSlugSchema = Schema.Literals(["install", "mcp", "api", "storage", "network", "snapshots", "swarms"]);
 
@@ -197,6 +218,10 @@ const AppModel = Schema.Struct({
   passport: Schema.Unknown,
   semguard: Schema.Unknown,
   grounding: Schema.Unknown,
+  timetravel: Schema.Unknown,
+  tui: Schema.Unknown,
+  multiplayer: Schema.Unknown,
+  skin: Schema.Unknown,
 });
 
 type AppModel = Omit<
@@ -224,6 +249,10 @@ type AppModel = Omit<
   | "passport"
   | "semguard"
   | "grounding"
+  | "timetravel"
+  | "tui"
+  | "multiplayer"
+  | "skin"
 > & {
   readonly boxes: readonly SavedBox[];
   readonly createForm: CreateBoxForm;
@@ -248,6 +277,10 @@ type AppModel = Omit<
   readonly passport: PassportState;
   readonly semguard: SemguardState;
   readonly grounding: GroundingState;
+  readonly timetravel: TimeTravelState;
+  readonly tui: TuiState;
+  readonly multiplayer: MultiplayerState;
+  readonly skin: SkinState;
 };
 
 const AppMessage = UiSchema.TaggedEnum({
@@ -356,6 +389,23 @@ const AppMessage = UiSchema.TaggedEnum({
   GroundingClaimChanged: { text: Schema.String },
   GroundingRunClicked: {},
   GroundingRunDone: { payload: Schema.Unknown },
+  TtRecordClicked: {},
+  TtRecordDone: { payload: Schema.Unknown },
+  TtStepSelected: { step: Schema.Number },
+  TtTakeOverClicked: { step: Schema.Number },
+  TtTakeOverDone: { payload: Schema.Unknown },
+  TuiLaunchClicked: { mode: Schema.Literals(["tui", "vi"]) },
+  TuiSeedDone: { mode: Schema.Literals(["tui", "vi"]), ok: Schema.Boolean },
+  TuiHibernateClicked: {},
+  TuiHibernateDone: { payload: Schema.Unknown, screenSnapshot: Schema.NullOr(Schema.String) },
+  TuiWakeClicked: {},
+  TuiWakeDone: { payload: Schema.Unknown },
+  MpPeersUpdated: { peers: Schema.Number },
+  MpSendDemoClicked: { target: Schema.Literals(["alice", "bob"]) },
+  MpForkUniverseClicked: {},
+  MpForkUniverseDone: { payload: Schema.Unknown },
+  SkinActionClicked: { action: Schema.Literals(["render", "rewrite", "brick", "reset"]) },
+  SkinActionDone: { payload: Schema.Unknown },
 });
 
 type AppMessage = typeof AppMessage.Type;
@@ -382,6 +432,10 @@ const parseRoute = (
   if (clean === "/labs") {
     const qLab = params.get("lab");
     const validLabs: readonly ActiveLabId[] = [
+      "timetravel",
+      "tui",
+      "multiplayer",
+      "skin",
       "grounding",
       "semguard",
       "passport",
@@ -1194,6 +1248,155 @@ const HistoryListener = Mount.makeStream("HistoryListener", {}, () =>
   )
 );
 
+const EmbeddedPtyMount = Mount.makeStream(
+  "EmbeddedPtyMount",
+  {
+    args: {
+      id: Schema.String,
+      box: Schema.String,
+      session: Schema.NullOr(Schema.String),
+      epoch: Schema.Number,
+      initialCmd: Schema.NullOr(Schema.String),
+      restoreSnapshot: Schema.NullOr(Schema.String),
+    },
+  },
+  (node: HTMLElement, args) =>
+    Stream.callback<AppMessage>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() =>
+          attachEmbeddedPty(node, {
+            id: args.id,
+            box: args.box,
+            session: args.session,
+            initialCmd: args.initialCmd,
+            restoreSnapshot: args.restoreSnapshot,
+            onEvent: (ev) => {
+              if ((ev.kind === "peers" || ev.kind === "ready") && typeof ev.peers === "number" && args.id === "mp-alice") {
+                Queue.offerUnsafe(queue, AppMessage.MpPeersUpdated({ peers: ev.peers }));
+              }
+            },
+          })
+        ),
+        (stop) => Effect.sync(stop)
+      ).pipe(Effect.andThen(Effect.never))
+    )
+);
+
+const RunTtRecordCmd = Command.make("RunTtRecordCmd", { args: { box: Schema.String } }, ({ box }) =>
+  Effect.promise(async () => {
+    const res = await fetch("/api/lab/timetravel/record?box=" + encodeURIComponent(box), { method: "POST" });
+    const payload = await res.json().catch(() => ({ ok: false, error: "Invalid JSON" }));
+    return AppMessage.TtRecordDone({ payload });
+  })
+);
+
+const RunTtTakeOverCmd = Command.make(
+  "RunTtTakeOverCmd",
+  { args: { fromBox: Schema.String, step: Schema.Number } },
+  ({ fromBox, step }) =>
+    Effect.promise(async () => {
+      const res = await fetch("/api/lab/timetravel/takeover", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ fromBox, step }),
+      });
+      const payload = await res.json().catch(() => ({ ok: false, error: "Invalid JSON" }));
+      return AppMessage.TtTakeOverDone({ payload });
+    })
+);
+
+const RunTuiSeedCmd = Command.make(
+  "RunTuiSeedCmd",
+  { args: { box: Schema.String, mode: Schema.Literals(["tui", "vi"]) } },
+  ({ box, mode }) =>
+    Effect.promise(async () => {
+      const res = await fetch("/api/lab/tui/seed?box=" + encodeURIComponent(box), { method: "POST" });
+      if (res.ok) {
+        const cmd = mode === "vi" ? "vi /workspace/notes.txt\r" : "sh /workspace/tui.sh\r";
+        sendEmbeddedPtyInput("tui-live", cmd);
+      }
+      return AppMessage.TuiSeedDone({ mode, ok: res.ok });
+    })
+);
+
+const RunTuiHibernateCmd = Command.make("RunTuiHibernateCmd", { args: { box: Schema.String } }, ({ box }) =>
+  Effect.promise(async () => {
+    const screenSnapshot = serializeEmbeddedPty("tui-live");
+    const res = await fetch("/api/snapshot/save?box=" + encodeURIComponent(box), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ windowMiB: 2 }),
+    });
+    const payload = await res.json().catch(() => ({ ok: false, error: "Snapshot failed" }));
+    if ((payload as Record<string, unknown>)?.ok) {
+      disconnectEmbeddedPty("tui-live", "[hibernated: VM RAM page-delta saved to DO SQLite · PTY closed]");
+    }
+    return AppMessage.TuiHibernateDone({ payload, screenSnapshot });
+  })
+);
+
+const RunTuiWakeCmd = Command.make(
+  "RunTuiWakeCmd",
+  { args: { box: Schema.String, generation: Schema.NullOr(Schema.Number) } },
+  ({ box, generation }) =>
+    Effect.promise(async () => {
+      const res = await fetch("/api/snapshot/restore?box=" + encodeURIComponent(box), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(generation !== null ? { generation } : {}),
+      });
+      const payload = await res.json().catch(() => ({ ok: false, error: "Restore failed" }));
+      return AppMessage.TuiWakeDone({ payload });
+    })
+);
+
+const SendMpDemoCmd = Command.make(
+  "SendMpDemoCmd",
+  { args: { target: Schema.Literals(["alice", "bob"]) } },
+  ({ target }) =>
+    Effect.sync(() => {
+      if (target === "alice") {
+        sendEmbeddedPtyInput(
+          "mp-alice",
+          'for i in 1 2 3; do printf "\\033[32m● shared tick %d from Alice\\033[0m\\n" "$i"; sleep 0.25; done\r'
+        );
+      } else {
+        sendEmbeddedPtyInput(
+          "mp-bob",
+          'echo "hello from Bob $(date +%H:%M:%S)" >> /workspace/shared.log && tail -n 3 /workspace/shared.log\r'
+        );
+      }
+      return Component.noop;
+    })
+);
+
+const RunMpForkCmd = Command.make("RunMpForkCmd", { args: { fromBox: Schema.String } }, ({ fromBox }) =>
+  Effect.promise(async () => {
+    const res = await fetch("/api/lab/wave3/fork", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ fromBox }),
+    });
+    const payload = await res.json().catch(() => ({ ok: false, error: "Fork failed" }));
+    return AppMessage.MpForkUniverseDone({ payload });
+  })
+);
+
+const RunSkinActionCmd = Command.make(
+  "RunSkinActionCmd",
+  { args: { box: Schema.String, action: Schema.Literals(["render", "rewrite", "brick", "reset"]) } },
+  ({ box, action }) =>
+    Effect.promise(async () => {
+      const res = await fetch("/api/lab/skin/render?box=" + encodeURIComponent(box), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const payload = await res.json().catch(() => ({ ok: false, error: "Skin render failed" }));
+      return AppMessage.SkinActionDone({ payload });
+    })
+);
+
 const SporeTerminal = Mount.makeStream(
   "SporeTerminal",
   {
@@ -1288,10 +1491,18 @@ const SporeApp = Html.component({
       passport: INITIAL_PASSPORT_STATE,
       semguard: INITIAL_SEMGUARD_STATE,
       grounding: INITIAL_GROUNDING_STATE,
+      timetravel: INITIAL_TIMETRAVEL_STATE,
+      tui: INITIAL_TUI_STATE,
+      multiplayer: INITIAL_MULTIPLAYER_STATE,
+      skin: INITIAL_SKIN_STATE,
     });
-    return $.props.initialPage === "box" && $.props.initialBox
-      ? base.run(LoadBoxStatusCmd.make({ box: $.props.initialBox }))
-      : base;
+    if ($.props.initialPage === "box" && $.props.initialBox) {
+      return base.run(LoadBoxStatusCmd.make({ box: $.props.initialBox }));
+    }
+    if ($.props.initialPage === "labs" && $.props.initialLab === "skin") {
+      return base.run(RunSkinActionCmd.make({ box: INITIAL_SKIN_STATE.box, action: "render" }));
+    }
+    return base;
   },
   update: ($, message) =>
     AppMessage.match(message, {
@@ -1377,10 +1588,16 @@ const SporeApp = Html.component({
           ? next.run(LoadBoxStatusCmd.make({ box: $.model.box }))
           : next;
       },
-      SelectedLab: ({ lab }) =>
-        $.set({ ...$.model, page: "labs", activeLab: lab }).run(
+      SelectedLab: ({ lab }) => {
+        const next = $.set({ ...$.model, page: "labs", activeLab: lab }).run(
           PushUrl.make({ page: "labs", docSlug: "install", box: null, lab })
-        ),
+        );
+        const skin = $.model.skin as SkinState;
+        if (lab === "skin" && !skin.html) {
+          return next.run(RunSkinActionCmd.make({ box: skin.box, action: "render" }));
+        }
+        return next;
+      },
       LabsQueryChanged: ({ query }) => $.set({ ...$.model, labsQuery: query }),
       LabsCategoryChanged: ({ category }) =>
         $.set({ ...$.model, page: "labs", activeLab: null, labsCategory: category }).run(
@@ -2217,6 +2434,202 @@ const SporeApp = Html.component({
           },
         });
       },
+      TtRecordClicked: () => {
+        const cur = $.model.timetravel as TimeTravelState;
+        return $.set({ ...$.model, timetravel: { ...cur, loading: true, error: null } }).run(
+          RunTtRecordCmd.make({ box: cur.box })
+        );
+      },
+      TtRecordDone: ({ payload }) => {
+        const cur = $.model.timetravel as TimeTravelState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok || !Array.isArray(p.frames)) {
+          return $.set({
+            ...$.model,
+            timetravel: { ...cur, loading: false, error: String(p?.error || "record failed") },
+          });
+        }
+        const frames = p.frames as readonly TimeTravelFrame[];
+        return $.set({
+          ...$.model,
+          timetravel: {
+            ...cur,
+            box: String(p.box || cur.box),
+            loading: false,
+            error: null,
+            totalMs: typeof p.totalMs === "number" ? p.totalMs : null,
+            frames,
+            selectedStep: frames.length >= 2 ? 2 : frames[0]?.step ?? 1,
+          },
+        });
+      },
+      TtStepSelected: ({ step }) => {
+        const cur = $.model.timetravel as TimeTravelState;
+        return $.set({ ...$.model, timetravel: { ...cur, selectedStep: step } });
+      },
+      TtTakeOverClicked: ({ step }) => {
+        const cur = $.model.timetravel as TimeTravelState;
+        return $.set({ ...$.model, timetravel: { ...cur, takingOver: true, error: null } }).run(
+          RunTtTakeOverCmd.make({ fromBox: cur.box, step })
+        );
+      },
+      TtTakeOverDone: ({ payload }) => {
+        const cur = $.model.timetravel as TimeTravelState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok || !p.toBox) {
+          return $.set({
+            ...$.model,
+            timetravel: { ...cur, takingOver: false, error: String(p?.error || "takeover failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          timetravel: {
+            ...cur,
+            takingOver: false,
+            error: null,
+            forkedBox: String(p.toBox),
+            forkedStep: typeof p.step === "number" ? p.step : cur.selectedStep,
+            forkedMs: typeof p.hydrateMs === "number" ? p.hydrateMs : null,
+            forkedFiles: typeof p.filesCopied === "number" ? p.filesCopied : null,
+            ptyEpoch: cur.ptyEpoch + 1,
+          },
+        });
+      },
+      TuiLaunchClicked: ({ mode }) => {
+        const cur = $.model.tui as TuiState;
+        return $.set({ ...$.model, tui: { ...cur, error: null } }).run(
+          RunTuiSeedCmd.make({ box: cur.box, mode })
+        );
+      },
+      TuiSeedDone: ({ ok }) => {
+        const cur = $.model.tui as TuiState;
+        return $.set({ ...$.model, tui: { ...cur, seeded: ok } });
+      },
+      TuiHibernateClicked: () => {
+        const cur = $.model.tui as TuiState;
+        return $.set({ ...$.model, tui: { ...cur, loading: true, error: null } }).run(
+          RunTuiHibernateCmd.make({ box: cur.box })
+        );
+      },
+      TuiHibernateDone: ({ payload, screenSnapshot }) => {
+        const cur = $.model.tui as TuiState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({
+            ...$.model,
+            tui: { ...cur, loading: false, error: String(p?.error || "hibernate failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          tui: {
+            ...cur,
+            loading: false,
+            hibernated: true,
+            error: null,
+            generation: typeof p.generation === "number" ? p.generation : cur.generation,
+            dirtyPages: typeof p.dirtyPages === "number" ? p.dirtyPages : cur.dirtyPages,
+            compressedBytes: typeof p.compressedBytes === "number" ? p.compressedBytes : cur.compressedBytes,
+            saveMs: typeof p.saveMs === "number" ? p.saveMs : cur.saveMs,
+            screenSnapshot,
+          },
+        });
+      },
+      TuiWakeClicked: () => {
+        const cur = $.model.tui as TuiState;
+        return $.set({ ...$.model, tui: { ...cur, loading: true, error: null } }).run(
+          RunTuiWakeCmd.make({ box: cur.box, generation: cur.generation })
+        );
+      },
+      TuiWakeDone: ({ payload }) => {
+        const cur = $.model.tui as TuiState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({
+            ...$.model,
+            tui: { ...cur, loading: false, error: String(p?.error || "wake failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          tui: {
+            ...cur,
+            loading: false,
+            hibernated: false,
+            error: null,
+            restoreMs: typeof p.restoreMs === "number" ? p.restoreMs : 0,
+            ptyEpoch: cur.ptyEpoch + 1,
+            pendingCmd: "sh /workspace/tui.sh",
+          },
+        });
+      },
+      MpPeersUpdated: ({ peers }) => {
+        const cur = $.model.multiplayer as MultiplayerState;
+        return $.set({ ...$.model, multiplayer: { ...cur, peers } });
+      },
+      MpSendDemoClicked: ({ target }) => $.run(SendMpDemoCmd.make({ target })),
+      MpForkUniverseClicked: () => {
+        const cur = $.model.multiplayer as MultiplayerState;
+        return $.set({ ...$.model, multiplayer: { ...cur, forking: true, error: null } }).run(
+          RunMpForkCmd.make({ fromBox: cur.roomBox })
+        );
+      },
+      MpForkUniverseDone: ({ payload }) => {
+        const cur = $.model.multiplayer as MultiplayerState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok || !p.toBox) {
+          return $.set({
+            ...$.model,
+            multiplayer: { ...cur, forking: false, error: String(p?.error || "fork failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          multiplayer: {
+            ...cur,
+            forking: false,
+            error: null,
+            bobForkedBox: String(p.toBox),
+            forkMs: typeof p.forkMs === "number" ? p.forkMs : null,
+            filesCopied: typeof p.filesCopied === "number" ? p.filesCopied : null,
+            bobEpoch: cur.bobEpoch + 1,
+          },
+        });
+      },
+      SkinActionClicked: ({ action }) => {
+        const cur = $.model.skin as SkinState;
+        return $.set({ ...$.model, skin: { ...cur, loading: true, error: null } }).run(
+          RunSkinActionCmd.make({ box: cur.box, action })
+        );
+      },
+      SkinActionDone: ({ payload }) => {
+        const cur = $.model.skin as SkinState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({
+            ...$.model,
+            skin: { ...cur, loading: false, error: String(p?.error || "render failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          skin: {
+            ...cur,
+            box: String(p.box || cur.box),
+            loading: false,
+            error: null,
+            html: String(p.html || ""),
+            generation: typeof p.generation === "number" ? p.generation : cur.generation,
+            saveMs: typeof p.saveMs === "number" ? p.saveMs : cur.saveMs,
+            execMs: typeof p.execMs === "number" ? p.execMs : null,
+            autoRewound: Boolean(p.autoRewound),
+            brickError: typeof p.brickError === "string" ? p.brickError : null,
+            restoredGeneration: typeof p.restoredGeneration === "number" ? p.restoredGeneration : null,
+            rewindMs: typeof p.rewindMs === "number" ? p.rewindMs : null,
+          },
+        });
+      },
     }),
   view: (h, model) => {
     const typed = model as AppModel;
@@ -2350,6 +2763,95 @@ const SporeApp = Html.component({
                 groundingActions: {
                   onRun: AppMessage.GroundingRunClicked(),
                   onChangeClaim: (text: string) => AppMessage.GroundingClaimChanged({ text }),
+                },
+                timetravel: typed.timetravel,
+                tui: typed.tui,
+                multiplayer: typed.multiplayer,
+                skin: typed.skin,
+                wave3Actions: {
+                  onTtRecord: () => AppMessage.TtRecordClicked(),
+                  onTtSelectStep: (step: number) => AppMessage.TtStepSelected({ step }),
+                  onTtTakeOver: (step: number) => AppMessage.TtTakeOverClicked({ step }),
+                  renderTtForkPty: (h2) =>
+                    h2.div
+                      .key(`tt-pty-${typed.timetravel.forkedBox || "none"}-${typed.timetravel.ptyEpoch}`)
+                      .class("h-full w-full")
+                      .onMount(
+                        EmbeddedPtyMount({
+                          id: "tt-fork",
+                          box: typed.timetravel.forkedBox || "lab-timetravel",
+                          session: null,
+                          epoch: typed.timetravel.ptyEpoch,
+                          initialCmd: "cat /workspace/timeline.txt && echo counter=$(cat /workspace/counter.txt 2>/dev/null || echo none) && ls -la /workspace",
+                          restoreSnapshot: null,
+                        })
+                      ),
+                  onTuiLaunch: () => AppMessage.TuiLaunchClicked({ mode: "tui" }),
+                  onTuiVi: () => AppMessage.TuiLaunchClicked({ mode: "vi" }),
+                  onTuiHibernate: () => AppMessage.TuiHibernateClicked(),
+                  onTuiWake: () => AppMessage.TuiWakeClicked(),
+                  renderTuiPty: (h2) =>
+                    h2.div
+                      .key(`tui-pty-${typed.tui.box}-${typed.tui.ptyEpoch}`)
+                      .class("h-full w-full")
+                      .onMount(
+                        EmbeddedPtyMount({
+                          id: "tui-live",
+                          box: typed.tui.box,
+                          session: null,
+                          epoch: typed.tui.ptyEpoch,
+                          initialCmd: typed.tui.pendingCmd,
+                          restoreSnapshot: typed.tui.screenSnapshot,
+                        })
+                      ),
+                  onMpAliceDemo: () => AppMessage.MpSendDemoClicked({ target: "alice" }),
+                  onMpBobDemo: () => AppMessage.MpSendDemoClicked({ target: "bob" }),
+                  onMpForkUniverse: () => AppMessage.MpForkUniverseClicked(),
+                  renderMpAlicePty: (h2) =>
+                    h2.div
+                      .key(`mp-alice-${typed.multiplayer.roomBox}`)
+                      .class("h-full w-full")
+                      .onMount(
+                        EmbeddedPtyMount({
+                          id: "mp-alice",
+                          box: typed.multiplayer.roomBox,
+                          session: "shared",
+                          epoch: 1,
+                          initialCmd: null,
+                          restoreSnapshot: null,
+                        })
+                      ),
+                  renderMpBobPty: (h2) =>
+                    h2.div
+                      .key(`mp-bob-${typed.multiplayer.bobForkedBox || typed.multiplayer.roomBox}-${typed.multiplayer.bobEpoch}`)
+                      .class("h-full w-full")
+                      .onMount(
+                        EmbeddedPtyMount({
+                          id: "mp-bob",
+                          box: typed.multiplayer.bobForkedBox || typed.multiplayer.roomBox,
+                          session: typed.multiplayer.bobForkedBox ? null : "shared",
+                          epoch: typed.multiplayer.bobEpoch,
+                          initialCmd: typed.multiplayer.bobForkedBox
+                            ? 'echo "PRIVATE FORK: $(hostname) · $(ls /workspace)"'
+                            : null,
+                          restoreSnapshot: null,
+                        })
+                      ),
+                  onSkinRender: (action) => AppMessage.SkinActionClicked({ action }),
+                  renderSkinPty: (h2) =>
+                    h2.div
+                      .key(`skin-pty-${typed.skin.box}`)
+                      .class("h-full w-full")
+                      .onMount(
+                        EmbeddedPtyMount({
+                          id: "skin-live",
+                          box: typed.skin.box,
+                          session: null,
+                          epoch: 1,
+                          initialCmd: "ls -la /workspace && head -n 12 /workspace/skin.sh 2>/dev/null || echo 'click Render Preview to seed /workspace/skin.sh'",
+                          restoreSnapshot: null,
+                        })
+                      ),
                 },
                 onSelectLab: (lab: ActiveLabId | null) => AppMessage.SelectedLab({ lab }),
                 onLabsQuery: (query: string) => AppMessage.LabsQueryChanged({ query }),
