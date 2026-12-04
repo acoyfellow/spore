@@ -644,6 +644,21 @@ export async function handleDevLogin(request, env) {
   });
 }
 
+export function injectBootPayloadIntoHtml(html, payload) {
+  const safeJson = JSON.stringify(payload)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+  const tag = `<script id="spore-boot" type="application/json">${safeJson}</script>`;
+  const closeHeadIdx = html.indexOf("</head>");
+  if (closeHeadIdx >= 0) {
+    return `${html.slice(0, closeHeadIdx)}${tag}${html.slice(closeHeadIdx)}`;
+  }
+  return `${tag}${html}`;
+}
+
 export function handleLogoutResponse(request) {
   const url = new URL(request.url);
   const secure = url.protocol === "https:";

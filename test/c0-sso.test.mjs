@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildOAuthStartResponse,
   handleLogoutResponse,
+  injectBootPayloadIntoHtml,
   resolveIdentity,
   signTokenPayload,
 } from "../src/auth.mjs";
@@ -44,4 +45,24 @@ test("shared customer0.dev OAuth broker redirect and c0_session cross-subdomain 
     ? outRes.headers.getSetCookie()
     : [outRes.headers.get("set-cookie") || ""];
   assert.ok(setCookies.some((c) => c.includes("c0_session=") && c.includes("Domain=.customer0.dev")));
+});
+
+test("SSR boot payload injection escapes HTML tags and places script before </head>", () => {
+  const tpl = "<!doctype html><html><head><title>spore</title></head><body><div id=\"root\"></div></body></html>";
+  const out = injectBootPayloadIntoHtml(tpl, {
+    auth: {
+      loaded: true,
+      authenticated: true,
+      user: { email: "a@b.test", name: "</script><img onerror=alert(1)>" },
+    },
+    boxes: [],
+  });
+  assert.ok(out.includes('<script id="spore-boot" type="application/json">'));
+  assert.ok(out.indexOf("spore-boot") < out.indexOf("</head>"));
+  assert.ok(!out.includes("</script><img"));
+  const m = out.match(/<script id="spore-boot" type="application\/json">([\s\S]*?)<\/script>/);
+  assert.ok(m);
+  const parsed = JSON.parse(m[1]);
+  assert.equal(parsed.auth.authenticated, true);
+  assert.equal(parsed.auth.user.name, "</script><img onerror=alert(1)>");
 });

@@ -23,6 +23,12 @@
       "bucket_name": "spore-bins"
     }
   ],
+  "analytics_engine_datasets": [
+    {
+      "binding": "ANALYTICS",
+      "dataset": "spore_events"
+    }
+  ],
   "migrations": [
     {
       "tag": "v1",

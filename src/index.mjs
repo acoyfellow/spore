@@ -44,6 +44,18 @@ import {
   TUI_NOTES_SEED,
   validateSkinHtml,
 } from "./wave3-pty-labs.mjs";
+import {
+  generateEvolvedGuiC,
+  getPresetAppC,
+  GUI_DEFAULT_HEIGHT,
+  GUI_DEFAULT_WIDTH,
+  GUI_LAB_BOX,
+  packDisplayFramePacket,
+  parseDisplayControlMessage,
+  SPORE_FB_HEADER_C,
+  SPORE_GUI_C_SOURCE,
+} from "./gui-lab.mjs";
+import { ANALYTICS_SCHEMA, recordSporeEvent } from "./analytics.mjs";
 import { SPORES } from "./spores.mjs";
 import {
   buildOAuthStartResponse,
@@ -51,6 +63,7 @@ import {
   handleDevLogin,
   handleLogoutResponse,
   handleOAuthCallback,
+  injectBootPayloadIntoHtml,
   resolveIdentity,
   resolveScopedBoxName,
 } from "./auth.mjs";
@@ -170,6 +183,13 @@ export class LinuxBox extends DurableObject {
     });
     this.kwDenies = [];
     this.activePtySockets = new Set();
+    this.activeDisplaySockets = new Set();
+    this.guiProc = null;
+    this.guiAppId = "hud";
+    this.guiTheme = "spore";
+    this.guiSource = SPORE_GUI_C_SOURCE;
+    this.guiReloads = 0;
+    this.guiRollbacks = 0;
     this.sharedPtyRooms = new Map();
     this.timetravelFrames = [];
     this.lastCleanSkin = null;
@@ -183,6 +203,13 @@ export class LinuxBox extends DurableObject {
             op: decision.op,
             reason: decision.reason,
             action: decision.verdict?.action || "DENY",
+          });
+          recordSporeEvent(this.env, {
+            event: "warden_deny",
+            target: this.boxName,
+            outcome: "blocked",
+            detail: `${decision.op}:${decision.reason}`,
+            count: 1,
           });
           const bitboardHex = this.kwWarden.bitboard.snapshot().hex;
           for (const sock of this.activePtySockets) {
@@ -314,6 +341,7 @@ export class LinuxBox extends DurableObject {
         memoryMiB: MEMORY_MIB,
         jit: false,
         vsock: true,
+        display: { width: GUI_DEFAULT_WIDTH, height: GUI_DEFAULT_HEIGHT },
         hostImports: this.kwWarden.imports(),
         telemetry: {
           period: 0,
@@ -344,6 +372,14 @@ export class LinuxBox extends DurableObject {
       this.bootedAt = Date.now();
       this.bootMs = this.bootedAt - t0;
       this.bootPromise = null;
+      recordSporeEvent(this.env, {
+        event: "vm_boot",
+        target: this.boxName,
+        outcome: "ok",
+        durationMs: this.bootMs,
+        bytes: MEMORY_MIB * 1024 * 1024,
+        count: 1,
+      });
 
       await vm.exec("/bin/true", [], { cwd: "/", timeout: 5000 }).catch(() => {});
       resetTelemetryWindow(vm);
@@ -565,6 +601,235 @@ export class LinuxBox extends DurableObject {
         timeout: 3000,
       });
     } catch {}
+  }
+
+  async stopGuiDesktop() {
+    if (this.guiProc) {
+      try {
+        await this.guiProc.kill?.("SIGTERM");
+      } catch {}
+      try {
+        await this.guiProc.close?.();
+      } catch {}
+      this.guiProc = null;
+    }
+    if (this.vm) {
+      await this.vm.exec("/bin/sh", ["-c", "pkill -f spore-gui 2>/dev/null || true"], { cwd: "/", timeout: 3000 }).catch(() => {});
+    }
+    return {
+      ok: true,
+      running: false,
+      mode: this.vm?.kernel?.display?.mode || null,
+    };
+  }
+
+  async launchGuiDesktop(opts = {}) {
+    const boot = await this.ensureBooted();
+    const vm = this.vm;
+    const appId = String(opts.appId || this.guiAppId || "hud").replace(/[^a-z0-9_-]/gi, "") || "hud";
+    const theme = String(opts.theme || this.guiTheme || "spore");
+    const source = typeof opts.source === "string" && opts.source.trim()
+      ? opts.source
+      : getPresetAppC(appId, theme);
+    const tCompile0 = Date.now();
+    await this.binsFs.warm(["tcc", "tcc-sysroot.tar.gz"]).catch(() => {});
+
+    const enc = new TextEncoder();
+    this.workspaceFs.writeFile("/spore_fb.h", enc.encode(SPORE_FB_HEADER_C));
+    this.workspaceFs.writeFile(`/gui-${appId}.c`, enc.encode(source));
+
+    const compileRes = await vm.exec(
+      "/bin/sh",
+      [
+        "-c",
+        `PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -I/workspace -static -o /tmp/spore-gui-next /workspace/gui-${appId}.c 2>&1`,
+      ],
+      { cwd: "/tmp", timeout: 25000 }
+    );
+    const compileMs = Date.now() - tCompile0;
+    if (compileRes.exitCode !== 0) {
+      this.guiRollbacks += 1;
+      return {
+        ok: false,
+        rolledBack: true,
+        box: this.boxName,
+        appId: this.guiAppId,
+        theme: this.guiTheme,
+        bootMs: boot.bootMs,
+        compileMs,
+        reloads: this.guiReloads,
+        rollbacks: this.guiRollbacks,
+        source: this.guiSource,
+        running: Boolean(this.guiProc),
+        compilerError: (compileRes.stdout || compileRes.stderr || "tcc compile failed").trim(),
+        error: `Compile failed; kept live ${this.guiAppId}.c running on /dev/fb0.`,
+      };
+    }
+
+    await this.stopGuiDesktop();
+    await vm.exec("/bin/sh", ["-c", "mv -f /tmp/spore-gui-next /tmp/spore-gui && chmod +x /tmp/spore-gui"], {
+      cwd: "/tmp",
+      timeout: 3000,
+    });
+    const proc = await vm.spawn("/tmp/spore-gui", [], {
+      cwd: "/tmp",
+      stdio: "pipe",
+      env: { PATH: "/opt/spore:/opt/bin:/bin:/usr/bin", HOME: "/workspace" },
+    });
+    this.guiProc = proc;
+    proc.exited
+      ?.then(() => {
+        if (this.guiProc === proc) this.guiProc = null;
+      })
+      .catch(() => {
+        if (this.guiProc === proc) this.guiProc = null;
+      });
+
+    const deadline = Date.now() + 2500;
+    while (Date.now() < deadline) {
+      if (vm.kernel?.display?.mode) break;
+      await new Promise((r) => setTimeout(r, 40));
+    }
+
+    const mode = vm.kernel?.display?.mode || null;
+    const evdev = vm.kernel?.evdev?.state || { keyboard: false, mouse: false, tablet: false };
+    const statRes = await vm.exec("/bin/sh", ["-c", "wc -c < /tmp/spore-gui 2>/dev/null || echo 0"], {
+      cwd: "/tmp",
+      timeout: 3000,
+    });
+    const binaryBytes = Number(String(statRes.stdout || "0").trim()) || 0;
+    if (mode) {
+      this.guiAppId = appId;
+      this.guiTheme = theme;
+      this.guiSource = source;
+      this.guiReloads += 1;
+    }
+
+    return {
+      ok: Boolean(mode),
+      rolledBack: false,
+      box: this.boxName,
+      appId: this.guiAppId,
+      theme: this.guiTheme,
+      bootMs: boot.bootMs,
+      compileMs,
+      binaryBytes,
+      reloads: this.guiReloads,
+      rollbacks: this.guiRollbacks,
+      source: this.guiSource,
+      mode,
+      evdev,
+      zeroContainers: true,
+      error: mode ? null : "GUI process started but /dev/fb0 did not attach within 2.5s",
+    };
+  }
+
+  async handleDisplayWebSocket(request, url) {
+    if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") {
+      return Response.json(
+        { ok: false, error: "WebSocket upgrade required on /ws/display" },
+        { status: 426 }
+      );
+    }
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    server.accept();
+    this.activeDisplaySockets.add(server);
+
+    let closed = false;
+    let timer = null;
+    let seq = 0;
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      this.activeDisplaySockets.delete(server);
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      if (this.activeDisplaySockets.size === 0) {
+        try {
+          this.vm?.kernel?.evdev?.releaseAll?.();
+        } catch {}
+      }
+      try {
+        server.close(1000, "closed");
+      } catch {}
+    };
+
+    const sendJson = (payload) => {
+      if (closed) return;
+      try {
+        server.send(JSON.stringify(payload));
+      } catch {}
+    };
+
+    server.addEventListener("message", (event) => {
+      if (closed || typeof event.data !== "string") return;
+      const msg = parseDisplayControlMessage(event.data);
+      if (!msg) return;
+      if (msg.type === "ping") {
+        sendJson({ type: "pong", ts: Date.now() });
+        return;
+      }
+      const evdev = this.vm?.kernel?.evdev;
+      if (!evdev) return;
+      if (msg.type === "move") {
+        evdev.moveTo(msg.x, msg.y);
+      } else if (msg.type === "button") {
+        evdev.tabletButton(msg.code, msg.down);
+      } else if (msg.type === "key") {
+        evdev.key(msg.code, msg.down);
+      }
+    });
+    server.addEventListener("close", cleanup);
+    server.addEventListener("error", cleanup);
+
+    const startStream = async () => {
+      try {
+        await this.ensureBooted();
+        const vm = this.vm;
+        if (!vm?.kernel?.display?.mode && url.searchParams.get("autolaunch") === "1") {
+          await this.launchGuiDesktop();
+        }
+        sendJson({
+          type: "ready",
+          box: this.boxName,
+          mode: vm?.kernel?.display?.mode || null,
+          evdev: vm?.kernel?.evdev?.state || null,
+          running: Boolean(this.guiProc),
+        });
+        const sendFrame = () => {
+          if (closed) return;
+          const display = this.vm?.kernel?.display;
+          if (!display?.mode) return;
+          const frame = display.readRGBA();
+          if (!frame || !frame.data) return;
+          seq += 1;
+          try {
+            const packet = packDisplayFramePacket(
+              frame.width,
+              frame.height,
+              seq,
+              new Uint8Array(frame.data.buffer, frame.data.byteOffset, frame.data.byteLength)
+            );
+            server.send(packet);
+          } catch {
+            cleanup();
+          }
+        };
+        sendFrame();
+        timer = setInterval(sendFrame, 66);
+      } catch (err) {
+        sendJson({ type: "error", error: String(err?.message || err) });
+        cleanup();
+      }
+    };
+    void startStream();
+
+    return new Response(null, { status: 101, webSocket: client });
   }
 
   async alarm() {
@@ -978,6 +1243,54 @@ export class LinuxBox extends DurableObject {
     if (url.pathname === "/ws/pty") {
       return this.handlePtyWebSocket(request, url);
     }
+    if (url.pathname === "/ws/display") {
+      return this.handleDisplayWebSocket(request, url);
+    }
+    if (url.pathname === "/display/status" && request.method === "GET") {
+      return Response.json({
+        ok: true,
+        box: this.boxName,
+        booted: Boolean(this.vm),
+        running: Boolean(this.guiProc),
+        mode: this.vm?.kernel?.display?.mode || null,
+        evdev: this.vm?.kernel?.evdev?.state || null,
+        stats: this.vm?.kernel?.evdev?.stats || null,
+      });
+    }
+    if (url.pathname === "/display/launch" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const result = await this.launchGuiDesktop({
+        appId: body.appId,
+        theme: body.theme,
+        source: body.source,
+      });
+      return Response.json(result, { status: result.ok ? 200 : result.rolledBack ? 200 : 500 });
+    }
+    if (url.pathname === "/display/evolve" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const gen = await generateEvolvedGuiC({
+        prompt: body.prompt || "",
+        currentApp: body.appId || this.guiAppId,
+        currentTheme: body.theme || this.guiTheme,
+        currentSource: this.guiSource,
+        ai: this.env?.AI || null,
+      });
+      const result = await this.launchGuiDesktop({
+        appId: gen.appId,
+        theme: gen.theme,
+        source: gen.source,
+      });
+      return Response.json({
+        ...result,
+        engine: gen.engine,
+        reply: result.ok
+          ? gen.reply
+          : `Compile failed (${result.compilerError?.split("\n")[0] || "error"}). Rolled back and kept ${this.guiAppId}.c live.`,
+      });
+    }
+    if (url.pathname === "/display/stop" && request.method === "POST") {
+      return Response.json(await this.stopGuiDesktop());
+    }
     if (url.pathname === "/status") {
       const ws = this.workspaceStore.stats();
       return Response.json({
@@ -1087,6 +1400,40 @@ export class LinuxBox extends DurableObject {
       } catch (err) {
         return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
       }
+    }
+
+    if (url.pathname === "/net/rules" && request.method === "GET") {
+      return Response.json({
+        ok: true,
+        rules: this.netProxy.listRules(),
+        policy: this.netProxy.getPublicPolicy(),
+        tainted: Boolean(this.kwWarden.tainted),
+      });
+    }
+
+    if (url.pathname === "/net/rules" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const res = this.netProxy.createRule(body);
+      recordSporeEvent(this.env, {
+        event: "net_rule",
+        target: this.boxName,
+        outcome: res.ok ? "ok" : "denied",
+        detail: res.ok ? "create" : String(res.code || "invalid"),
+      });
+      return Response.json(res, { status: res.ok ? 201 : 400 });
+    }
+
+    if (url.pathname.startsWith("/net/rules/") && request.method === "PATCH") {
+      const ruleId = decodeURIComponent(url.pathname.slice("/net/rules/".length));
+      const body = await request.json().catch(() => ({}));
+      const res = this.netProxy.updateRule(ruleId, body);
+      return Response.json(res, { status: res.ok ? 200 : res.code === "NOT_FOUND" ? 404 : 400 });
+    }
+
+    if (url.pathname.startsWith("/net/rules/") && request.method === "DELETE") {
+      const ruleId = decodeURIComponent(url.pathname.slice("/net/rules/".length));
+      const res = this.netProxy.deleteRule(ruleId);
+      return Response.json(res, { status: res.ok ? 200 : 404 });
     }
 
     if (url.pathname === "/net/policy" && request.method === "GET") {
@@ -2473,6 +2820,66 @@ async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage 
   return { ok: true, box: fallback, record: null, identity };
 }
 
+async function buildServerBootPayload(request, env, url) {
+  const identity = await resolveIdentity(request, env);
+  const auth = {
+    loaded: true,
+    authenticated: Boolean(identity.authenticated && identity.user),
+    user: identity.authenticated ? identity.user : null,
+    loginUrl: identity.loginUrl || "/auth/login",
+    oauthConfigured: Boolean(identity.oauthConfigured),
+    localDevAllowed: Boolean(identity.localDevAllowed),
+  };
+  let boxes = [];
+  if (auth.authenticated && env?.SPORE) {
+    try {
+      const listRes = await callBoxRegistry(env, "list", { identity });
+      if (listRes.ok && Array.isArray(listRes.data?.boxes)) {
+        boxes = listRes.data.boxes;
+      }
+    } catch {}
+  }
+  let boxMeta = null;
+  let boxAccessError = null;
+  if (url.pathname.startsWith("/box/") && env?.SPORE) {
+    const rawBox = decodeURIComponent(url.pathname.slice("/box/".length)).replace(/\/+$/, "");
+    if (rawBox) {
+      try {
+        const reg = await callBoxRegistry(env, "get", { name: rawBox, identity });
+        if (reg.data?.found) {
+          if (reg.data.readCheck?.allow) {
+            boxMeta = reg.data.box || null;
+          } else {
+            boxAccessError = {
+              status: reg.data.readCheck?.status || 401,
+              error: reg.data.readCheck?.error || "This box is private. Sign in with Cloudflare to access it.",
+            };
+          }
+        }
+      } catch {}
+    }
+  }
+  return { auth, boxes, boxMeta, boxAccessError };
+}
+
+async function serveHydratedSpaHtml(request, env, url) {
+  const spaReq = new Request(new URL("/", request.url), { method: "GET" });
+  const spaRes = await env.ASSETS.fetch(spaReq);
+  if (spaRes.status === 404) return spaRes;
+  const contentType = spaRes.headers.get("content-type") || "";
+  if (!contentType.includes("text/html")) return spaRes;
+  const html = await spaRes.text();
+  const payload = await buildServerBootPayload(request, env, url);
+  const hydrated = injectBootPayloadIntoHtml(html, payload);
+  const headers = new Headers(spaRes.headers);
+  headers.set("content-type", "text/html; charset=utf-8");
+  headers.set("cache-control", "private, no-store");
+  headers.set("vary", "Cookie");
+  headers.delete("content-length");
+  headers.delete("etag");
+  return new Response(hydrated, { status: spaRes.status, headers });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -2575,17 +2982,16 @@ export default {
       if (brandRes.status !== 404) return brandRes;
     }
     if (
-      (url.pathname === "/" ||
-        url.pathname === "/index.html" ||
-        url.pathname.startsWith("/assets/") ||
-        url.pathname.startsWith("/brand/")) &&
+      (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/brand/")) &&
       env.ASSETS
     ) {
       const assetRes = await env.ASSETS.fetch(request);
       if (assetRes.status !== 404) return assetRes;
     }
     if (
-      (url.pathname === "/docs" ||
+      (url.pathname === "/" ||
+        url.pathname === "/index.html" ||
+        url.pathname === "/docs" ||
         url.pathname === "/docs/" ||
         url.pathname === "/new" ||
         url.pathname === "/new/" ||
@@ -2609,16 +3015,14 @@ export default {
       request.method === "GET" &&
       env.ASSETS
     ) {
-      const spaReq = new Request(new URL("/", request.url), { method: "GET", headers: request.headers });
-      const spaRes = await env.ASSETS.fetch(spaReq);
-      if (spaRes.status !== 404) return spaRes;
+      const hydrated = await serveHydratedSpaHtml(request, env, url);
+      if (hydrated.status !== 404) return hydrated;
     }
     if (url.pathname.startsWith("/spore/") && request.method === "GET" && env.ASSETS) {
       const slug = decodeURIComponent(url.pathname.slice("/spore/".length)).replace(/\/+$/, "");
       if (SPORES.some((s) => s.id === slug)) {
-        const spaReq = new Request(new URL("/", request.url), { method: "GET", headers: request.headers });
-        const spaRes = await env.ASSETS.fetch(spaReq);
-        if (spaRes.status !== 404) return spaRes;
+        const hydrated = await serveHydratedSpaHtml(request, env, url);
+        if (hydrated.status !== 404) return hydrated;
       }
     }
     if (url.pathname === "/bench") {
@@ -2672,6 +3076,7 @@ export default {
     if (
       env.ASSETS &&
       (url.pathname === "/favicon.ico" ||
+        url.pathname === "/og.mp4" ||
         url.pathname === "/favicon-16x16.png" ||
         url.pathname === "/favicon-32x32.png" ||
         url.pathname === "/apple-touch-icon.png" ||
@@ -2740,11 +3145,40 @@ export default {
       scopedUrl.searchParams.set("box", target.box);
       return handleWsUpgrade(request, env, scopedUrl);
     }
+    if (url.pathname === "/api/analytics/schema" && request.method === "GET") {
+      return Response.json({
+        ok: true,
+        enabled: Boolean(env?.ANALYTICS && typeof env.ANALYTICS.writeDataPoint === "function"),
+        ...ANALYTICS_SCHEMA,
+      });
+    }
     if (url.pathname === "/ws/pty") {
       const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env);
       if (!target.ok) {
         return Response.json(target, { status: target.status || 401 });
       }
+      recordSporeEvent(env, {
+        event: "pty_connect",
+        target: target.box,
+        outcome: "ok",
+        actor: target.identity?.role || "anon",
+        detail: String(request.cf?.colo || "local"),
+      });
+      const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+      return stub.fetch(request);
+    }
+    if (url.pathname === "/ws/display") {
+      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env);
+      if (!target.ok) {
+        return Response.json(target, { status: target.status || 401 });
+      }
+      recordSporeEvent(env, {
+        event: "display_connect",
+        target: target.box,
+        outcome: "ok",
+        actor: target.identity?.role || "anon",
+        detail: String(request.cf?.colo || "local"),
+      });
       const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
       return stub.fetch(request);
     }
@@ -3283,7 +3717,41 @@ export default {
       const body = await request.json().catch(() => ({}));
       const rawAmt = body.customAmount ?? body.amount;
       const customAmount = rawAmt !== undefined && rawAmt !== null && rawAmt !== "" ? Number(rawAmt) : 25;
-      return Response.json(await runSporeThesisLab({ env, customAmount }));
+      const thesisRes = await runSporeThesisLab({ env, customAmount });
+      recordSporeEvent(env, {
+        event: "lab_run",
+        target: "thesis",
+        outcome: thesisRes?.ok ? "ok" : "error",
+        detail: String(request.cf?.colo || "local"),
+        durationMs: Number(thesisRes?.timing?.wallMs || 0),
+        count: Number(thesisRes?.verdict?.passedCount || 0),
+      });
+      return Response.json(thesisRes);
+    }
+    if (url.pathname === "/api/lab/gui" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const action = body.action === "stop" ? "stop" : body.action === "evolve" ? "evolve" : "launch";
+      const box = sanitizeBoxName(url.searchParams.get("box") || GUI_LAB_BOX);
+      const stub = env.SPORE.get(env.SPORE.idFromName(box));
+      const inner = action === "stop" ? "/display/stop" : action === "evolve" ? "/display/evolve" : "/display/launch";
+      const res = await stub.fetch(
+        new Request(`https://spore.internal${inner}?box=${encodeURIComponent(box)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      );
+      const data = await res.json();
+      recordSporeEvent(env, {
+        event: action === "evolve" ? "gui_evolve" : "lab_run",
+        target: `gui:${data?.appId || "hud"}`,
+        outcome: data?.rolledBack ? "rollback" : data?.ok ? "ok" : "error",
+        detail: String(data?.engine || request.cf?.colo || "local"),
+        durationMs: Number(data?.compileMs || data?.bootMs || 0),
+        bytes: Number(data?.binaryBytes || 0),
+        count: Number(data?.reloads || 1),
+      });
+      return Response.json({ ...data, box, action }, { status: res.status });
     }
     if (url.pathname === "/api/toolshed/publish" && request.method === "POST") {
       const box = sanitizeBoxName(url.searchParams.get("box") || "tool-shed");
@@ -3394,7 +3862,10 @@ export default {
       if (innerPath.startsWith("/_")) {
         return new Response("Not found", { status: 404 });
       }
-      const requireManage = innerPath === "/reset" && url.searchParams.get("wipe") === "1";
+      const requireManage =
+        (innerPath === "/reset" && url.searchParams.get("wipe") === "1") ||
+        (innerPath.startsWith("/net/rules") && request.method !== "GET") ||
+        (innerPath === "/net/policy" && request.method !== "GET");
       const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env, { requireManage });
       if (!target.ok) {
         return Response.json(target, { status: target.status || 401 });

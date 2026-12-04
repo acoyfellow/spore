@@ -4,10 +4,12 @@ export const SITE_DESCRIPTION =
 
 export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <rect width="64" height="64" rx="16" fill="#070B08"/>
-  <path d="M 31.08 7.02 A 25 25 0 1 0 56.73 35.68 A 19.5 19.5 0 0 1 31.08 7.02 Z" fill="#22C55E"/>
-  <circle cx="38.2" cy="23.8" r="3.4" fill="#84FF4E"/>
-  <circle cx="47.4" cy="28.4" r="2.7" fill="#4ADE80"/>
-  <circle cx="45.2" cy="16.4" r="1.7" fill="#14B8A6"/>
+  <g transform="translate(3, 3) scale(0.90625)">
+    <path d="M 31.08 7.02 A 25 25 0 1 0 56.73 35.68 A 19.5 19.5 0 0 1 31.08 7.02 Z" fill="#22C55E"/>
+    <circle cx="38.2" cy="23.8" r="3.4" fill="#84FF4E"/>
+    <circle cx="47.4" cy="28.4" r="2.7" fill="#4ADE80"/>
+    <circle cx="45.2" cy="16.4" r="1.7" fill="#14B8A6"/>
+  </g>
 </svg>`;
 
 export function renderHeadMeta(origin) {
@@ -26,8 +28,8 @@ export function renderHeadMeta(origin) {
     `<meta name="apple-mobile-web-app-title" content="spore">`,
     `<link rel="canonical" href="${base}/">`,
     `<link rel="manifest" href="/manifest.webmanifest">`,
-    `<link rel="icon" href="/favicon.ico" sizes="any">`,
     `<link rel="icon" href="/favicon.svg" type="image/svg+xml">`,
+    `<link rel="icon" href="/favicon.ico" sizes="any">`,
     `<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">`,
     `<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">`,
     `<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">`,
@@ -39,7 +41,12 @@ export function renderHeadMeta(origin) {
     `<meta property="og:image" content="${ogImage}">`,
     `<meta property="og:image:width" content="1200">`,
     `<meta property="og:image:height" content="630">`,
-    `<meta property="og:image:alt" content="spore web terminal running Linux 7.3 aarch64 inside a Cloudflare Durable Object">`,
+    `<meta property="og:image:alt" content="spore bioluminescent crescent emblem">`,
+    `<meta property="og:video" content="${base}/og.mp4">`,
+    `<meta property="og:video:secure_url" content="${base}/og.mp4">`,
+    `<meta property="og:video:type" content="video/mp4">`,
+    `<meta property="og:video:width" content="1200">`,
+    `<meta property="og:video:height" content="630">`,
     `<meta name="twitter:card" content="summary_large_image">`,
     `<meta name="twitter:title" content="${SITE_TITLE}">`,
     `<meta name="twitter:description" content="${SITE_DESCRIPTION}">`,
@@ -84,7 +91,7 @@ export function buildRobotsTxt(origin) {
 
 export function buildSitemapXml(origin) {
   const base = String(origin || "https://spore.customer0.dev").replace(/\/+$/, "");
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${base}/</loc></url>\n  <url><loc>${base}/bench</loc></url>\n</urlset>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${base}/</loc></url>\n  <url><loc>${base}/labs</loc></url>\n  <url><loc>${base}/docs</loc></url>\n  <url><loc>${base}/bench</loc></url>\n</urlset>\n`;
 }
 
 export function buildLlmsTxt(origin) {

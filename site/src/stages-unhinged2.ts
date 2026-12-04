@@ -1,4 +1,5 @@
 import type { Html } from "effect/ui/html";
+import { StickyScrollMount } from "./chat-scroll";
 
 export interface SwarmFsState {
   readonly fileA: string;
@@ -573,6 +574,7 @@ export const renderXrayStage = <M>(h: Html.H<M>, st: XrayState, a: Wave2Actions<
                 ),
               h.div
                 .class("border border-[#dce3d8] dark:border-[#1e3024] divide-y divide-[#dce3d8] dark:divide-[#1e3024] max-h-60 overflow-y-auto")
+                .onMount(StickyScrollMount({ id: "xray-log" }))
                 .children(
                   ...st.events.map((ev) =>
                     h.div

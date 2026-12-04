@@ -111,11 +111,11 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
 
   return h.header
     .class(
-      "sticky top-0 z-30 shrink-0 h-12 px-4 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white/95 dark:bg-[#0b120d]/95 backdrop-blur-sm flex items-center justify-between gap-3"
+      "sticky top-0 z-30 shrink-0 h-12 px-2.5 sm:px-4 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white/95 dark:bg-[#0b120d]/95 backdrop-blur-sm flex items-center justify-between gap-2"
     )
     .children(
       h.div
-        .class("flex items-center gap-2.5 min-w-0 relative z-40")
+        .class("flex items-center gap-1.5 sm:gap-2.5 min-w-0 relative z-40")
         .children(
           p.switcherOpen
             ? h.div
@@ -125,7 +125,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
             : h.span.class("hidden").children(""),
           h.a
             .attr("href", "/")
-            .class("relative z-40 flex items-center gap-2 text-sm font-semibold no-underline text-[#0e1711] dark:text-[#ecfdf2] shrink-0")
+            .class("relative z-40 flex items-center gap-1.5 sm:gap-2 text-sm font-semibold no-underline text-[#0e1711] dark:text-[#ecfdf2] shrink-0")
             .on(
               "click",
               (ev) => {
@@ -134,27 +134,35 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
               },
               { preventDefault: true }
             )
-            .children(animatedSporeMark(h, 24, "topbar-mark"), h.span.children("spore")),
-          h.span.class("text-[#cdd7c9] dark:text-[#1e3024]").children("/"),
-          h.button
-            .attr("type", "button")
-            .id("btn-box-switcher")
-            .class(
-              "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] dark:hover:border-[#84ff4e] text-[#0e1711] dark:text-[#ecfdf2] cursor-pointer max-w-[200px]"
-            )
-            .on("click", p.onToggleSwitcher())
             .children(
+              animatedSporeMark(h, 22, "topbar-mark"),
               h.span
-                .class("truncate")
-                .children(
-                  p.activeBox ||
-                    (p.auth.authenticated ? `Boxes (${p.boxes.length})` : "Sign in")
-                ),
-              h.span.class("text-[#677b6e] shrink-0").children("▾")
+                .class(p.auth.authenticated && p.activeBox ? "hidden sm:inline" : "inline")
+                .children("spore")
             ),
+          p.auth.authenticated || p.activeBox
+            ? h.span.class("text-[#cdd7c9] dark:text-[#1e3024] shrink-0").children("/")
+            : h.span.class("hidden").children(""),
+          p.auth.authenticated || p.activeBox
+            ? h.button
+                .attr("type", "button")
+                .id("btn-box-switcher")
+                .class(
+                  "inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] dark:hover:border-[#84ff4e] text-[#0e1711] dark:text-[#ecfdf2] cursor-pointer max-w-[120px] sm:max-w-[200px] min-w-0"
+                )
+                .on("click", p.onToggleSwitcher())
+                .children(
+                  h.span
+                    .class("truncate")
+                    .children(
+                      p.activeBox || `Boxes (${p.boxes.length})`
+                    ),
+                  h.span.class("text-[#677b6e] shrink-0").children("▾")
+                )
+            : h.span.class("hidden").children(""),
           p.activeBox
             ? h.span
-                .class("hidden md:inline-flex items-center gap-1.5 text-[11px] text-[#4e6154] dark:text-[#8aa391] pl-1")
+                .class("hidden md:inline-flex items-center gap-1.5 text-[11px] text-[#4e6154] dark:text-[#8aa391] pl-1 shrink-0")
                 .children(
                   h.span.class("w-2 h-2 rounded-full bg-[#16a34a] dark:bg-[#84ff4e]").children(""),
                   h.span.children("Running"),
@@ -169,7 +177,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
             ? h.div
                 .id("box-switcher-menu")
                 .class(
-                  "absolute left-16 top-9 z-50 w-72 border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] shadow-xl flex flex-col overflow-hidden"
+                  "fixed sm:absolute left-3 sm:left-16 top-12 sm:top-9 z-50 w-[min(18rem,calc(100vw-24px))] border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] shadow-xl flex flex-col overflow-hidden"
                 )
                 .children(
                   ...(p.auth.authenticated
@@ -287,7 +295,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
             : h.span.children("")
         ),
       h.div
-        .class("flex items-center gap-3 shrink-0 z-40")
+        .class("flex items-center gap-2 sm:gap-3 shrink-0 z-40")
         .children(
           p.auth.authenticated
             ? p.activeNav !== "new"
@@ -295,18 +303,24 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                   .attr("type", "button")
                   .id("btn-header-new-box")
                   .class(
-                    "px-2.5 py-1 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
+                    "px-2 sm:px-2.5 py-1 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer whitespace-nowrap"
                   )
                   .on("click", p.onNewBox())
-                  .children("+ Create Box")
+                  .children(
+                    h.span.class("sm:hidden").children("+ Box"),
+                    h.span.class("hidden sm:inline").children("+ Create Box")
+                  )
               : h.span.children("")
             : h.a
                 .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(location.pathname + location.search)}`)
                 .id("btn-header-signin")
                 .class(
-                  "px-2.5 py-1 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 no-underline"
+                  "px-2.5 py-1 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 no-underline whitespace-nowrap"
                 )
-                .children("Sign in with Cloudflare"),
+                .children(
+                  h.span.class("sm:hidden").children("Sign in"),
+                  h.span.class("hidden sm:inline").children("Sign in with Cloudflare")
+                ),
           h.a
             .attr("href", "/docs")
             .class(

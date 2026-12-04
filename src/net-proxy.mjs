@@ -53,12 +53,147 @@ export function normalizeAllowlist(list) {
   return out.slice(0, 32);
 }
 
+const ALLOWED_RULE_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
+const HTTPS_SCHEME_PREFIX = "https:" + String.fromCharCode(47, 47);
+
+export function validateAllowlistRuleInput(input = {}) {
+  const rawUrl = String(input.url || "").trim();
+  if (!rawUrl) {
+    return { ok: false, code: "URL_REQUIRED", error: "Enter a full URL starting with " + HTTPS_SCHEME_PREFIX };
+  }
+  const hasTrailingWildcard = rawUrl.endsWith("*");
+  const candidate = hasTrailingWildcard ? rawUrl.slice(0, -1) : rawUrl;
+  let parsed;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return {
+      ok: false,
+      code: "INVALID_URL",
+      error: "URL must be valid, for example " + HTTPS_SCHEME_PREFIX + "api.github.com/repos/*",
+    };
+  }
+  if (parsed.protocol !== "https:") {
+    return {
+      ok: false,
+      code: "HTTPS_REQUIRED",
+      error: "Only " + HTTPS_SCHEME_PREFIX + " origins are allowed.",
+    };
+  }
+  if (parsed.username || parsed.password) {
+    return {
+      ok: false,
+      code: "CREDENTIALS_IN_URL",
+      error: "Do not put credentials in the URL. Use a host-injected header instead.",
+    };
+  }
+  if (parsed.search || parsed.hash) {
+    return {
+      ok: false,
+      code: "QUERY_NOT_ALLOWED",
+      error: "Remove query strings and fragments. Allowlist rules match origin and path prefix.",
+    };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host || !host.includes(".") || host.includes("*")) {
+    return {
+      ok: false,
+      code: "INVALID_HOST",
+      error: "Enter a concrete public hostname such as api.github.com.",
+    };
+  }
+  if (isBlockedNetworkHost(host)) {
+    return {
+      ok: false,
+      code: "PRIVATE_HOST_BLOCKED",
+      error: `Private or local host "${host}" cannot be allowlisted.`,
+    };
+  }
+  let pathPrefix = parsed.pathname || "/";
+  if (!pathPrefix.startsWith("/")) pathPrefix = "/" + pathPrefix;
+  if (pathPrefix.length > 1 && hasTrailingWildcard && !pathPrefix.endsWith("/")) {
+    pathPrefix = pathPrefix + "/";
+  }
+  const formattedUrl =
+    pathPrefix === "/"
+      ? parsed.origin + "/*"
+      : parsed.origin + (pathPrefix.endsWith("/") ? pathPrefix + "*" : pathPrefix + "/*");
+
+  const rawMethods = Array.isArray(input.methods) && input.methods.length ? input.methods : ["GET", "POST"];
+  const methods = [];
+  for (const m of rawMethods) {
+    const upper = String(m || "").trim().toUpperCase();
+    if (ALLOWED_RULE_METHODS.includes(upper) && !methods.includes(upper)) methods.push(upper);
+  }
+  if (!methods.length) {
+    return { ok: false, code: "METHODS_REQUIRED", error: "Select at least one HTTP method." };
+  }
+
+  const headerName = String(input.headerName || "").trim();
+  const headerValue = input.headerValue !== undefined && input.headerValue !== null ? String(input.headerValue) : "";
+  if (headerName && !/^[A-Za-z0-9-]+$/.test(headerName)) {
+    return {
+      ok: false,
+      code: "INVALID_HEADER_NAME",
+      error: "Header name may contain only letters, digits, and hyphens.",
+    };
+  }
+  const note = String(input.note || "").trim().slice(0, 120);
+
+  return {
+    ok: true,
+    rule: {
+      origin: parsed.origin,
+      host,
+      pathPrefix,
+      url: formattedUrl,
+      methods,
+      enabled: input.enabled !== false,
+      headerName: headerName || null,
+      headerValue: headerName && headerValue ? headerValue : null,
+      note,
+    },
+  };
+}
+
+function ruleMatchesRequest(rule, parsedUrl, method) {
+  if (!rule || rule.enabled === false) return false;
+  if (parsedUrl.origin !== rule.origin) return false;
+  const methods = Array.isArray(rule.methods) && rule.methods.length ? rule.methods : ["GET", "POST"];
+  if (!methods.includes(method)) return false;
+  const prefix = rule.pathPrefix || "/";
+  if (prefix === "/") return true;
+  const reqPath = parsedUrl.pathname || "/";
+  if (prefix.endsWith("/")) {
+    return reqPath === prefix.slice(0, -1) || reqPath.startsWith(prefix);
+  }
+  return reqPath === prefix || reqPath.startsWith(prefix + "/");
+}
+
+function sanitizeRuleForPublic(rule) {
+  return {
+    id: rule.id,
+    url: rule.url,
+    origin: rule.origin,
+    host: rule.host,
+    pathPrefix: rule.pathPrefix,
+    methods: Array.isArray(rule.methods) ? rule.methods : ["GET", "POST"],
+    enabled: rule.enabled !== false,
+    headerName: rule.headerName || null,
+    hasSecret: Boolean(rule.headerName && rule.headerValue),
+    note: rule.note || "",
+    createdAt: rule.createdAt || null,
+    updatedAt: rule.updatedAt || null,
+  };
+}
+
 export class NetProxyStore {
   constructor(sql = null) {
     this.sql = sql;
     this.memPolicy = {
       enabled: false,
       allow: [],
+      rules: [],
       recordReplay: true,
       replayOnly: false,
       secrets: {},
@@ -96,13 +231,122 @@ export class NetProxyStore {
 
   getPublicPolicy() {
     const p = this.getPolicyRaw();
+    const rules = Array.isArray(p.rules) ? p.rules.map(sanitizeRuleForPublic) : [];
     return {
       enabled: Boolean(p.enabled),
       allow: Array.isArray(p.allow) ? p.allow : [],
+      rules,
       recordReplay: p.recordReplay !== false,
       replayOnly: Boolean(p.replayOnly),
       injectedSecretHosts: Object.keys(p.secrets || {}).sort(),
     };
+  }
+
+  savePolicyRaw(next) {
+    if (this.sql) {
+      this.sql.exec(
+        "INSERT INTO net_policy (id, json) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json",
+        JSON.stringify(next)
+      );
+    } else {
+      this.memPolicy = next;
+    }
+  }
+
+  listRules() {
+    const p = this.getPolicyRaw();
+    return Array.isArray(p.rules) ? p.rules.map(sanitizeRuleForPublic) : [];
+  }
+
+  createRule(input = {}) {
+    const v = validateAllowlistRuleInput(input);
+    if (!v.ok) return v;
+    const cur = this.getPolicyRaw();
+    const rules = Array.isArray(cur.rules) ? cur.rules.slice() : [];
+    const dup = rules.find((r) => r.origin === v.rule.origin && r.pathPrefix === v.rule.pathPrefix);
+    if (dup) {
+      return { ok: false, code: "DUPLICATE_RULE", error: `Rule for ${v.rule.url} already exists.` };
+    }
+    if (rules.length >= 32) {
+      return { ok: false, code: "LIMIT_REACHED", error: "Maximum of 32 allowlist rules per box." };
+    }
+    const now = new Date().toISOString();
+    const id = `r_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    const record = { id, ...v.rule, createdAt: now, updatedAt: now };
+    rules.push(record);
+    const nextAllow = normalizeAllowlist([
+      ...(Array.isArray(cur.allow) ? cur.allow : []),
+      ...rules.filter((r) => r.enabled !== false).map((r) => r.host),
+    ]);
+    this.savePolicyRaw({
+      ...cur,
+      enabled: rules.some((r) => r.enabled !== false) ? true : cur.enabled,
+      allow: nextAllow,
+      rules,
+    });
+    return { ok: true, rule: sanitizeRuleForPublic(record), policy: this.getPublicPolicy() };
+  }
+
+  updateRule(id, patch = {}) {
+    const cur = this.getPolicyRaw();
+    const rules = Array.isArray(cur.rules) ? cur.rules.slice() : [];
+    const idx = rules.findIndex((r) => r.id === id);
+    if (idx < 0) return { ok: false, code: "NOT_FOUND", error: `Rule "${id}" not found.` };
+    const existing = rules[idx];
+    const mergedInput = {
+      url: patch.url !== undefined ? patch.url : existing.url,
+      methods: patch.methods !== undefined ? patch.methods : existing.methods,
+      enabled: patch.enabled !== undefined ? patch.enabled : existing.enabled,
+      headerName: patch.clearSecret
+        ? ""
+        : patch.headerName !== undefined
+        ? patch.headerName
+        : existing.headerName || "",
+      headerValue: patch.clearSecret
+        ? ""
+        : patch.headerValue !== undefined && patch.headerValue !== ""
+        ? patch.headerValue
+        : existing.headerValue || "",
+      note: patch.note !== undefined ? patch.note : existing.note,
+    };
+    const v = validateAllowlistRuleInput(mergedInput);
+    if (!v.ok) return v;
+    const updated = {
+      ...existing,
+      ...v.rule,
+      id: existing.id,
+      createdAt: existing.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+    rules[idx] = updated;
+    const enabledRuleHosts = rules.filter((r) => r.enabled !== false).map((r) => r.host);
+    this.savePolicyRaw({
+      ...cur,
+      enabled: enabledRuleHosts.length > 0 ? true : cur.enabled,
+      allow: normalizeAllowlist(enabledRuleHosts.length ? enabledRuleHosts : cur.allow),
+      rules,
+    });
+    return { ok: true, rule: sanitizeRuleForPublic(updated), policy: this.getPublicPolicy() };
+  }
+
+  deleteRule(id) {
+    const cur = this.getPolicyRaw();
+    const rules = Array.isArray(cur.rules) ? cur.rules.slice() : [];
+    const idx = rules.findIndex((r) => r.id === id);
+    if (idx < 0) return { ok: false, code: "NOT_FOUND", error: `Rule "${id}" not found.` };
+    const removed = rules[idx];
+    rules.splice(idx, 1);
+    const remainingHosts = new Set(rules.filter((r) => r.enabled !== false).map((r) => r.host));
+    const nextAllow = (Array.isArray(cur.allow) ? cur.allow : []).filter(
+      (h) => h !== removed.host || remainingHosts.has(h)
+    );
+    this.savePolicyRaw({
+      ...cur,
+      enabled: nextAllow.length > 0 || remainingHosts.size > 0,
+      allow: nextAllow,
+      rules,
+    });
+    return { ok: true, deletedId: id, policy: this.getPublicPolicy() };
   }
 
   setPolicy(patch = {}) {
@@ -110,6 +354,7 @@ export class NetProxyStore {
     const next = {
       enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : cur.enabled,
       allow: patch.allow !== undefined ? normalizeAllowlist(patch.allow) : cur.allow,
+      rules: Array.isArray(cur.rules) ? cur.rules : [],
       recordReplay: patch.recordReplay !== undefined ? Boolean(patch.recordReplay) : cur.recordReplay,
       replayOnly: patch.replayOnly !== undefined ? Boolean(patch.replayOnly) : cur.replayOnly,
       secrets: { ...(cur.secrets || {}) },
@@ -226,7 +471,7 @@ export class NetProxyStore {
     }
     const host = parsed.hostname.toLowerCase();
     const cleanMethod = String(method || "GET").toUpperCase();
-    if (!["GET", "HEAD", "POST"].includes(cleanMethod)) {
+    if (!ALLOWED_RULE_METHODS.includes(cleanMethod)) {
       return {
         ok: false,
         allowed: false,
@@ -253,7 +498,13 @@ export class NetProxyStore {
         error: "kw_warden taint active: outbound network cut off after sensitive file access",
       };
     }
-    if (!policy.enabled || !hostMatchesAllowlist(host, policy.allow)) {
+    const rules = Array.isArray(policy.rules) ? policy.rules : [];
+    const matchedRule = rules.find((r) => ruleMatchesRequest(r, parsed, cleanMethod)) || null;
+    const legacyAllowed =
+      policy.enabled &&
+      ["GET", "HEAD", "POST"].includes(cleanMethod) &&
+      hostMatchesAllowlist(host, policy.allow);
+    if (!matchedRule && !legacyAllowed) {
       const entry = { ts: Date.now(), method: cleanMethod, url: parsed.toString(), host, allowed: false, code: "HOST_NOT_ALLOWED" };
       this.appendLog(entry);
       return {
@@ -263,7 +514,7 @@ export class NetProxyStore {
         status: 403,
         host,
         allow: policy.allow,
-        error: `Outbound host "${host}" denied by default. Allowlist it via POST /api/net/policy first.`,
+        error: `Outbound URL "${parsed.origin}${parsed.pathname}" denied by default. Add an allowlist rule first.`,
       };
     }
 
@@ -320,7 +571,10 @@ export class NetProxyStore {
 
     const hostSecret = policy.secrets?.[host];
     let secretInjected = false;
-    if (hostSecret && typeof hostSecret.value === "string") {
+    if (matchedRule && matchedRule.headerName && matchedRule.headerValue) {
+      outHeaders.set(matchedRule.headerName, matchedRule.headerValue);
+      secretInjected = true;
+    } else if (hostSecret && typeof hostSecret.value === "string") {
       outHeaders.set(hostSecret.header || "authorization", hostSecret.value);
       secretInjected = true;
     }
@@ -328,7 +582,7 @@ export class NetProxyStore {
     const res = await fetchImpl(parsed.toString(), {
       method: cleanMethod,
       headers: outHeaders,
-      body: cleanMethod === "POST" && body != null ? String(body) : undefined,
+      body: ["POST", "PUT", "PATCH"].includes(cleanMethod) && body != null ? String(body) : undefined,
       redirect: "manual",
     });
 

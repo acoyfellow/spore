@@ -19,6 +19,7 @@ export interface LabCatalogEntry {
 }
 
 export const LAB_PRIMITIVE_FILTERS: readonly string[] = [
+  "/dev/fb0",
   "/ws/pty",
   "kw_warden",
   "/mnt/mcp",
@@ -39,6 +40,19 @@ export const LAB_CATEGORIES: ReadonlyArray<{ readonly id: LabCategoryId; readonl
 ];
 
 export const LAB_CATALOG: readonly LabCatalogEntry[] = [
+  {
+    id: "gui",
+    title: "Self-Evolving Linux OS (/dev/fb0 + tcc)",
+    shortTitle: "Self-Evolving /dev/fb0 OS",
+    category: "runtimes",
+    isLatest: true,
+    badge: "NEW · Self-Evolving OS",
+    summary: "Split-screen pure-DO OS inspired by bare-metal TinyCC harnesses: chat on the left to build, retheme, and hot-reload Space Invaders, Calculator, Paint, or custom C apps onto live /dev/fb0 + evdev on the right — with automatic rollback on bad compiles and 0 containers.",
+    tags: ["/dev/fb0", "evdev", "tcc", "0 containers"],
+    typicalMs: 320,
+    featuredRank: 0,
+    endpoint: "/api/lab/gui",
+  },
   {
     id: "thesis",
     title: "Spore Thesis · 4-in-1 Agent Systems Run",
@@ -386,6 +400,7 @@ export function renderLabsDirectory<M>(
     readonly category: LabCategoryId;
     readonly sort: LabSortId;
     readonly onQuery: (q: string) => M;
+    readonly onSelectPrimitive: (prim: string) => M;
     readonly onCategory: (cat: LabCategoryId) => M;
     readonly onSort: (sort: LabSortId) => M;
     readonly onOpenLab: (id: ActiveLabId) => M;
@@ -401,37 +416,79 @@ export function renderLabsDirectory<M>(
         : LAB_CATALOG.filter((x) => x.category === cat).length;
 
   const hasFilters = p.query.trim().length > 0 || p.category !== "all";
+  const primitiveCounts = LAB_PRIMITIVE_FILTERS.map((prim) => ({
+    prim,
+    count: filterLabsCatalog(prim, "all", "latest").length,
+  })).filter((x) => x.count > 0);
 
   return h.div
     .class("flex flex-col gap-6")
     .children(
       h.div
-        .class("flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#cdd7c9] dark:border-[#1e3024] pb-5")
+        .class("flex flex-col gap-4 border-b border-[#cdd7c9] dark:border-[#1e3024] pb-5")
         .children(
           h.div
             .class("flex flex-col gap-1")
             .children(
-              h.h1.class("text-xl font-semibold tracking-tight").children("Labs Catalog"),
+              h.div.class("flex items-center gap-2.5").children(
+                h.h1.class("text-xl font-semibold tracking-tight").children("Labs"),
+                h.span
+                  .class(
+                    "px-2 py-0.5 text-[11px] font-mono tabular-nums border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] text-[#4e6154] dark:text-[#8aa391]"
+                  )
+                  .children(String(LAB_CATALOG.length))
+              ),
               h.p
                 .class("text-xs text-[#4e6154] dark:text-[#8aa391]")
-                .children(
-                  `${LAB_CATALOG.length} live Linux 7.3 Durable Object experiments. Filter by primitive, search, or launch any lab directly.`
-                )
+                .children("Live Linux 7.3 Durable Object experiments. Search, filter by primitive, or launch any lab directly.")
             ),
           h.div
-            .class("flex flex-wrap items-center gap-2")
+            .class("flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5")
             .children(
-              h.input
-                .attr("type", "search")
-                .attr("data-labs-search", "1")
-                .attr("placeholder", `Search ${LAB_CATALOG.length} labs (e.g. tcc, 9p, Ed25519, rewind)…`)
-                .class(
-                  "w-full sm:w-72 px-3 py-1.5 text-xs bg-white dark:bg-[#0b120d] border border-[#cdd7c9] dark:border-[#1e3024] focus:outline-none focus:border-[#16a34a] dark:focus:border-[#84ff4e]"
-                )
-                .prop("value", p.query)
-                .on("input", ({ value }) => p.onQuery(value)),
               h.div
-                .class("inline-flex border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d]")
+                .class(
+                  "relative flex-1 min-w-0 flex items-center h-9 bg-white dark:bg-[#0b120d] border border-[#cdd7c9] dark:border-[#1e3024] focus-within:border-[#16a34a] dark:focus-within:border-[#84ff4e] transition-colors"
+                )
+                .children(
+                  h.svg
+                    .attrs({
+                      viewBox: "0 0 24 24",
+                      fill: "none",
+                      stroke: "currentColor",
+                      "stroke-width": "1.75",
+                      "stroke-linecap": "round",
+                      "stroke-linejoin": "round",
+                      class: "w-3.5 h-3.5 ml-3 shrink-0 text-[#677b6e] dark:text-[#6f8978]",
+                      "aria-hidden": "true",
+                    })
+                    .children(
+                      h.circle.attrs({ cx: "11", cy: "11", r: "7" }),
+                      h.path.attrs({ d: "m20 20-3.5-3.5" })
+                    ),
+                  h.input
+                    .attr("type", "search")
+                    .attr("data-labs-search", "1")
+                    .attr("placeholder", "Search labs by name or primitive...")
+                    .class(
+                      "w-full h-full px-2.5 text-xs bg-transparent text-[#0e1711] dark:text-[#ecfdf2] placeholder:text-[#7a8f80] dark:placeholder:text-[#5d7766] focus:outline-none"
+                    )
+                    .prop("value", p.query)
+                    .on("input", ({ value }) => p.onQuery(value)),
+                  p.query.trim().length > 0
+                    ? h.button
+                        .attr("type", "button")
+                        .attr("aria-label", "Clear search")
+                        .class(
+                          "px-2.5 h-full text-xs text-[#677b6e] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer shrink-0"
+                        )
+                        .on("click", p.onQuery(""))
+                        .children("×")
+                    : h.span.class("hidden").children("")
+                ),
+              h.div
+                .class(
+                  "inline-flex shrink-0 h-9 border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] divide-x divide-[#dce3d8] dark:divide-[#1e3024]"
+                )
                 .children(
                   ...(
                     [
@@ -447,8 +504,8 @@ export function renderLabsDirectory<M>(
                       .attr("data-labs-sort", s.id)
                       .class(
                         p.sort === s.id
-                          ? "px-2.5 py-1.5 text-[11px] font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
-                          : "px-2.5 py-1.5 text-[11px] text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer"
+                          ? "flex-1 sm:flex-none px-3 h-full text-[11px] font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer whitespace-nowrap"
+                          : "flex-1 sm:flex-none px-3 h-full text-[11px] text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer whitespace-nowrap"
                       )
                       .on("click", p.onSort(s.id))
                       .children(s.label)
@@ -484,15 +541,15 @@ export function renderLabsDirectory<M>(
                   );
               }),
               h.div
-                .class("hidden lg:flex flex-col gap-1.5 pt-4 mt-2 border-t border-[#cdd7c9] dark:border-[#1e3024]")
+                .class("w-full flex flex-col gap-1.5 pt-3 mt-1 lg:pt-4 lg:mt-2 border-t border-[#cdd7c9] dark:border-[#1e3024]")
                 .children(
                   h.div
-                    .class("text-[10px] font-mono uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391] px-2.5")
+                    .class("text-[10px] font-mono uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391] px-1 lg:px-2.5")
                     .children("Primitives"),
                   h.div
-                    .class("flex flex-wrap gap-1 px-2")
+                    .class("flex flex-wrap gap-1 px-0.5 lg:px-2")
                     .children(
-                      ...LAB_PRIMITIVE_FILTERS.map((prim) => {
+                      ...primitiveCounts.map(({ prim, count }) => {
                         const active = p.query.trim().toLowerCase() === prim.toLowerCase();
                         return h.button
                           .key(prim)
@@ -500,11 +557,14 @@ export function renderLabsDirectory<M>(
                           .attr("data-labs-prim", prim)
                           .class(
                             active
-                              ? "px-2 py-0.5 text-[10px] font-mono font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
-                              : "px-2 py-0.5 text-[10px] font-mono border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
+                              ? "px-2 py-0.5 text-[10px] font-mono font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer inline-flex items-center gap-1"
+                              : "px-2 py-0.5 text-[10px] font-mono border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer inline-flex items-center gap-1"
                           )
-                          .on("click", p.onQuery(active ? "" : prim))
-                          .children(prim);
+                          .on("click", p.onSelectPrimitive(active ? "" : prim))
+                          .children(
+                            h.span.children(prim),
+                            h.span.class("opacity-65 tabular-nums").children(String(count))
+                          );
                       })
                     )
                 )

@@ -69,6 +69,15 @@ import { INITIAL_PASSPORT_STATE, type PassportState } from "./stages-passport";
 import { INITIAL_SEMGUARD_STATE, type SemguardState } from "./stages-semguard";
 import { INITIAL_GROUNDING_STATE, type GroundingState } from "./stages-grounding";
 import { INITIAL_THESIS_STATE, type ThesisState } from "./stages-thesis";
+import { INITIAL_GUI_LAB_STATE, type GuiAppId, type GuiLabState } from "./stages-gui";
+import { attachDisplayCanvas } from "./display-embed";
+import {
+  INITIAL_ALLOWLIST_FORM,
+  type AllowlistFormState,
+  type BoxDrawerTab,
+  type NetAllowlistRule,
+} from "./box-drawer";
+import type { BoxConsoleTab } from "./droplet";
 import {
   INITIAL_MULTIPLAYER_STATE,
   INITIAL_SKIN_STATE,
@@ -112,6 +121,7 @@ type PageKind = typeof PageKind.Type;
 const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
 const StarterImageSchema = Schema.Literals(["blank", "dev", "data", "mcp"]);
 const ActiveLabSchema = Schema.Literals([
+  "gui",
   "thesis",
   "timetravel",
   "tui",
@@ -149,7 +159,26 @@ const AppProps = Schema.Struct({
   initialBox: Schema.NullOr(Schema.String),
   initialTab: BoxTabSchema,
   initialLab: Schema.NullOr(ActiveLabSchema),
+  initialBoot: Schema.Unknown,
 });
+
+interface ServerBootPayload {
+  readonly auth?: AuthState;
+  readonly boxes?: readonly SavedBox[];
+  readonly boxMeta?: SavedBox | null;
+  readonly boxAccessError?: { readonly status: number; readonly error: string } | null;
+}
+
+const readServerBootPayload = (): ServerBootPayload | null => {
+  try {
+    const el = document.getElementById("spore-boot");
+    if (!el || !el.textContent) return null;
+    const parsed = JSON.parse(el.textContent) as ServerBootPayload;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+};
 
 const AppModel = Schema.Struct({
   theme: Theme,
@@ -175,6 +204,13 @@ const AppModel = Schema.Struct({
   commandsRun: Schema.Number,
   bootMs: Schema.NullOr(Schema.Number),
   resetFeedback: Schema.NullOr(Schema.Literals(["rebooting", "rebooted", "wiping", "wiped"])),
+  drawerTab: Schema.NullOr(Schema.Literals(["allowlist", "mounts", "snapshots", "settings"])),
+  activeConsoleId: Schema.String,
+  nextConsoleSeq: Schema.Number,
+  consoles: Schema.Unknown,
+  netRules: Schema.Unknown,
+  allowlistForm: Schema.Unknown,
+  gui: Schema.Unknown,
   createForm: Schema.Unknown,
   boxStatus: Schema.Unknown,
   regret: Schema.Unknown,
@@ -210,6 +246,10 @@ type AppModel = Omit<
   | "boxes"
   | "boxMeta"
   | "boxAccessError"
+  | "consoles"
+  | "netRules"
+  | "allowlistForm"
+  | "gui"
   | "createForm"
   | "boxStatus"
   | "regret"
@@ -242,6 +282,10 @@ type AppModel = Omit<
   readonly boxes: readonly SavedBox[];
   readonly boxMeta: SavedBox | null;
   readonly boxAccessError: { readonly status: number; readonly error: string } | null;
+  readonly consoles: readonly BoxConsoleTab[];
+  readonly netRules: readonly NetAllowlistRule[];
+  readonly allowlistForm: AllowlistFormState;
+  readonly gui: GuiLabState;
   readonly createForm: CreateBoxForm;
   readonly boxStatus: BoxStatus;
   readonly regret: RegretStageState;
@@ -290,6 +334,7 @@ const AppMessage = UiSchema.TaggedEnum({
   SelectedTab: { tab: BoxTabSchema },
   SelectedLab: { lab: Schema.NullOr(ActiveLabSchema) },
   LabsQueryChanged: { query: Schema.String },
+  LabsPrimitiveSelected: { prim: Schema.String },
   LabsCategoryChanged: { category: LabCategorySchema },
   LabsSortChanged: { sort: LabSortSchema },
   LabsFiltersCleared: {},
@@ -405,6 +450,35 @@ const AppMessage = UiSchema.TaggedEnum({
   MpForkUniverseDone: { payload: Schema.Unknown },
   SkinActionClicked: { action: Schema.Literals(["render", "rewrite", "brick", "reset"]) },
   SkinActionDone: { payload: Schema.Unknown },
+  GuiLaunchClicked: { appId: Schema.NullOr(Schema.String) },
+  GuiStopClicked: {},
+  GuiPromptChanged: { value: Schema.String },
+  GuiEvolveClicked: { prompt: Schema.NullOr(Schema.String) },
+  GuiSourceToggled: {},
+  GuiActionDone: { payload: Schema.Unknown },
+  GuiStatsUpdated: {
+    connected: Schema.Boolean,
+    focused: Schema.Boolean,
+    width: Schema.Number,
+    height: Schema.Number,
+    frames: Schema.Number,
+    fps: Schema.Number,
+    evSent: Schema.Number,
+    error: Schema.NullOr(Schema.String),
+  },
+  ConsoleSelected: { id: Schema.String },
+  ConsoleAdded: {},
+  ConsoleClosed: { id: Schema.String },
+  DrawerOpened: { tab: Schema.NullOr(Schema.Literals(["allowlist", "mounts", "snapshots", "settings"])) },
+  AllowlistUrlChanged: { value: Schema.String },
+  AllowlistMethodToggled: { method: Schema.String },
+  AllowlistHeaderNameChanged: { value: Schema.String },
+  AllowlistHeaderValueChanged: { value: Schema.String },
+  AllowlistNoteChanged: { value: Schema.String },
+  AllowlistRuleSubmitted: {},
+  AllowlistRuleToggled: { id: Schema.String, enabled: Schema.Boolean },
+  AllowlistRuleDeleted: { id: Schema.String },
+  NetRulesUpdated: { payload: Schema.Unknown },
 });
 
 type AppMessage = typeof AppMessage.Type;
@@ -431,6 +505,7 @@ const parseRoute = (
   if (clean === "/labs") {
     const qLab = params.get("lab");
     const validLabs: readonly ActiveLabId[] = [
+      "gui",
       "thesis",
       "timetravel",
       "tui",
@@ -534,7 +609,7 @@ const pushRouteUrl = (
 const LoadBoxStatusCmd = Command.make("LoadBoxStatusCmd", { args: { box: Schema.String } }, ({ box }) =>
   Effect.promise(async () => {
     const q = `?box=${encodeURIComponent(box)}`;
-    const [filesRes, binsRes, mcpRes, r2Res, netRes, snapRes, mountRes] = await Promise.all([
+    const [filesRes, binsRes, mcpRes, r2Res, netRes, snapRes, mountRes, rulesRes] = await Promise.all([
       fetch(`/api/files${q}`).then((r) => r.json()).catch(() => ({})),
       fetch(`/api/bins/status${q}`).then((r) => r.json()).catch(() => ({})),
       fetch(`/api/mcpfs/status${q}`).then((r) => r.json()).catch(() => ({})),
@@ -542,6 +617,7 @@ const LoadBoxStatusCmd = Command.make("LoadBoxStatusCmd", { args: { box: Schema.
       fetch(`/api/net/policy${q}`).then((r) => r.json()).catch(() => ({})),
       fetch(`/api/snapshot/list${q}`).then((r) => r.json()).catch(() => ({})),
       fetch(`/api/repo/status${q}`).then((r) => r.json()).catch(() => ({})),
+      fetch(`/api/net/rules${q}`).then((r) => r.json()).catch(() => ({})),
     ]);
     const files = Array.isArray(filesRes?.files) ? (filesRes.files as Array<{ size?: number }>) : [];
     const wsBytes = files.reduce((acc, f) => acc + Number(f?.size || 0), 0);
@@ -554,7 +630,12 @@ const LoadBoxStatusCmd = Command.make("LoadBoxStatusCmd", { args: { box: Schema.
         ? snapRes.snapshots
         : [];
     const snaps = rawSnaps as SnapshotItem[];
-    const allowed = Array.isArray(netRes?.allowedHosts) ? (netRes.allowedHosts as string[]) : [];
+    const allowed = Array.isArray(netRes?.policy?.allow)
+      ? (netRes.policy.allow as string[])
+      : Array.isArray(netRes?.allowedHosts)
+        ? (netRes.allowedHosts as string[])
+        : [];
+    const rules = Array.isArray(rulesRes?.rules) ? (rulesRes.rules as NetAllowlistRule[]) : [];
     return AppMessage.BoxStatusLoaded({
       payload: {
         loading: false,
@@ -566,6 +647,7 @@ const LoadBoxStatusCmd = Command.make("LoadBoxStatusCmd", { args: { box: Schema.
         r2Files: Number(r2Res?.fileCount || 0),
         repoMounted: mountRes?.mounted ? String(mountRes.repo || "mounted") : null,
         netAllowed: allowed,
+        netRules: rules,
         snapshots: snaps,
       },
     });
@@ -1473,6 +1555,123 @@ const EmbeddedPtyMount = Mount.makeStream(
     )
 );
 
+const DisplayCanvasMount = Mount.makeStream(
+  "DisplayCanvasMount",
+  {
+    args: {
+      box: Schema.String,
+      epoch: Schema.Number,
+    },
+  },
+  (node: HTMLElement, args) =>
+    Stream.callback<AppMessage>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() =>
+          attachDisplayCanvas(node, {
+            box: args.box,
+            autolaunch: true,
+            onStats: (st) => {
+              Queue.offerUnsafe(
+                queue,
+                AppMessage.GuiStatsUpdated({
+                  connected: st.connected,
+                  focused: st.focused,
+                  width: st.width,
+                  height: st.height,
+                  frames: st.frames,
+                  fps: st.fps,
+                  evSent: st.evSent,
+                  error: st.error ?? null,
+                })
+              );
+            },
+          })
+        ),
+        (stop) => Effect.sync(stop)
+      ).pipe(Effect.andThen(Effect.never))
+    )
+);
+
+const RunGuiLabCmd = Command.make(
+  "RunGuiLabCmd",
+  {
+    args: {
+      box: Schema.String,
+      action: Schema.Literals(["launch", "stop", "evolve"]),
+      appId: Schema.NullOr(Schema.String),
+      theme: Schema.NullOr(Schema.String),
+      prompt: Schema.NullOr(Schema.String),
+    },
+  },
+  ({ box, action, appId, theme, prompt }) =>
+    Effect.promise(async () => {
+      const res = await fetch("/api/lab/gui?box=" + encodeURIComponent(box), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action,
+          appId: appId || undefined,
+          theme: theme || undefined,
+          prompt: prompt || undefined,
+        }),
+      });
+      const payload = await res.json().catch(() => ({ ok: false, error: "Invalid JSON" }));
+      return AppMessage.GuiActionDone({ payload: { ...payload, action } });
+    })
+);
+
+const CreateNetRuleCmd = Command.make(
+  "CreateNetRuleCmd",
+  {
+    args: {
+      box: Schema.String,
+      url: Schema.String,
+      methods: Schema.Array(Schema.String),
+      headerName: Schema.String,
+      headerValue: Schema.String,
+      note: Schema.String,
+    },
+  },
+  ({ box, url, methods, headerName, headerValue, note }) =>
+    Effect.promise(async () => {
+      const res = await fetch("/api/net/rules?box=" + encodeURIComponent(box), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url, methods, headerName, headerValue, note }),
+      });
+      const payload = await res.json().catch(() => ({ ok: false, error: "Invalid JSON" }));
+      return AppMessage.NetRulesUpdated({ payload: { ...payload, op: "create" } });
+    })
+);
+
+const ToggleNetRuleCmd = Command.make(
+  "ToggleNetRuleCmd",
+  { args: { box: Schema.String, id: Schema.String, enabled: Schema.Boolean } },
+  ({ box, id, enabled }) =>
+    Effect.promise(async () => {
+      const res = await fetch(`/api/net/rules/${encodeURIComponent(id)}?box=${encodeURIComponent(box)}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      const payload = await res.json().catch(() => ({ ok: false, error: "Invalid JSON" }));
+      return AppMessage.NetRulesUpdated({ payload: { ...payload, op: "toggle" } });
+    })
+);
+
+const DeleteNetRuleCmd = Command.make(
+  "DeleteNetRuleCmd",
+  { args: { box: Schema.String, id: Schema.String } },
+  ({ box, id }) =>
+    Effect.promise(async () => {
+      const res = await fetch(`/api/net/rules/${encodeURIComponent(id)}?box=${encodeURIComponent(box)}`, {
+        method: "DELETE",
+      });
+      const payload = await res.json().catch(() => ({ ok: false, error: "Invalid JSON" }));
+      return AppMessage.NetRulesUpdated({ payload: { ...payload, op: "delete" } });
+    })
+);
+
 const RunTtRecordCmd = Command.make("RunTtRecordCmd", { args: { box: Schema.String } }, ({ box }) =>
   Effect.promise(async () => {
     const res = await fetch("/api/lab/timetravel/record?box=" + encodeURIComponent(box), { method: "POST" });
@@ -1629,18 +1828,28 @@ const SporeApp = Html.component({
   message: AppMessage,
 }).make({
   init: ($) => {
+    const boot = ($.props.initialBoot as ServerBootPayload | null) || null;
+    const hydratedAuth = Boolean(boot?.auth?.loaded);
+    const initialAuth: AuthState = hydratedAuth && boot?.auth ? boot.auth : INITIAL_AUTH_STATE;
+    const initialBoxes: readonly SavedBox[] = Array.isArray(boot?.boxes) ? boot.boxes : [];
+    const initialBoxMeta: SavedBox | null =
+      boot?.boxMeta ??
+      ($.props.initialBox
+        ? initialBoxes.find((b) => b.name === $.props.initialBox || b.id === $.props.initialBox) || null
+        : null);
+    const initialBoxAccessError = boot?.boxAccessError ?? null;
     const base = $.set({
       theme: $.props.initialTheme,
       page: $.props.initialPage,
       docSlug: $.props.initialDoc,
       copiedDocKey: null,
       box: $.props.initialBox,
-      auth: INITIAL_AUTH_STATE,
-      boxes: [],
-      boxMeta: null,
-      boxAccessError: null,
+      auth: initialAuth,
+      boxes: initialBoxes,
+      boxMeta: initialBoxMeta,
+      boxAccessError: initialBoxAccessError,
       visibilitySaving: false,
-      image: "blank",
+      image: initialBoxMeta?.image || "blank",
       tab: $.props.initialTab,
       activeLab: $.props.initialLab,
       labsQuery: "",
@@ -1653,6 +1862,13 @@ const SporeApp = Html.component({
       commandsRun: 0,
       bootMs: null,
       resetFeedback: null,
+      drawerTab: null,
+      activeConsoleId: "c1",
+      nextConsoleSeq: 2,
+      consoles: [{ id: "c1", label: "Console 1" }],
+      netRules: [],
+      allowlistForm: INITIAL_ALLOWLIST_FORM,
+      gui: INITIAL_GUI_LAB_STATE,
       createForm: {
         image: "blank",
         name: randomBoxName(),
@@ -1689,6 +1905,9 @@ const SporeApp = Html.component({
       skin: INITIAL_SKIN_STATE,
     });
     if ($.props.initialPage === "box" && $.props.initialBox) {
+      if (hydratedAuth) {
+        return initialBoxAccessError ? base : base.run(LoadBoxStatusCmd.make({ box: $.props.initialBox }));
+      }
       return base.run(
         LoadAuthAndBoxesCmd.make({}),
         LoadBoxMetaCmd.make({ box: $.props.initialBox }),
@@ -1696,12 +1915,14 @@ const SporeApp = Html.component({
       );
     }
     if ($.props.initialPage === "labs" && $.props.initialLab === "skin") {
-      return base.run(
-        LoadAuthAndBoxesCmd.make({}),
-        RunSkinActionCmd.make({ box: INITIAL_SKIN_STATE.box, action: "render" })
-      );
+      return hydratedAuth
+        ? base.run(RunSkinActionCmd.make({ box: INITIAL_SKIN_STATE.box, action: "render" }))
+        : base.run(
+            LoadAuthAndBoxesCmd.make({}),
+            RunSkinActionCmd.make({ box: INITIAL_SKIN_STATE.box, action: "render" })
+          );
     }
-    return base.run(LoadAuthAndBoxesCmd.make({}));
+    return hydratedAuth ? base : base.run(LoadAuthAndBoxesCmd.make({}));
   },
   update: ($, message) =>
     AppMessage.match(message, {
@@ -1815,6 +2036,8 @@ const SporeApp = Html.component({
         return next;
       },
       LabsQueryChanged: ({ query }) => $.set({ ...$.model, labsQuery: query }),
+      LabsPrimitiveSelected: ({ prim }) =>
+        $.set({ ...$.model, labsQuery: prim, labsCategory: prim ? "all" : $.model.labsCategory }),
       LabsCategoryChanged: ({ category }) =>
         $.set({ ...$.model, page: "labs", activeLab: null, labsCategory: category }).run(
           PushUrl.make({ page: "labs", docSlug: "install", box: null, lab: null })
@@ -2040,9 +2263,13 @@ const SporeApp = Html.component({
       },
       BoxStatusLoaded: ({ payload }) => {
         const cur = $.model.boxStatus as BoxStatus;
-        const incoming = payload as Partial<BoxStatus>;
+        const incoming = payload as Partial<BoxStatus> & { netRules?: NetAllowlistRule[] };
+        const nextRules = Array.isArray(incoming.netRules)
+          ? incoming.netRules
+          : ($.model.netRules as NetAllowlistRule[]);
         return $.set({
           ...$.model,
+          netRules: nextRules,
           boxStatus: {
             ...cur,
             ...incoming,
@@ -2968,6 +3195,246 @@ const SporeApp = Html.component({
           },
         });
       },
+      GuiLaunchClicked: ({ appId }) => {
+        const cur = $.model.gui as GuiLabState;
+        const targetApp = (appId || cur.appId || "hud") as GuiAppId;
+        const nextMsgs = [
+          ...cur.messages.slice(-24),
+          { id: `m_${Date.now()}_u`, role: "user" as const, text: `Launch ${targetApp}.c (${cur.theme} theme)` },
+        ];
+        return $.set({ ...$.model, gui: { ...cur, busy: true, error: null, messages: nextMsgs } }).run(
+          RunGuiLabCmd.make({
+            box: cur.box,
+            action: "launch",
+            appId: targetApp,
+            theme: cur.theme,
+            prompt: null,
+          })
+        );
+      },
+      GuiStopClicked: () => {
+        const cur = $.model.gui as GuiLabState;
+        return $.set({ ...$.model, gui: { ...cur, busy: true, error: null } }).run(
+          RunGuiLabCmd.make({ box: cur.box, action: "stop", appId: null, theme: null, prompt: null })
+        );
+      },
+      GuiPromptChanged: ({ value }) => {
+        const cur = $.model.gui as GuiLabState;
+        return $.set({ ...$.model, gui: { ...cur, prompt: value } });
+      },
+      GuiSourceToggled: () => {
+        const cur = $.model.gui as GuiLabState;
+        return $.set({ ...$.model, gui: { ...cur, showSource: !cur.showSource } });
+      },
+      GuiEvolveClicked: ({ prompt }) => {
+        const cur = $.model.gui as GuiLabState;
+        const text = String(prompt ?? cur.prompt).trim();
+        if (!text || cur.busy) return $.set($.model);
+        const nextMsgs = [
+          ...cur.messages.slice(-24),
+          { id: `m_${Date.now()}_u`, role: "user" as const, text },
+        ];
+        return $.set({
+          ...$.model,
+          gui: { ...cur, busy: true, prompt: "", error: null, messages: nextMsgs },
+        }).run(
+          RunGuiLabCmd.make({
+            box: cur.box,
+            action: "evolve",
+            appId: cur.appId,
+            theme: cur.theme,
+            prompt: text,
+          })
+        );
+      },
+      GuiActionDone: ({ payload }) => {
+        const cur = $.model.gui as GuiLabState;
+        const p = payload as Record<string, unknown>;
+        if (p?.action === "stop") {
+          return $.set({
+            ...$.model,
+            gui: {
+              ...cur,
+              busy: false,
+              running: false,
+              connected: false,
+              fps: 0,
+              error: null,
+              messages: [...cur.messages.slice(-24), { id: `m_${Date.now()}_s`, role: "agent" as const, text: "Stopped /dev/fb0 process." }],
+            },
+          });
+        }
+        if (p?.rolledBack) {
+          const errLine = String(p.compilerError || p.error || "tcc compile error").split("\n")[0];
+          return $.set({
+            ...$.model,
+            gui: {
+              ...cur,
+              busy: false,
+              rollbacks: typeof p.rollbacks === "number" ? p.rollbacks : cur.rollbacks + 1,
+              compileMs: typeof p.compileMs === "number" ? p.compileMs : cur.compileMs,
+              messages: [
+                ...cur.messages.slice(-22),
+                {
+                  id: `m_${Date.now()}_rb`,
+                  role: "rollback" as const,
+                  text: `[ROLLBACK] tcc failed (${errLine}) -> kept live ${cur.appId}.c running on /dev/fb0.`,
+                },
+              ],
+            },
+          });
+        }
+        if (!p?.ok) {
+          return $.set({
+            ...$.model,
+            gui: {
+              ...cur,
+              busy: false,
+              error: String(p?.error || "Failed to launch /dev/fb0 GUI"),
+              messages: [
+                ...cur.messages.slice(-22),
+                { id: `m_${Date.now()}_e`, role: "rollback" as const, text: String(p?.error || "Compile/launch failed") },
+              ],
+            },
+          });
+        }
+        const mode = (p.mode || {}) as { width?: number; height?: number };
+        const appId = String(p.appId || cur.appId) as GuiAppId;
+        const theme = String(p.theme || cur.theme);
+        const compileMs = typeof p.compileMs === "number" ? p.compileMs : cur.compileMs;
+        const binaryBytes = typeof p.binaryBytes === "number" ? p.binaryBytes : cur.binaryBytes;
+        const kb = binaryBytes ? `${Math.round(binaryBytes / 1024)} KB` : "ELF";
+        const toolLine = `[TOOL] app_write(${appId}.c) -> OK (tcc ${compileMs ?? 0}ms · ${kb} · hot-reloaded)`;
+        const nextMsgs = [
+          ...cur.messages.slice(-20),
+          { id: `m_${Date.now()}_t`, role: "tool" as const, text: toolLine },
+          ...(typeof p.reply === "string" && p.reply
+            ? [{ id: `m_${Date.now()}_a`, role: "agent" as const, text: p.reply }]
+            : []),
+        ];
+        return $.set({
+          ...$.model,
+          gui: {
+            ...cur,
+            busy: false,
+            running: true,
+            appId,
+            theme,
+            epoch: cur.running ? cur.epoch : cur.epoch + 1,
+            bootMs: typeof p.bootMs === "number" ? p.bootMs : cur.bootMs,
+            compileMs,
+            binaryBytes,
+            reloads: typeof p.reloads === "number" ? p.reloads : cur.reloads + 1,
+            rollbacks: typeof p.rollbacks === "number" ? p.rollbacks : cur.rollbacks,
+            source: typeof p.source === "string" ? p.source : cur.source,
+            width: Number(mode.width) || cur.width,
+            height: Number(mode.height) || cur.height,
+            messages: nextMsgs,
+            error: null,
+          },
+        });
+      },
+      GuiStatsUpdated: ({ connected, focused, width, height, frames, fps, evSent, error }) => {
+        const cur = $.model.gui as GuiLabState;
+        return $.set({
+          ...$.model,
+          gui: { ...cur, connected, focused, width, height, frames, fps, evSent, error: error ?? cur.error },
+        });
+      },
+      ConsoleSelected: ({ id }) => $.set({ ...$.model, activeConsoleId: id }),
+      ConsoleAdded: () => {
+        const cur = $.model.consoles as readonly BoxConsoleTab[];
+        if (cur.length >= 6) return $.set($.model);
+        const seq = $.model.nextConsoleSeq;
+        const id = `c${seq}`;
+        return $.set({
+          ...$.model,
+          consoles: [...cur, { id, label: `Console ${seq}` }],
+          activeConsoleId: id,
+          nextConsoleSeq: seq + 1,
+        });
+      },
+      ConsoleClosed: ({ id }) => {
+        const cur = $.model.consoles as readonly BoxConsoleTab[];
+        if (cur.length <= 1 || cur[0]?.id === id) return $.set($.model);
+        const next = cur.filter((c) => c.id !== id);
+        const nextActive = $.model.activeConsoleId === id ? next[next.length - 1]?.id || "c1" : $.model.activeConsoleId;
+        return $.set({ ...$.model, consoles: next, activeConsoleId: nextActive });
+      },
+      DrawerOpened: ({ tab }) => {
+        const next = $.set({ ...$.model, drawerTab: tab });
+        return tab && $.model.box ? next.run(LoadBoxStatusCmd.make({ box: $.model.box })) : next;
+      },
+      AllowlistUrlChanged: ({ value }) => {
+        const f = $.model.allowlistForm as AllowlistFormState;
+        return $.set({ ...$.model, allowlistForm: { ...f, url: value, error: null } });
+      },
+      AllowlistMethodToggled: ({ method }) => {
+        const f = $.model.allowlistForm as AllowlistFormState;
+        const exists = f.methods.includes(method);
+        const nextMethods = exists ? f.methods.filter((m) => m !== method) : [...f.methods, method];
+        return $.set({ ...$.model, allowlistForm: { ...f, methods: nextMethods, error: null } });
+      },
+      AllowlistHeaderNameChanged: ({ value }) => {
+        const f = $.model.allowlistForm as AllowlistFormState;
+        return $.set({ ...$.model, allowlistForm: { ...f, headerName: value, error: null } });
+      },
+      AllowlistHeaderValueChanged: ({ value }) => {
+        const f = $.model.allowlistForm as AllowlistFormState;
+        return $.set({ ...$.model, allowlistForm: { ...f, headerValue: value, error: null } });
+      },
+      AllowlistNoteChanged: ({ value }) => {
+        const f = $.model.allowlistForm as AllowlistFormState;
+        return $.set({ ...$.model, allowlistForm: { ...f, note: value } });
+      },
+      AllowlistRuleSubmitted: () => {
+        const f = $.model.allowlistForm as AllowlistFormState;
+        if (!$.model.box) return $.set($.model);
+        return $.set({ ...$.model, allowlistForm: { ...f, busy: true, error: null } }).run(
+          CreateNetRuleCmd.make({
+            box: $.model.box,
+            url: f.url,
+            methods: [...f.methods],
+            headerName: f.headerName,
+            headerValue: f.headerValue,
+            note: f.note,
+          })
+        );
+      },
+      AllowlistRuleToggled: ({ id, enabled }) => {
+        if (!$.model.box) return $.set($.model);
+        return $.set($.model).run(ToggleNetRuleCmd.make({ box: $.model.box, id, enabled }));
+      },
+      AllowlistRuleDeleted: ({ id }) => {
+        if (!$.model.box) return $.set($.model);
+        return $.set($.model).run(DeleteNetRuleCmd.make({ box: $.model.box, id }));
+      },
+      NetRulesUpdated: ({ payload }) => {
+        const f = $.model.allowlistForm as AllowlistFormState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({
+            ...$.model,
+            allowlistForm: {
+              ...f,
+              busy: false,
+              error: String(p?.error || "Failed to update allowlist rule"),
+            },
+          });
+        }
+        const policy = (p.policy || {}) as { rules?: NetAllowlistRule[]; allow?: string[] };
+        const rules = Array.isArray(policy.rules) ? policy.rules : ($.model.netRules as NetAllowlistRule[]);
+        const st = $.model.boxStatus as BoxStatus;
+        return $.set({
+          ...$.model,
+          netRules: rules,
+          boxStatus: {
+            ...st,
+            netAllowed: Array.isArray(policy.allow) ? policy.allow : st.netAllowed,
+          },
+          allowlistForm: p.op === "create" ? INITIAL_ALLOWLIST_FORM : { ...f, busy: false, error: null },
+        });
+      },
     }),
   view: (h, model) => {
     const typed = model as AppModel;
@@ -3063,6 +3530,19 @@ const SporeApp = Html.component({
                 labsQuery: typed.labsQuery,
                 labsCategory: typed.labsCategory as LabCategoryId,
                 labsSort: typed.labsSort as LabSortId,
+                gui: typed.gui,
+                guiActions: {
+                  renderCanvas: (h2) =>
+                    h2.div
+                      .key(`gui-canvas-${typed.gui.box}-${typed.gui.epoch}`)
+                      .class("w-full")
+                      .onMount(DisplayCanvasMount({ box: typed.gui.box, epoch: typed.gui.epoch })),
+                  onLaunch: (appId?: GuiAppId) => AppMessage.GuiLaunchClicked({ appId: appId ?? null }),
+                  onStop: () => AppMessage.GuiStopClicked(),
+                  onPromptChange: (value: string) => AppMessage.GuiPromptChanged({ value }),
+                  onEvolve: (prompt?: string) => AppMessage.GuiEvolveClicked({ prompt: prompt ?? null }),
+                  onToggleSource: () => AppMessage.GuiSourceToggled(),
+                },
                 regret: typed.regret,
                 crash: typed.crash,
                 toolshed: typed.toolshed,
@@ -3201,6 +3681,7 @@ const SporeApp = Html.component({
                 },
                 onSelectLab: (lab: ActiveLabId | null) => AppMessage.SelectedLab({ lab }),
                 onLabsQuery: (query: string) => AppMessage.LabsQueryChanged({ query }),
+                onLabsSelectPrimitive: (prim: string) => AppMessage.LabsPrimitiveSelected({ prim }),
                 onLabsCategory: (category: LabCategoryId) => AppMessage.LabsCategoryChanged({ category }),
                 onLabsSort: (sort: LabSortId) => AppMessage.LabsSortChanged({ sort }),
                 onLabsClearFilters: () => AppMessage.LabsFiltersCleared(),
@@ -3223,6 +3704,11 @@ const SporeApp = Html.component({
                     box: typed.box,
                     image: typed.image,
                     tab: typed.tab,
+                    drawerTab: typed.drawerTab as BoxDrawerTab | null,
+                    consoles: typed.consoles,
+                    activeConsoleId: typed.activeConsoleId,
+                    netRules: typed.netRules,
+                    allowlistForm: typed.allowlistForm,
                     status: typed.boxStatus,
                     boxMeta: typed.boxMeta,
                     boxAccessError: typed.boxAccessError,
@@ -3230,6 +3716,33 @@ const SporeApp = Html.component({
                     bootMs: typed.bootMs,
                     resetFeedback: typed.resetFeedback,
                     renderTerminal,
+                    renderExtraConsole: (h2, consoleTab) =>
+                      h2.div
+                        .key(`extra-con-${typed.box}-${consoleTab.id}-${typed.sessionEpoch}`)
+                        .class("w-full h-full")
+                        .onMount(
+                          EmbeddedPtyMount({
+                            id: `box-${typed.box}-${consoleTab.id}`,
+                            box: typed.box!,
+                            session: `${typed.box}-${consoleTab.id}`,
+                            epoch: typed.sessionEpoch,
+                            initialCmd: null,
+                            restoreSnapshot: null,
+                          })
+                        ),
+                    onSelectConsole: (id: string) => AppMessage.ConsoleSelected({ id }),
+                    onAddConsole: () => AppMessage.ConsoleAdded(),
+                    onCloseConsole: (id: string) => AppMessage.ConsoleClosed({ id }),
+                    onOpenDrawer: (tab) => AppMessage.DrawerOpened({ tab }),
+                    onAllowlistUrl: (value: string) => AppMessage.AllowlistUrlChanged({ value }),
+                    onToggleAllowlistMethod: (method: string) => AppMessage.AllowlistMethodToggled({ method }),
+                    onAllowlistHeaderName: (value: string) => AppMessage.AllowlistHeaderNameChanged({ value }),
+                    onAllowlistHeaderValue: (value: string) => AppMessage.AllowlistHeaderValueChanged({ value }),
+                    onAllowlistNote: (value: string) => AppMessage.AllowlistNoteChanged({ value }),
+                    onCreateAllowlistRule: () => AppMessage.AllowlistRuleSubmitted(),
+                    onToggleAllowlistRule: (id: string, enabled: boolean) =>
+                      AppMessage.AllowlistRuleToggled({ id, enabled }),
+                    onDeleteAllowlistRule: (id: string) => AppMessage.AllowlistRuleDeleted({ id }),
                     onSelectTab: (tab: BoxTab) => AppMessage.SelectedTab({ tab }),
                     onSetVisibility: (visibility) => AppMessage.BoxVisibilityClicked({ visibility }),
                     onReboot: (wipe: boolean) => AppMessage.RebootedBox({ wipe }),
@@ -3268,6 +3781,7 @@ if (rootEl) {
     initialBox: initialRoute.box,
     initialTab: initialRoute.tab,
     initialLab: initialRoute.lab,
+    initialBoot: readServerBootPayload(),
   };
   Effect.runFork(Layer.launch(BrowserHost.mount(SporeApp, props, rootEl)));
 }

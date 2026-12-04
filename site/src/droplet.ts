@@ -55,6 +55,13 @@ import { renderPassportStage, type PassportState } from "./stages-passport";
 import { renderSemguardStage, type SemguardState } from "./stages-semguard";
 import { renderGroundingStage, type GroundingState } from "./stages-grounding";
 import { renderThesisStage, type ThesisState } from "./stages-thesis";
+import { renderGuiLabStage, type GuiAppId, type GuiLabState } from "./stages-gui";
+import {
+  renderBoxDrawer,
+  type AllowlistFormState,
+  type BoxDrawerTab,
+  type NetAllowlistRule,
+} from "./box-drawer";
 import {
   renderLabDetailChrome,
   renderLabsDirectory,
@@ -63,8 +70,14 @@ import {
 } from "./labs-catalog";
 
 export type BoxTab = "console" | "resources" | "settings";
+export type { BoxDrawerTab, NetAllowlistRule, AllowlistFormState };
+export interface BoxConsoleTab {
+  readonly id: string;
+  readonly label: string;
+}
 export type StarterImageId = "blank" | "dev" | "data" | "mcp";
 export type ActiveLabId =
+  | "gui"
   | "thesis"
   | "timetravel"
   | "tui"
@@ -223,6 +236,11 @@ export interface BoxViewProps<M> extends SharedNavActions<M> {
   readonly box: string;
   readonly image: StarterImageId;
   readonly tab: BoxTab;
+  readonly drawerTab: BoxDrawerTab | null;
+  readonly consoles: readonly BoxConsoleTab[];
+  readonly activeConsoleId: string;
+  readonly netRules: readonly NetAllowlistRule[];
+  readonly allowlistForm: AllowlistFormState;
   readonly status: BoxStatus;
   readonly boxMeta: SavedBox | null;
   readonly boxAccessError: { readonly status: number; readonly error: string } | null;
@@ -230,6 +248,22 @@ export interface BoxViewProps<M> extends SharedNavActions<M> {
   readonly bootMs: number | null;
   readonly resetFeedback: "rebooting" | "rebooted" | "wiping" | "wiped" | null;
   readonly renderTerminal: (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
+  readonly renderExtraConsole: (
+    h: Html.H<M>,
+    consoleTab: BoxConsoleTab
+  ) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
+  readonly onSelectConsole: (id: string) => M;
+  readonly onAddConsole: () => M;
+  readonly onCloseConsole: (id: string) => M;
+  readonly onOpenDrawer: (tab: BoxDrawerTab | null) => M;
+  readonly onAllowlistUrl: (v: string) => M;
+  readonly onToggleAllowlistMethod: (method: string) => M;
+  readonly onAllowlistHeaderName: (v: string) => M;
+  readonly onAllowlistHeaderValue: (v: string) => M;
+  readonly onAllowlistNote: (v: string) => M;
+  readonly onCreateAllowlistRule: () => M;
+  readonly onToggleAllowlistRule: (id: string, enabled: boolean) => M;
+  readonly onDeleteAllowlistRule: (id: string) => M;
   readonly onSelectTab: (tab: BoxTab) => M;
   readonly onSetVisibility: (visibility: "private" | "public") => M;
   readonly onReboot: (wipe: boolean) => M;
@@ -247,6 +281,15 @@ export interface LabsViewProps<M> extends SharedNavActions<M> {
   readonly labsQuery: string;
   readonly labsCategory: LabCategoryId;
   readonly labsSort: LabSortId;
+  readonly gui: GuiLabState;
+  readonly guiActions: {
+    readonly renderCanvas: (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
+    readonly onLaunch: (appId?: GuiAppId) => M;
+    readonly onStop: () => M;
+    readonly onPromptChange: (value: string) => M;
+    readonly onEvolve: (prompt?: string) => M;
+    readonly onToggleSource: () => M;
+  };
   readonly regret: RegretStageState;
   readonly crash: CrashStageState;
   readonly toolshed: ToolShedStageState;
@@ -318,6 +361,7 @@ export interface LabsViewProps<M> extends SharedNavActions<M> {
   };
   readonly onSelectLab: (lab: ActiveLabId | null) => M;
   readonly onLabsQuery: (query: string) => M;
+  readonly onLabsSelectPrimitive: (prim: string) => M;
   readonly onLabsCategory: (category: LabCategoryId) => M;
   readonly onLabsSort: (sort: LabSortId) => M;
   readonly onLabsClearFilters: () => M;
@@ -746,64 +790,21 @@ const meterBar = <M>(h: Html.H<M>, label: string, valueText: string, pct: number
 export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
   const imgMeta = STARTER_IMAGES.find((i) => i.id === p.image) || STARTER_IMAGES[0];
   const st = p.status;
-  const hasCfDocs = st.mcpServers.includes("cfdocs");
-  const isConsole = p.tab === "console";
+  const canManage = p.boxMeta ? Boolean(p.boxMeta.canManage) : true;
+  const enabledRulesCount = p.netRules.filter((r) => r.enabled).length;
+  const extraConsoles = p.consoles.slice(1);
+  const primaryId = p.consoles[0]?.id || "c1";
 
-  const tabs: ReadonlyArray<{ id: BoxTab; label: string; count?: string }> = [
-    { id: "console", label: "Console" },
-    { id: "resources", label: "Resources", count: st.snapshots.length ? String(st.snapshots.length) : undefined },
+  const drawerButtons: ReadonlyArray<{ id: BoxDrawerTab; label: string; count?: number }> = [
+    { id: "allowlist", label: "Allowlist", count: enabledRulesCount },
+    { id: "mounts", label: "Mounts" },
+    { id: "snapshots", label: "Snapshots", count: st.snapshots.length || undefined },
     { id: "settings", label: "Settings" },
-  ];
-
-  const addonsList: ReadonlyArray<{
-    id: "r2" | "cfdocs" | "repo" | "warm" | "net";
-    title: string;
-    detail: string;
-    active: boolean;
-    statusText: string;
-  }> = [
-    {
-      id: "r2",
-      title: "/mnt/r2 Storage",
-      detail: "Writable Cloudflare R2 bucket mounted inside Linux",
-      active: st.r2Files > 0,
-      statusText: st.r2Files > 0 ? `${st.r2Files} file(s)` : "Ready",
-    },
-    {
-      id: "cfdocs",
-      title: "Cloudflare Docs MCP",
-      detail: "Mount docs.mcp.cloudflare.com as /mnt/mcp/cfdocs",
-      active: hasCfDocs,
-      statusText: hasCfDocs ? "Mounted" : "Off",
-    },
-    {
-      id: "repo",
-      title: "Lazy Git Repo (/repo)",
-      detail: "Mount acoyfellow/spore without cloning",
-      active: Boolean(st.repoMounted),
-      statusText: st.repoMounted ? st.repoMounted : "Off",
-    },
-    {
-      id: "warm",
-      title: "Pre-warmed Tools (/opt/spore)",
-      detail: "Load MicroPython & ripgrep eagerly from R2",
-      active: st.binsFetched >= 2,
-      statusText: `${st.binsFetched} / ${st.binsTotal} loaded`,
-    },
-    {
-      id: "net",
-      title: "Outbound Allowlist",
-      detail: "Allow host-proxied HTTPS to api.github.com",
-      active: st.netAllowed.length > 0,
-      statusText: st.netAllowed.length > 0 ? st.netAllowed.join(", ") : "Deny all",
-    },
   ];
 
   return h.div
     .class(
-      isConsole
-        ? "spore-console-shell flex flex-col overflow-hidden bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]"
-        : "min-h-[100dvh] flex flex-col bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]"
+      "spore-console-shell flex flex-col overflow-hidden bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]"
     )
     .children(
       sharedTopBar(h, {
@@ -855,450 +856,265 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                     .children("Browse Public Labs")
                 )
             )
-        : h.nav
-        .class("shrink-0 px-4 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white/75 dark:bg-[#0b120d]/75 flex items-center gap-6")
-        .children(
-          ...tabs.map((t) => {
-            const active = p.tab === t.id;
-            return h.button
-              .key(t.id)
-              .attr("type", "button")
-              .attr("data-tab", t.id)
+        : h.div.class("flex-1 min-h-0 flex flex-col").children(
+            h.nav
               .class(
-                active
-                  ? "shrink-0 py-2.5 text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] border-b-2 border-[#16a34a] dark:border-[#84ff4e] -mb-px flex items-center gap-1.5 cursor-pointer"
-                  : "shrink-0 py-2.5 text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] border-b-2 border-transparent -mb-px flex items-center gap-1.5 cursor-pointer"
+                "shrink-0 px-2.5 sm:px-4 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white/85 dark:bg-[#0b120d]/90 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2"
               )
-              .on("click", p.onSelectTab(t.id))
               .children(
-                h.span.children(t.label),
-                t.count
-                  ? h.span.class("text-[10px] px-1.5 py-0.5 bg-[#e4ece1] dark:bg-[#16241b] tabular-nums").children(t.count)
-                  : h.span.children("")
-              );
-          })
-        ),
-
-      p.boxAccessError
-        ? h.span.class("hidden").children("")
-        : isConsole
-          ? h.div
-              .class("flex-1 min-h-0 flex flex-col bg-[#f5f7f3] dark:bg-[#070b08]")
-            .children(
-              h.main.class("flex-1 min-h-0 relative px-1.5 py-1.5 sm:px-3 sm:py-2 bg-[#f5f7f3] dark:bg-[#070b08]").children(p.renderTerminal(h)),
-              h.footer
-                .class(
-                  "shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 px-2 sm:px-4 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] bg-white/90 dark:bg-[#0b120d] text-[11px] text-[#4e6154] dark:text-[#6f8978]"
-                )
-                .children(
-                  h.div
-                    .class("flex sm:hidden items-center justify-between gap-1")
-                    .children(
-                      h.div
-                        .class("flex items-center gap-1 overflow-x-auto")
-                        .children(
-                          ...(
-                            [
-                              ["Tab", "\t"],
-                              ["↑", "\x1b[A"],
-                              ["↓", "\x1b[B"],
-                              ["^C", "\x03"],
-                              ["Clear", "__CLEAR__"],
-                            ] as const
-                          ).map(([label, seq]) =>
-                            h.button
-                              .key(`mkey-${label}`)
-                              .attr("type", "button")
+                h.div.class("flex items-center gap-1 overflow-x-auto min-w-0").children(
+                  ...p.consoles.map((c, idx) => {
+                    const active = p.activeConsoleId === c.id;
+                    return h.div
+                      .key(`con-tab-${c.id}`)
+                      .class(
+                        active
+                          ? "shrink-0 flex items-center border-b-2 border-[#16a34a] dark:border-[#84ff4e] -mb-px"
+                          : "shrink-0 flex items-center border-b-2 border-transparent -mb-px"
+                      )
+                      .children(
+                        h.button
+                          .attr("type", "button")
+                          .attr("data-console-tab", c.id)
+                          .class(
+                            active
+                              ? "px-2.5 py-2 text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] cursor-pointer flex items-center gap-1.5"
+                              : "px-2.5 py-2 text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer flex items-center gap-1.5"
+                          )
+                          .on("click", p.onSelectConsole(c.id))
+                          .children(
+                            h.span
                               .class(
-                                "shrink-0 border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] px-2.5 py-1 text-xs font-medium text-[#0e1711] dark:text-[#dcfce7] active:border-[#16a34a] dark:active:border-[#84ff4e] cursor-pointer"
+                                active
+                                  ? "w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#84ff4e]"
+                                  : "w-1.5 h-1.5 rounded-full bg-[#9fb0a4] dark:bg-[#334d3b]"
                               )
-                              .on("click", p.onSendKey(seq))
-                              .children(label)
-                          )
-                        ),
-                      h.div
-                        .class("flex items-center gap-1 shrink-0")
-                        .children(
-                          h.button
-                            .attr("type", "button")
-                            .attr("aria-label", "Smaller terminal font")
-                            .class(
-                              "border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] px-2 py-1 text-xs text-[#0e1711] dark:text-[#dcfce7] cursor-pointer"
-                            )
-                            .on("click", p.onAdjustFont(-1))
-                            .children("A-"),
-                          h.button
-                            .attr("type", "button")
-                            .attr("aria-label", "Larger terminal font")
-                            .class(
-                              "border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] px-2 py-1 text-xs text-[#0e1711] dark:text-[#dcfce7] cursor-pointer"
-                            )
-                            .on("click", p.onAdjustFont(1))
-                            .children("A+")
+                              .children(""),
+                            h.span.children(c.label)
+                          ),
+                        idx > 0
+                          ? h.button
+                              .attr("type", "button")
+                              .attr("aria-label", `Close ${c.label}`)
+                              .attr("data-close-console", c.id)
+                              .class(
+                                "pr-2 py-2 text-[11px] text-[#677b6e] hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                              )
+                              .on("click", p.onCloseConsole(c.id))
+                              .children("×")
+                          : h.span.class("hidden").children("")
+                      );
+                  }),
+                  p.consoles.length < 6
+                    ? h.button
+                        .id("btn-add-console")
+                        .attr("type", "button")
+                        .attr("title", "Open another independent PTY console in this Linux VM")
+                        .class(
+                          "shrink-0 ml-1 px-2 py-1 text-xs font-mono border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] hover:text-[#15803d] dark:hover:border-[#84ff4e] dark:hover:text-[#84ff4e] cursor-pointer"
                         )
-                    ),
-                  h.div
-                    .class("flex items-center gap-2 overflow-x-auto")
-                    .children(
-                      h.span.class("shrink-0").children("Try:"),
-                      ...imgMeta.starters.map((cmd) =>
-                        h.button
-                          .key(cmd)
-                          .attr("type", "button")
-                          .class(
-                            "shrink-0 border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] px-2 py-0.5 text-xs text-[#0e1711] dark:text-[#dcfce7] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
-                          )
-                          .on("click", p.onRunStarter(cmd))
-                          .children(cmd.length > 44 ? cmd.slice(0, 42) + "…" : cmd)
+                        .on("click", p.onAddConsole())
+                        .children("+ Console")
+                    : h.span.class("hidden").children("")
+                ),
+
+                h.div.class("flex items-center gap-1.5 overflow-x-auto shrink-0 py-1 sm:py-1.5 border-t sm:border-t-0 border-[#dce3d8]/70 dark:border-[#1e3024]/70").children(
+                  p.boxMeta
+                    ? h.button
+                        .attr("type", "button")
+                        .id("btn-inline-visibility")
+                        .class(
+                          p.boxMeta.visibility === "public"
+                            ? "px-2 py-1 text-[10px] font-mono uppercase tracking-wider border border-[#16a34a]/50 bg-[#16a34a]/10 text-[#15803d] dark:text-[#84ff4e] cursor-pointer"
+                            : "px-2 py-1 text-[10px] font-mono uppercase tracking-wider border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] cursor-pointer"
+                        )
+                        .on("click", p.onOpenDrawer("settings"))
+                        .children(p.boxMeta.visibility === "public" ? "Public" : "Private")
+                    : h.span.class("hidden").children(""),
+                  ...drawerButtons.map((btn) => {
+                    const open = p.drawerTab === btn.id;
+                    return h.button
+                      .key(`open-drawer-${btn.id}`)
+                      .attr("type", "button")
+                      .attr("data-open-drawer", btn.id)
+                      .class(
+                        open
+                          ? "px-2.5 py-1 text-xs font-semibold border border-[#16a34a] dark:border-[#84ff4e] bg-[#16a34a]/15 dark:bg-[#84ff4e]/15 text-[#15803d] dark:text-[#84ff4e] cursor-pointer flex items-center gap-1.5"
+                          : "px-2.5 py-1 text-xs border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] text-[#35463b] dark:text-[#a6bca9] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer flex items-center gap-1.5"
                       )
-                    ),
-                  h.div
-                    .class("hidden sm:flex items-center gap-2 shrink-0")
-                    .children(
-                      h.button
-                        .attr("type", "button")
-                        .attr("aria-label", "Smaller terminal font")
-                        .class(
-                          "border border-[#dce3d8] dark:border-[#1e3024] px-1.5 py-0.5 text-[11px] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
-                        )
-                        .on("click", p.onAdjustFont(-1))
-                        .children("A-"),
-                      h.button
-                        .attr("type", "button")
-                        .attr("aria-label", "Larger terminal font")
-                        .class(
-                          "border border-[#dce3d8] dark:border-[#1e3024] px-1.5 py-0.5 text-[11px] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
-                        )
-                        .on("click", p.onAdjustFont(1))
-                        .children("A+"),
-                      h.span
-                        .class("tabular-nums")
-                        .children(p.bootMs !== null ? `Linux 7.3 · ${p.bootMs}ms` : "Linux 7.3 aarch64")
-                    )
+                      .on("click", p.onOpenDrawer(open ? null : btn.id))
+                      .children(
+                        h.span.children(btn.label),
+                        btn.count !== undefined
+                          ? h.span
+                              .class("text-[10px] px-1 bg-[#e4ece1] dark:bg-[#16241b] tabular-nums")
+                              .children(String(btn.count))
+                          : h.span.children("")
+                      );
+                  })
                 )
-            )
-        : p.tab === "resources"
-          ? h.main
-              .class("max-w-4xl w-full mx-auto px-6 py-8 flex flex-col gap-8")
+              ),
+
+            h.main
+              .class("flex-1 min-h-0 relative px-1.5 py-1.5 sm:px-3 sm:py-2 bg-[#f5f7f3] dark:bg-[#070b08]")
               .children(
                 h.div
-                  .class("grid grid-cols-1 sm:grid-cols-3 gap-3")
+                  .class(p.activeConsoleId === primaryId ? "w-full h-full" : "hidden")
+                  .children(p.renderTerminal(h)),
+                ...extraConsoles.map((c) =>
+                  h.div
+                    .key(`extra-pane-${c.id}`)
+                    .class(p.activeConsoleId === c.id ? "w-full h-full flex flex-col" : "hidden")
+                    .children(p.renderExtraConsole(h, c))
+                )
+              ),
+
+            h.footer
+              .class(
+                "shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 px-2 sm:px-4 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] bg-white/90 dark:bg-[#0b120d] text-[11px] text-[#4e6154] dark:text-[#6f8978]"
+              )
+              .children(
+                h.div
+                  .class("flex sm:hidden items-center justify-between gap-1")
                   .children(
-                    meterBar(h, "Workspace (SQLite)", `${st.wsFiles} files · ${formatBytes(st.wsBytes)}`, Math.min(100, (st.wsBytes / 65536) * 100)),
-                    meterBar(h, "Tools (/opt/spore)", `${st.binsFetched} / ${st.binsTotal} loaded`, (st.binsFetched / Math.max(1, st.binsTotal)) * 100),
-                    meterBar(h, "Mounts", `${st.mcpServers.length} MCP · ${st.r2Files} R2`, Math.min(100, (st.mcpServers.length + st.r2Files) * 20))
-                  ),
-                st.addonNotice
-                  ? h.div
-                      .class("px-4 py-2.5 text-xs border border-[#16a34a]/40 bg-[#16a34a]/10 text-[#15803d] dark:text-[#84ff4e]")
-                      .children(st.addonNotice)
-                  : h.span.children(""),
-                h.section
-                  .class("flex flex-col gap-2.5")
-                  .children(
-                    h.h2.class("text-xs font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children("Mounts & Add-ons"),
                     h.div
-                      .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] divide-y divide-[#dce3d8] dark:divide-[#1e3024]")
+                      .class("flex items-center gap-1 overflow-x-auto")
                       .children(
-                        ...addonsList.map((a) =>
-                          h.div
-                            .key(a.id)
-                            .class("p-4 flex items-center justify-between gap-4")
-                            .children(
-                              h.div
-                                .class("flex flex-col gap-0.5")
-                                .children(
-                                  h.div
-                                    .class("flex items-center gap-2")
-                                    .children(
-                                      h.span.class("text-sm font-semibold").children(a.title),
-                                      h.span
-                                        .class(
-                                          a.active
-                                            ? "text-[10px] px-1.5 py-0.5 bg-[#16a34a]/15 text-[#15803d] dark:text-[#84ff4e]"
-                                            : "text-[10px] px-1.5 py-0.5 bg-[#e4ece1] dark:bg-[#16241b] text-[#4e6154] dark:text-[#8aa391]"
-                                        )
-                                        .children(a.statusText)
-                                    ),
-                                  h.span.class("text-xs text-[#4e6154] dark:text-[#8aa391]").children(a.detail)
-                                ),
-                              h.button
-                                .attr("type", "button")
-                                .attr("data-enable-addon", a.id)
-                                .class(
-                                  "shrink-0 px-3 py-1.5 text-xs font-semibold border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
-                                )
-                                .on("click", p.onEnableAddon(a.id))
-                                .children(st.busyAddon === a.id ? "Working…" : a.active ? "Refresh" : "Enable")
+                        ...(
+                          [
+                            ["Tab", "\t"],
+                            ["↑", "\x1b[A"],
+                            ["↓", "\x1b[B"],
+                            ["^C", "\x03"],
+                            ["Clear", "__CLEAR__"],
+                          ] as const
+                        ).map(([label, seq]) =>
+                          h.button
+                            .key(`mkey-${label}`)
+                            .attr("type", "button")
+                            .class(
+                              "shrink-0 border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] px-2.5 py-1 text-xs font-medium text-[#0e1711] dark:text-[#dcfce7] active:border-[#16a34a] dark:active:border-[#84ff4e] cursor-pointer"
                             )
+                            .on("click", p.onSendKey(seq))
+                            .children(label)
                         )
-                      )
-                  ),
-                h.section
-                  .class("flex flex-col gap-2.5")
-                  .children(
+                      ),
                     h.div
-                      .class("flex items-center justify-between")
+                      .class("flex items-center gap-1 shrink-0")
                       .children(
-                        h.h2.class("text-xs font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children("VM Snapshots"),
                         h.button
                           .attr("type", "button")
-                          .id("btn-take-snapshot")
+                          .attr("aria-label", "Smaller terminal font")
                           .class(
-                            "px-3 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
+                            "border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] px-2 py-1 text-xs text-[#0e1711] dark:text-[#dcfce7] cursor-pointer"
                           )
-                          .on("click", p.onTakeSnapshot())
-                          .children(st.busyAddon === "snapshot" ? "Saving…" : "Take Snapshot")
-                      ),
-                    h.div
-                      .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] px-4 py-3")
-                      .children(
-                        st.snapshots.length === 0
-                          ? h.div.class("text-xs text-[#4e6154] dark:text-[#8aa391] py-2").children("No snapshots saved yet. Snapshots save compressed 4 KiB RAM page deltas in DO SQLite.")
-                          : h.div
-                              .class("divide-y divide-[#dce3d8] dark:divide-[#1e3024]")
-                              .children(
-                                ...st.snapshots.map((sn) =>
-                                  h.div
-                                    .key(String(sn.generation))
-                                    .class("py-2.5 flex items-center justify-between text-xs")
-                                    .children(
-                                      h.div
-                                        .class("flex items-center gap-3")
-                                        .children(
-                                          h.span.class("font-semibold").children(`gen #${sn.generation}`),
-                                          h.span.class("text-[#4e6154] dark:text-[#8aa391]").children(sn.label || "checkpoint"),
-                                          sn.bytes
-                                            ? h.span.class("text-[#677b6e] tabular-nums").children(formatBytes(sn.bytes))
-                                            : h.span.children("")
-                                        ),
-                                      h.button
-                                        .attr("type", "button")
-                                        .class("px-2.5 py-1 text-xs border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] cursor-pointer")
-                                        .on("click", p.onRestoreSnapshot(sn.generation))
-                                        .children("Restore")
-                                    )
-                                )
-                              )
-                      )
-                  )
-              )
-          : h.main
-              .class("max-w-3xl w-full mx-auto px-6 py-8 flex flex-col gap-6")
-              .children(
-                p.boxMeta
-                  ? h.div
-                      .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-5 flex flex-col gap-4")
-                      .children(
-                        h.div
-                          .class("flex flex-wrap items-center justify-between gap-3")
-                          .children(
-                            h.div
-                              .class("flex flex-col gap-0.5")
-                              .children(
-                                h.h2.class("text-sm font-semibold").children("Access & Visibility"),
-                                h.p
-                                  .class("text-xs text-[#4e6154] dark:text-[#8aa391]")
-                                  .children(
-                                    p.boxMeta.visibility === "public"
-                                      ? "Anyone with the link can access this box. Only you can change settings or delete it."
-                                      : "Private by default. Only your account can access this box."
-                                  )
-                              ),
-                            p.boxMeta.canManage
-                              ? h.div
-                                  .class("inline-flex border border-[#cdd7c9] dark:border-[#1e3024] text-xs")
-                                  .children(
-                                    h.button
-                                      .attr("type", "button")
-                                      .id("btn-vis-private")
-                                      .attr("disabled", p.visibilitySaving ? "true" : undefined)
-                                      .class(
-                                        p.boxMeta.visibility !== "public"
-                                          ? "px-3 py-1.5 font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
-                                          : "px-3 py-1.5 text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer"
-                                      )
-                                      .on("click", p.onSetVisibility("private"))
-                                      .children("Private"),
-                                    h.button
-                                      .attr("type", "button")
-                                      .id("btn-vis-public")
-                                      .attr("disabled", p.visibilitySaving ? "true" : undefined)
-                                      .class(
-                                        p.boxMeta.visibility === "public"
-                                          ? "px-3 py-1.5 font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
-                                          : "px-3 py-1.5 text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer"
-                                      )
-                                      .on("click", p.onSetVisibility("public"))
-                                      .children("Public")
-                                  )
-                              : h.span
-                                  .class("text-[11px] px-2 py-1 border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391]")
-                                  .children(`Role: ${p.boxMeta.accessRole || "public"}`)
-                          ),
-                        p.boxMeta.visibility === "public"
-                          ? h.div
-                              .class("p-2.5 text-xs bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] flex items-center justify-between gap-2")
-                              .children(
-                                h.span.class("text-[#4e6154] dark:text-[#8aa391] truncate").children(`Share link: ${location.origin}/box/${encodeURIComponent(p.boxMeta.id || p.box)}`),
-                                h.span.class("text-[10px] text-[#15803d] dark:text-[#84ff4e] shrink-0").children("PUBLIC")
-                              )
-                          : h.span.class("hidden").children(""),
-                        h.div
-                          .class("pt-2 border-t border-[#dce3d8] dark:border-[#1e3024] flex items-center justify-between text-[11px] text-[#677b6e] dark:text-[#6f8978]")
-                          .children(
-                            h.span.children("Invited shared boxes (email & team access)"),
-                            h.span.class("uppercase tracking-wider text-[10px]").children("Coming soon")
+                          .on("click", p.onAdjustFont(-1))
+                          .children("A-"),
+                        h.button
+                          .attr("type", "button")
+                          .attr("aria-label", "Larger terminal font")
+                          .class(
+                            "border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] px-2 py-1 text-xs text-[#0e1711] dark:text-[#dcfce7] cursor-pointer"
                           )
-                      )
-                  : h.span.class("hidden").children(""),
-                h.div
-                  .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-5 flex flex-col gap-4")
-                  .children(
-                    h.div
-                      .class("flex flex-col gap-0.5")
-                      .children(
-                        h.h2.class("text-sm font-semibold").children("SSH & connect to this box"),
-                        h.p
-                          .class("text-xs text-[#4e6154] dark:text-[#8aa391]")
-                          .children("Spore exposes an interactive WebSocket shell (/ws), HTTP exec (/api/exec), and 25 MCP tools (/mcp) for every box.")
-                      ),
-                    h.div
-                      .class("flex flex-col gap-2.5 text-xs")
-                      .children(
-                        h.div
-                          .class("flex flex-col gap-1")
-                          .children(
-                            h.span.class("text-[11px] font-semibold text-[#4e6154] dark:text-[#8aa391]").children("1. Interactive SSH shell (Spore CLI)"),
-                            h.pre
-                              .class("p-3 text-xs bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] overflow-x-auto")
-                              .children(
-                                `# From any machine with Node 22+\nnpx github:acoyfellow/spore ssh ${p.box} --url ${location.origin}\n\n# Or from a local clone\nnode bin/spore.mjs ssh ${p.box} --url ${location.origin}\n\n# Against a token-locked fork\nSPORE_AUTH_TOKEN=<token> node bin/spore.mjs ssh ${p.box} --url <your-url>`
-                              )
-                          ),
-                        h.div
-                          .class("flex flex-col gap-1")
-                          .children(
-                            h.span.class("text-[11px] font-semibold text-[#4e6154] dark:text-[#8aa391]").children("2. Direct WebSocket shell (websocat) · HTTP exec · MCP"),
-                            h.pre
-                              .class("p-3 text-xs bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] overflow-x-auto")
-                              .children(
-                                `# Raw interactive WebSocket\nwebsocat "${location.origin.replace(/^http/, "ws")}/ws?box=${encodeURIComponent(p.box)}&format=raw"\n\n# One-shot HTTP exec\ncurl -s -X POST "${location.origin}/api/exec?box=${encodeURIComponent(p.box)}" \\\n  -H 'content-type: application/json' \\\n  -d '{"cmd":"uname -a"}'\n\n# Streamable HTTP MCP (25 tools)\n${location.origin}/mcp?box=${encodeURIComponent(p.box)}`
-                              )
-                          )
+                          .on("click", p.onAdjustFont(1))
+                          .children("A+")
                       )
                   ),
-
                 h.div
-                  .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-5 flex flex-col gap-4")
+                  .class("flex items-center gap-2 overflow-x-auto")
                   .children(
-                    h.div
-                      .class("flex flex-wrap items-center justify-between gap-3")
-                      .children(
-                        h.div
-                          .class("flex flex-col gap-0.5")
-                          .children(
-                            h.h2.class("text-sm font-semibold").children("Fork & make it yours"),
-                            h.p.class("text-xs text-[#4e6154] dark:text-[#8aa391]").children("This site is an open public demo. Fork to run private boxes on your own Cloudflare account.")
-                          ),
-                        h.a
-                          .attr("href", deployHref)
-                          .attr("target", "_blank")
-                          .attr("rel", "noopener noreferrer")
-                          .class("hover:opacity-90")
-                          .children(h.img.attrs({ src: deploySvg, alt: "Deploy to Cloudflare", class: "h-8 w-auto block" }))
-                      ),
-                    h.pre
-                      .class("p-3 text-xs bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] overflow-x-auto")
-                      .children(buildBootstrapRecipe(p.box, st)),
-                    h.div
-                      .class("grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-[#4e6154] dark:text-[#8aa391]")
-                      .children(
-                        h.div.class("p-2.5 border border-[#dce3d8] dark:border-[#1e3024]").children(
-                          h.div.class("font-semibold text-[#0e1711] dark:text-[#ecfdf2]").children("wrangler.jsonc"),
-                          h.div.children("DO, R2 & custom domain")
-                        ),
-                        h.div.class("p-2.5 border border-[#dce3d8] dark:border-[#1e3024]").children(
-                          h.div.class("font-semibold text-[#0e1711] dark:text-[#ecfdf2]").children("src/mcp-fs.mjs"),
-                          h.div.children("Default /mnt/mcp mounts")
-                        ),
-                        h.div.class("p-2.5 border border-[#dce3d8] dark:border-[#1e3024]").children(
-                          h.div.class("font-semibold text-[#0e1711] dark:text-[#ecfdf2]").children("site/src/droplet.ts"),
-                          h.div.children("Images, tabs & console UI")
+                    h.span.class("shrink-0").children("Try:"),
+                    ...imgMeta.starters.map((cmd) =>
+                      h.button
+                        .key(cmd)
+                        .attr("type", "button")
+                        .class(
+                          "shrink-0 border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] px-2 py-0.5 text-xs text-[#0e1711] dark:text-[#dcfce7] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
                         )
-                      )
+                        .on("click", p.onRunStarter(cmd))
+                        .children(cmd.length > 44 ? cmd.slice(0, 42) + "…" : cmd)
+                    )
                   ),
-
                 h.div
-                  .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-5 flex flex-col gap-3")
+                  .class("hidden sm:flex items-center gap-2 shrink-0")
                   .children(
-                    h.h2.class("text-sm font-semibold").children("Add authentication on your fork (already wired)"),
-                    h.div
-                      .class("grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs")
-                      .children(
-                        h.div
-                          .class("p-3.5 border border-[#dce3d8] dark:border-[#1e3024] flex flex-col gap-1.5")
-                          .children(
-                            h.span.class("font-semibold").children("1. Cloudflare Access (teams & browser)"),
-                            h.span
-                              .class("text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
-                              .children("Put Access in front of your custom domain (0 code changes). Spore reads Cf-Access-Authenticated-User-Email and isolates every user's boxes automatically.")
-                          ),
-                        h.div
-                          .class("p-3.5 border border-[#dce3d8] dark:border-[#1e3024] flex flex-col gap-1.5")
-                          .children(
-                            h.span.class("font-semibold").children("2. Bearer token (agents & CI)"),
-                            h.span
-                              .class("text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
-                              .children("Run `npx wrangler secret put SPORE_AUTH_TOKEN`. When set, /api/*, /mcp, and /ws/* fail closed with 401 unless Authorization: Bearer <token> is sent.")
-                          )
+                    h.button
+                      .attr("type", "button")
+                      .attr("aria-label", "Smaller terminal font")
+                      .class(
+                        "border border-[#dce3d8] dark:border-[#1e3024] px-1.5 py-0.5 text-[11px] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
                       )
-                  ),
-
-                h.div
-                  .class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] divide-y divide-[#dce3d8] dark:divide-[#1e3024]")
-                  .children(
-                    h.div
-                      .class("p-5 flex items-center justify-between gap-4")
-                      .children(
-                        h.div
-                          .class("flex flex-col gap-0.5")
-                          .children(
-                            h.span.class("text-sm font-semibold").children("Reboot VM"),
-                            h.span.class("text-xs text-[#4e6154] dark:text-[#8aa391]").children("Restart Linux while keeping /workspace files.")
-                          ),
-                        h.button
-                          .attr("type", "button")
-                          .id("btn-reboot")
-                          .class("px-3.5 py-1.5 text-xs font-semibold border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] cursor-pointer")
-                          .on("click", p.onReboot(false))
-                          .children(p.resetFeedback === "rebooting" ? "Rebooting…" : p.resetFeedback === "rebooted" ? "Rebooted ✓" : "Reboot")
-                      ),
-                    h.div
-                      .class("p-5 flex items-center justify-between gap-4")
-                      .children(
-                        h.div
-                          .class("flex flex-col gap-0.5")
-                          .children(
-                            h.span.class("text-sm font-semibold text-red-700 dark:text-red-400").children("Destroy Box"),
-                            h.span.class("text-xs text-[#4e6154] dark:text-[#8aa391]").children("Wipe workspace files and remove this box from your list.")
-                          ),
-                        h.button
-                          .attr("type", "button")
-                          .id("btn-destroy-box")
-                          .class("px-3.5 py-1.5 text-xs font-semibold border border-red-500/50 text-red-700 dark:text-red-400 hover:bg-red-500/10 cursor-pointer")
-                          .on("click", p.onDestroyBox())
-                          .children("Destroy Box")
+                      .on("click", p.onAdjustFont(-1))
+                      .children("A-"),
+                    h.button
+                      .attr("type", "button")
+                      .attr("aria-label", "Larger terminal font")
+                      .class(
+                        "border border-[#dce3d8] dark:border-[#1e3024] px-1.5 py-0.5 text-[11px] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
                       )
+                      .on("click", p.onAdjustFont(1))
+                      .children("A+"),
+                    h.span
+                      .class("tabular-nums")
+                      .children(p.bootMs !== null ? `Linux 7.3 · ${p.bootMs}ms` : "Linux 7.3 aarch64")
                   )
               )
+          ),
+
+      !p.boxAccessError && p.drawerTab
+        ? renderBoxDrawer(h, {
+            box: p.box,
+            tab: p.drawerTab,
+            canManage,
+            boxMeta: p.boxMeta,
+            visibilitySaving: p.visibilitySaving,
+            resetFeedback: p.resetFeedback,
+            wsFiles: st.wsFiles,
+            wsBytes: st.wsBytes,
+            binsFetched: st.binsFetched,
+            binsTotal: st.binsTotal,
+            mcpServers: st.mcpServers,
+            r2Files: st.r2Files,
+            repoMounted: st.repoMounted,
+            rules: p.netRules,
+            allowlistForm: p.allowlistForm,
+            snapshots: st.snapshots,
+            busyAddon: st.busyAddon,
+            addonNotice: st.addonNotice,
+            onClose: () => p.onOpenDrawer(null),
+            onSelectDrawerTab: (tab) => p.onOpenDrawer(tab),
+            onAllowlistUrl: p.onAllowlistUrl,
+            onToggleAllowlistMethod: p.onToggleAllowlistMethod,
+            onAllowlistHeaderName: p.onAllowlistHeaderName,
+            onAllowlistHeaderValue: p.onAllowlistHeaderValue,
+            onAllowlistNote: p.onAllowlistNote,
+            onCreateAllowlistRule: p.onCreateAllowlistRule,
+            onToggleAllowlistRule: p.onToggleAllowlistRule,
+            onDeleteAllowlistRule: p.onDeleteAllowlistRule,
+            onEnableAddon: (addon) => p.onEnableAddon(addon),
+            onTakeSnapshot: p.onTakeSnapshot,
+            onRestoreSnapshot: p.onRestoreSnapshot,
+            onSetVisibility: p.onSetVisibility,
+            onReboot: p.onReboot,
+            onDestroyBox: p.onDestroyBox,
+          })
+        : h.span.class("hidden").children("")
     );
 };
 
 export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
   const renderActiveStage = (lab: ActiveLabId) => {
     const inner =
-      lab === "thesis"
+      lab === "gui"
+        ? renderGuiLabStage(h, p.gui, {
+            canvasMount: p.guiActions.renderCanvas(h),
+            onLaunch: p.guiActions.onLaunch,
+            onStop: p.guiActions.onStop,
+            onPromptChange: p.guiActions.onPromptChange,
+            onEvolve: p.guiActions.onEvolve,
+            onToggleSource: p.guiActions.onToggleSource,
+          })
+        : lab === "thesis"
         ? renderThesisStage(h, p.thesis, p.thesisActions)
         : lab === "timetravel"
         ? renderTimeTravelStage(h, {
@@ -1371,7 +1187,8 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
                                       : lab === "crash"
                                         ? renderCrashTestStage(h, p.crash, p.stageActions)
                                         : renderToolShedStage(h, p.toolshed, p.stageActions);
-    return lab === "timetravel" ||
+    return lab === "gui" ||
+      lab === "timetravel" ||
       lab === "tui" ||
       lab === "multiplayer" ||
       lab === "skin" ||
@@ -1412,6 +1229,7 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
                 category: p.labsCategory,
                 sort: p.labsSort,
                 onQuery: p.onLabsQuery,
+                onSelectPrimitive: p.onLabsSelectPrimitive,
                 onCategory: p.onLabsCategory,
                 onSort: p.onLabsSort,
                 onOpenLab: (id) => p.onSelectLab(id),
