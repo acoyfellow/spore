@@ -134,14 +134,15 @@ export async function runSynthLab({ env, preset = "bytebeat", expr = "", sampleR
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        cmd: "PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -static /workspace/synth.c -lm -o /tmp/synth-bin && ls -l /tmp/synth-bin && /tmp/synth-bin && base64 /workspace/synth.wav | tr -d '\\n'",
+        cmd: "PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -static /workspace/synth.c -o /tmp/synth-bin && ls -l /tmp/synth-bin && /tmp/synth-bin && base64 /workspace/synth.wav | tr -d '\\n'",
       }),
     })
   );
   const execData = await compileRes.json();
   const wallMs = Date.now() - t0;
+  const exitCode = Number(execData.exitCode ?? execData.code ?? -1);
 
-  if (!execData.ok || execData.code !== 0) {
+  if (!execData.ok || exitCode !== 0) {
     return {
       ok: false,
       error: execData.stderr || execData.stdout || "tcc compile failed",

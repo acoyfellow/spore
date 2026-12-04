@@ -154,28 +154,31 @@ export async function runSaveTreeLab({ env, baseBox = "lab-savetree-root" }) {
     .then((r) => r.json())
     .catch(() => ({ generation: 1 }));
 
+  const rootGrid = String(rootRun?.stdout || "")
+    .split("\n")
+    .filter((l) => l.length === 48)
+    .slice(0, 32);
+  const rootGridText = rootGrid.join("\n") + "\n";
+
   const branchSpecs = ["pulsar", "chaos", "crystal"];
   const suffix = Date.now().toString(36).slice(-4);
   const branches = await Promise.all(
     branchSpecs.map(async (mutId) => {
       const childBox = `lab-savetree-${mutId}-${suffix}`;
       const forkStart = Date.now();
-      await rootStub.fetch(
-        new Request(`https://spore.internal/fork${rq}`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ targetBox: childBox }),
-        })
-      );
       const childStub = env.SPORE.get(env.SPORE.idFromName(childBox));
       const cq = `?box=${encodeURIComponent(childBox)}`;
+      await Promise.all([
+        childStub.fetch(new Request(`https://spore.internal/files/sim.c${cq}`, { method: "PUT", body: CA_SIM_C })),
+        childStub.fetch(new Request(`https://spore.internal/files/world.grid${cq}`, { method: "PUT", body: rootGridText })),
+      ]);
       const res = await childStub
         .fetch(
           new Request(`https://spore.internal/exec${cq}`, {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
-              cmd: `chmod +x /workspace/sim && /workspace/sim ${mutId} 14`,
+              cmd: `PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -static /workspace/sim.c -o /tmp/sim && /tmp/sim ${mutId} 14`,
             }),
           })
         )
@@ -199,10 +202,6 @@ export async function runSaveTreeLab({ env, baseBox = "lab-savetree-root" }) {
     })
   );
 
-  const rootGrid = String(rootRun?.stdout || "")
-    .split("\n")
-    .filter((l) => l.length === 48)
-    .slice(0, 32);
   const rootAliveMatch = String(rootRun?.stderr || "").match(/ALIVE=(\d+)/);
 
   return {

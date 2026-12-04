@@ -99,7 +99,7 @@ export async function mintProofOfExecution({ env, preset = "primes", cmd = "", o
 
   const stdout = String(execRes?.stdout || "");
   const stderr = String(execRes?.stderr || "");
-  const code = Number(execRes?.code ?? -1);
+  const code = Number(execRes?.exitCode ?? execRes?.code ?? -1);
   const inputHash = await sha256Hex(runCmd);
   const outputHash = await sha256Hex(`${code}\n${stdout}\n${stderr}`);
   const canonical = JSON.stringify({
@@ -167,7 +167,7 @@ export async function verifyAndRerunProof({ env, hash }) {
 
   const rerunStdout = String(execRes?.stdout || "");
   const rerunStderr = String(execRes?.stderr || "");
-  const rerunCode = Number(execRes?.code ?? -1);
+  const rerunCode = Number(execRes?.exitCode ?? execRes?.code ?? -1);
   const rerunOutputHash = await sha256Hex(`${rerunCode}\n${rerunStdout}\n${rerunStderr}`);
   const bitIdentical = rerunOutputHash === bundle.outputHash && rerunCode === bundle.code;
 

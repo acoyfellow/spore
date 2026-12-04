@@ -169,18 +169,19 @@ export async function runCamLab({ env, filter = "sobel", frame = 1, box = "lab-c
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          cmd: `if [ ! -x /tmp/cam-shader ]; then PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -static /workspace/cam_shader.c -lm -o /tmp/cam-shader; fi && /tmp/cam-shader ${chosen.id} ${fNum} && echo PPM_B64_START && base64 /workspace/cam_out.ppm | tr -d '\\n' && echo ""`,
+          cmd: `if [ ! -x /tmp/cam-shader ]; then PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -static /workspace/cam_shader.c -o /tmp/cam-shader; fi && /tmp/cam-shader ${chosen.id} ${fNum} && echo PPM_B64_START && base64 /workspace/cam_out.ppm | tr -d '\\n' && echo ""`,
         }),
       })
     )
     .then((r) => r.json());
 
   const out = String(execRes?.stdout || "");
+  const exitCode = Number(execRes?.exitCode ?? execRes?.code ?? -1);
   const asciiMatch = out.match(/ASCII_BEGIN\n([\s\S]*?)ASCII_END/);
   const ppmMatch = out.match(/PPM_B64_START\n([A-Za-z0-9+/=]+)/);
 
   return {
-    ok: Boolean(execRes?.ok && execRes?.code === 0 && ppmMatch),
+    ok: Boolean(execRes?.ok && exitCode === 0 && ppmMatch),
     box,
     filter: chosen,
     frame: fNum,
@@ -191,6 +192,6 @@ export async function runCamLab({ env, filter = "sobel", frame = 1, box = "lab-c
     ppmBase64: ppmMatch ? ppmMatch[1] : "",
     filters: Object.values(CAM_FILTERS),
     zeroContainers: true,
-    error: execRes?.code !== 0 ? execRes?.stderr || "Shader failed" : null,
+    error: exitCode !== 0 ? execRes?.stderr || "Shader failed" : null,
   };
 }
