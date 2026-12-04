@@ -129,6 +129,10 @@ export function attachSporeTerminal(
   let destroyed = false;
   let term: Terminal | null = null;
   let observer: ResizeObserver | null = null;
+  let ptySocket: WebSocket | null = null;
+  let ptyReady = false;
+  let ptyEnded = false;
+  let pendingInitialCmd: string | null = opts.initialCmd && opts.initialCmd.trim() ? opts.initialCmd.trim() : null;
   let line = "";
   let busy = false;
   let pendingMountPrompt = false;
@@ -718,8 +722,116 @@ export function attachSporeTerminal(
     writeLine(`${ANSI.dim}[${parts.join(" · ")}]${ANSI.reset}`);
   };
 
+  const encoder = new TextEncoder();
+
+  const sendPtyResize = (cols: number, rows: number) => {
+    if (!ptySocket || ptySocket.readyState !== WebSocket.OPEN || !ptyReady) return;
+    try {
+      ptySocket.send(JSON.stringify({ type: "resize", cols, rows }));
+    } catch {}
+  };
+
+  const connectPty = () => {
+    if (destroyed || typeof WebSocket === "undefined") return;
+    if (ptySocket) {
+      try {
+        ptySocket.close();
+      } catch {}
+      ptySocket = null;
+    }
+    ptyReady = false;
+    ptyEnded = false;
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${proto}//${location.host}/ws/pty?box=${encodeURIComponent(opts.box)}&cols=${termCols}&rows=${termRows}`;
+    const ws = new WebSocket(wsUrl);
+    ws.binaryType = "arraybuffer";
+    ptySocket = ws;
+
+    ws.onmessage = (ev) => {
+      if (destroyed || ptySocket !== ws) return;
+      if (typeof ev.data === "string") {
+        try {
+          const msg = JSON.parse(ev.data) as Record<string, unknown>;
+          if (msg.type === "ready") {
+            ptyReady = true;
+            const bootMs = typeof msg.bootMs === "number" ? msg.bootMs : null;
+            opts.onEvent({ kind: "stats", commands: 0, bootMs });
+            const pts = msg.pts ?? 0;
+            writeLine(
+              isCompact()
+                ? `${ANSI.bold}${opts.box}${ANSI.reset} ${ANSI.dim}· pts/${String(pts)} · live pty${ANSI.reset}`
+                : `${ANSI.bold}${opts.box}${ANSI.reset} ${ANSI.dim}· linux 7.3 /dev/pts/${String(pts)} · live pty · ${String(bootMs ?? "?")}ms${ANSI.reset}`
+            );
+            if (pendingInitialCmd) {
+              const firstCmd = pendingInitialCmd;
+              pendingInitialCmd = null;
+              setTimeout(() => {
+                if (!destroyed && ptySocket === ws && ws.readyState === WebSocket.OPEN) {
+                  ws.send(encoder.encode(firstCmd + "\r"));
+                }
+              }, 160);
+            }
+          } else if (msg.type === "deny") {
+            writeLine(
+              `${ANSI.yellow}[kw_warden -EPERM(${String(msg.op || "syscall")}): ${String(msg.reason || "denied")} · bitboard ${String(msg.bitboard || "")}]${ANSI.reset}`
+            );
+          } else if (msg.type === "exit") {
+            ptyReady = false;
+            ptyEnded = true;
+            writeLine(`${ANSI.dim}[pty exited (${String(msg.exitCode ?? 0)}) — press Enter to reconnect]${ANSI.reset}`);
+          } else if (msg.type === "error") {
+            ptyReady = false;
+            ptyEnded = true;
+            writeLine(`${ANSI.red}[pty error: ${String(msg.message || "disconnected")} — press Enter to reconnect]${ANSI.reset}`);
+          }
+        } catch {}
+        return;
+      }
+      if (ev.data instanceof ArrayBuffer) {
+        term?.write(new Uint8Array(ev.data));
+      }
+    };
+
+    ws.onclose = () => {
+      if (destroyed || ptySocket !== ws) return;
+      if (!ptyEnded) {
+        ptyReady = false;
+        ptyEnded = true;
+        writeLine(`${ANSI.dim}[pty disconnected — press Enter to reconnect]${ANSI.reset}`);
+      }
+    };
+
+    ws.onerror = () => {
+      if (destroyed || ptySocket !== ws) return;
+      ptyReady = false;
+    };
+  };
+
   const submitCommand = (cmd: string) => {
-    if (busy || destroyed || !term) return;
+    if (destroyed || !term) return;
+    const trimmed = cmd.trim();
+    if (trimmed === "spore" || trimmed.startsWith("spore ")) {
+      term.write("\r\n");
+      busy = true;
+      void runSporeBuiltin(trimmed).finally(() => {
+        busy = false;
+        if (!destroyed) {
+          if (ptySocket && ptySocket.readyState === WebSocket.OPEN && ptyReady) {
+            ptySocket.send(encoder.encode("\r"));
+          } else {
+            renderPrompt();
+          }
+          term?.focus();
+        }
+      });
+      return;
+    }
+    if (ptySocket && ptySocket.readyState === WebSocket.OPEN && ptyReady) {
+      ptySocket.send(encoder.encode(cmd + "\r"));
+      term.focus();
+      return;
+    }
+    if (busy) return;
     replaceLine(cmd);
     term.write("\r\n");
     const toRun = line;
@@ -735,7 +847,19 @@ export function attachSporeTerminal(
   };
 
   const handleData = (bytes: Uint8Array) => {
-    if (destroyed || !term || busy) return;
+    if (destroyed || !term) return;
+    if (ptySocket && ptySocket.readyState === WebSocket.OPEN && ptyReady) {
+      ptySocket.send(bytes);
+      return;
+    }
+    if (ptyEnded) {
+      const str = decoder.decode(bytes);
+      if (str.includes("\r") || str.includes("\n")) {
+        connectPty();
+      }
+      return;
+    }
+    if (busy) return;
     const str = decoder.decode(bytes);
 
     if (str === "\x1b[A") {
@@ -804,8 +928,6 @@ export function attachSporeTerminal(
     }
   };
 
-  const encoder = new TextEncoder();
-
   const mountWithFont = (nextSize: number, initialSnapshot: string | null, isFirstMount: boolean) => {
     fontSize = Math.max(9, Math.min(18, Math.round(nextSize)));
     host.innerHTML = "";
@@ -814,6 +936,7 @@ export function attachSporeTerminal(
       onResize: (cols, rows) => {
         termCols = cols;
         termRows = rows;
+        sendPtyResize(cols, rows);
       },
       theme: currentCloudtermTheme(fontSize),
       maxScrollback: 2000,
@@ -838,9 +961,13 @@ export function attachSporeTerminal(
         sendKey: (seq: string) => {
           if (destroyed || !term) return;
           if (seq === "__CLEAR__") {
-            term.write("\x1b[2J\x1b[H");
-            line = "";
-            renderPrompt();
+            if (ptySocket && ptySocket.readyState === WebSocket.OPEN && ptyReady) {
+              ptySocket.send(encoder.encode("\x0c"));
+            } else {
+              term.write("\x1b[2J\x1b[H");
+              line = "";
+              renderPrompt();
+            }
             term.focus();
             return;
           }
@@ -865,7 +992,9 @@ export function attachSporeTerminal(
         announce: (msg: string) => {
           if (destroyed || !term) return;
           term.write(`\r\n${ANSI.dim}${toCrlf(msg)}${ANSI.reset}\r\n`);
-          renderPrompt();
+          if (!(ptySocket && ptySocket.readyState === WebSocket.OPEN && ptyReady)) {
+            renderPrompt();
+          }
           term.focus();
         },
         focus: () => term?.focus(),
@@ -876,20 +1005,10 @@ export function attachSporeTerminal(
         observer.observe(host);
       }
       if (isFirstMount) {
-        writeLine(
-          isCompact()
-            ? `${ANSI.bold}${opts.box}${ANSI.reset} ${ANSI.dim}· linux 7.3 · 'spore help'${ANSI.reset}`
-            : `${ANSI.bold}${opts.box}${ANSI.reset} ${ANSI.dim}· linux 7.3 aarch64 · type 'spore help'${ANSI.reset}`
-        );
-        renderPrompt();
         mounted.focus();
-        if (opts.initialCmd && opts.initialCmd.trim()) {
-          const firstCmd = opts.initialCmd.trim();
-          setTimeout(() => {
-            if (!destroyed) submitCommand(firstCmd);
-          }, 40);
-        }
+        connectPty();
       } else {
+        sendPtyResize(termCols, termRows);
         mounted.focus();
       }
     });
@@ -915,6 +1034,12 @@ export function attachSporeTerminal(
     destroyed = true;
     activeControllers.delete(opts.key);
     observer?.disconnect();
+    if (ptySocket) {
+      try {
+        ptySocket.close(1000, "unmount");
+      } catch {}
+      ptySocket = null;
+    }
     if (vv) {
       vv.removeEventListener("resize", syncViewport);
       vv.removeEventListener("scroll", syncViewport);

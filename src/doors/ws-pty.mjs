@@ -1,0 +1,52 @@
+const MIN_COLS = 20;
+const MAX_COLS = 300;
+const MIN_ROWS = 6;
+const MAX_ROWS = 120;
+
+const ALLOWED_SIGNALS = new Set(["INT", "TERM", "HUP", "KILL", "QUIT", "STOP", "CONT"]);
+
+export function clampPtyDimensions(rawCols, rawRows) {
+  const c = Number(rawCols);
+  const r = Number(rawRows);
+  const cols = Number.isFinite(c) ? Math.max(MIN_COLS, Math.min(MAX_COLS, Math.round(c))) : 80;
+  const rows = Number.isFinite(r) ? Math.max(MIN_ROWS, Math.min(MAX_ROWS, Math.round(r))) : 24;
+  return { cols, rows };
+}
+
+export function parsePtyControlMessage(raw) {
+  if (typeof raw !== "string") return null;
+  try {
+    const msg = JSON.parse(raw);
+    if (!msg || typeof msg !== "object") return null;
+    if (msg.type === "resize") {
+      const { cols, rows } = clampPtyDimensions(msg.cols, msg.rows);
+      return { type: "resize", cols, rows };
+    }
+    if (msg.type === "input" && typeof msg.data === "string") {
+      return { type: "input", data: msg.data };
+    }
+    if (msg.type === "signal" && typeof msg.signal === "string") {
+      const sig = msg.signal.toUpperCase().replace(/^SIG/, "");
+      if (ALLOWED_SIGNALS.has(sig)) return { type: "signal", signal: sig };
+      return null;
+    }
+    if (msg.type === "ping") {
+      return { type: "ping" };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildPtyEnv({ box, cols, pathEnv }) {
+  const safeBox = String(box || "default").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 32) || "default";
+  const ps1 = cols < 60 ? "$ " : `spore@${safeBox}:~$ `;
+  return {
+    PATH: pathEnv,
+    HOME: "/workspace",
+    TERM: "xterm-256color",
+    PS1: ps1,
+    COLUMNS: String(cols),
+  };
+}

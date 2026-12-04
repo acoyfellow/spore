@@ -28,6 +28,7 @@ import { HibernateSnapshotStore } from "./hibernate-snapshot.mjs";
 import { runSwarm } from "./swarm.mjs";
 import { buildDoorsDiscovery, buildOpenApiSpec } from "./core/openapi.mjs";
 import { handleWsUpgrade } from "./doors/ws-ssh.mjs";
+import { buildPtyEnv, clampPtyDimensions, parsePtyControlMessage } from "./doors/ws-pty.mjs";
 import { SPORES } from "./spores.mjs";
 import { checkSporeAuth, resolveScopedBoxName } from "./auth.mjs";
 import { FaultDiskFs } from "./fault-disk-fs.mjs";
@@ -138,6 +139,7 @@ export class LinuxBox extends DurableObject {
       },
     });
     this.kwDenies = [];
+    this.activePtySockets = new Set();
     this.lastExecMeta = null;
     this.lastSemguardMeta = null;
     this.kwWarden = createKwWardenHost({
@@ -149,6 +151,19 @@ export class LinuxBox extends DurableObject {
             reason: decision.reason,
             action: decision.verdict?.action || "DENY",
           });
+          const bitboardHex = this.kwWarden.bitboard.snapshot().hex;
+          for (const sock of this.activePtySockets) {
+            try {
+              sock.send(
+                JSON.stringify({
+                  type: "deny",
+                  op: decision.op,
+                  reason: decision.reason,
+                  bitboard: bitboardHex,
+                })
+              );
+            } catch {}
+          }
         }
       },
     });
@@ -525,9 +540,180 @@ export class LinuxBox extends DurableObject {
     } catch {}
   }
 
+  async handlePtyWebSocket(request, url) {
+    if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") {
+      return Response.json(
+        { ok: false, error: "WebSocket upgrade required on /ws/pty" },
+        { status: 426 }
+      );
+    }
+
+    const box = sanitizeBoxName(url.searchParams.get("box"));
+    const { cols, rows } = clampPtyDimensions(url.searchParams.get("cols"), url.searchParams.get("rows"));
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    server.accept();
+
+    this.activePtySockets.add(server);
+    let closed = false;
+    let pty = null;
+    let reader = null;
+    const pendingInputs = [];
+    let writeChain = Promise.resolve();
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      this.activePtySockets.delete(server);
+      if (this.activePtySockets.size === 0) {
+        this.kwWarden.arm(false);
+      }
+      if (reader) {
+        try {
+          void reader.cancel();
+        } catch {}
+        reader = null;
+      }
+      if (pty) {
+        try {
+          void pty.close();
+        } catch {}
+        pty = null;
+      }
+      try {
+        server.close(1000, "closed");
+      } catch {}
+    };
+
+    const sendJson = (payload) => {
+      if (closed) return;
+      try {
+        server.send(JSON.stringify(payload));
+      } catch {}
+    };
+
+    const writeToPty = (data) => {
+      if (closed) return;
+      if (!pty) {
+        if (pendingInputs.length < 64) pendingInputs.push(data);
+        return;
+      }
+      writeChain = writeChain.then(() => (pty && !closed ? pty.write(data).catch(() => {}) : undefined));
+    };
+
+    server.addEventListener("message", (event) => {
+      if (closed) return;
+      if (event.data instanceof ArrayBuffer) {
+        writeToPty(new Uint8Array(event.data));
+        return;
+      }
+      if (ArrayBuffer.isView(event.data)) {
+        writeToPty(new Uint8Array(event.data.buffer, event.data.byteOffset, event.data.byteLength));
+        return;
+      }
+      if (typeof event.data === "string") {
+        const ctrl = parsePtyControlMessage(event.data);
+        if (!ctrl) {
+          writeToPty(event.data);
+          return;
+        }
+        if (ctrl.type === "ping") {
+          sendJson({ type: "pong" });
+          return;
+        }
+        if (ctrl.type === "input") {
+          writeToPty(ctrl.data);
+          return;
+        }
+        if (ctrl.type === "resize" && pty) {
+          try {
+            pty.resize(ctrl.cols, ctrl.rows);
+          } catch {}
+          return;
+        }
+        if (ctrl.type === "signal" && pty) {
+          try {
+            pty.kill(ctrl.signal);
+          } catch {}
+        }
+      }
+    });
+
+    server.addEventListener("close", cleanup);
+    server.addEventListener("error", cleanup);
+
+    void (async () => {
+      try {
+        const { coldBoot, bootMs } = await this.ensureBooted();
+        if (closed) return;
+        this.kwWarden.arm(false);
+        pty = await this.vm.spawn("/bin/sh", ["-i"], {
+          cols,
+          rows,
+          cwd: "/workspace",
+          term: "xterm-256color",
+          env: buildPtyEnv({ box, cols, pathEnv: DEFAULT_PATH }),
+        });
+        if (closed) {
+          void pty.close().catch(() => {});
+          return;
+        }
+        this.kwWarden.arm(true);
+        sendJson({
+          type: "ready",
+          box,
+          coldBoot,
+          bootMs,
+          pid: pty.pid,
+          pts: pty.pts,
+          cols: pty.cols,
+          rows: pty.rows,
+          bitboard: this.kwWarden.bitboard.snapshot().hex,
+        });
+
+        while (pendingInputs.length > 0 && pty && !closed) {
+          const item = pendingInputs.shift();
+          await pty.write(item).catch(() => {});
+        }
+
+        reader = pty.output.getReader();
+        while (!closed) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength > 0 && !closed) {
+            try {
+              server.send(value);
+            } catch {
+              break;
+            }
+          }
+        }
+
+        if (!closed && pty) {
+          const outcome = await pty.ended.catch(() => ({ exitCode: 0, signal: null }));
+          sendJson({
+            type: "exit",
+            exitCode: outcome?.exitCode ?? pty.exitCode ?? 0,
+            signal: outcome?.signal ?? null,
+          });
+        }
+      } catch (err) {
+        sendJson({ type: "error", message: String(err?.message || err) });
+      } finally {
+        cleanup();
+      }
+    })();
+
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     this.getR2Fs(url.searchParams.get("box"));
+    if (url.pathname === "/ws/pty") {
+      return this.handlePtyWebSocket(request, url);
+    }
     if (url.pathname === "/status") {
       const ws = this.workspaceStore.stats();
       return Response.json({
@@ -1858,6 +2044,11 @@ export default {
     }
     if (url.pathname === "/ws") {
       return handleWsUpgrade(request, env, url);
+    }
+    if (url.pathname === "/ws/pty") {
+      const box = await resolveScopedBoxName(sanitizeBoxName(url.searchParams.get("box")), request, env);
+      const stub = env.SPORE.get(env.SPORE.idFromName(box));
+      return stub.fetch(request);
     }
     if (url.pathname === "/api/swarm" && request.method === "POST") {
       const parentBox = sanitizeBoxName(url.searchParams.get("box"));
