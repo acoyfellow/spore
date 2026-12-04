@@ -604,14 +604,6 @@ export class LinuxBox extends DurableObject {
 
     server.addEventListener("message", (event) => {
       if (closed) return;
-      if (event.data instanceof ArrayBuffer) {
-        writeToPty(new Uint8Array(event.data));
-        return;
-      }
-      if (ArrayBuffer.isView(event.data)) {
-        writeToPty(new Uint8Array(event.data.buffer, event.data.byteOffset, event.data.byteLength));
-        return;
-      }
       if (typeof event.data === "string") {
         const ctrl = parsePtyControlMessage(event.data);
         if (!ctrl) {
@@ -637,6 +629,14 @@ export class LinuxBox extends DurableObject {
             pty.kill(ctrl.signal);
           } catch {}
         }
+        return;
+      }
+      if (event.data instanceof ArrayBuffer || Object.prototype.toString.call(event.data) === "[object ArrayBuffer]") {
+        writeToPty(new Uint8Array(event.data).slice());
+        return;
+      }
+      if (ArrayBuffer.isView(event.data)) {
+        writeToPty(new Uint8Array(event.data.buffer, event.data.byteOffset, event.data.byteLength).slice());
       }
     });
 

@@ -724,6 +724,13 @@ export function attachSporeTerminal(
 
   const encoder = new TextEncoder();
 
+  const sendPtyInput = (data: string) => {
+    if (!ptySocket || ptySocket.readyState !== WebSocket.OPEN || !ptyReady) return;
+    try {
+      ptySocket.send(JSON.stringify({ type: "input", data }));
+    } catch {}
+  };
+
   const sendPtyResize = (cols: number, rows: number) => {
     if (!ptySocket || ptySocket.readyState !== WebSocket.OPEN || !ptyReady) return;
     try {
@@ -767,7 +774,7 @@ export function attachSporeTerminal(
               pendingInitialCmd = null;
               setTimeout(() => {
                 if (!destroyed && ptySocket === ws && ws.readyState === WebSocket.OPEN) {
-                  ws.send(encoder.encode(firstCmd + "\r"));
+                  sendPtyInput(firstCmd + "\r");
                 }
               }, 160);
             }
@@ -794,7 +801,7 @@ export function attachSporeTerminal(
           for (let i = 0; i <= bytes.length - 4; i++) {
             if (bytes[i] === 0x1b && bytes[i + 1] === 0x5b && bytes[i + 2] === 0x36 && bytes[i + 3] === 0x6e) {
               const col = isCompact() ? 3 : Math.min(termCols, opts.box.length + 11);
-              ws.send(encoder.encode(`\x1b[1;${col}R`));
+              sendPtyInput(`\x1b[1;${col}R`);
               break;
             }
           }
@@ -827,7 +834,7 @@ export function attachSporeTerminal(
         busy = false;
         if (!destroyed) {
           if (ptySocket && ptySocket.readyState === WebSocket.OPEN && ptyReady) {
-            ptySocket.send(encoder.encode("\r"));
+            sendPtyInput("\r");
           } else {
             renderPrompt();
           }
@@ -837,7 +844,7 @@ export function attachSporeTerminal(
       return;
     }
     if (ptySocket && ptySocket.readyState === WebSocket.OPEN && ptyReady) {
-      ptySocket.send(encoder.encode(cmd + "\r"));
+      sendPtyInput(cmd + "\r");
       term.focus();
       return;
     }
@@ -859,7 +866,7 @@ export function attachSporeTerminal(
   const handleData = (bytes: Uint8Array) => {
     if (destroyed || !term) return;
     if (ptySocket && ptySocket.readyState === WebSocket.OPEN && ptyReady) {
-      ptySocket.send(bytes);
+      sendPtyInput(decoder.decode(bytes));
       return;
     }
     if (ptyEnded) {
@@ -972,7 +979,7 @@ export function attachSporeTerminal(
           if (destroyed || !term) return;
           if (seq === "__CLEAR__") {
             if (ptySocket && ptySocket.readyState === WebSocket.OPEN && ptyReady) {
-              ptySocket.send(encoder.encode("\x0c"));
+              sendPtyInput("\x0c");
             } else {
               term.write("\x1b[2J\x1b[H");
               line = "";
