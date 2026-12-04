@@ -1,32 +1,53 @@
 # spore
 
-**Real Linux 7.x (`aarch64`) + `jq` + QuickJS-NG + `sqlite3` inside a Cloudflare Durable Object, with transactional `/workspace` storage in DO SQLite and zero container-seconds.**
+**Exploration in pure Cloudflare Durable Object hacking: real Linux 7.3 (`aarch64`) + live `/dev/pts/0` WebSocket PTY + Plan 9 filesystems + in-kernel security hooks + compressed RAM snapshots inside a single Durable Object, with zero containers.**
 
-Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to WebAssembly + JSPI) running inside `workerd` — no containers, no VMs to schedule, and files in `/workspace` survive VM reboots and Durable Object evictions.
+Powered by [`unkernel`](https://github.com/pithings/unkernel) (Linux compiled to WebAssembly + JSPI) running inside `workerd` — no containers to schedule, no Docker daemon, and every file in `/workspace` persists in DO SQLite across VM reboots and evictions.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/acoyfellow/spore)
 
-**Live demo:** [spore.customer0.dev](https://spore.customer0.dev) · **Front doors & OpenAPI:** [`/api`](https://spore.customer0.dev/api) · [`/openapi.json`](https://spore.customer0.dev/openapi.json) · **MCP (26 tools):** `POST https://spore.customer0.dev/mcp?box=<name>` · **Guide:** [docs/FRONT-DOORS.md](./docs/FRONT-DOORS.md)
+**Public demo (fork & self-host):** [spore.customer0.dev](https://spore.customer0.dev) · **24 Interactive Labs:** [`/labs`](https://spore.customer0.dev/labs) · **OpenAPI 3.1 (27 paths):** [`/openapi.json`](https://spore.customer0.dev/openapi.json) · **MCP (27 tools):** `POST https://spore.customer0.dev/mcp?box=<name>` · **Front Doors:** [docs/FRONT-DOORS.md](./docs/FRONT-DOORS.md)
 
-![spore running Linux 7.3 aarch64, jq, QuickJS-NG, and persistent /workspace inside a Cloudflare Durable Object](./assets/demo.png)
-
----
-
-## Why spore?
-
-- **No containers to schedule (`0` container-seconds)** — `Linux unkernel 7.3.4+ aarch64`, `64 MiB`, `jit: false`. Measured live on `spore.customer0.dev`: `~3–4 s` fresh-DO cold boot wall clock, `~135–160 ms` warm exec wall clock (HTTPS roundtrip included).
-- **Durable `/workspace` backed by DO SQLite** — mounted over 9p/vsock so every file written by Linux or via `PUT /api/files/*` persists across VM reboots and DO eviction.
-- **Built-in static `aarch64` `jq` 1.8.2, `qjs` (QuickJS-NG 0.18.0), and `sqlite3` 3.54.1** — mounted read-only at `/opt/bin` for instant JSON transforms, double-sandboxed JS execution, and SQLite databases persisted inside DO SQLite.
-- **Real subprocess pipes (`vm.exec`)** — separated `stdout` and `stderr`, real `exitCode`/`signal`, optional `stdin`, custom `env`, and per-call `timeoutMs`.
-- **Transactional `/workspace` (`history`, `rewind`, `fork`, `shadow`):** Every command and file write records a snapshot in DO SQLite (last 25 steps). Roll back to any retained step (`~140–210 ms` wall clock), clone `/workspace` across parallel Durable Objects with `POST /api/fork`, or pass `shadow: true` to inspect the exact file diff and auto-rollback (Sundog Warden still enforces `403 EPERM` on blocked commands).
-- **One Effect v4 core (`src/core/`), 5 thin front doors ([docs/FRONT-DOORS.md](./docs/FRONT-DOORS.md)):** Browser (`effect/ui` + `cloudterm`), HTTP REST + OpenAPI 3.1 (`/openapi.json`), complete Streamable HTTP MCP (`/mcp`, all 26 tools), WebSocket interactive shell (`/ws`), and CLI/SSH (`bin/spore.mjs`).
-- **Whole-program Datalog commit gates via [`semguard`](https://semguard.leostera.dev/) ([`leostera/semguard`](https://github.com/leostera/semguard)):** Lazy-mounted at `/opt/spore/semguard` (~170 ms inside the 64 MiB DO), available across every door via `semguard_check` (`POST /api/semguard/check`), transactional `exec({ semguardGate: true })` auto-rollback, and parallel fork tournament judging (`rankCandidates`). Live lab: [`/labs?lab=semguard`](https://spore.customer0.dev/labs?lab=semguard). Spore also dogfoods `semguard` on its own codebase via `semguard.toml`, `.semguard/rules/`, and `npm run semguard`.
-- **Lazy-mounted spores over async 9p (`/opt/spore` from R2 + `/repo` from any public GitHub repo):** `unix-js`, `git-9p`, `warden`, `python` (`micropython` + `rg`), `node-lite` (`esbuild` + `qjs`), `tiny-c` (`tcc` + `tcc -run` + `musl`), `data` (`mlr` + `sqlite3`), `redis` (`valkey`), `broker` (`nats`), `docs` (`typst`), `judge` (`cadical` + `opa`), and `semguard` — fetching 0 bytes until executed.
-- **One isolated Linux box per `?box=<name>`** — give every user, chat, recipe, or AI agent its own VM with one URL parameter.
+![spore running Linux 7.3 aarch64 inside a Cloudflare Durable Object](./assets/demo.png)
 
 ---
 
-## Quickstart (30 seconds)
+## What's inside
+
+- **Live streaming Linux 7.3 PTY over WebSocket (`/ws/pty`):** Real `/dev/pts/0` interactive shell via `unkernel`'s `kwtty` vsock PTY streaming straight into `cloudterm` — live byte-by-byte output, `SIGWINCH` resize, shared multiplayer rooms (`?session=<room>`), responsive mobile terminal (`11px` auto font, `A-`/`A+` zoom, `100dvh`/`visualViewport`, touch keybar), and `~62–70 ms` boot on edge.
+- **Durable & transactional `/workspace` in DO SQLite:** Every exec and file write records a snapshot (last 25 steps) with `history`, `rewind`, `shadow: true` dry-run + auto-rollback, and parallel DO `fork` (`POST /api/fork`).
+- **Compressed VM RAM page-delta snapshots (`src/hibernate-snapshot.mjs`):** Incremental 4 KiB page-hash diffs with deflate compression and SHA-256 verification stored in DO SQLite, powering fast RAM hibernation, restore, and cross-DO forks.
+- **In-kernel security & verification stack:**
+  - **`kw_warden` + 8-byte temporal bitboard (`src/kw-warden-host.mjs`, `src/bitboard-gate.mjs`):** Enforces capability policies synchronously at real Linux syscalls (`openat`, `execve`, `connect`) using a zero-`BigInt` 2×32-bit temporal bitboard (`~0.02 µs/flow`), gated on policy updates by a DPLL UNSAT prover + pure-ALU WASM opcode verifier (`0/65,536` mismatches) and `workerd`-safe `Uint8Array` weight swaps.
+  - **`kwtel v2` kernel telemetry & unified Ed25519 receipts (`src/kwtel-receipt.mjs`, `src/receipt-chain.mjs`):** Hash-chained Ed25519 receipts committing workspace tree hashes, syscall traces, grounding verdicts, `semguard` checks, and `/mnt/mcp/flight.jsonl`.
+  - **Claim-Before-Act Grounding Gate (`src/grounding-gate.mjs`):** Verifies agent state claims against live `/workspace`, exit codes, and stderr before execution (`HTTP 409` on contradiction) and exports GPL DPO counterfactual pairs.
+  - **Whole-program Datalog commit gates via [`semguard`](https://semguard.leostera.dev/) (`src/semguard.mjs`):** Lazy-mounted at `/opt/spore/semguard`, available as `semguard_check`, transactional `exec({ semguardGate: true })` auto-rollback, and fork-tournament disqualification. Spore also dogfoods `semguard` on its own codebase (`npm run semguard`).
+  - **Kernel-enforced Tool Passports (`src/mcp-trust.mjs`):** One-shot Ed25519 passports + taint-tracked write fences on `/mnt/mcp`.
+- **Plan 9 virtual filesystems mounted inside Linux:**
+  - `/workspace` — persistent DO SQLite filesystem
+  - `/opt/bin` — bundled static `aarch64` `jq` 1.8.2, `qjs` (QuickJS-NG), and `sqlite3`
+  - `/opt/spore` — lazy-loaded static `aarch64-linux-musl` binaries from R2 `spore-bins` (`0` bytes in Worker bundle): `spored` (1.03 MB Rust + QuickJS-NG nested Workers & `DurableObject` runtime in `crates/spored/`), `atomvm` (BEAM), `semguard`, `tcc` + `tcc -run`, `micropython`, `lua`, `janet`, `rg`, `esbuild`, `mlr`, `valkey`, `nats`, `typst`, `cadical`, `opa`, `hello-rs`, `hello-go`
+  - `/repo` — zero-clone lazy 9p GitHub repo mount with copy-on-write diff (`src/git-lazy-fs.mjs`)
+  - `/mnt/mcp` — mount local or remote HTTPS MCP servers as plain files (`src/mcp-fs.mjs`)
+  - `/mnt/r2` — writable Cloudflare R2 bucket mount (`src/r2-rw-fs.mjs`)
+  - `/mnt/swarm` — sibling Durable Object files over namespace RPC (`src/swarm-fs.mjs`)
+  - `/mnt/llm` — taint-tracked multi-model Unix pipes (`untrusted` / `privileged` + clearance, `src/llm-fs.mjs`)
+  - `/mnt/faultdisk` — injectable power-failure journal disk (`src/fault-disk-fs.mjs`)
+- **One Effect v4 core (`src/core/`), 5 thin front doors:**
+  1. **Browser & PWA** (`site/`, pure `effect/ui` + Tailwind v4 + `cloudterm`, light/dark mode, offline PWA manifest + service worker)
+  2. **HTTP REST + OpenAPI 3.1** (`/api`, `/openapi.json`, 27 operations)
+  3. **Streamable HTTP MCP** (`/mcp`, 27 tools with generated JSON schemas)
+  4. **WebSocket interactive shell & live PTY** (`/ws` command door + `/ws/pty` raw `/dev/pts/0` stream)
+  5. **CLI / SSH** (`bin/spore.mjs`)
+- **24 interactive `/labs` experiments** across **Live PTY**, **Security & Trust**, **Time-Travel & Rewind**, **Plan 9 & Filesystems**, and **Compilers & Runtimes** — including the Wave 3 Live PTY labs:
+  - [`?lab=timetravel`](https://spore.customer0.dev/labs?lab=timetravel) — Forkable Asciinema (record steps + RAM snapshots, scrub, click **Take Over Here** to fork a live PTY at that frame)
+  - [`?lab=tui`](https://spore.customer0.dev/labs?lab=tui) — Hibernating BusyBox `vi` & ANSI TUI (snapshot RAM to DO SQLite, drop PTY, Wake & Resume live)
+  - [`?lab=multiplayer`](https://spore.customer0.dev/labs?lab=multiplayer) — Multiplayer Shared PTY (two side-by-side terminals on one `/dev/pts/0` + **Fork My Universe** into a private sibling DO)
+  - [`?lab=skin`](https://spore.customer0.dev/labs?lab=skin) — Self-Rewriting Page (live DO HTML preview beside a PTY editor with automatic RAM rewind if a handler bricks)
+
+---
+
+## Quickstart (self-host on your own Cloudflare account)
 
 ```bash
 git clone https://github.com/acoyfellow/spore.git
@@ -35,9 +56,17 @@ npm install
 npm run deploy
 ```
 
-`npm install` automatically runs `scripts/prepare.mjs` to stage `vendor/unkernel.wasm` and SHA-256-verified static `aarch64` binaries for `jq`, `qjs`, and `sqlite3` (~7.8 MB gzipped total).
+`npm install` runs `scripts/prepare.mjs` to stage `vendor/unkernel.wasm`, `vendor/amber/dq.wasm`, and SHA-256-verified static `aarch64` `jq`, `qjs`, and `sqlite3` binaries (~8.1 MiB gzipped total, fits under the Workers Paid 10 MiB cap).
 
-To run locally first:
+Optional self-host security:
+
+```bash
+npx wrangler secret put SPORE_AUTH_TOKEN
+```
+
+When `SPORE_AUTH_TOKEN` is set, `/api/*`, `/mcp`, and `/ws*` require `Authorization: Bearer <token>` (or `x-spore-token`). When Cloudflare Access sits in front, `Cf-Access-Authenticated-User-Email` automatically scopes `?box=<name>` per authenticated user (`src/auth.mjs`).
+
+Local dev:
 
 ```bash
 npm run dev
@@ -45,162 +74,106 @@ npm run dev
 
 ---
 
-## Try it with `curl`
-
-Replace `URL` with your deployed `*.workers.dev` URL (or `https://spore.customer0.dev`):
+## Try it with `curl` or WebSocket
 
 ```bash
 URL="https://spore.customer0.dev"
 
-# 1. Upload a file into /workspace before the VM even boots
+# 1. Upload a file into /workspace before the VM boots
 curl -s -X PUT "$URL/api/files/data.json?box=demo" \
   -d '{"nums":[10,20,12]}'
 
-# 2. Cold boot and run jq against /workspace/data.json
+# 2. Run jq inside Linux 7.3 aarch64
 curl -s -X POST "$URL/api/exec?box=demo" \
   -H 'content-type: application/json' \
-  -d '{"cmd":"uname -m && jq \".nums | add\" /workspace/data.json"}'
+  -d '{"cmd":"uname -srm && jq \".nums | add\" /workspace/data.json"}'
 
-# 3. Execute untrusted JS inside QuickJS-NG in the airgapped Linux kernel
+# 3. Run untrusted JS inside QuickJS-NG
 curl -s -X POST "$URL/api/js?box=demo" \
   -H 'content-type: application/json' \
   -d '{"code":"const x = JSON.parse(std.in.readAsString()); console.log(JSON.stringify({ product: x.a * x.b }));","input":{"a":17,"b":23}}'
 
-# 4. Write from Linux, reboot the VM, and prove /workspace survives
-curl -s -X POST "$URL/api/exec?box=demo" \
-  -H 'content-type: application/json' \
-  -d '{"cmd":"echo durable-edge > /workspace/proof.txt"}'
-curl -s -X POST "$URL/api/reset?box=demo"
-curl -s -X POST "$URL/api/exec?box=demo" \
-  -H 'content-type: application/json' \
-  -d '{"cmd":"cat /workspace/proof.txt"}'
-```
-
----
-
-## Whole-Program Datalog Gates with `semguard`
-
-Spore integrates [`semguard`](https://semguard.leostera.dev/) ([github.com/leostera/semguard](https://github.com/leostera/semguard)) in three places:
-
-1. **Inside every Linux box (`/opt/spore/semguard`, 0 bytes in Worker bundle):**
-   - **MCP / REST / CLI tool:** call `semguard_check` (`POST /api/semguard/check` or `spore semguard /workspace`) to run whole-program Datalog checks and get structured JSON violations, symbol/fact counts, and timings.
-   - **Transactional auto-rollback gate:** pass `semguardGate: true` on `POST /api/exec` (or MCP `exec`, or `spore exec --semguard-gate`). If any `.semguard/rules/*.dl` rule fails after the command runs, Spore automatically restores `/workspace` and drops the guest 9p page cache.
-   - **Fork tournament judge:** `rankCandidates()` disqualifies speculative forks with any `semguard` violation (`semguard_violation`).
-   - **Interactive live lab:** [`https://spore.customer0.dev/labs?lab=semguard`](https://spore.customer0.dev/labs?lab=semguard).
-
-```bash
-# Run semguard against /workspace over REST
-curl -s -X POST "https://spore.customer0.dev/api/semguard/check?box=demo" \
+# 4. Run whole-program Datalog checks via /opt/spore/semguard
+curl -s -X POST "$URL/api/semguard/check?box=demo" \
   -H 'content-type: application/json' \
   -d '{"root":"/workspace"}'
 
-# Run an edit behind the Datalog commit gate (rolls back automatically on violation)
-node bin/spore.mjs exec "sh edit.sh" --box demo --semguard-gate
-
-# Dogfood Spore's own architectural rules locally (runs in ~9 ms)
-npm run semguard
-```
-
-2. **Dogfooded on `acoyfellow/spore` itself (`semguard.toml` + `.semguard/rules/`):**
-   - `core-layer-boundary.dl` — `src/core/` never imports front doors, `src/index.mjs`, or lab runners.
-   - `no-host-node-in-worker.dl` — Worker modules in `src/` never import `node:fs`, `node:child_process`, or `node:os`.
-   - `no-eval-in-src.dl` — no `eval()` calls inside `src/`.
-   - `no-worker-imports-in-site.dl` — browser UI in `site/src/` never imports Worker/DO files from `src/`.
-
----
-
-## Use from JavaScript / AI Agents
-
-```js
-async function runSandboxedJs(baseUrl, box, code, input) {
-  const res = await fetch(`${baseUrl}/api/js?box=${encodeURIComponent(box)}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ code, input }),
-  });
-  return res.json();
-}
-
-const out = await runSandboxedJs(
-  "https://spore.customer0.dev",
-  "recipe-1",
-  "const x = JSON.parse(std.in.readAsString()); console.log(x.a * x.b);",
-  { a: 17, b: 23 },
-);
-console.log(out.stdout); // "391\n"
+# 5. Connect from the CLI
+node bin/spore.mjs exec "uname -a" --box demo
 ```
 
 ---
 
-## How it works
+## Architecture
 
 ```text
-HTTP Request (?box=agent-42)
+Browser / CLI / MCP / REST / WebSocket (?box=agent-42)
    │
    ▼
-Cloudflare Worker (src/index.mjs)
-   │  env.SPORE.idFromName("agent-42")
+Cloudflare Worker (src/index.mjs + Effect v4 SporeBox core in src/core/)
+   │  env.SPORE.idFromName(scopedBox)
    ▼
 LinuxBox Durable Object
-   ├─ DO SQLite (workspace_entries, workspace_steps, workspace_snapshots) ◄──► MemoryFs at /workspace
-   ├─ Inline 16.6 KB INT8 Sundog Warden (warden_state, warden_ringbuf)
-   ├─ Read-only MemoryFs mounted at /opt/bin (jq, qjs, sqlite3)
-   └─ Warm Linux 7.3 aarch64 VM (unkernel.wasm, 64 MiB, jit: false)
-        └─ vm.exec() over vsock → { stdout, stderr, exitCode, signal }
+   ├─ DO SQLite: workspace_entries, workspace_steps, workspace_snapshots,
+   │             hibernate_generations/pages/chunks, receipts, arena
+   ├─ kw_warden + 8-byte temporal bitboard (openat / execve / connect → -EPERM)
+   ├─ kwtel v2 syscall ring buffer → Ed25519 signed receipt chain
+   ├─ Mounts: /workspace, /opt/bin, /opt/spore (R2), /repo (9p Git),
+   │          /mnt/mcp, /mnt/r2, /mnt/swarm, /mnt/llm, /mnt/faultdisk
+   └─ Linux 7.3 aarch64 VM (unkernel.wasm, 64 MiB RAM, jit: false)
+        ├─ vm.exec() over vsock → transactional subprocess + diffs
+        └─ vm.spawn() over kwtty vsock → live /dev/pts/0 PTY (/ws/pty)
 ```
 
 ---
 
-## API
+## Key Endpoints
 
-| Method | Path | Body / Params | Description |
-| --- | --- | --- | --- |
-| `GET` | `/` | `?box=name` | Built-in Obel Mono web terminal UI |
-| `GET` | `/bench` | — | Live browser benchmark runner & honest comparison vs. container sandboxes |
-| `POST` | `/mcp` | `?box=name`, JSON-RPC 2.0 | Streamable HTTP MCP server (`exec`, `eval_js`, `read_file`, `write_file`, `list_files`, `history`, `rewind`, `fork`) |
-| `POST` | `/api/exec` | `?box=name`, `{ cmd, stdin?, cwd?, env?, timeoutMs?, shadow? }` | Run a shell command in `/workspace`; returns `stdout`, `stderr`, `exitCode`, `step`, `diff`, `warden` |
-| `POST` | `/api/js` | `?box=name`, `{ code, input?, timeoutMs?, shadow? }` | Run JavaScript inside QuickJS-NG (`qjs --std`) in the Linux guest |
-| `GET` | `/api/history` | `?box=name&limit=25` | List recent transactional `/workspace` steps and diffs |
-| `POST` | `/api/rewind` | `?box=name`, `{ step }` | Roll back `/workspace` to an earlier step (`0` clears `/workspace`) |
-| `POST` | `/api/fork` | `?box=name`, `{ to, cmd? }` or `{ targets: [{ box, cmd? }] }` | Clone `/workspace` into 1–10 sibling Durable Objects in parallel |
-| `GET` | `/api/files` | `?box=name` | List persisted entries in `/workspace` |
-| `GET` | `/api/files/<path>` | `?box=name` | Download raw file bytes from `/workspace/<path>` |
-| `PUT` | `/api/files/<path>` | `?box=name`, raw body | Write a file into `/workspace/<path>` and persist to DO SQLite |
-| `DELETE` | `/api/files/<path>` | `?box=name` | Delete a file or directory from `/workspace` |
-| `GET` | `/api/status` | `?box=name` | Return `{ booted, bootMs, uptimeMs, commandsRun, memoryMiB, tools, workspaceFiles, workspaceBytes, workspaceStep, warden }` |
-| `POST` | `/api/reset` | `?box=name` (`&wipe=1` optional) | Reboot the VM; keeps `/workspace` unless `wipe=1` is passed |
+Full OpenAPI 3.1 schema: `GET /openapi.json` (27 core operations) + Wave 1–3 lab routes.
 
-## Reproduce the benchmark
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/`, `/new`, `/box/<name>`, `/labs`, `/docs/*` | Web UI (`effect/ui` + `cloudterm` + PWA) |
+| `GET` | `/ws/pty` | Live bidirectional `/dev/pts/0` WebSocket PTY (`?box=&cols=&rows=&session=`) |
+| `GET` | `/ws` | Interactive command/SSH WebSocket door |
+| `POST` | `/mcp` | Streamable HTTP MCP server (27 tools) |
+| `GET` | `/api`, `/openapi.json` | Front-door discovery & OpenAPI 3.1 spec |
+| `POST` | `/api/exec` | Run shell command in `/workspace` (`shadow`, `semguardGate`, `claims` grounding) |
+| `POST` | `/api/js` | Run JS in QuickJS-NG inside Linux |
+| `GET/PUT/DELETE` | `/api/files`, `/api/files/<path>` | Read/write/delete persistent `/workspace` files |
+| `GET/POST` | `/api/history`, `/api/rewind`, `/api/fork` | Workspace time-travel, rollback, and parallel DO cloning |
+| `GET/POST` | `/api/snapshot/list`, `/save`, `/restore` | Compressed VM RAM page-delta snapshots in DO SQLite |
+| `POST` | `/api/repo/mount`, `/api/bins/warm`, `/api/mcpfs/mount`, `/api/mcpfs/passport` | Lazy Git `/repo`, R2 `/opt/spore`, Plan 9 `/mnt/mcp`, and Ed25519 Tool Passports |
+| `POST` | `/api/semguard/check` | Whole-program Datalog check inside the DO |
+| `GET/POST` | `/api/status`, `/api/reset` | Inspect VM/bitboard/telemetry status or reboot/wipe |
+
+---
+
+## Development & Verification
 
 ```bash
-node scripts/bench.mjs https://spore.customer0.dev
-node scripts/verify-prod.mjs https://spore.customer0.dev
+npm run semguard                                    # 4 Datalog architectural rules
+npm test                                            # 167 unit & integration tests
+npm run site:typecheck                              # TypeScript check for site/
+node scripts/verify-doors.mjs https://spore.customer0.dev   # End-to-end 5-door parity check
 ```
 
 ---
 
-## Requirements & Limits
+## Honest Limits
 
-- **Cloudflare Workers Paid plan** is required for Durable Objects with SQLite storage and the ~6.6 MB gzipped Worker bundle.
-- **64 MiB guest RAM** (`MEMORY_MIB = 64` in `src/index.mjs`).
-- **Up to 30 s per command** (default `15 s`, configurable per request via `timeoutMs`).
-- **Only `/workspace` is persisted to DO SQLite** — `/tmp` and rootfs changes reset on reboot or DO eviction.
-- **Airgapped by default** — no outbound guest network inside the Wasm Linux VM.
-- **No built-in auth** — put Cloudflare Access, a bearer token, or your own Worker middleware in front before exposing publicly.
+- **Cloudflare Workers Paid plan** is required for Durable Objects with SQLite storage and the ~8.1 MiB gzipped Worker bundle (10 MiB cap).
+- **64 MiB guest RAM & `jit: false`:** Guest binaries in `/opt/spore` must be non-JIT static `aarch64-linux-musl` executables. Heavy JIT/glibc runtimes (full Node/V8, upstream C++ `workerd`, stock Erlang/OTP `beam.smp`, Docker builds) do not fit inside the 64 MiB Wasm DO — use [`cloudflare/sandbox-sdk`](https://github.com/cloudflare/sandbox-sdk) on Cloudflare Containers or Spore's local `gvx` bridge (`scripts/gvx-spore-bridge.mjs`) for those workloads.
+- **Only `/workspace` and saved RAM snapshots persist in DO SQLite** — `/tmp` and rootfs edits reset on VM reboot or DO eviction.
+- **Airgapped by default** — outbound guest network is blocked unless explicitly allowlisted via the host HTTP proxy (`src/net-proxy.mjs`), which cuts off automatically on taint.
 
 ---
 
-## spore vs. Cloudflare Sandbox SDK
+## Credits
 
-- **Need Docker images, Git, Node/Python, builds, or >64 MiB RAM?** Use [`cloudflare/sandbox-sdk`](https://github.com/cloudflare/sandbox-sdk) on Cloudflare Containers.
-- **Want an experimental, zero-container micro-box inside a Durable Object?** `spore` boots an airgapped 64 MiB Linux 7.x Wasm VM in milliseconds for shell transforms, `jq`, and sandboxed QuickJS-NG snippets with durable DO SQLite `/workspace` storage.
-
----
-
-## Credits & Related Work
-
-- Built on [`unkernel`](https://github.com/pithings/unkernel) by Pooya Parsa (`MIT AND GPL-2.0-only`).
-- Also see [`oscartbeaumont/unkernel-rust-workers`](https://github.com/oscartbeaumont/unkernel-rust-workers) for running compiled Rust + Axum services inside `unkernel` on Cloudflare Workers.
-- Bundles upstream static `aarch64` releases of [`jqlang/jq`](https://github.com/jqlang/jq) (`MIT`) and [`quickjs-ng/quickjs`](https://github.com/quickjs-ng/quickjs) (`MIT`) at install time with SHA-256 verification.
-- Web terminal typeset in [Obel Mono](https://typographic.systems/obel-mono) (`SIL OFL 1.1`, self-hosted with `ss01` secret masking enabled).
-- `spore` wrapper code is licensed under [MIT](./LICENSE).
+- Built on [`unkernel`](https://github.com/pithings/unkernel) (`MIT AND GPL-2.0-only`).
+- Datalog commit gates powered by [`semguard`](https://semguard.leostera.dev/) ([`leostera/semguard`](https://github.com/leostera/semguard)).
+- Temporal bitboard + DPLL UNSAT policy gate inspired by [`bitproof`](https://github.com/acoyfellow/bitproof).
+- Terminal emulator powered by [`cloudterm`](https://github.com/acoyfellow/cloudterm) and typeset in [Obel Mono](https://typographic.systems/obel-mono) (`SIL OFL 1.1`).
+- Static `aarch64` releases of [`jqlang/jq`](https://github.com/jqlang/jq), [`quickjs-ng/quickjs`](https://github.com/quickjs-ng/quickjs), and SQLite staged with SHA-256 verification.
+- `spore` code is licensed under [MIT](./LICENSE).
