@@ -56,6 +56,9 @@ import {
   SPORE_GUI_C_SOURCE,
 } from "./gui-lab.mjs";
 import { ANALYTICS_SCHEMA, getAnalyticsSummary, recordSporeEvent } from "./analytics.mjs";
+import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
+import { buildTraceAnalyticsReport, runTraceToolsShowcase } from "./trace-tools.mjs";
+import { evalInV8Loader, runV8SidecarLab } from "./v8-sidecar.mjs";
 import { runSynthLab } from "./spores/synth.mjs";
 import { runKpatchLab } from "./spores/kpatch.mjs";
 import { runSaveTreeLab } from "./spores/savetree.mjs";
@@ -148,6 +151,7 @@ export class LinuxBox extends DurableObject {
     this.mcpFs = null;
     this.netProxy = new NetProxyStore(ctx.storage.sql);
     this.snapshotStore = new HibernateSnapshotStore(ctx.storage.sql);
+    this.tracer = new BoxTracer({ env: this.env, sql: ctx.storage.sql, boxId: this.boxName });
     this.bootPromise = null;
     this.bootedAt = null;
     this.bootMs = null;
@@ -210,6 +214,14 @@ export class LinuxBox extends DurableObject {
             op: decision.op,
             reason: decision.reason,
             action: decision.verdict?.action || "DENY",
+          });
+          this.tracer?.record("warden_deny", {
+            target: decision.op,
+            ruleId: decision.reason,
+            verdict: "deny",
+            taintLabels: this.kwWarden?.tainted ? "tainted" : "clean",
+            errnoClass: "EPERM",
+            bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
           });
           recordSporeEvent(this.env, {
             event: "warden_deny",
@@ -379,6 +391,13 @@ export class LinuxBox extends DurableObject {
       this.bootedAt = Date.now();
       this.bootMs = this.bootedAt - t0;
       this.bootPromise = null;
+      this.tracer?.setBoxId(this.boxName);
+      this.tracer?.record("vm_boot", {
+        verdict: "ok",
+        wallMs: this.bootMs,
+        bytesIn: MEMORY_MIB * 1024 * 1024,
+        bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
+      });
       recordSporeEvent(this.env, {
         event: "vm_boot",
         target: this.boxName,
@@ -1485,15 +1504,68 @@ export class LinuxBox extends DurableObject {
       return Response.json({ ok: true, policy, tainted: Boolean(this.kwWarden.tainted) });
     }
 
+    if (url.pathname === "/traces" && request.method === "GET") {
+      this.tracer.setBoxId(this.boxName);
+      const limit = Number(url.searchParams.get("limit") || 120);
+      const traces = this.tracer.list(limit);
+      return Response.json({
+        ok: true,
+        box: this.boxName,
+        schema: TRACE_SCHEMA_V2,
+        loopFrozen: this.tracer.loopFrozen,
+        loopReason: this.tracer.loopReason,
+        traces,
+        report: buildTraceAnalyticsReport(traces),
+      });
+    }
+
+    if (url.pathname === "/traces/loop-check" && request.method === "POST") {
+      this.tracer.setBoxId(this.boxName);
+      const check = this.tracer.detectLoopBreaker(3);
+      if (check.tripped) {
+        this.tracer.record("loop_break", {
+          argv0: check.argv0,
+          verdict: "loop_frozen",
+          errnoClass: check.errnoClass,
+          ruleId: "loop_circuit_breaker",
+          bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
+        });
+      }
+      return Response.json({
+        ok: true,
+        box: this.boxName,
+        ...check,
+        loopFrozen: this.tracer.loopFrozen,
+        loopReason: this.tracer.loopReason,
+      });
+    }
+
+    if (url.pathname === "/traces/unfreeze" && request.method === "POST") {
+      this.tracer.unfreezeLoop();
+      return Response.json({ ok: true, box: this.boxName, loopFrozen: false });
+    }
+
     if (url.pathname === "/net/fetch" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
+      const tNet = Date.now();
+      const tainted = Boolean(body.simulateTaint || this.kwWarden.tainted);
       const result = await this.netProxy.proxyFetch({
         url: body.url,
         method: body.method || "GET",
         headers: body.headers || {},
         body: body.body ?? null,
-        tainted: Boolean(body.simulateTaint || this.kwWarden.tainted),
+        tainted,
         useReplay: Boolean(body.useReplay),
+      });
+      this.tracer.setBoxId(this.boxName);
+      this.tracer.record("net_flow", {
+        target: String(result.host || body.url || "").slice(0, 64),
+        verdict: result.allowed ? "allow" : "deny",
+        ruleId: String(result.code || ""),
+        taintLabels: tainted ? "tainted" : "clean",
+        errnoClass: result.allowed ? "none" : "NET_BLOCK",
+        wallMs: Date.now() - tNet,
+        bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
       });
       return Response.json(result, { status: result.allowed ? 200 : result.status || 403 });
     }
@@ -2547,6 +2619,14 @@ export class LinuxBox extends DurableObject {
           const rec = this.workspaceStore.commitStep("write_file", saved.path, "ALLOW", beforeMap);
           return { ...saved, step: rec.step, diff: rec.diff };
         });
+        this.tracer.setBoxId(this.boxName);
+        this.tracer.record("file_write", {
+          path: `/workspace${rel}`,
+          verdict: "ok",
+          bytesIn: Number(out?.bytes || 0),
+          dirtyPages: this.workspaceStore.stats().files,
+          bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
+        });
         return Response.json({ ok: true, ...out });
       }
       if (request.method === "DELETE") {
@@ -2654,6 +2734,7 @@ export class LinuxBox extends DurableObject {
         }
         const semguardGate = Boolean(body.semguardGate);
         const preGateMap = semguardGate ? this.workspaceStore.captureMap() : null;
+        const execStart = Date.now();
         const result = await this.runTransactionalSubprocess("/bin/sh", ["-c", cmd], {
           stdin: typeof body.stdin === "string" ? body.stdin : undefined,
           cwd: body.cwd,
@@ -2666,6 +2747,24 @@ export class LinuxBox extends DurableObject {
           stepSummary: cmd,
           wardenAction: rawVerdict.action,
           grounding: groundingCheck,
+        });
+        const execWallMs = Date.now() - execStart;
+        this.tracer.setBoxId(this.boxName);
+        this.tracer.record("exec", {
+          cmd,
+          verdict: result.blocked ? "deny" : Number(result.exitCode ?? 0) === 0 ? "ok" : "fail",
+          taintLabels: this.kwWarden?.tainted ? "tainted" : "clean",
+          errnoClass: classifyErrno({
+            code: result.exitCode ?? 0,
+            stderr: String(result.stderr || ""),
+            blocked: Boolean(result.blocked),
+          }),
+          wallMs: execWallMs,
+          bytesIn: cmd.length,
+          bytesOut: String(result.stdout || "").length + String(result.stderr || "").length,
+          exitCode: Number(result.exitCode ?? 0),
+          dirtyPages: this.workspaceStore.stats().files,
+          bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
         });
         if (result.blocked) {
           return Response.json(result, {
@@ -3901,6 +4000,48 @@ export default {
       const bundle = await loadProofBundle(env, hash);
       if (!bundle) return Response.json({ ok: false, error: "Proof not found" }, { status: 404 });
       return Response.json({ ok: true, bundle });
+    }
+    if (url.pathname === "/api/traces" && request.method === "GET") {
+      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box") || "lab-traces", request, env);
+      if (!target.ok) return Response.json(target, { status: target.status || 401 });
+      const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+      return stub.fetch(new Request(`https://spore.internal/traces?box=${encodeURIComponent(target.box)}&limit=${encodeURIComponent(url.searchParams.get("limit") || "120")}`));
+    }
+    if (url.pathname === "/api/lab/traces" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const data = await runTraceToolsShowcase({
+        env,
+        mode: body.mode || "all",
+        box: sanitizeBoxName(body.box || "lab-traces"),
+      });
+      return Response.json(data);
+    }
+    if (url.pathname === "/api/v8/eval" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const data = await evalInV8Loader({ env, code: body.code });
+      recordSporeEvent(env, {
+        event: "v8_eval",
+        target: sanitizeBoxName(url.searchParams.get("box") || "v8-sidecar"),
+        outcome: data.ok ? "ok" : "error",
+        durationMs: Number(data.hostWallMs || 0),
+      });
+      return Response.json(data, { status: data.ok ? 200 : 400 });
+    }
+    if (url.pathname === "/api/lab/v8sidecar" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const data = await runV8SidecarLab({
+        env,
+        preset: body.preset || "sieve",
+        code: body.code || "",
+        box: sanitizeBoxName(body.box || "lab-v8-sidecar"),
+      });
+      recordSporeEvent(env, {
+        event: "v8_eval",
+        target: `v8:${data.preset}`,
+        outcome: data.ok ? "ok" : "error",
+        durationMs: Number(data.wallMs || 0),
+      });
+      return Response.json(data);
     }
     if (url.pathname === "/api/toolshed/publish" && request.method === "POST") {
       const box = sanitizeBoxName(url.searchParams.get("box") || "tool-shed");

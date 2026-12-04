@@ -41,6 +41,32 @@ export const LAB_CATEGORIES: ReadonlyArray<{ readonly id: LabCategoryId; readonl
 
 export const LAB_CATALOG: readonly LabCatalogEntry[] = [
   {
+    id: "traces",
+    title: "Universal Box Traces (v2) & 5 Behavioral Tools",
+    shortTitle: "Trace Engine + 5 Tools",
+    category: "security",
+    isLatest: true,
+    badge: "Analytics Engine",
+    summary: "Every /exec, file write, net flow, and warden deny emits a 0-PII Schema v2 trace to spore_events — powering Hot-Sequence tcc Compilation, Loop Circuit Breaking, Taint Heatmaps, Fork Flamegraphs, and 3-DO AgentDescent Skill Gradients.",
+    tags: ["Analytics Engine", "tcc", "kw_warden", "DO Swarm"],
+    typicalMs: 520,
+    featuredRank: 0,
+    endpoint: "/api/lab/traces",
+  },
+  {
+    id: "v8sidecar",
+    title: "Plan 9 /mnt/v8 JIT Sidecar (Dynamic Worker Loader)",
+    shortTitle: "/mnt/v8 JIT Sidecar",
+    category: "runtimes",
+    isLatest: true,
+    badge: "Worker Loader",
+    summary: "Offload CPU-heavy JS from the 64 MiB jit:false Linux guest into an ephemeral Cloudflare Dynamic Worker Loader isolate (env.LOADER, globalOutbound: null), benchmarked live against guest QuickJS with 0 containers and 0 extra scopes.",
+    tags: ["env.LOADER", "V8 JIT", "0 containers", "9p VFS"],
+    typicalMs: 260,
+    featuredRank: 0,
+    endpoint: "/api/lab/v8sidecar",
+  },
+  {
     id: "synth",
     title: "Live-Coding C Audio Synth (tcc → WAV)",
     shortTitle: "C Audio Synth",

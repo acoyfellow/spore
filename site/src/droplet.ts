@@ -63,6 +63,8 @@ import { renderBrowserFsStage, type BrowserFsLabState } from "./spores/stage-bro
 import { renderOscilloscopeStage, type OscilloscopeLabState } from "./spores/stage-oscilloscope";
 import { renderCamStage, type CamLabState } from "./spores/stage-cam";
 import { renderProofStage, type ProofLabState } from "./spores/stage-proof";
+import { renderTracesStage, type TraceToolsState } from "./spores/stage-traces";
+import { renderV8SidecarStage, type V8SidecarState } from "./spores/stage-v8sidecar";
 import {
   renderBoxDrawer,
   type AllowlistFormState,
@@ -85,6 +87,8 @@ export interface BoxConsoleTab {
 }
 export type StarterImageId = "blank" | "dev" | "data" | "mcp";
 export type ActiveLabId =
+  | "traces"
+  | "v8sidecar"
   | "synth"
   | "kpatch"
   | "savetree"
@@ -325,7 +329,13 @@ export interface LabsViewProps<M> extends SharedNavActions<M> {
   readonly oscilloscope: OscilloscopeLabState;
   readonly cam: CamLabState;
   readonly proof: ProofLabState;
+  readonly traces: TraceToolsState;
+  readonly v8sidecar: V8SidecarState;
   readonly researchActions: {
+    readonly onTracesRun: (mode: string) => M;
+    readonly onV8Preset: (preset: string, code: string) => M;
+    readonly onV8Code: (value: string) => M;
+    readonly onV8Run: () => M;
     readonly onSynthPreset: (preset: string, expr: string) => M;
     readonly onSynthExpr: (value: string) => M;
     readonly onSynthRun: () => M;
@@ -1204,7 +1214,15 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
 export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
   const renderActiveStage = (lab: ActiveLabId) => {
     const inner =
-      lab === "synth"
+      lab === "traces"
+        ? renderTracesStage(h, p.traces, { onRun: p.researchActions.onTracesRun })
+        : lab === "v8sidecar"
+        ? renderV8SidecarStage(h, p.v8sidecar, {
+            onPreset: p.researchActions.onV8Preset,
+            onCodeChange: p.researchActions.onV8Code,
+            onRun: p.researchActions.onV8Run,
+          })
+        : lab === "synth"
         ? renderSynthStage(h, p.synth, {
             onSelectPreset: p.researchActions.onSynthPreset,
             onExprChange: p.researchActions.onSynthExpr,

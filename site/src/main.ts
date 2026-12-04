@@ -77,6 +77,8 @@ import { INITIAL_BROWSERFS_STATE, type BrowserFsLabState } from "./spores/stage-
 import { INITIAL_OSCILLOSCOPE_STATE, type OscilloscopeLabState } from "./spores/stage-oscilloscope";
 import { INITIAL_CAM_STATE, type CamLabState } from "./spores/stage-cam";
 import { INITIAL_PROOF_STATE, type ProofBundleView, type ProofLabState } from "./spores/stage-proof";
+import { INITIAL_TRACES_STATE, type TraceToolsState } from "./spores/stage-traces";
+import { INITIAL_V8SIDECAR_STATE, type V8SidecarState } from "./spores/stage-v8sidecar";
 import { attachDisplayCanvas } from "./display-embed";
 import {
   INITIAL_ALLOWLIST_FORM,
@@ -162,6 +164,8 @@ const ActiveLabSchema = Schema.Literals([
   "oscilloscope",
   "cam",
   "proof",
+  "traces",
+  "v8sidecar",
 ]);
 const LabCategorySchema = Schema.Literals(["all", "latest", "pty", "security", "timetravel", "plan9", "runtimes"]);
 const LabSortSchema = Schema.Literals(["latest", "featured", "az", "fast"]);
@@ -241,6 +245,8 @@ const AppModel = Schema.Struct({
   oscilloscope: Schema.Unknown,
   cam: Schema.Unknown,
   proof: Schema.Unknown,
+  traces: Schema.Unknown,
+  v8sidecar: Schema.Unknown,
   createForm: Schema.Unknown,
   boxStatus: Schema.Unknown,
   regret: Schema.Unknown,
@@ -288,6 +294,8 @@ type AppModel = Omit<
   | "oscilloscope"
   | "cam"
   | "proof"
+  | "traces"
+  | "v8sidecar"
   | "createForm"
   | "boxStatus"
   | "regret"
@@ -332,6 +340,8 @@ type AppModel = Omit<
   readonly oscilloscope: OscilloscopeLabState;
   readonly cam: CamLabState;
   readonly proof: ProofLabState;
+  readonly traces: TraceToolsState;
+  readonly v8sidecar: V8SidecarState;
   readonly createForm: CreateBoxForm;
   readonly boxStatus: BoxStatus;
   readonly regret: RegretStageState;
@@ -551,6 +561,12 @@ const AppMessage = UiSchema.TaggedEnum({
   ProofMintDone: { payload: Schema.Unknown },
   ProofVerifyClicked: { hash: Schema.String },
   ProofVerifyDone: { payload: Schema.Unknown },
+  TracesRunClicked: { mode: Schema.String },
+  TracesRunDone: { payload: Schema.Unknown },
+  V8PresetSelected: { preset: Schema.String, code: Schema.String },
+  V8CodeChanged: { value: Schema.String },
+  V8RunClicked: {},
+  V8RunDone: { payload: Schema.Unknown },
 });
 
 type AppMessage = typeof AppMessage.Type;
@@ -610,6 +626,8 @@ const parseRoute = (
       "oscilloscope",
       "cam",
       "proof",
+      "traces",
+      "v8sidecar",
     ];
     const lab = qLab && validLabs.includes(qLab as ActiveLabId) ? (qLab as ActiveLabId) : null;
     return { page: "labs", docSlug: "install", box: null, tab: "console", lab };
@@ -926,6 +944,42 @@ const LoadProofHashCmd = Command.make(
     Effect.promise(async () => {
       const payload = await fetchLabJson(`/api/proof/${encodeURIComponent(hash)}`, { method: "GET" }, "Load Proof");
       return AppMessage.ProofMintDone({ payload });
+    })
+);
+
+const RunTracesShowcaseCmd = Command.make(
+  "RunTracesShowcaseCmd",
+  { args: { mode: Schema.String } },
+  ({ mode }) =>
+    Effect.promise(async () => {
+      const payload = await fetchLabJson(
+        "/api/lab/traces",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ mode }),
+        },
+        "Universal Box Traces"
+      );
+      return AppMessage.TracesRunDone({ payload });
+    })
+);
+
+const RunV8SidecarCmd = Command.make(
+  "RunV8SidecarCmd",
+  { args: { preset: Schema.String, code: Schema.String } },
+  ({ preset, code }) =>
+    Effect.promise(async () => {
+      const payload = await fetchLabJson(
+        "/api/lab/v8sidecar",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ preset, code }),
+        },
+        "/mnt/v8 Sidecar"
+      );
+      return AppMessage.V8RunDone({ payload });
     })
 );
 
@@ -2159,6 +2213,8 @@ const SporeApp = Html.component({
       oscilloscope: INITIAL_OSCILLOSCOPE_STATE,
       cam: INITIAL_CAM_STATE,
       proof: INITIAL_PROOF_STATE,
+      traces: INITIAL_TRACES_STATE,
+      v8sidecar: INITIAL_V8SIDECAR_STATE,
       createForm: {
         image: "blank",
         name: randomBoxName(),
@@ -4010,6 +4066,62 @@ const SporeApp = Html.component({
           },
         });
       },
+      TracesRunClicked: ({ mode }) => {
+        const st = $.model.traces as TraceToolsState;
+        return $.set({ ...$.model, traces: { ...st, mode, running: true, error: null } }).run(
+          RunTracesShowcaseCmd.make({ mode })
+        );
+      },
+      TracesRunDone: ({ payload }) => {
+        const st = $.model.traces as TraceToolsState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({ ...$.model, traces: { ...st, running: false, error: String(p?.error || "Trace run failed") } });
+        }
+        return $.set({
+          ...$.model,
+          traces: {
+            ...st,
+            running: false,
+            error: null,
+            wallMs: Number(p.wallMs || 0),
+            sequenceCompiler: (p.sequenceCompiler as TraceToolsState["sequenceCompiler"]) ?? st.sequenceCompiler,
+            loopBreaker: (p.loopBreaker as TraceToolsState["loopBreaker"]) ?? st.loopBreaker,
+            skillGradients: (p.skillGradients as TraceToolsState["skillGradients"]) ?? st.skillGradients,
+            report: (p.report as TraceToolsState["report"]) ?? st.report,
+          },
+        });
+      },
+      V8PresetSelected: ({ preset, code }) => {
+        const st = $.model.v8sidecar as V8SidecarState;
+        return $.set({ ...$.model, v8sidecar: { ...st, preset, code, error: null } });
+      },
+      V8CodeChanged: ({ value }) => {
+        const st = $.model.v8sidecar as V8SidecarState;
+        return $.set({ ...$.model, v8sidecar: { ...st, code: value, error: null } });
+      },
+      V8RunClicked: () => {
+        const st = $.model.v8sidecar as V8SidecarState;
+        return $.set({ ...$.model, v8sidecar: { ...st, running: true, error: null } }).run(
+          RunV8SidecarCmd.make({ preset: st.preset, code: st.code })
+        );
+      },
+      V8RunDone: ({ payload }) => {
+        const st = $.model.v8sidecar as V8SidecarState;
+        const p = payload as Record<string, unknown>;
+        return $.set({
+          ...$.model,
+          v8sidecar: {
+            ...st,
+            running: false,
+            error: p?.ok ? null : String(p?.error || (p?.v8 as { error?: string })?.error || "V8 eval failed"),
+            wallMs: Number(p.wallMs || 0),
+            speedupX: typeof p.speedupX === "number" ? p.speedupX : null,
+            v8: (p.v8 as V8SidecarState["v8"]) || null,
+            qjs: (p.qjs as V8SidecarState["qjs"]) || null,
+          },
+        });
+      },
     }),
   view: (h, model) => {
     const typed = model as AppModel;
@@ -4146,7 +4258,13 @@ const SporeApp = Html.component({
                 oscilloscope: typed.oscilloscope,
                 cam: typed.cam,
                 proof: typed.proof,
+                traces: typed.traces,
+                v8sidecar: typed.v8sidecar,
                 researchActions: {
+                  onTracesRun: (mode: string) => AppMessage.TracesRunClicked({ mode }),
+                  onV8Preset: (preset: string, code: string) => AppMessage.V8PresetSelected({ preset, code }),
+                  onV8Code: (value: string) => AppMessage.V8CodeChanged({ value }),
+                  onV8Run: () => AppMessage.V8RunClicked(),
                   onSynthPreset: (preset: string, expr: string) => AppMessage.SynthPresetSelected({ preset, expr }),
                   onSynthExpr: (value: string) => AppMessage.SynthExprChanged({ value }),
                   onSynthRun: () => AppMessage.SynthRunClicked(),
