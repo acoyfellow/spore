@@ -1844,52 +1844,57 @@ export class LinuxBox extends DurableObject {
     }
 
     if (url.pathname === "/lab/timetravel/record" && request.method === "POST") {
-      const result = await this.enqueue(async () => {
-        const t0 = Date.now();
-        await this.ensureBooted();
-        this.workspaceStore.restoreMap(new Map());
-        await this.flushGuestFsCache();
-        const frames = [];
-        let elapsed = 0;
-        for (const spec of TIMETRAVEL_STEPS) {
-          const stepStart = Date.now();
-          const execRes = await this.vm.exec("/bin/sh", ["-c", spec.cmd], {
-            cwd: "/workspace",
-            env: { PATH: DEFAULT_PATH, HOME: "/workspace" },
-            timeout: 12000,
-          });
-          const snapStart = Date.now();
-          const memBuf = this.vm.kernel.memory.buffer;
-          const aligned = Math.min(memBuf.byteLength, 2 * 1024 * 1024);
-          const delta = await this.snapshotStore.captureNext(new Uint8Array(memBuf, 0, aligned), {
-            compress: true,
-            meta: { timetravelStep: spec.step, label: spec.label },
-          });
-          const compressedBytes = delta.pages.reduce((sum, p) => sum + (p.payload ? p.payload.byteLength : 0), 0);
-          const bundle = this.workspaceStore.exportBundle();
-          elapsed += Date.now() - stepStart;
-          frames.push({
-            step: spec.step,
-            label: spec.label,
-            timeMs: elapsed,
-            cmd: spec.cmd,
-            output: String(execRes.stdout || "") + String(execRes.stderr || ""),
-            exitCode: execRes.exitCode ?? 0,
-            generation: delta.generation,
-            dirtyPages: delta.pages.length,
-            compressedBytes,
-            saveMs: Date.now() - snapStart,
-            bundle,
-          });
-        }
-        this.timetravelFrames = frames;
-        return {
-          ok: true,
-          totalMs: Date.now() - t0,
-          frames: frames.map(({ bundle: _b, ...rest }) => rest),
-        };
-      });
-      return Response.json(result);
+      try {
+        const result = await this.enqueue(async () => {
+          const t0 = Date.now();
+          await this.ensureBooted();
+          this.snapshotStore.clear();
+          this.workspaceStore.restoreMap(new Map());
+          await this.flushGuestFsCache();
+          const frames = [];
+          let elapsed = 0;
+          for (const spec of TIMETRAVEL_STEPS) {
+            const stepStart = Date.now();
+            const execRes = await this.vm.exec("/bin/sh", ["-c", spec.cmd], {
+              cwd: "/workspace",
+              env: { PATH: DEFAULT_PATH, HOME: "/workspace" },
+              timeout: 12000,
+            });
+            const snapStart = Date.now();
+            const memBuf = this.vm.kernel.memory.buffer;
+            const aligned = Math.min(memBuf.byteLength, 2 * 1024 * 1024);
+            const delta = await this.snapshotStore.captureNext(new Uint8Array(memBuf, 0, aligned), {
+              compress: true,
+              meta: { timetravelStep: spec.step, label: spec.label },
+            });
+            const compressedBytes = delta.pages.reduce((sum, p) => sum + (p.payload ? p.payload.byteLength : 0), 0);
+            const bundle = this.workspaceStore.exportBundle();
+            elapsed += Date.now() - stepStart;
+            frames.push({
+              step: spec.step,
+              label: spec.label,
+              timeMs: elapsed,
+              cmd: spec.cmd,
+              output: String(execRes.stdout || "") + String(execRes.stderr || ""),
+              exitCode: execRes.exitCode ?? 0,
+              generation: delta.generation,
+              dirtyPages: delta.pages.length,
+              compressedBytes,
+              saveMs: Date.now() - snapStart,
+              bundle,
+            });
+          }
+          this.timetravelFrames = frames;
+          return {
+            ok: true,
+            totalMs: Date.now() - t0,
+            frames: frames.map(({ bundle: _b, ...rest }) => rest),
+          };
+        });
+        return Response.json(result);
+      } catch (err) {
+        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+      }
     }
 
     if (url.pathname === "/lab/tui/seed" && request.method === "POST") {
