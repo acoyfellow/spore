@@ -1,6 +1,7 @@
 const ENC = new TextEncoder();
 const DEC = new TextDecoder();
 const SESSION_COOKIE_NAME = "spore_session";
+const SHARED_SESSION_COOKIE_NAME = "c0_session";
 const OAUTH_TX_COOKIE_NAME = "spore_oauth_tx";
 const SESSION_TTL_SEC = 60 * 60 * 24 * 7;
 const OAUTH_TX_TTL_SEC = 60 * 10;
@@ -121,8 +122,10 @@ export async function resolveScopedBoxName(rawBox, request, env) {
 
 export function resolveSessionSecret(env, request = null) {
   const explicit =
+    String(env?.C0_SESSION_SECRET || "").trim() ||
     String(env?.SPORE_SESSION_SECRET || "").trim() ||
     String(env?.CF_OAUTH_CLIENT_SECRET || "").trim() ||
+    String(env?.CLOUDFLARE_OAUTH_CLIENT_SECRET || "").trim() ||
     String(env?.SPORE_AUTH_TOKEN || "").trim();
   if (explicit) return explicit;
   if (request && isLoopbackRequest(request)) {
@@ -165,8 +168,13 @@ export async function verifyTokenPayload(token, secret, nowMs = Date.now()) {
   }
 }
 
-export function buildCookieHeader(name, value, { maxAge, secure, httpOnly = true, sameSite = "Lax", path = "/" }) {
+export function buildCookieHeader(
+  name,
+  value,
+  { maxAge, secure, httpOnly = true, sameSite = "Lax", path = "/", domain = "" }
+) {
   const parts = [`${name}=${value}`, `Path=${path}`, `SameSite=${sameSite}`];
+  if (domain) parts.push(`Domain=${domain}`);
   if (typeof maxAge === "number") parts.push(`Max-Age=${maxAge}`);
   if (httpOnly) parts.push("HttpOnly");
   if (secure) parts.push("Secure");
@@ -174,6 +182,7 @@ export function buildCookieHeader(name, value, { maxAge, secure, httpOnly = true
 }
 
 function getOAuthConfig(env) {
+  const c0AuthOrigin = String(env?.C0_AUTH_ORIGIN || "").trim().replace(/\/+$/, "");
   const clientId = String(env?.CF_OAUTH_CLIENT_ID || env?.CLOUDFLARE_OAUTH_CLIENT_ID || "").trim();
   const clientSecret = String(env?.CF_OAUTH_CLIENT_SECRET || env?.CLOUDFLARE_OAUTH_CLIENT_SECRET || "").trim();
   const authorizeUrl =
@@ -191,13 +200,14 @@ function getOAuthConfig(env) {
   const accessAud = String(env?.CF_ACCESS_AUD || "").trim();
   const accessLoginUrl = String(env?.CF_ACCESS_LOGIN_URL || "").trim();
   return {
+    c0AuthOrigin,
     clientId,
     clientSecret,
     authorizeUrl,
     tokenUrl,
     userinfoUrl,
     scope,
-    oauthConfigured: Boolean(clientId && clientSecret),
+    oauthConfigured: Boolean(c0AuthOrigin || (clientId && clientSecret)),
     accessIss,
     accessAud,
     accessLoginUrl,
@@ -308,14 +318,14 @@ export async function resolveIdentity(request, env) {
 
   const secret = resolveSessionSecret(env, request);
   const cookies = parseCookies(request.headers.get("cookie") || "");
-  const sessionToken = cookies.get(SESSION_COOKIE_NAME);
+  const sessionToken = cookies.get(SHARED_SESSION_COOKIE_NAME) || cookies.get(SESSION_COOKIE_NAME);
   if (sessionToken && secret) {
     const parsed = await verifyTokenPayload(sessionToken, secret);
     if (parsed && parsed.sub && parsed.email) {
       return {
         ...baseInfo,
         authenticated: true,
-        authMode: "session",
+        authMode: cookies.get(SHARED_SESSION_COOKIE_NAME) ? "c0-session" : "session",
         user: buildUserObject(parsed, env),
       };
     }
@@ -436,7 +446,15 @@ export async function buildOAuthStartResponse(request, env) {
     }
   }
 
-  if (cfg.oauthConfigured) {
+  if (cfg.c0AuthOrigin && !isLoopbackRequest(request)) {
+    const requestedScope = String(url.searchParams.get("scope") || "").trim() || cfg.scope;
+    const brokerUrl = new URL(`${cfg.c0AuthOrigin}/oauth/start`);
+    brokerUrl.searchParams.set("next", `${url.origin}${next}`);
+    brokerUrl.searchParams.set("scope", requestedScope);
+    return Response.redirect(brokerUrl.toString(), 302);
+  }
+
+  if (cfg.oauthConfigured && cfg.clientId && cfg.clientSecret) {
     const secret = resolveSessionSecret(env, request);
     const state = randomBase64Url(24);
     const verifier = randomBase64Url(32);
@@ -629,8 +647,17 @@ export async function handleDevLogin(request, env) {
 export function handleLogoutResponse(request) {
   const url = new URL(request.url);
   const secure = url.protocol === "https:";
+  const host = url.hostname.toLowerCase();
+  const sharedDomain = host === "customer0.dev" || host.endsWith(".customer0.dev") ? ".customer0.dev" : "";
   const headers = new Headers();
   headers.append("set-cookie", buildCookieHeader(SESSION_COOKIE_NAME, "", { maxAge: 0, secure }));
+  headers.append("set-cookie", buildCookieHeader(SHARED_SESSION_COOKIE_NAME, "", { maxAge: 0, secure }));
+  if (sharedDomain) {
+    headers.append(
+      "set-cookie",
+      buildCookieHeader(SHARED_SESSION_COOKIE_NAME, "", { maxAge: 0, secure, domain: sharedDomain })
+    );
+  }
   headers.append("set-cookie", buildCookieHeader(OAUTH_TX_COOKIE_NAME, "", { maxAge: 0, secure }));
   if (request.method === "POST") {
     headers.set("content-type", "application/json");
