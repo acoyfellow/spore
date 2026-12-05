@@ -116,7 +116,7 @@ export function renderCommunityFeedView<M>(
           .children(st.copiedBox === item.name ? "Copied ✓" : `git clone ${item.gitCloneUrl}`),
         h.div.class("flex flex-wrap items-center justify-between gap-2").children(
           h.span.class("text-[10px] font-mono text-[#677b6e] dark:text-[#8aa391]").children(
-            `${item.forks} forks · ${item.createdAt.slice(0, 10)}`
+            `${item.forks ?? 0} forks${item.createdAt ? ` · ${String(item.createdAt).slice(0, 10)}` : ""}`
           ),
           h.div.class("flex items-center gap-1.5").children(
             h.a

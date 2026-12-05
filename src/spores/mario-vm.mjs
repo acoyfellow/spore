@@ -633,7 +633,12 @@ function regsCsv(regs) {
 }
 
 async function provisionVm(env, box, cSource) {
-  const stub = await resetBox(env, box);
+  const stub = env.SPORE.get(env.SPORE.idFromName(box));
+  const check = await execIn(stub, box, `test -x ${MARIO_BIN_PATH} && echo CACHED`);
+  if ((check.stdout || "").includes("CACHED")) {
+    return { stub, compile: { ok: true, code: 0, stdout: "", stderr: "", execMs: 0, cached: true } };
+  }
+  await resetBox(env, box);
   await putFile(stub, box, "mario_vm.c", cSource);
   const compile = await execIn(stub, box, TCC_CMD);
   return { stub, compile };
@@ -659,7 +664,7 @@ function sameResult(guest, host) {
   return Boolean(guest) && guest.status === host.status && guest.verdict === host.verdict && guest.regs.join() === host.regs.join();
 }
 
-async function proveFreezeResume(env, box, cSource, gasLimit, compileA) {
+async function proveFreezeResume(env, box, cSource, gasLimit, compileA, vmB) {
   const compiled = compileDslToBytecode(MARIO_FREEZE_DSL);
   const hex = compiled.bcdumpHex;
   const regs = new Array(parseBytecode(compiled.bytecode).symbols.length).fill(0);
@@ -674,8 +679,8 @@ async function proveFreezeResume(env, box, cSource, gasLimit, compileA) {
     verdict: null,
     bytecodeHex: hex,
   });
-  const vmB = await provisionVm(env, box.b, cSource);
-  const second = await runGuest(vmB, box.b, hex, gasLimit, regs, first.parsed.stateCsv);
+  const targetB = vmB || (await provisionVm(env, box.b, cSource));
+  const second = await runGuest(targetB, box.b, hex, gasLimit, regs, first.parsed.stateCsv);
   const reference = hostReference(compiled.bytecode, gasLimit);
   return {
     ok: sameResult(second.parsed, reference) && reference.trail.includes("YIELDED"),
@@ -711,11 +716,14 @@ export async function runMarioVmLab({ env, dsl, gasLimit = 64, box = "lab-mariov
   if (!compiled.ok) {return { ok: false, error: compiled.error, box, zeroDeps: true, zeroContainers: true, wallMs: Date.now() - started };}
   const cSource = buildMarioVmCSource();
   const boxes = { a: labBox(box, "a"), b: labBox(box, "b") };
-  const vmA = await provisionVm(env, boxes.a, cSource);
+  const [vmA, vmB] = await Promise.all([
+    provisionVm(env, boxes.a, cSource),
+    provisionVm(env, boxes.b, cSource),
+  ]);
   const symbols = parseBytecode(compiled.bytecode).symbols;
   const regs = symbols.map(() => 0);
   const guest = await runGuest(vmA, boxes.a, compiled.bcdumpHex, limit, regs, "");
-  const freezeResume = vmA.compile.code === 0 ? await proveFreezeResume(env, boxes, cSource, limit, vmA) : { ok: false, error: "tcc failed" };
+  const freezeResume = vmA.compile.code === 0 ? await proveFreezeResume(env, boxes, cSource, limit, vmA, vmB) : { ok: false, error: "tcc failed" };
   const gasExhaustion = vmA.compile.code === 0 ? await proveGasExhaustion(vmA, boxes.a, limit) : { ok: false, error: "tcc failed" };
   return {
     ok: vmA.compile.code === 0 && Boolean(guest.parsed) && freezeResume.ok && gasExhaustion.ok,

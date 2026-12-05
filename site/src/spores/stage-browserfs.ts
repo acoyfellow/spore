@@ -15,6 +15,10 @@ export interface BrowserFsLabState {
     readonly links: ReadonlyArray<string>;
     readonly unixPipeOut: string;
     readonly wallMs: number;
+    readonly chromiumScreenshotBase64?: string | null;
+    readonly chromiumEngine?: string | null;
+    readonly chromiumTitle?: string | null;
+    readonly chromiumMs?: number | null;
     readonly taint: {
       readonly markedUntrustedWeb: boolean;
       readonly bitboardHex: string;
@@ -102,7 +106,23 @@ export function renderBrowserFsStage<M>(
             h.div.class("text-[11px] text-[#556158] dark:text-[#8aa391]").children(
               `Extracted ${r.wordCount} words · ${r.linkCount} links from ${r.title}`
             )
-          )
+          ),
+          r.chromiumScreenshotBase64
+            ? h.div.class("lg:col-span-2 border border-[#16a34a]/40 bg-white dark:bg-[#0b120d] p-4 flex flex-col gap-2 font-mono text-xs").children(
+                h.div.class("flex flex-wrap items-center justify-between gap-2 text-[11px]").children(
+                  h.span.class("font-bold text-[#15803d] dark:text-[#84ff4e]").children(
+                    `REAL HEADLESS CHROMIUM (${r.chromiumEngine || "cf-browser-rendering"} · 0 CONTAINERS)`
+                  ),
+                  h.span.class("text-[#677b6e] dark:text-[#8aa391]").children(
+                    `${r.chromiumTitle || r.title} · ${r.chromiumMs ?? 0}ms · UNTRUSTED_WEB tainted`
+                  )
+                ),
+                h.img
+                  .attr("src", `data:image/png;base64,${r.chromiumScreenshotBase64}`)
+                  .attr("alt", `Live Chromium screenshot of ${r.url}`)
+                  .class("w-full max-h-[420px] object-contain border border-[#dce3d8] dark:border-[#1e3024] bg-[#070b08]")
+              )
+            : h.span.class("hidden").children("")
         )
       : h.div
           .class("border border-dashed border-[#cdd7c9] dark:border-[#1e3024] p-6 text-center text-xs font-mono text-[#556158] dark:text-[#8aa391]")

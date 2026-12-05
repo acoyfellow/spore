@@ -44,7 +44,7 @@ import type { V8SidecarState } from './spores/stage-v8sidecar';
 import { renderWaveLabStage } from './spores/stage-wave-interactive';
 import type { BoxDrawerTraceEntry, WaveHubState } from './spores/stage-wave-interactive';
 import { renderBoxDrawer } from './box-drawer';
-import type { AllowlistFormState, BoxDrawerTab, NetAllowlistRule, NetLogEntry } from './box-drawer';
+import type { AllowlistFormState, BoxDrawerProps, BoxDrawerTab, NetAllowlistRule, NetLogEntry } from './box-drawer';
 import { renderLabDetailChrome, renderLabsDirectory } from './labs-catalog';
 import type { LabCategoryId, LabSortId } from './labs-catalog';
 
@@ -268,6 +268,10 @@ export interface BoxViewProps<M> extends SharedNavActions<M> {
   readonly loopReason?: string | null;
   readonly onRefreshTraces?: () => M;
   readonly onUnfreezeLoop?: () => M;
+  readonly rail?: BoxDrawerProps<M>["rail"];
+  readonly doos?: BoxDrawerProps<M>["doos"];
+  readonly onRailAction?: BoxDrawerProps<M>["onRailAction"];
+  readonly onDoOsAction?: BoxDrawerProps<M>["onDoOsAction"];
   readonly allowlistForm: AllowlistFormState;
   readonly shareEmailInput: string;
   readonly shareBusy: boolean;
@@ -889,9 +893,10 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
               )
               .children(
                 h.div.class("flex-1 min-w-0 flex items-center gap-1").children(
-                  h.div.class("hidden sm:flex flex-1 min-w-0 items-center gap-1").children(
+                  h.div.class("hidden sm:flex max-w-full min-w-0 items-center gap-1").children(
                     h.div
-                      .class("flex-1 min-w-0 flex items-center gap-0.5 spore-hscroll spore-tab-fade")
+                      .id("spore-console-rail")
+                      .class("max-w-full min-w-0 flex items-center gap-0.5 spore-hscroll spore-tab-fade")
                       .children(
                         ...p.consoles.map((c, idx) => {
                           const active = p.activeConsoleId === c.id;
@@ -1202,6 +1207,10 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
             loopReason: p.loopReason,
             onRefreshTraces: p.onRefreshTraces,
             onUnfreezeLoop: p.onUnfreezeLoop,
+            rail: p.rail,
+            doos: p.doos,
+            onRailAction: p.onRailAction,
+            onDoOsAction: p.onDoOsAction,
             gitCloneUrl: `${typeof location !== "undefined" ? location.origin : ""}/git/${p.box}.git`,
             allowlistForm: p.allowlistForm,
             shareEmailInput: p.shareEmailInput,

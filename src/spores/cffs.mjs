@@ -26,12 +26,12 @@ export const CF_NEXTGEN_BINDINGS = Object.freeze([
   },
   {
     key: "bindings.artifacts",
-    configSnippet: "outputs: bindings.artifacts({ repo: 'spore-outputs' })",
+    configSnippet: "outputs: bindings.artifacts({ namespace: 'spore-outputs' })",
     kernelRole: "Durable Object kernel commits workspace snapshots as versioned artifacts",
   },
   {
     key: "bindings.analytics",
-    configSnippet: "ANALYTICS_SQL: bindings.analytics({ dataset: 'spore_events' })",
+    configSnippet: "ANALYTICS_SQL: bindings.analytics({ name: 'spore_events' })",
     kernelRole: "Durable Object kernel reads its own receipts back through SQL",
   },
   {

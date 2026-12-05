@@ -208,7 +208,7 @@ const AppModel = Schema.Struct({
   commandsRun: Schema.Number,
   bootMs: Schema.NullOr(Schema.Number),
   resetFeedback: Schema.NullOr(Schema.Literals(["rebooting", "rebooted", "wiping", "wiped"])),
-  drawerTab: Schema.NullOr(Schema.Literals(["allowlist", "mounts", "snapshots", "traces", "settings"])),
+  drawerTab: Schema.NullOr(Schema.Literals(["allowlist", "mounts", "snapshots", "traces", "rail", "doos", "settings"])),
   activeConsoleId: Schema.String,
   nextConsoleSeq: Schema.Number,
   boxDisplayOpen: Schema.Boolean,
@@ -513,7 +513,7 @@ const AppMessage = UiSchema.TaggedEnum({
   ConsoleSelected: { id: Schema.String },
   ConsoleAdded: {},
   ConsoleClosed: { id: Schema.String },
-  DrawerOpened: { tab: Schema.NullOr(Schema.Literals(["allowlist", "mounts", "snapshots", "traces", "settings"])) },
+  DrawerOpened: { tab: Schema.NullOr(Schema.Literals(["allowlist", "mounts", "snapshots", "traces", "rail", "doos", "settings"])) },
   AllowlistUrlChanged: { value: Schema.String },
   AllowlistMethodToggled: { method: Schema.String },
   AllowlistHeaderNameChanged: { value: Schema.String },
@@ -598,8 +598,8 @@ const parseRoute = (
     const handle = decodeURIComponent(clean.slice("/u/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
     if (handle) {return { page: "profile", docSlug: "install", box: handle, tab: "console", lab: null };}
   }
-  if (clean === "/labs") {
-    const qLab = params.get("lab");
+  if (clean === "/labs" || clean.startsWith("/labs/") || (clean === "" && params.get("lab"))) {
+    const qLab = clean.startsWith("/labs/") ? decodeURIComponent(clean.slice("/labs/".length)) : params.get("lab");
     const validLabs: ReadonlyArray<ActiveLabId> = [
       "gui",
       "thesis",
@@ -3787,12 +3787,22 @@ const SporeApp = Html.component({
           gui: { ...cur, connected, focused, width, height, frames, fps, evSent, error: error ?? cur.error },
         });
       },
-      ConsoleSelected: ({ id }) => $.set({ ...$.model, activeConsoleId: id, boxDisplayOpen: false }),
+      ConsoleSelected: ({ id }) => {
+        setTimeout(() => {
+          const el = document.querySelector(`[data-console-tab="${CSS.escape(id)}"]`);
+          el?.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+        }, 20);
+        return $.set({ ...$.model, activeConsoleId: id, boxDisplayOpen: false });
+      },
       ConsoleAdded: () => {
         const cur = $.model.consoles as ReadonlyArray<BoxConsoleTab>;
         if (cur.length >= 10) {return $.set($.model);}
         const seq = $.model.nextConsoleSeq;
         const id = `c${seq}`;
+        setTimeout(() => {
+          const rail = document.getElementById("spore-console-rail");
+          if (rail) {rail.scrollLeft = rail.scrollWidth;}
+        }, 20);
         return $.set({
           ...$.model,
           consoles: [...cur, { id, label: `Console ${seq}` }],
@@ -3816,6 +3826,17 @@ const SporeApp = Html.component({
             LoadBoxStatusCmd.make({ box: $.model.box }),
             RunWaveActionCmd.make({
               action: "traces.refresh",
+              arg: $.model.box,
+              waveHub: $.model.waveHub,
+              activeBox: $.model.box,
+            })
+          );
+        }
+        if (tab === "rail") {
+          return next.run(
+            LoadBoxStatusCmd.make({ box: $.model.box }),
+            RunWaveActionCmd.make({
+              action: "rail.load",
               arg: $.model.box,
               waveHub: $.model.waveHub,
               activeBox: $.model.box,
@@ -4726,6 +4747,10 @@ const SporeApp = Html.component({
                     onEnableAddon: (addon) => AppMessage.AddonEnableClicked({ addon }),
                     onTakeSnapshot: () => AppMessage.SnapshotTakeClicked(),
                     onRestoreSnapshot: (gen: number) => AppMessage.SnapshotRestoreClicked({ gen }),
+                    rail: typed.waveHub.boxRail,
+                    doos: typed.waveHub.boxDoOs,
+                    onRailAction: (action) => AppMessage.WaveActionTriggered({ action, arg: typed.box || "" }),
+                    onDoOsAction: (action, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
                   })
                 : renderHomeEmptyState(h, {
                     ...sharedNav,

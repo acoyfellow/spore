@@ -2,7 +2,7 @@ import type { Html } from "effect/ui/html";
 import { StickyScrollMount } from "./chat-scroll";
 import type { SavedBox } from "./chrome";
 
-export type BoxDrawerTab = "allowlist" | "mounts" | "snapshots" | "traces" | "settings";
+export type BoxDrawerTab = "allowlist" | "mounts" | "snapshots" | "traces" | "rail" | "doos" | "settings";
 
 export interface BoxTraceEntry {
   readonly ts?: string;
@@ -116,6 +116,23 @@ export interface BoxDrawerProps<M> {
   readonly onDestroyBox: () => M;
   readonly onRefreshTraces?: () => M;
   readonly onUnfreezeLoop?: () => M;
+  readonly rail?: {
+    readonly loading: boolean;
+    readonly live: { readonly id: number; readonly receiptHash?: string; readonly commitOid?: string } | null;
+    readonly releases: ReadonlyArray<{ readonly id: number; readonly status?: string; readonly receiptHash?: string; readonly commitOid?: string }>;
+    readonly notice: string | null;
+    readonly error: string | null;
+  };
+  readonly doos?: {
+    readonly busy: string | null;
+    readonly vfsText: string | null;
+    readonly aiText: string | null;
+    readonly memText: string | null;
+    readonly overlayText: string | null;
+    readonly error: string | null;
+  };
+  readonly onRailAction?: (action: "rail.load" | "rail.release" | "rail.rollback") => M;
+  readonly onDoOsAction?: (action: "doos.vfsSwap" | "doos.aiGuardrail" | "doos.aiTaint" | "doos.memAlloc" | "doos.memReclaim" | "doos.overlayMount", arg?: string) => M;
 }
 
 function fmtBytes(bytes: number): string {
@@ -135,6 +152,8 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
     { id: "mounts", label: "Mounts" },
     { id: "snapshots", label: "Snapshots", count: p.snapshots.length },
     { id: "traces", label: "Traces", count: traceEntries.length },
+    { id: "rail", label: "Rail", count: p.rail?.releases.length },
+    { id: "doos", label: "DO OS" },
     { id: "settings", label: "Settings" },
   ];
 
@@ -731,6 +750,146 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                                 )
                         )
                     )
+                    : p.tab === "rail"
+                      ? h.div.class("flex flex-col gap-4").children(
+                          h.div.class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-4 flex flex-col gap-3").children(
+                            h.div.class("flex items-center justify-between gap-2").children(
+                              h.div.class("flex flex-col gap-0.5").children(
+                                h.h2.class("text-xs font-semibold uppercase tracking-wider").children("Rail Atomic Release Gate"),
+                                h.span.class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children(
+                                  "Zero-egress env.LOADER candidate probe -> atomic /live cutover -> instant rollback."
+                                )
+                              ),
+                              h.a
+                                .attr("href", `/live/${encodeURIComponent(p.box)}`)
+                                .attr("target", "_blank")
+                                .attr("rel", "noopener")
+                                .class("shrink-0 px-2.5 py-1 text-[11px] font-mono border border-[#16a34a]/60 text-[#15803d] dark:text-[#84ff4e] hover:bg-[#16a34a]/10 no-underline")
+                                .children("Open /live ↗")
+                            ),
+                            h.div.class("flex flex-wrap items-center gap-2").children(
+                              h.button
+                                .id("btn-rail-promote")
+                                .attr("type", "button")
+                                .attr("disabled", p.rail?.loading ? "true" : undefined)
+                                .class("px-3 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
+                                .on("click", p.onRailAction ? p.onRailAction("rail.release") : p.onClose())
+                                .children(p.rail?.loading ? "Probing…" : "Promote to /live →"),
+                              h.button
+                                .id("btn-rail-rollback")
+                                .attr("type", "button")
+                                .attr("disabled", p.rail?.loading ? "true" : undefined)
+                                .class("px-3 py-1.5 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] disabled:opacity-50 cursor-pointer")
+                                .on("click", p.onRailAction ? p.onRailAction("rail.rollback") : p.onClose())
+                                .children("Rollback"),
+                              h.button
+                                .attr("type", "button")
+                                .class("px-2.5 py-1.5 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] cursor-pointer")
+                                .on("click", p.onRailAction ? p.onRailAction("rail.load") : p.onClose())
+                                .children("Refresh")
+                            ),
+                            p.rail?.notice
+                              ? h.div.class("px-2.5 py-1.5 text-[11px] font-mono bg-[#16a34a]/10 border border-[#16a34a]/40 text-[#15803d] dark:text-[#84ff4e]").children(p.rail.notice)
+                              : h.span.class("hidden").children(""),
+                            p.rail?.error
+                              ? h.div.class("px-2.5 py-1.5 text-[11px] font-mono bg-red-500/10 border border-red-500/40 text-red-700 dark:text-red-300").children(p.rail.error)
+                              : h.span.class("hidden").children(""),
+                            h.div.class("text-[11px] font-mono text-[#4e6154] dark:text-[#8aa391]").children(
+                              p.rail?.live
+                                ? `Active live release: #${p.rail.live.id} · receipt ${String(p.rail.live.receiptHash || "").slice(0, 16)}`
+                                : "No live release promoted for this box yet. Click Promote to /live."
+                            )
+                          ),
+                          h.div.class("flex flex-col gap-1.5").children(
+                            h.div.class("text-[11px] font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children(
+                              `Release History (${p.rail?.releases.length ?? 0})`
+                            ),
+                            ...(p.rail?.releases ?? []).map((rel) =>
+                              h.div
+                                .key(`rail-rel-${rel.id}`)
+                                .class("px-3 py-2 text-[11px] font-mono border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] flex items-center justify-between gap-2")
+                                .children(
+                                  h.span.children(`#${rel.id} · ${rel.status || "recorded"} · ${String(rel.commitOid || "").slice(0, 12)}`),
+                                  h.span.class("text-[#15803d] dark:text-[#84ff4e]").children(String(rel.receiptHash || "").slice(0, 12))
+                                )
+                            )
+                          )
+                        )
+                    : p.tab === "doos"
+                      ? h.div.class("flex flex-col gap-3 font-mono text-xs").children(
+                          h.div.class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-3.5 flex flex-col gap-2").children(
+                            h.div.class("flex items-center justify-between gap-2").children(
+                              h.span.class("font-semibold").children("1. Hot-Swappable Plan 9 VFS"),
+                              h.button
+                                .id("btn-doos-vfs-swap")
+                                .attr("type", "button")
+                                .class("px-2.5 py-1 text-[11px] bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] font-semibold cursor-pointer")
+                                .on("click", p.onDoOsAction ? p.onDoOsAction("doos.vfsSwap", "memfs") : p.onClose())
+                                .children("Hot-Swap memfs")
+                            ),
+                            h.div.class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children(
+                              p.doos?.vfsText || "Upgrade /mnt/memfs handler live without rebooting Linux 7.3."
+                            )
+                          ),
+                          h.div.class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-3.5 flex flex-col gap-2").children(
+                            h.div.class("flex flex-wrap items-center justify-between gap-2").children(
+                              h.span.class("font-semibold").children("2. Unified /mnt/ai Hybrid Inference"),
+                              h.div.class("flex items-center gap-1.5").children(
+                                h.button
+                                  .id("btn-doos-ai-guard")
+                                  .attr("type", "button")
+                                  .class("px-2 py-1 text-[11px] bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] font-semibold cursor-pointer")
+                                  .on("click", p.onDoOsAction ? p.onDoOsAction("doos.aiGuardrail") : p.onClose())
+                                  .children("0ms Guardrail"),
+                                h.button
+                                  .id("btn-doos-ai-taint")
+                                  .attr("type", "button")
+                                  .class("px-2 py-1 text-[11px] border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] cursor-pointer")
+                                  .on("click", p.onDoOsAction ? p.onDoOsAction("doos.aiTaint") : p.onClose())
+                                  .children("SECRET_ENV Taint")
+                              )
+                            ),
+                            h.div.class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children(
+                              p.doos?.aiText || "Sub-ms in-DO ternary CPU guardrail + taint-fenced Workers AI offload."
+                            )
+                          ),
+                          h.div.class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-3.5 flex flex-col gap-2").children(
+                            h.div.class("flex flex-wrap items-center justify-between gap-2").children(
+                              h.span.class("font-semibold").children("3. Zero-Static 64 MiB Buffer Arena"),
+                              h.div.class("flex items-center gap-1.5").children(
+                                h.button
+                                  .id("btn-doos-mem-alloc")
+                                  .attr("type", "button")
+                                  .class("px-2 py-1 text-[11px] border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] cursor-pointer")
+                                  .on("click", p.onDoOsAction ? p.onDoOsAction("doos.memAlloc") : p.onClose())
+                                  .children("Alloc 2 MiB"),
+                                h.button
+                                  .id("btn-doos-mem-reclaim")
+                                  .attr("type", "button")
+                                  .class("px-2 py-1 text-[11px] bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] font-semibold cursor-pointer")
+                                  .on("click", p.onDoOsAction ? p.onDoOsAction("doos.memReclaim") : p.onClose())
+                                  .children("Reclaim Idle")
+                              )
+                            ),
+                            h.div.class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children(
+                              p.doos?.memText || "Allocate /dev/fb0 on demand and reclaim back to 0 B when idle."
+                            )
+                          ),
+                          h.div.class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-3.5 flex flex-col gap-2").children(
+                            h.div.class("flex items-center justify-between gap-2").children(
+                              h.span.class("font-semibold").children("4. On-Demand R2 Task Overlays"),
+                              h.button
+                                .id("btn-doos-overlay-mount")
+                                .attr("type", "button")
+                                .class("px-2.5 py-1 text-[11px] bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] font-semibold cursor-pointer")
+                                .on("click", p.onDoOsAction ? p.onDoOsAction("doos.overlayMount", "c-dev") : p.onClose())
+                                .children("Mount c-dev R2")
+                            ),
+                            h.div.class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children(
+                              p.doos?.overlayText || "Fetch static aarch64 toolchains (tcc, micropython, semguard) lazily from R2."
+                            )
+                          )
+                        )
                     : h.div.class("flex flex-col gap-4").children(
                       p.boxMeta
                         ? h.div
