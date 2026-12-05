@@ -190,7 +190,7 @@ function normalizeDarwinProbe(raw, elapsedMs, source) {
   const coep = headerValue(headers, "cross-origin-embedder-policy").toLowerCase();
   const corp = headerValue(headers, "cross-origin-resource-policy").toLowerCase();
   const kernelHint = String(raw?.kernel ?? "");
-  const darwinMatch = (body + " " + kernelHint).match(new RegExp("Darwin\\s+\\d+(?:\\.\\d+)*", "i"));
+  const darwinMatch = (body + " " + kernelHint).match(new RegExp(String.raw`Darwin\s+\d+(?:\.\d+)*`, "i"));
   const live = ok && (raw?.live === true || darwinMatch !== null || /darwin/i.test(kernelHint));
   return {
     ok,
