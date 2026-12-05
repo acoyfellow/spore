@@ -233,10 +233,10 @@ export function renderCellStage<M>(
       .children(
         h.div.class("flex flex-col gap-1 max-w-2xl").children(
           h.div.class("text-xs font-semibold").children(
-            "Thin Control Plane · 100% User-Owned Cloudflare Account (0 Containers)"
+            "Self-Host Cell Config & Registry · Beta (0 Containers)"
           ),
           h.div.class("text-[11px] text-[#4e6154] dark:text-[#8aa391] leading-relaxed").children(
-            "spore.customer0.dev keeps zero tenant state. Every Durable Object, R2 object and Workers AI call runs on the account you connect below, so billing, limits and data stay yours."
+            "Generate a typed cloudflare.config.ts / wrangler.jsonc for your own Cloudflare account and register your cell URL. Today, cell forwarding covers ?cell=1 on /mcp, /api/files and /api/traces — full interactive terminal (/ws/pty) and /api/exec cell routing are still in progress."
           )
         ),
         h.div.class("flex flex-wrap items-center gap-1.5 font-mono text-[10px]").children(
@@ -246,7 +246,7 @@ export function renderCellStage<M>(
                 ? "px-1.5 py-0.5 border border-[#16a34a]/40 bg-[#16a34a]/15 text-[#15803d] dark:text-[#84ff4e]"
                 : "px-1.5 py-0.5 border border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300"
             )
-            .children(connected ? "CONNECTED" : "NOT CONNECTED"),
+            .children(connected ? "URL SAVED · BETA" : "CONFIG GENERATOR · BETA"),
           h.span
             .class("px-1.5 py-0.5 border border-[#cdd7c9] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391]")
             .children("0 CONTAINERS"),

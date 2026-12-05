@@ -45,32 +45,99 @@ function lastMatchIndex(source, pattern) {
 
 function railScript({ boxName, releaseId }) {
   const box = normalizeBoxName(boxName);
-  const path = "/live/" + encodeURIComponent(box) + "/__rail_events";
+  const base = "/live/" + encodeURIComponent(box);
   return [
     '<script data-spore-rail-live="1">',
     "(function(){",
     "var current=" + jsString(releaseId) + ";",
-    "var url=" + jsString(path) + ";",
+    "var url=" + jsString(base + "/__rail_events") + ";",
+    "var wsPath=" + jsString(base + "/__rail_ws") + ";",
+    "var es=null;var ws=null;var fell=false;",
     "function soften(){",
     "document.documentElement.style.transition='opacity 160ms ease';",
     "document.documentElement.style.opacity='0.35';",
     "setTimeout(function(){location.reload();},160);",
     "}",
+    "function consider(raw){",
     "try{",
-    "var es=new EventSource(url);",
-    "es.addEventListener('" + RAIL_EVENT_NAME + "',function(ev){",
-    "try{",
-    "var next=JSON.parse(ev.data);",
+    "var next=JSON.parse(raw);",
     "var id=next&&next.releaseId?String(next.releaseId):'';",
-    "if(id&&current&&id!==current){es.close();soften();return;}",
+    "if(id&&current&&id!==current){if(es){es.close();}if(ws){ws.close();}soften();return;}",
     "if(id&&!current){current=id;}",
     "}catch(ignored){}",
-    "});",
-    "window.addEventListener('pagehide',function(){es.close();});",
+    "}",
+    "try{",
+    "var wsUrl=(location.protocol==='https:'?'wss:':'ws:')+String.fromCharCode(47,47)+location.host+wsPath;",
+    "ws=new WebSocket(wsUrl);",
+    "ws.addEventListener('message',function(ev){consider(ev.data);});",
+    "ws.addEventListener('error',fallback);",
+    "ws.addEventListener('close',fallback);",
+    "}catch(ignored){fallback();}",
+    "function fallback(){",
+    "if(fell){return;}fell=true;",
+    "try{",
+    "es=new EventSource(url);",
+    "es.addEventListener('" + RAIL_EVENT_NAME + "',function(ev){consider(ev.data);});",
     "}catch(ignored){}",
+    "}",
+    "window.addEventListener('pagehide',function(){if(es){es.close();}if(ws){ws.close();}});",
     "})();",
     "</script>",
   ].join("");
+}
+
+export class RailWsHub {
+  #clients = new Set();
+
+  #frame({ box, releaseId, version }) {
+    return JSON.stringify({
+      type: "rail",
+      box,
+      releaseId: String(releaseId ?? ""),
+      version: normalizeVersion(version),
+      at: Date.now(),
+    });
+  }
+
+  attach(socket, { box, releaseId, version } = {}) {
+    if (!socket || typeof socket.send !== "function") {return false;}
+    const drop = () => {
+      this.#clients.delete(socket);
+    };
+    if (typeof socket.addEventListener === "function") {
+      socket.addEventListener("close", drop);
+      socket.addEventListener("error", drop);
+    }
+    this.#clients.add(socket);
+    try {
+      socket.send(this.#frame({ box, releaseId, version }));
+    } catch {
+      drop();
+      return false;
+    }
+    return true;
+  }
+
+  broadcast({ box, releaseId, version } = {}) {
+    const raw = this.#frame({ box, releaseId, version });
+    const total = this.#clients.size;
+    let delivered = 0;
+    let pruned = 0;
+    for (const socket of [...this.#clients]) {
+      try {
+        socket.send(raw);
+        delivered += 1;
+      } catch {
+        this.#clients.delete(socket);
+        pruned += 1;
+      }
+    }
+    return { delivered, pruned, total };
+  }
+
+  size() {
+    return this.#clients.size;
+  }
 }
 
 export function resolveDeployVersion(env) {

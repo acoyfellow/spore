@@ -137,3 +137,82 @@ export function askSealedImprint(seal, question) {
   const answer = citations.map((item) => `${item.path}:${item.line} ${item.text.trim()}`).join("\n");
   return { ok: true, grounded: true, sealHash: seal.sealHash, answer, citations };
 }
+
+export const IMPRINT_DO_PATH = ".spore/imprint.json";
+
+export async function verifyCommitImprint(seal) {
+  if (!seal || typeof seal !== "object" || !Array.isArray(seal.files) || !Array.isArray(seal.lineIndex)) {
+    return { ok: false };
+  }
+  if (typeof seal.sealHash !== "string" || seal.commitOid === undefined || seal.commitOid === null) {
+    return { ok: false };
+  }
+  const shaByPath = new Map();
+  for (const file of seal.files) {
+    if (!file || typeof file.path !== "string" || typeof file.sha256 !== "string") {
+      return { ok: false };
+    }
+    shaByPath.set(file.path, file.sha256);
+  }
+  for (const entry of seal.lineIndex) {
+    if (!entry || shaByPath.get(entry.path) !== entry.fileSha256 || typeof entry.text !== "string") {
+      return { ok: false };
+    }
+  }
+  const recomputed = await rootHash(String(seal.commitOid), seal.files);
+  return recomputed === seal.sealHash ? { ok: true, sealHash: recomputed } : { ok: false };
+}
+
+function imprintUrl(box) {
+  return `https:${String.fromCharCode(47, 47)}spore.internal/files/${IMPRINT_DO_PATH}?box=${encodeURIComponent(box)}`;
+}
+
+export async function persistImprintSeal(env, box, seal) {
+  if (!env?.SPORE) {
+    return { ok: false, error: "env.SPORE missing" };
+  }
+  try {
+    const stub = env.SPORE.get(env.SPORE.idFromName(box));
+    const res = await stub.fetch(
+      new Request(imprintUrl(box), {
+        method: "PUT",
+        body: JSON.stringify({ seal, savedAt: Date.now() }),
+      }),
+    );
+    if (!res.ok) {
+      return { ok: false, error: `PUT failed: ${res.status}` };
+    }
+    return {
+      ok: true,
+      path: IMPRINT_DO_PATH,
+      commitOid: seal.commitOid,
+      manifestHash: seal.manifestHash ?? seal.sealHash,
+    };
+  } catch (cause) {
+    return { ok: false, error: String(cause?.message ?? cause) };
+  }
+}
+
+export async function loadImprintSeal(env, box) {
+  if (!env?.SPORE) {
+    return null;
+  }
+  try {
+    const stub = env.SPORE.get(env.SPORE.idFromName(box));
+    const res = await stub.fetch(new Request(imprintUrl(box)));
+    if (!res.ok) {
+      return null;
+    }
+    const saved = await res.json().catch(() => null);
+    if (!saved?.seal) {
+      return null;
+    }
+    const verdict = await verifyCommitImprint(saved.seal);
+    if (!verdict.ok) {
+      return null;
+    }
+    return { ok: true, seal: saved.seal, savedAt: saved.savedAt };
+  } catch {
+    return null;
+  }
+}

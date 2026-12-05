@@ -2,6 +2,7 @@ import type * as Html from 'effect/ui/html/Html';
 import { Mount } from 'effect/ui';
 import { Effect, Schema, Stream } from 'effect';
 import { attachEmbeddedPty } from '../pty-embed';
+import { DEFAULT_SPLAT_SOURCES } from './splat-sources';
 import { mountKernel3dScene, mountSwarm3dScene, mountSplatScene, mountUniversesScene, mountWorld3dScene } from '../three-scenes';
 
 export type ThreeLabId = 'kernel3d' | 'universes' | 'splat' | 'world3d' | 'swarm3d';
@@ -109,6 +110,27 @@ const GRAVITIES: readonly { readonly label: string; readonly value: string }[] =
   { label: 'Jupiter -24.8', value: '-24.8' },
 ];
 
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+const NOTE = 'text-xs text-[#4e6154] dark:text-[#8aa391] break-words min-w-0';
+
+const describeStep = (s: unknown): { text: string; tone: 'ok' | 'bad' | 'info' } => {
+  if (typeof s === 'string') {return { text: s, tone: 'info' };}
+  const r = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;
+  const n = num(r.step);
+  const ray = (r.ray && typeof r.ray === 'object' ? r.ray : {}) as Record<string, unknown>;
+  const args = (r.args && typeof r.args === 'object' ? r.args : {}) as Record<string, unknown>;
+  if (num(r.rewindMs) > 0) {
+    return { text: `${n}. TRAP HIT -> REAL DO RAM REWIND (${num(r.rewindMs)}ms) -> RESTORED SNAPSHOT GEN #${num(r.snapshotGen)}`, tone: 'bad' };
+  }
+  if (r.event === 'goal') {return { text: `${n}. GOAL REACHED (0 LLM calls)`, tone: 'ok' };}
+  if (r.tool === 'look') {return { text: `${n}. look: agent scans the cells around it`, tone: 'info' };}
+  if (r.tool === 'raycast') {return { text: `${n}. raycast: laser sees ${str(ray.hitKind ?? 'open floor')}`, tone: 'info' };}
+  return { text: `${n}. move ${str(args.dir)}: safe step`, tone: 'info' };
+};
+
+const TONE_CLASS = { ok: 'text-emerald-400 font-bold', bad: 'text-red-400 font-bold', info: '' } as const;
+
 const str = (v: unknown): string => (typeof v === 'string' ? v : v === undefined || v === null ? '-' : String(v));
 
 const epochOf = (res: Record<string, unknown>): string =>
@@ -178,12 +200,21 @@ export function renderThreeLabStage<M>(
             .class(`${INPUT} flex-1`),
           runButton('Run in Kernel →', st.kernelCmd)
         ),
+        h.div.class(NOTE).children('You type a command, the Durable Object Linux kernel runs it, and every syscall it makes becomes a moving packet below.'),
         res
           ? h.div.class('flex flex-wrap gap-2 min-w-0').children(
               badge('syscalls', res.syscallTotal ?? (Array.isArray(res.syscalls) ? res.syscalls.length : res.syscalls)),
               badge('shieldActive', res.shieldActive),
               badge('bitboardHex', res.bitboardHex),
               badge('execMs', res.execMs)
+            )
+          : none,
+        res && res.shieldActive === true
+          ? h.div.class('p-2.5 text-xs font-bold bg-red-600 text-white border border-red-300 break-words').children('BLOCKED BY kw_warden · exfil attempt denied with -EPERM')
+          : none,
+        res && (str(res.stdout) !== '-' || str(res.stderr) !== '-')
+          ? h.pre.class('max-h-32 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-all p-2 text-[11px] font-mono bg-[#070b08] text-[#ecfdf2] border border-[#1e3024] min-w-0').children(
+              `$ ${str(res.cmd)}\n${res.stdout ? str(res.stdout) : ''}${res.stderr ? `\nstderr: ${str(res.stderr)}` : ''}`
             )
           : none,
         scene('kernel3d', st.kernelBox),
@@ -217,6 +248,11 @@ export function renderThreeLabStage<M>(
               badge('gravityA vs gravityB', `${str(res.gravityA)} vs ${str(res.gravityB)}`)
             )
           : none,
+        res
+          ? h.div.class(`${NOTE} font-semibold`).children(
+              `DO A compiled C physics in ${str(res.compileMs)}ms -> RAM snapshot forked into DO B in ${str(res.forkMs)}ms -> bodies diverged by ${str(res.divergence)}m`
+            )
+          : none,
         scene('universes')
       );
     }
@@ -236,10 +272,10 @@ export function renderThreeLabStage<M>(
             .id('three-splat-code')
             .attr('rows', '14')
             .attr('spellcheck', 'false')
-            .prop('value', st.splatCode)
+            .prop('value', st.splatCode.trim() ? st.splatCode : (DEFAULT_SPLAT_SOURCES[st.splatPreset] ?? ''))
             .on('input', (ev) => opts.onField('three.splatCode', ev.value))
             .class(`${INPUT} w-full`),
-          runButton('Compile & Hot-Reload Splat (tcc)', st.splatCode)
+          runButton('Compile & Hot-Reload Splat (tcc)', st.splatCode.trim() ? st.splatCode : (DEFAULT_SPLAT_SOURCES[st.splatPreset] ?? ''))
         ),
         h.div.class('flex flex-col gap-3 min-w-0').children(
           scene('splat'),
@@ -256,6 +292,7 @@ export function renderThreeLabStage<M>(
     if (lab === 'world3d') {
       const steps = res && Array.isArray(res.steps) ? res.steps : [];
       return h.div.class('flex flex-col gap-3 min-w-0').children(
+        h.div.class(NOTE).children('A scripted agent walks to the goal, steps on hidden traps, and rewinds real Durable Object RAM each time, with zero LLM calls.'),
         runButton('Run Scripted Agent + Real RAM Rewind →'),
         res
           ? h.div.class('flex flex-wrap gap-2 min-w-0').children(
@@ -269,7 +306,10 @@ export function renderThreeLabStage<M>(
         scene('world3d'),
         steps.length > 0
           ? h.div.class('max-h-32 overflow-y-auto overflow-x-hidden p-2 text-[11px] font-mono bg-[#070b08] text-[#ecfdf2] min-w-0 break-all').children(
-              ...steps.slice(0, 40).map((s) => h.div.children(typeof s === 'string' ? s : JSON.stringify(s)))
+              ...steps.slice(0, 60).map((s) => {
+                const d = describeStep(s);
+                return h.div.class(TONE_CLASS[d.tone]).children(d.text);
+              })
             )
           : none
       );
@@ -279,6 +319,11 @@ export function renderThreeLabStage<M>(
     const selected = st.swarmSelectedBox;
     return h.div.class('flex flex-col gap-3 min-w-0').children(
       runButton('Refresh Live Swarm Map →'),
+      res
+        ? h.div.class(`${NOTE} font-semibold`).children(
+            `${str(res.boxCount)} live Durable Objects · ${str(res.totalFiles)} /workspace files · ${str(res.totalProcesses)} running processes`
+          )
+        : none,
       boxes.length > 0
         ? h.div.class('flex flex-wrap gap-2 min-w-0').children(
             ...boxes.map((box: string) =>
@@ -292,6 +337,7 @@ export function renderThreeLabStage<M>(
           )
         : none,
       scene('swarm3d'),
+      selected ? h.div.class('text-xs font-mono font-bold text-[#15803d] dark:text-[#84ff4e] break-all').children(`Live /dev/pts/0 Terminal · ${selected}`) : none,
       selected ? pty('swarm3d', selected, null, 'h-[260px]') : none
     );
   };

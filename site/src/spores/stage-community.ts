@@ -147,9 +147,10 @@ export function renderCommunityFeedView<M>(
       )
       .children(
         h.div.class("flex flex-col gap-1").children(
-          h.div.class("text-sm font-semibold").children("Explore · Live Durable Object Boxes"),
+          h.div.class("text-sm font-semibold").children("Explore · Public Linux Boxes"),
           h.div.class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children(
-            "Public Linux boxes from the community. Star, clone over git, or fork into your own account."
+            "Persistent Linux 7.3 Durable Object workspaces you can open, git clone, fork, and deploy live. Looking for interactive kernel & 3D experiments? Visit ",
+            h.a.attr("href", "/labs").class("underline text-[#15803d] dark:text-[#84ff4e]").children("/labs →")
           )
         ),
         h.div.class("flex flex-wrap items-center gap-2").children(

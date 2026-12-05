@@ -837,6 +837,65 @@ export function renderLabsDirectory<M>(
     count: filterLabsCatalog(prim, "all", "latest").length,
   })).filter((x) => x.count > 0);
 
+  const featuredIds: ReadonlyArray<string> = ["kernel3d", "universes", "splat", "world3d", "swarm3d", "xnu-edge", "browserfs", "mariovm"];
+  const featured = featuredIds
+    .map((id) => LAB_CATALOG.find((x) => x.id === id))
+    .filter((x): x is LabCatalogEntry => x !== undefined);
+  const showFeatured = p.query.trim().length === 0 && p.category === "all" && featured.length > 0;
+
+  const renderCard = (item: LabCatalogEntry) =>
+    h.a
+      .key(item.id)
+      .attr("href", `/labs?lab=${item.id}`)
+      .attr("data-lab-card", item.id)
+      .class(
+        "group border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e] p-4 flex flex-col justify-between gap-3 transition-colors"
+      )
+      .on(
+        "click",
+        () => p.onOpenLab(item.id),
+        { preventDefault: true }
+      )
+      .children(
+        h.div
+          .class("flex flex-col gap-2")
+          .children(
+            h.div
+              .class("flex items-center justify-between gap-2")
+              .children(
+                h.span
+                  .class("text-[10px] font-mono uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]")
+                  .children(getCategoryLabel(item.category)),
+                h.span
+                  .class("text-[10px] font-mono px-1.5 py-0.5 bg-[#16a34a]/10 dark:bg-[#84ff4e]/12 text-[#15803d] dark:text-[#84ff4e]")
+                  .children(item.badge)
+              ),
+            h.h2
+              .class("text-sm font-semibold tracking-tight group-hover:text-[#15803d] dark:group-hover:text-[#84ff4e] transition-colors")
+              .children(item.title),
+            h.p
+              .class("text-xs text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
+              .children(item.summary)
+          ),
+        h.div
+          .class("flex items-center justify-between gap-2 pt-2 border-t border-[#cdd7c9]/60 dark:border-[#1e3024]/70")
+          .children(
+            h.div
+              .class("flex flex-wrap gap-1")
+              .children(
+                ...item.tags.slice(0, 3).map((tag) =>
+                  h.span
+                    .key(tag)
+                    .class("text-[10px] font-mono px-1.5 py-0.5 bg-[#f5f7f3] dark:bg-[#070b08] text-[#4e6154] dark:text-[#8aa391]")
+                    .children(tag)
+                )
+              ),
+            h.span
+              .class("text-[11px] font-mono font-semibold text-[#15803d] dark:text-[#84ff4e] shrink-0")
+              .children("Open →")
+          )
+      )
+
   return h.div
     .class("flex flex-col gap-6")
     .children(
@@ -847,7 +906,7 @@ export function renderLabsDirectory<M>(
             .class("flex flex-col gap-1")
             .children(
               h.div.class("flex items-center gap-2.5").children(
-                h.h1.class("text-xl font-semibold tracking-tight").children("Labs"),
+                h.h1.class("text-xl font-semibold tracking-tight").children("Labs · Interactive DO Experiments"),
                 h.span
                   .class(
                     "px-2 py-0.5 text-[11px] font-mono tabular-nums border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] text-[#4e6154] dark:text-[#8aa391]"
@@ -856,7 +915,10 @@ export function renderLabsDirectory<M>(
               ),
               h.p
                 .class("text-xs text-[#4e6154] dark:text-[#8aa391]")
-                .children("Live Linux 7.3 Durable Object experiments. Search, filter by primitive, or launch any lab directly.")
+                .children(
+                  "Single-purpose playgrounds proving real Linux 7.3 Durable Object primitives (0 containers). Looking for user-created persistent boxes? Visit ",
+                  h.a.attr("href", "/explore").class("underline text-[#15803d] dark:text-[#84ff4e]").children("/explore →")
+                )
             ),
           h.div
             .class("flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5")
@@ -1013,63 +1075,19 @@ export function renderLabsDirectory<M>(
                         .on("click", p.onClearFilters())
                         .children("Reset catalog filters")
                     )
-                : h.div
-                    .class("grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5")
-                    .children(
-                      ...visible.map((item) =>
-                        h.a
-                          .key(item.id)
-                          .attr("href", `/labs?lab=${item.id}`)
-                          .attr("data-lab-card", item.id)
-                          .class(
-                            "group border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e] p-4 flex flex-col justify-between gap-3 transition-colors"
+                : h.div.class("flex flex-col gap-6").children(
+                    showFeatured
+                      ? h.section.attr("data-featured-labs", "true").class("flex flex-col gap-3").children(
+                          h.h2.class("text-sm font-semibold tracking-tight").children("Featured Live Labs"),
+                          h.div.class("grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5").children(...featured.map(renderCard)),
+                          h.div.class("flex items-center gap-3 pt-3 text-xs font-mono text-[#4e6154] dark:text-[#8aa391]").children(
+                            h.span.children(`All Experiments (${visible.length})`),
+                            h.span.class("flex-1 border-t border-[#cdd7c9] dark:border-[#1e3024]").children("")
                           )
-                          .on(
-                            "click",
-                            () => p.onOpenLab(item.id),
-                            { preventDefault: true }
-                          )
-                          .children(
-                            h.div
-                              .class("flex flex-col gap-2")
-                              .children(
-                                h.div
-                                  .class("flex items-center justify-between gap-2")
-                                  .children(
-                                    h.span
-                                      .class("text-[10px] font-mono uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]")
-                                      .children(getCategoryLabel(item.category)),
-                                    h.span
-                                      .class("text-[10px] font-mono px-1.5 py-0.5 bg-[#16a34a]/10 dark:bg-[#84ff4e]/12 text-[#15803d] dark:text-[#84ff4e]")
-                                      .children(item.badge)
-                                  ),
-                                h.h2
-                                  .class("text-sm font-semibold tracking-tight group-hover:text-[#15803d] dark:group-hover:text-[#84ff4e] transition-colors")
-                                  .children(item.title),
-                                h.p
-                                  .class("text-xs text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
-                                  .children(item.summary)
-                              ),
-                            h.div
-                              .class("flex items-center justify-between gap-2 pt-2 border-t border-[#cdd7c9]/60 dark:border-[#1e3024]/70")
-                              .children(
-                                h.div
-                                  .class("flex flex-wrap gap-1")
-                                  .children(
-                                    ...item.tags.slice(0, 3).map((tag) =>
-                                      h.span
-                                        .key(tag)
-                                        .class("text-[10px] font-mono px-1.5 py-0.5 bg-[#f5f7f3] dark:bg-[#070b08] text-[#4e6154] dark:text-[#8aa391]")
-                                        .children(tag)
-                                    )
-                                  ),
-                                h.span
-                                  .class("text-[11px] font-mono font-semibold text-[#15803d] dark:text-[#84ff4e] shrink-0")
-                                  .children("Open →")
-                              )
-                          )
-                      )
-                    )
+                        )
+                      : h.span.class("hidden").children(""),
+                    h.div.class("grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5").children(...visible.map(renderCard))
+                  )
             )
         )
     );

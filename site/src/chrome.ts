@@ -105,6 +105,7 @@ export interface TopBarProps<M> {
   readonly onLogout: () => M;
   readonly onDocs: () => M;
   readonly onExplore?: () => M;
+  readonly onLabs?: () => M;
   readonly onCell?: () => M;
   readonly onProfile?: (handle: string) => M;
   readonly onToggleTheme: () => M;
@@ -350,23 +351,23 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                 )
                 .children("Explore")
             : h.span.class("hidden").children(""),
-          p.onCell
+          p.onLabs
             ? h.a
-                .attr("href", "/cell")
+                .attr("href", "/labs")
                 .class(
-                  p.activeNav === "cell"
-                    ? "hidden md:inline text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] no-underline"
-                    : "hidden md:inline text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline"
+                  p.activeNav === "labs"
+                    ? "hidden sm:inline text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] no-underline"
+                    : "hidden sm:inline text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline"
                 )
                 .on(
                   "click",
                   (ev) => {
                     if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                    return p.onCell!();
+                    return p.onLabs!();
                   },
                   { preventDefault: true }
                 )
-                .children("Cell")
+                .children("Labs")
             : h.span.class("hidden").children(""),
           h.a
             .attr("href", "/docs")

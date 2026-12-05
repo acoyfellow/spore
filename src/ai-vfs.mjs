@@ -419,12 +419,21 @@ export class HybridAiMount {
   }
 }
 
+export async function invokeAiVfs(options = {}) {
+  return runHybridAiVfs(options);
+}
+
+export async function runAiVfsLab(options = {}) {
+  return runHybridAiVfs(options);
+}
+
 export async function runHybridAiVfs({
   env = null,
   prompt = "",
   mode = "auto",
   lattice = null,
   maxLocalChars = LOCAL_PROMPT_CHAR_CEILING,
+  vfsRegistry = null,
 } = {}) {
   const started = clockMs();
   const registry = new HotSwapVfsRegistry();
@@ -436,10 +445,29 @@ export async function runHybridAiVfs({
     const outcome = await registry.dispatch(AI_VFS_PATHS.out, "read");
     const bitproofModel = await getDefaultWardenBitproof();
     const bp = runBitproofZeroMultiply(bitproofModel, prompt);
-    const mergedGuardrail = outcome.guardrail
+    const baseGuardrail = outcome.guardrail
       ? { ...outcome.guardrail, label: bp.label === "block" ? "block" : outcome.guardrail.label }
       : outcome.guardrail;
+    const hotEntry = vfsRegistry?.mounts?.get("ai");
+    const hotSwapped = typeof hotEntry?.handler?.handle === "function";
+    let pred = null;
+    if (hotSwapped) {
+      pred = await hotEntry.handler.handle({ text: prompt });
+    }
+    const hotBlocked = hotSwapped && pred?.label === 1;
+    const mergedGuardrail = hotBlocked
+      ? { ...baseGuardrail, blocked: true, reason: "train-do-hotswap", label: "BLOCKED_BY_HOTSWAP" }
+      : baseGuardrail;
+    const hotFields = hotSwapped
+      ? {
+          activeModelSource: "train-do-hotswap",
+          activeCertHash: hotEntry.meta?.certHash || null,
+          activeVfsVersion: hotEntry.version,
+          hotSwappedPrediction: pred,
+        }
+      : { activeModelSource: "bitproof-default" };
     return {
+      ...hotFields,
       ok: true,
       tier: outcome.tier,
       requestedTier: route.requestedTier,
@@ -455,7 +483,7 @@ export async function runHybridAiVfs({
         score: bp.score,
       },
       externalBlockedByTaint: outcome.externalBlockedByTaint,
-      guardrailBlocked: outcome.guardrailBlocked || bp.label === "block",
+      guardrailBlocked: outcome.guardrailBlocked || hotBlocked || bp.label === "block",
       fallback: outcome.fallback,
       aiCalls: outcome.aiCalls,
       aiError: outcome.aiError,

@@ -91,3 +91,14 @@ All items strictly obey:
 - [x] **Q54 · `/labs/cast-mario` (`src/spores/cast-mario.mjs` + `site/src/spores/stage-cast-mario.ts`)** — Compile plain-word decision rules once to `MVM1` Mario bytecode and execute 1,000 zero-LLM decisions at $0 cost.
 - [x] **Q55 · `/labs/talkto` (`src/spores/talkto.mjs` + `site/src/spores/stage-talkto.ts`)** — Plan 9 `/mnt/board/#general` message board uniting parallel sibling Linux 7.3 DOs via file appends.
 - [x] **Q56 · `/labs/train-do` (`src/spores/train-do.mjs` + `site/src/spores/stage-train-do.ts`)** — Train an 8 KB ternary micro-classifier inside a DO (0 GPUs), mint its `bitproof` certificate, and hot-swap live into `/mnt/ai`.
+
+## Tier 11 & 12 — Three.js 3D DO Labs, Real End-to-End Wiring, Mutant Hardening & IA Polish
+
+- [x] **Q57 · Real DO WebSocket Live Reload Push (`/live/:box/__rail_ws` + `POST /rail/broadcast`)** — Box DO `RailWsHub` actively broadcasts `{ type: "rail", releaseId }` to every open WebSocket tab upon `POST /api/boxes/:name/release` and `/rollback` with SSE fallback.
+- [x] **Q58 · Auto-Seal `imprint` on `git push` (`git-receive-pack` → `.spore/imprint.json`)** — Persists deterministic commit seals inside box DO on `git push` and answers `/api/boxes/:name/imprint/ask` from the persisted seal.
+- [x] **Q59 · Real `train-do` → `/api/ai/vfs` Hot-Swap & `/mnt/capa` VFS Mount** — `/api/ai/vfs` invokes the hot-swapped ternary handler from `WORKER_VFS_REGISTRY` (`activeModelSource: "train-do-hotswap"`) and mounts `/mnt/capa` in the VFS registry.
+- [x] **Q60 · Cold-DO `/api/exec` 500 Fix, Clean `.gitignore`, and `mutant` Hardening (`>=85%`)** — Single transient VM-reset retry in `POST /exec`, `.guardrail/` ignored, and `>=85%` mutation kill rates verified on Tier 9 security modules.
+- [x] **Q61 · Legible Tier 11 3D Labs (Floating Labels, HUD Callouts & Visible File Towers)** — Floating 3D sprite labels + top HUD overlays across `kernel3d`, `universes`, `splat`, `world3d`, and `swarm3d`.
+- [x] **Q62 · Auto-Run 3D Labs, Prefilled Splat C Editor & Plain-English World 3D Timeline** — All 5 3D labs auto-run on open; `splat` starts with real C99 source; `world3d` shows a clear `TRAP -> RAM REWIND -> GOAL` play-by-play.
+- [x] **Q63 · Clean Top Nav (`Explore · Labs · Docs`) & Honest `/cell` Beta Banner** — Removed unfinished `Cell` from primary top header and labeled `/cell` honestly as `Beta · Config Generator & Cell Registry`.
+- [x] **Q64 · Clear `/explore` vs `/labs` Split & Featured Live Labs Strip** — Clarified `/explore` (Public Linux Boxes) vs `/labs` (Interactive DO Experiments) with an 8-card Featured Live Labs showcase up top.

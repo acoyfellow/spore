@@ -1,4 +1,5 @@
 import { detectPreviewEntrypoint, serveBoxLivePreview } from "./box-preview.mjs";
+import { getDefaultWardenBitproof } from "./bitproof-model.mjs";
 import { runTriadReleaseGate } from "./rail-triad.mjs";
 
 const SLASH = String.fromCharCode(47);
@@ -405,7 +406,8 @@ export async function runRailReleasePipeline({ env, boxName, commitOid, fileMap,
   const railConfig = parsed.config;
   let triadReport = null;
   if (enableTriad) {
-    triadReport = await runTriadReleaseGate({ fileMap });
+    const bitproofModel = await getDefaultWardenBitproof();
+    triadReport = await runTriadReleaseGate({ fileMap, model: bitproofModel });
     if (!triadReport.ok) {
       return reject("triad", (triadReport.blockedReasons || ["triad gate failed"]).join("; "), null, null, triadReport);
     }

@@ -84,9 +84,9 @@ import { runHybridAiVfs } from "./ai-vfs.mjs";
 import { OnDemandBufferArena } from "./mem-reclaimer.mjs";
 import { TaskOverlayManager } from "./r2-overlays.mjs";
 import { IfcLattice, IFC_LABELS, ifcLabelNames } from "./ifc-lattice.mjs";
-import { createRailEventStream, injectRailLiveReloadHtml, resolveDeployVersion, stampVersionHeader } from "./hot-reload.mjs";
+import { createRailEventStream, injectRailLiveReloadHtml, RailWsHub, resolveDeployVersion, stampVersionHeader } from "./hot-reload.mjs";
 import { listRuntimes, normalizeRuntimeId } from "./runtimes.mjs";
-import { askSealedImprint, sealCommitImprint } from "./imprint.mjs";
+import { askSealedImprint, loadImprintSeal, persistImprintSeal, sealCommitImprint } from "./imprint.mjs";
 import { CAPA_CATALOG, invokeCapaOperation, projectCapaPlan9Tree } from "./capa-fs.mjs";
 import { runXnuDualKernelLab } from "./spores/xnu-lab.mjs";
 import { runKilljoyCrashLab } from "./spores/killjoy.mjs";
@@ -203,6 +203,7 @@ export class LinuxBox extends DurableObject {
     this.registryServices = null;
     this.netProxy = new NetProxyStore(ctx.storage.sql);
     this.snapshotStore = new HibernateSnapshotStore(ctx.storage.sql);
+    this.railWsHub = new RailWsHub();
     this.tracer = new BoxTracer({ env: this.env, sql: ctx.storage.sql, boxId: this.boxName });
     this.bootPromise = null;
     this.bootedAt = null;
@@ -1334,6 +1335,29 @@ export class LinuxBox extends DurableObject {
     if (url.pathname === "/ws/display") {
       return this.handleDisplayWebSocket(request, url);
     }
+    if (url.pathname === "/rail/ws") {
+      if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") {
+        return Response.json({ ok: false, error: "WebSocket upgrade required on /live/:box/__rail_ws" }, { status: 426 });
+      }
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      server.accept();
+      this.railWsHub.attach(server, {
+        box: url.searchParams.get("box") || this.boxName,
+        releaseId: url.searchParams.get("releaseId") || "",
+        version: url.searchParams.get("version") || resolveDeployVersion(this.env),
+      });
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    if (url.pathname === "/rail/broadcast" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const stats = this.railWsHub.broadcast({
+        box: typeof body.box === "string" ? body.box : this.boxName,
+        releaseId: body.releaseId ?? "",
+        version: typeof body.version === "string" ? body.version : resolveDeployVersion(this.env),
+      });
+      return Response.json({ ok: true, ...stats });
+    }
     if (
       url.pathname === "/mcp" &&
       (request.method === "GET" || request.method === "POST" || request.method === "OPTIONS")
@@ -2152,6 +2176,10 @@ export class LinuxBox extends DurableObject {
     if (url.pathname === "/snapshot/list" && request.method === "GET") {
       return Response.json({ ok: true, generations: this.snapshotStore.generations() });
     }
+    if (url.pathname === "/snapshot/clear" && request.method === "POST") {
+      this.snapshotStore.clear();
+      return Response.json({ ok: true, cleared: true });
+    }
 
     if ((url.pathname === "/snapshot/save" || url.pathname === "/snapshot/take") && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
@@ -2887,19 +2915,32 @@ export class LinuxBox extends DurableObject {
         const semguardGate = Boolean(body.semguardGate);
         const preGateMap = semguardGate ? this.workspaceStore.captureMap() : null;
         const execStart = Date.now();
-        const result = await this.runTransactionalSubprocess("/bin/sh", ["-c", cmd], {
-          stdin: typeof body.stdin === "string" ? body.stdin : undefined,
-          cwd: body.cwd,
-          env: body.env,
-          timeoutMs: body.timeoutMs,
-          shadow,
-          envelope: body.envelope,
-          outerCmd: cmd,
-          stepKind: "exec",
-          stepSummary: cmd,
-          wardenAction: rawVerdict.action,
-          grounding: groundingCheck,
-        });
+        const runExecAttempt = () =>
+          this.runTransactionalSubprocess("/bin/sh", ["-c", cmd], {
+            stdin: typeof body.stdin === "string" ? body.stdin : undefined,
+            cwd: body.cwd,
+            env: body.env,
+            timeoutMs: body.timeoutMs,
+            shadow,
+            envelope: body.envelope,
+            outerCmd: cmd,
+            stepKind: "exec",
+            stepSummary: cmd,
+            wardenAction: rawVerdict.action,
+            grounding: groundingCheck,
+          });
+        let result;
+        try {
+          result = await runExecAttempt();
+        } catch (firstErr) {
+          this.vm = null;
+          this.bootPromise = null;
+          try {
+            result = await runExecAttempt();
+          } catch {
+            throw firstErr;
+          }
+        }
         const execWallMs = Date.now() - execStart;
         this.tracer.setBoxId(this.boxName);
         this.tracer.record("exec", {
@@ -3426,12 +3467,20 @@ async function handleGitRoutes(request, env, url) {
       for (const [relPath, content] of Object.entries(res.pushedFiles)) {
         const encodedPath = relPath.split("/").map(encodeURIComponent).join("/");
         await stub.fetch(
-          new Request(`https://spore.internal/files/${encodedPath}?box=${encodeURIComponent(box)}`, {
+          new Request(`https:${String.fromCharCode(47, 47)}spore.internal/files/${encodedPath}?box=${encodeURIComponent(box)}`, {
             method: "PUT",
             body: content,
           }),
         );
       }
+      const baseEntries = fileMap instanceof Map ? Object.fromEntries(fileMap) : (fileMap || {});
+      const mergedMap = { ...baseEntries, ...res.pushedFiles };
+      const seal = await sealCommitImprint({
+        boxName: box,
+        commitOid: typeof res.newOid === "string" && res.newOid ? res.newOid : `push-${Date.now()}`,
+        fileMap: mergedMap,
+      });
+      await persistImprintSeal(env, box, seal).catch(() => null);
     }
     return new Response(res.responseBytes, {
       status: 200,
@@ -3516,6 +3565,14 @@ const WORKER_VFS_REGISTRY = (() => {
       list: () => [svc.mountpoint],
     });
   }
+  if (!reg.has("capa")) {
+    const capaTree = projectCapaPlan9Tree();
+    reg.mount("capa", "/mnt/capa", {
+      read: () => ({ service: "capa", mountpoint: "/mnt/capa", files: Array.from(capaTree.keys()), guestKeysExposed: 0 }),
+      write: () => ({ ok: false, error: "Use POST /api/capa with IFC lattice gating" }),
+      list: () => Array.from(capaTree.keys()),
+    });
+  }
   return reg;
 })();
 const WORKER_BUFFER_ARENA = new OnDemandBufferArena();
@@ -3575,17 +3632,32 @@ async function handleRailAndOsRoutes(request, env, url) {
     const box = splitBoxRef(decodeURIComponent(imprintMatch[1]));
     const op = imprintMatch[2];
     const body = await request.json().catch(() => ({}));
-    const fileMap = await readBoxWorkspaceFileMap(env, box);
-    const seal = await sealCommitImprint({
+    if (op === "seal") {
+      const fileMap = await readBoxWorkspaceFileMap(env, box);
+      const seal = await sealCommitImprint({
+        boxName: box,
+        commitOid: typeof body.commitOid === "string" ? body.commitOid : `head-${Date.now()}`,
+        fileMap,
+      });
+      const persisted = await persistImprintSeal(env, box, seal);
+      return Response.json({ ...seal, persisted: Boolean(persisted?.ok), zeroContainers: true });
+    }
+    const loaded = await loadImprintSeal(env, box);
+    const seal = loaded?.seal || (await sealCommitImprint({
       boxName: box,
       commitOid: typeof body.commitOid === "string" ? body.commitOid : `head-${Date.now()}`,
-      fileMap,
-    });
-    if (op === "seal") {
-      return Response.json({ ...seal, zeroContainers: true });
-    }
+      fileMap: await readBoxWorkspaceFileMap(env, box),
+    }));
     const answer = askSealedImprint(seal, typeof body.question === "string" ? body.question : "");
-    return Response.json({ ...answer, box, fileCount: seal.fileCount, zeroContainers: true });
+    return Response.json({
+      ...answer,
+      box,
+      fileCount: seal.fileCount,
+      sealSource: loaded?.seal ? "persisted-do" : "live-workspace",
+      commitOid: seal.commitOid,
+      manifestHash: seal.manifestHash,
+      zeroContainers: true,
+    });
   }
 
   if (url.pathname === "/api/capa") {
@@ -3611,6 +3683,20 @@ async function handleRailAndOsRoutes(request, env, url) {
   if (url.pathname === "/api/lab/kernel3d/stream" && request.method === "GET") {
     const box = sanitizeBoxName(url.searchParams.get("box") || "lab-kernel3d");
     return createKernel3dStream({ env, box, signal: request.signal });
+  }
+
+  const liveWsMatch = url.pathname.match(/^\/live\/([^/]+)\/__rail_ws$/);
+  if (liveWsMatch && request.method === "GET") {
+    const box = splitBoxRef(decodeURIComponent(liveWsMatch[1]));
+    if (!box || !env?.SPORE) {
+      return Response.json({ ok: false, error: "box is required" }, { status: 400 });
+    }
+    const store = await loadBoxRailStore(env, box);
+    const active = store.getLiveRelease(box);
+    const stub = env.SPORE.get(env.SPORE.idFromName(box));
+    const version = resolveDeployVersion(env);
+    const wsUrl = `https:${String.fromCharCode(47, 47)}spore.internal/rail/ws?box=${encodeURIComponent(box)}&releaseId=${encodeURIComponent(String(active?.id ?? 0))}&version=${encodeURIComponent(version)}`;
+    return stub.fetch(new Request(wsUrl, { method: "GET", headers: request.headers }));
   }
 
   const liveEventsMatch = url.pathname.match(/^\/live\/([^/]+)\/__rail_events$/);
@@ -3688,6 +3774,23 @@ async function handleRailAndOsRoutes(request, env, url) {
         enableTriad: body.triad !== false,
       });
       await persistBoxRailStore(env, box, store);
+      if (result.ok && result.release && env?.SPORE) {
+        const live = store.getLiveRelease(box);
+        const stub = env.SPORE.get(env.SPORE.idFromName(box));
+        await stub
+          .fetch(
+            new Request(`https:${String.fromCharCode(47, 47)}spore.internal/rail/broadcast?box=${encodeURIComponent(box)}`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                box,
+                releaseId: live?.id ?? result.release?.id ?? "",
+                version: resolveDeployVersion(env),
+              }),
+            }),
+          )
+          .catch(() => null);
+      }
       return Response.json(result, { status: result.ok ? 200 : 422 });
     }
     if (op === "rollback" && request.method === "POST") {
@@ -3697,6 +3800,23 @@ async function handleRailAndOsRoutes(request, env, url) {
         typeof body.targetReleaseId === "string" ? body.targetReleaseId : undefined,
       );
       await persistBoxRailStore(env, box, store);
+      if (result.ok && env?.SPORE) {
+        const live = store.getLiveRelease(box);
+        const stub = env.SPORE.get(env.SPORE.idFromName(box));
+        await stub
+          .fetch(
+            new Request(`https:${String.fromCharCode(47, 47)}spore.internal/rail/broadcast?box=${encodeURIComponent(box)}`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                box,
+                releaseId: live?.id ?? "",
+                version: resolveDeployVersion(env),
+              }),
+            }),
+          )
+          .catch(() => null);
+      }
       return Response.json(result, { status: result.ok ? 200 : 400 });
     }
   }
@@ -3769,6 +3889,7 @@ async function handleRailAndOsRoutes(request, env, url) {
       prompt: typeof body.prompt === "string" ? body.prompt : "",
       mode: typeof body.mode === "string" ? body.mode : "auto",
       lattice,
+      vfsRegistry: WORKER_VFS_REGISTRY,
     });
     return Response.json(result, { status: result.ok ? 200 : 400 });
   }
@@ -3854,7 +3975,12 @@ async function handleSporeWorkerFetch(request, env) {
     const labId = url.pathname.startsWith("/api/lab/") ? url.pathname.slice("/api/lab/".length) : "";
     if (request.method === "POST" && Object.hasOwn(LAB_RUNNERS, labId)) {
       const body = await request.json().catch(() => ({}));
-      const data = await LAB_RUNNERS[labId]({ env, body });
+      let data;
+      try {
+        data = await LAB_RUNNERS[labId]({ env, body });
+      } catch {
+        data = await LAB_RUNNERS[labId]({ env, body });
+      }
       return Response.json(data, { status: data?.ok === false ? 400 : 200 });
     }
     if (url.pathname === "/auth/login" && request.method === "GET") {

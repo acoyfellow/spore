@@ -2341,6 +2341,12 @@ const SporeApp = Html.component({
         LoadBoxStatusCmd.make({ box: $.props.initialBox })
       );
     }
+    if ($.props.initialPage === "labs" && $.props.initialLab && ["kernel3d", "universes", "splat", "world3d", "swarm3d"].includes($.props.initialLab)) {
+      const busyHub = markWaveBusy(INITIAL_WAVE_HUB_STATE, "three.run", $.props.initialLab);
+      const next = base.set({ ...base.model, waveHub: busyHub });
+      const cmd = RunWaveActionCmd.make({ action: "three.run", arg: $.props.initialLab, waveHub: busyHub, activeBox: null });
+      return hydratedAuth ? next.run(cmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd);
+    }
     if ($.props.initialPage === "labs" && $.props.initialLab === "skin") {
       return hydratedAuth
         ? base.run(RunSkinActionCmd.make({ box: INITIAL_SKIN_STATE.box, action: "render" }))
@@ -2488,9 +2494,16 @@ const SporeApp = Html.component({
           : next;
       },
       SelectedLab: ({ lab }) => {
-        const next = $.set({ ...$.model, page: "labs", activeLab: lab }).run(
+        const isThree = Boolean(lab && ["kernel3d", "universes", "splat", "world3d", "swarm3d"].includes(lab));
+        const curHub = $.model.waveHub as WaveHubState;
+        const shouldAutoRun = isThree && lab !== null && !curHub.three.results[lab];
+        const nextHub = shouldAutoRun ? markWaveBusy(curHub, "three.run", lab) : curHub;
+        const next = $.set({ ...$.model, page: "labs", activeLab: lab, waveHub: nextHub }).run(
           PushUrl.make({ page: "labs", docSlug: "install", box: null, lab })
         );
+        if (shouldAutoRun && lab) {
+          return next.run(RunWaveActionCmd.make({ action: "three.run", arg: lab, waveHub: nextHub, activeBox: $.model.box }));
+        }
         const skin = $.model.skin as SkinState;
         if (lab === "skin" && !skin.html) {
           return next.run(RunSkinActionCmd.make({ box: skin.box, action: "render" }));

@@ -29,6 +29,97 @@ function hashUnit(text: string, salt: number): number {
   return ((h >>> 0) % 10000) / 10000
 }
 
+type HudTone = 'ok' | 'bad' | 'info'
+type HudLine = string | { text: string; tone?: HudTone }
+
+const HUD_TONES: Record<HudTone, { bg: string; fg: string; border: string }> = {
+  ok: { bg: 'rgba(6,78,59,0.9)', fg: '#a7f3d0', border: '#10b981' },
+  bad: { bg: 'rgba(185,28,28,0.94)', fg: '#ffffff', border: '#fecaca' },
+  info: { bg: 'rgba(7,11,8,0.82)', fg: '#ecfdf2', border: '#1e3024' },
+}
+
+export function makeLabelSprite(THREE: any, text: string, color = '#ecfdf2', bg = 'rgba(7,11,8,0.82)'): any {
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 128
+  const ctx = canvas.getContext('2d')
+  if (ctx) {
+    let size = 46
+    ctx.font = `bold ${size}px monospace`
+    while (size > 18 && ctx.measureText(text).width > 470) {
+      size -= 2
+      ctx.font = `bold ${size}px monospace`
+    }
+    const width = Math.min(500, ctx.measureText(text).width + 40)
+    const left = (512 - width) / 2
+    ctx.fillStyle = bg
+    ctx.beginPath()
+    ctx.roundRect(left, 24, width, 80, 18)
+    ctx.fill()
+    ctx.strokeStyle = color
+    ctx.lineWidth = 3
+    ctx.stroke()
+    ctx.fillStyle = color
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(text, 256, 65)
+  }
+  const texture = new THREE.CanvasTexture(canvas)
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }))
+  sprite.scale.set(3.2, 0.8, 1)
+  sprite.renderOrder = 10
+  return sprite
+}
+
+export function setHudOverlay(host: HTMLElement, lines: readonly HudLine[], options: { divider?: boolean } = {}): void {
+  host.style.position = 'relative'
+  let hud = host.querySelector<HTMLElement>(':scope > [data-hud]')
+  if (!hud) {
+    hud = document.createElement('div')
+    hud.dataset.hud = 'bar'
+    hud.style.cssText =
+      'position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;pointer-events:none;z-index:3;min-width:0;max-width:calc(100% - 16px)'
+    host.append(hud)
+  }
+  hud.replaceChildren()
+  for (const line of lines) {
+    const entry = typeof line === 'string' ? { text: line, tone: 'info' as HudTone } : { text: line.text, tone: line.tone ?? 'info' }
+    const tone = HUD_TONES[entry.tone]
+    const pill = document.createElement('div')
+    pill.textContent = entry.text
+    pill.style.cssText = `padding:4px 10px;font:700 11px ui-monospace,monospace;background:${tone.bg};color:${tone.fg};border:1px solid ${tone.border};min-width:0;max-width:100%;overflow-wrap:anywhere`
+    hud.append(pill)
+  }
+  const existing = host.querySelector<HTMLElement>(':scope > [data-hud-divider]')
+  if (options.divider && !existing) {
+    const divider = document.createElement('div')
+    divider.dataset.hudDivider = 'line'
+    divider.style.cssText = 'position:absolute;top:0;bottom:0;left:50%;width:1px;background:rgba(132,255,78,0.55);pointer-events:none;z-index:2'
+    host.append(divider)
+  }
+}
+
+export function removeHudOverlay(host: HTMLElement): void {
+  host.querySelectorAll(':scope > [data-hud], :scope > [data-hud-divider]').forEach((el) => el.remove())
+}
+
+export function describeWorldStep(step: Rec): { text: string; tone: HudTone } {
+  const gen = num(step.snapshotGen, 0)
+  const rewind = num(step.rewindMs, 0)
+  const n = num(step.step, 0)
+  if (rewind > 0 || step.event === 'REWIND') {
+    return { text: `Step ${n} · HIT TRAP -> RAM REWIND (${rewind}ms) -> RESTORED SNAPSHOT GEN #${gen}`, tone: 'bad' }
+  }
+  if (step.event === 'goal') return { text: `Step ${n} · GOAL REACHED (0 LLM calls)`, tone: 'ok' }
+  if (step.tool === 'look') return { text: `Step ${n} · LOOK around the agent`, tone: 'info' }
+  if (step.tool === 'raycast') {
+    const ray = asRec(step.ray)
+    return { text: `Step ${n} · RAYCAST ahead -> ${String(ray.hitKind ?? 'clear')}`, tone: 'info' }
+  }
+  const dir = asRec(step.args).dir
+  return { text: `Step ${n} · MOVE${dir === undefined ? '' : ` ${String(dir)}`} -> safe`, tone: 'info' }
+}
+
 function launch(
   host: HTMLElement,
   setup: (stage: Stage) => Promise<{ frame: Frame; dispose?: () => void }> | { frame: Frame; dispose?: () => void },
@@ -131,6 +222,13 @@ function orbitControls(stage: Stage, state: { yaw: number; pitch: number; dist: 
   }
 }
 
+function attachLabel(THREE: any, parent: any, text: string, y: number, color?: string): any {
+  const sprite = makeLabelSprite(THREE, text, color)
+  sprite.position.set(0, y, 0)
+  parent.add(sprite)
+  return sprite
+}
+
 function placeOrbit(camera: any, THREE: any, state: { yaw: number; pitch: number; dist: number }, target: any): void {
   camera.position.set(
     target.x + state.dist * Math.cos(state.pitch) * Math.sin(state.yaw),
@@ -173,6 +271,7 @@ export function mountKernel3dScene(
   const stop = launch(host, ({ THREE, renderer, canvas, size }) => {
     const scene = new THREE.Scene()
     const camera = perspective(THREE, { THREE, renderer, canvas, size })
+    const KERNEL_LABELS: Record<string, string> = { network: 'evil.example' }
     const stage: Stage = { THREE, renderer, canvas, size }
     studio(THREE, scene, 24)
     const orbit = { yaw: 0.6, pitch: 0.5, dist: 16 }
@@ -181,13 +280,14 @@ export function mountKernel3dScene(
     scene.add(graphGroup)
     let shield: any = null
     const nodeById = new Map<string, any>()
-    let edges: { from: any; to: any }[] = []
+    let edges: { from: any; to: any; blocked: boolean }[] = []
     const packets: { mesh: any; edge: number; t: number; speed: number }[] = []
 
     const clear = () => {
       scene.remove(graphGroup)
       graphGroup.traverse((child: any) => {
         child.geometry?.dispose?.()
+        child.material?.map?.dispose?.()
         child.material?.dispose?.()
       })
       graphGroup = new THREE.Group()
@@ -198,8 +298,17 @@ export function mountKernel3dScene(
       shield = null
     }
 
-    const build = (graph: Rec | null) => {
+    const build = (raw: Rec | null) => {
       clear()
+      const graph = raw && !Array.isArray(raw.nodes) && raw.graph ? asRec(raw.graph) : raw
+      const shieldOn = raw?.shieldActive === true || graph?.shieldActive === true
+      const syscalls = num(raw?.syscallTotal ?? graph?.syscallTotal, 0)
+      setHudOverlay(host, [
+        shieldOn
+          ? { text: 'SHIELD CLOSED · kw_warden blocked exfil (-EPERM)', tone: 'bad' }
+          : { text: `kwtel LIVE · ${syscalls} syscalls captured`, tone: 'ok' },
+        'green/yellow = syscall · red = blocked exfil',
+      ])
       const nodes = asList(graph?.nodes)
       const list = nodes.length ? nodes : [{ id: 'kernel', kind: 'process', label: 'kernel' }]
       const outer = list.filter((n) => n.kind !== 'process')
@@ -217,14 +326,20 @@ export function mountKernel3dScene(
           const radius = 5 + hashUnit(id, 1) * 2
           mesh.position.set(Math.cos(angle) * radius, 0.8 + hashUnit(id, 2) * 2, Math.sin(angle) * radius)
         }
+        const meta = asRec(node.meta)
+        const text =
+          kind === 'process'
+            ? `sh (${String(meta.pid ?? meta.execs ?? 1)})`
+            : (KERNEL_LABELS[kind] ?? String(node.label ?? id))
+        attachLabel(THREE, mesh, text, 1.5, kind === 'network' ? '#fca5a5' : '#ecfdf2')
         graphGroup.add(mesh)
         nodeById.set(id, mesh)
       }
       const core = processNode ?? [...nodeById.values()][0]
       const edgeList = asList(graph?.edges)
       const pairs = edgeList.length
-        ? edgeList.map((e) => ({ from: nodeById.get(String(e.from ?? e.source)), to: nodeById.get(String(e.to ?? e.target)) }))
-        : [...nodeById.values()].filter((m) => m !== core).map((m) => ({ from: core, to: m }))
+        ? edgeList.map((e) => ({ from: nodeById.get(String(e.from ?? e.source)), to: nodeById.get(String(e.to ?? e.target)), blocked: e.blocked === true }))
+        : [...nodeById.values()].filter((m) => m !== core).map((m) => ({ from: core, to: m, blocked: false }))
       edges = pairs.filter((p) => p.from && p.to)
       for (const edge of edges) {
         const geometry = new THREE.BufferGeometry().setFromPoints([edge.from.position, edge.to.position])
@@ -235,8 +350,9 @@ export function mountKernel3dScene(
       for (let i = 0; i < count; i++) {
         const mesh = new THREE.Mesh(
           new THREE.SphereGeometry(0.15, 10, 8),
-          new THREE.MeshBasicMaterial({ color: 0xfde047 }),
+          new THREE.MeshBasicMaterial({ color: edges[i % edges.length].blocked ? 0xef4444 : i % 2 ? 0xfde047 : 0x4ade80 }),
         )
+        mesh.scale.setScalar(edges[i % edges.length].blocked ? 1.8 : 1.2)
         graphGroup.add(mesh)
         packets.push({ mesh, edge: i % edges.length, t: hashUnit(String(i), 3), speed: 0.3 + hashUnit(String(i), 4) * 0.5 })
       }
@@ -281,6 +397,7 @@ export function mountKernel3dScene(
       dispose: () => {
         controls.dispose()
         clear()
+        removeHudOverlay(host)
       },
     }
   })
@@ -304,6 +421,14 @@ export function mountUniversesScene(host: HTMLElement, data: Data): () => void {
       [0x10b981, 0x34d399],
       [0x22d3ee, 0xf59e0b],
     ]
+    setHudOverlay(
+      host,
+      [
+        `UNIVERSE A · Earth (${num(data?.gravityA, -9.81)} m/s²)`,
+        { text: `UNIVERSE B · Forked DO (${num(data?.gravityB, 2.8)} m/s²)`, tone: 'ok' },
+      ],
+      { divider: true },
+    )
     const framesByUniverse = [universeFrames(data?.universeA), universeFrames(data?.universeB)]
     const worlds = [0, 1].map((index) => {
       const scene = new THREE.Scene()
@@ -332,6 +457,7 @@ export function mountUniversesScene(host: HTMLElement, data: Data): () => void {
       const camera = perspective(THREE, stage)
       camera.position.set(11, 9, 11)
       camera.lookAt(0, 4, 0)
+      attachLabel(THREE, cage, index === 0 ? 'Earth' : 'Forked', 0.2, index === 0 ? '#6ee7b7' : '#67e8f9').position.set(0, 4.8, 0)
       return { scene, spheres, camera, frames: seedFrames }
     })
     let clock = 0
@@ -369,6 +495,7 @@ export function mountUniversesScene(host: HTMLElement, data: Data): () => void {
         })
         renderer.setScissorTest(false)
       },
+      dispose: () => removeHudOverlay(host),
     }
   })
 }
@@ -428,6 +555,10 @@ export function mountSplatScene(host: HTMLElement, data: Data): () => void {
     const scene = new THREE.Scene()
     studio(THREE, scene, 16)
     const { positions, colors } = splatPoints(data)
+    setHudOverlay(host, [
+      `${num(data?.pointCount, positions.length / 3)} Gaussian splats · tcc ${num(data?.compileMs, 0)}ms · /workspace/scene.ply`,
+      'Drag to orbit · scroll to zoom',
+    ])
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
@@ -469,6 +600,7 @@ export function mountSplatScene(host: HTMLElement, data: Data): () => void {
       },
       dispose: () => {
         controls.dispose()
+        removeHudOverlay(host)
         geometry.dispose()
         material.dispose()
         texture.dispose()
@@ -486,6 +618,10 @@ const DEFAULT_WALLS = [
   [6, 2],
 ]
 
+function cellOf(step: Rec): [number, number] {
+  return cell(step.pos ?? step.pose ?? step.agent ?? step.position)
+}
+
 function cell(value: unknown): [number, number] {
   if (Array.isArray(value)) return [num(value[0], 0), num(value[1], 0)]
   const rec = asRec(value)
@@ -499,9 +635,18 @@ export function mountWorld3dScene(host: HTMLElement, data: Data): () => void {
     studio(THREE, scene, 9)
     const world = asRec(data?.world)
     const walls = Array.isArray(world.walls) ? world.walls.map(cell) : DEFAULT_WALLS.map(cell)
-    const traps = Array.isArray(world.traps) ? world.traps.map(cell) : []
-    const goal = cell(world.goal ?? [7, 7])
     const steps = asList(data?.steps)
+    const trapKeys = new Map<string, [number, number]>()
+    const rawTraps = [
+      ...(Array.isArray(world.traps) ? world.traps : []),
+      ...(Array.isArray(world.revealed) ? world.revealed : []),
+    ]
+    for (const raw of rawTraps) {
+      const c = cell(raw)
+      trapKeys.set(c.join(','), c)
+    }
+    const traps = [...trapKeys.values()]
+    const goal = cell(world.goal ?? [7, 7])
     const at = (x: number, y: number, h: number): any => new THREE.Vector3(x - 4, h, y - 4)
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(9, 9),
@@ -517,6 +662,7 @@ export function mountWorld3dScene(host: HTMLElement, data: Data): () => void {
       block.position.copy(at(x, y, 0.6))
       scene.add(block)
     }
+    const pads: any[] = []
     for (const [x, y] of traps) {
       const pad = new THREE.Mesh(
         new THREE.BoxGeometry(0.9, 0.05, 0.9),
@@ -524,6 +670,8 @@ export function mountWorld3dScene(host: HTMLElement, data: Data): () => void {
       )
       pad.position.copy(at(x, y, 0.03))
       scene.add(pad)
+      pads.push(pad)
+      attachLabel(THREE, pad, 'TRAP', 0.9, '#fca5a5')
     }
     const crystal = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.45),
@@ -531,13 +679,23 @@ export function mountWorld3dScene(host: HTMLElement, data: Data): () => void {
     )
     crystal.position.copy(at(goal[0], goal[1], 0.8))
     scene.add(crystal)
+    attachLabel(THREE, crystal, 'GOAL', 1.1, '#6ee7b7')
     const agent = new THREE.Mesh(
       new THREE.SphereGeometry(0.35, 20, 14),
       new THREE.MeshStandardMaterial({ color: 0xfafafa, emissive: 0x22d3ee, emissiveIntensity: 0.5 }),
     )
-    const start = cell(asRec(steps[0]).pos ?? asRec(steps[0]).agent ?? world.start ?? [0, 0])
+    const start = steps.length ? cellOf(steps[0]) : cell(world.start ?? [0, 0])
     agent.position.copy(at(start[0], start[1], 0.4))
     scene.add(agent)
+    attachLabel(THREE, agent, 'AGENT', 0.9, '#67e8f9')
+    const startPad = new THREE.Mesh(
+      new THREE.BoxGeometry(0.9, 0.05, 0.9),
+      new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x22d3ee, emissiveIntensity: 0.5 }),
+    )
+    startPad.position.copy(at(start[0], start[1], 0.03))
+    scene.add(startPad)
+    attachLabel(THREE, startPad, 'START', 0.9, '#67e8f9')
+    setHudOverlay(host, [{ text: steps.length ? 'Step 0 · AGENT READY AT START' : 'Run the scripted agent to see its steps', tone: 'info' }])
     const laserGeometry = new THREE.BufferGeometry().setFromPoints([agent.position, agent.position])
     const laser = new THREE.Line(laserGeometry, new THREE.LineBasicMaterial({ color: 0xff3b3b }))
     scene.add(laser)
@@ -559,14 +717,18 @@ export function mountWorld3dScene(host: HTMLElement, data: Data): () => void {
         clock += delta
         crystal.rotation.y = time * 1.5
         crystal.position.y = 0.8 + Math.sin(time * 2) * 0.1
+        for (const pad of pads) pad.material.emissiveIntensity = 0.9 + Math.sin(time * 5) * 0.6
         if (steps.length) {
           const index = Math.floor(clock * 2) % steps.length
           if (index !== lastIndex) {
             lastIndex = index
             const step = steps[index]
-            const pos = cell(step.pos ?? step.agent ?? step.position)
+            const pos = cellOf(step)
+            const described = describeWorldStep(step)
+            setHudOverlay(host, [described])
             agent.position.copy(at(pos[0], pos[1], 0.4))
-            const hit = step.hit ?? step.ray
+            const ray = asRec(step.ray)
+            const hit = step.hit ?? ray.to
             const end = hit ? cell(hit) : pos
             laser.geometry.setFromPoints([agent.position, at(end[0], end[1], 0.4)])
             if (step.event === 'REWIND' || num(step.rewindMs, 0) > 0) {
@@ -588,6 +750,7 @@ export function mountWorld3dScene(host: HTMLElement, data: Data): () => void {
       },
       dispose: () => {
         controls.dispose()
+        removeHudOverlay(host)
       },
     }
   })
@@ -604,6 +767,8 @@ export function mountSwarm3dScene(
     studio(THREE, scene, 80)
     const map = asRec(data?.map)
     const mapIslands = asList(map.islands)
+    setHudOverlay(host, ['WASD / Arrows to walk · Drag to look · Click any island to open its terminal'])
+    const mapNodes = asList(map.nodes)
     const islands = mapIslands.length
       ? mapIslands
       : [
@@ -616,6 +781,9 @@ export function mountSwarm3dScene(
     const cores: { mesh: any; center: any; phase: number }[] = []
     islands.forEach((island, index) => {
       const id = String(island.id ?? island.box ?? index)
+      const ownNodes = asList(island.nodes).length
+        ? asList(island.nodes)
+        : mapNodes.filter((n) => n.box === island.box && (n.kind === 'file' || n.kind === 'process'))
       const label = String(island.label ?? island.name ?? id)
       const angle = (index / Math.max(1, islands.length)) * Math.PI * 2
       const cx = num(island.x, Math.cos(angle) * 14)
@@ -629,7 +797,8 @@ export function mountSwarm3dScene(
       scene.add(disc)
       pickable.push(disc)
       positions.set(id, disc.position)
-      const nodes = asList(island.nodes)
+      attachLabel(THREE, disc, label.startsWith('lab-') ? label : `lab-swarm3d-${label}`, 0.4).position.set(0, 5.6, 0)
+      const nodes = ownNodes
       nodes.forEach((node, k) => {
         const nodeId = String(node.id ?? k)
         const place = (mesh: any, mx: number, mz: number) => {
@@ -639,10 +808,10 @@ export function mountSwarm3dScene(
           pickable.push(mesh)
         }
         if (node.kind === 'file') {
-          const height = 0.6 + hashUnit(nodeId, 7) * 3
+          const height = 0.8 + hashUnit(nodeId, 7) * 1.4
           const tower = new THREE.Mesh(
-            new THREE.BoxGeometry(0.5, height, 0.5),
-            new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 0.4 }),
+            new THREE.BoxGeometry(0.7, height, 0.7),
+            new THREE.MeshStandardMaterial({ color: 0x6ee7b7, emissive: 0x34d399, emissiveIntensity: 0.75 }),
           )
           tower.position.y = height / 2 + 0.3
           place(tower, (hashUnit(nodeId, 1) - 0.5) * 6, (hashUnit(nodeId, 2) - 0.5) * 6)
@@ -720,6 +889,7 @@ export function mountSwarm3dScene(
       },
       dispose: () => {
         controls.dispose()
+        removeHudOverlay(host)
         window.removeEventListener('keydown', keyDown)
         window.removeEventListener('keyup', keyUp)
         canvas.removeEventListener('click', click as EventListener)

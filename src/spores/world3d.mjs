@@ -19,7 +19,7 @@ const TRAPS = [
   [5, 4],
 ];
 const INTERNAL = "https:" + String.fromCharCode(47, 47) + "spore.internal";
-const CHECKPOINT_EVERY = 3;
+const CHECKPOINT_EVERY = 6;
 
 const key = (x, z) => `${x},${z}`;
 
@@ -233,10 +233,10 @@ export async function runWorld3dLab({ env, box = "lab-world3d", seed = 1 } = {})
   };
 
   const checkpoint = async () => {
-    let snap = await postJson(env, box, "/snapshot/take", {});
+    let snap = await postJson(env, box, "/snapshot/take", { windowMiB: 1, compress: false });
     if (!snap.ok) {
       await postJson(env, box, "/exec", { cmd: "true" }).catch(() => null);
-      snap = await postJson(env, box, "/snapshot/take", {});
+      snap = await postJson(env, box, "/snapshot/take", { windowMiB: 1, compress: false });
     }
     if (!snap.ok) throw new Error("snapshot/take failed");
     snapshotGen = snap.data.generation ?? snap.data.gen ?? snapshotGen + 1;
@@ -249,6 +249,7 @@ export async function runWorld3dLab({ env, box = "lab-world3d", seed = 1 } = {})
     record("raycast", args, applyWorldMcpTool(world, "raycast", args));
   };
 
+  await postJson(env, box, "/snapshot/clear", {}).catch(() => null);
   await checkpoint();
   record("look", { radius: 2 }, applyWorldMcpTool(world, "look", { radius: 2 }));
 
