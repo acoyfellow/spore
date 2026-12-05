@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RailWsHub, injectRailLiveReloadHtml } from "../src/hot-reload.mjs";
+import { RailWsHub, createRailEventStream, injectRailLiveReloadHtml } from "../src/hot-reload.mjs";
 
 function fakeSocket({ dead = false } = {}) {
   const listeners = {};
@@ -149,4 +149,19 @@ test("escapes malicious boxName and releaseId", () => {
   assert.equal((out.match(/<script/g) ?? []).length, 1);
   assert.equal((out.match(/<\/script>/g) ?? []).length, 1);
   assert.equal(out.indexOf("<img"), -1);
+});
+
+test("createRailEventStream handles non-AbortSignal object and reader cancel cleanly", async () => {
+  const res = createRailEventStream({ boxName: "demo", releaseId: "r1", version: "v1", signal: {} });
+  const reader = res.body.getReader();
+  const first = await reader.read();
+  assert.ok(new TextDecoder().decode(first.value).includes("event: rail"));
+  await reader.cancel();
+  const ac = new AbortController();
+  const res2 = createRailEventStream({ boxName: "demo", releaseId: "r2", version: "v2", signal: ac.signal });
+  const reader2 = res2.body.getReader();
+  await reader2.read();
+  ac.abort();
+  const done = await reader2.read();
+  assert.equal(done.done, true);
 });

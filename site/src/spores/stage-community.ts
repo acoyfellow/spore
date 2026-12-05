@@ -36,10 +36,10 @@ export const INITIAL_COMMUNITY_STATE: CommunityFeedState = {
 };
 
 const BTN_BASE =
-  "h-9 px-3 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] disabled:opacity-50 cursor-pointer";
+  "inline-flex items-center justify-center whitespace-nowrap h-9 px-3 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] disabled:opacity-50 cursor-pointer";
 
 const BTN_PRIMARY =
-  "h-9 px-3 text-xs font-semibold border border-[#16a34a] dark:border-[#84ff4e] bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer";
+  "inline-flex items-center justify-center whitespace-nowrap h-9 px-3 text-xs font-semibold border border-[#16a34a] dark:border-[#84ff4e] bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer";
 
 const SORTS: ReadonlyArray<{ readonly id: CommunitySort; readonly label: string }> = [
   { id: "trending", label: "Trending" },
@@ -65,6 +65,7 @@ export function renderCommunityFeedView<M>(
     onStar: (boxName: string) => M;
     onFork: (boxName: string) => M;
     onOpenBox: (boxName: string) => M;
+    onOpenRepo: (boxName: string) => M;
     onOpenProfile: (handle: string) => M;
     onCopyGit: (boxName: string, cloneUrl: string) => M;
   }
@@ -118,7 +119,19 @@ export function renderCommunityFeedView<M>(
           h.span.class("text-[10px] font-mono text-[#677b6e] dark:text-[#8aa391]").children(
             `${item.forks ?? 0} forks${item.createdAt ? ` · ${String(item.createdAt).slice(0, 10)}` : ""}`
           ),
-          h.div.class("flex items-center gap-1.5").children(
+          h.div.class("flex flex-wrap items-center gap-1.5").children(
+            h.a
+              .attr("href", `/repo/${encodeURIComponent(item.name)}`)
+              .class(BTN_BASE)
+              .on(
+                "click",
+                (ev) => {
+                  if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                  return opts.onOpenRepo(item.name);
+                },
+                { preventDefault: true }
+              )
+              .children("Repo"),
             h.a
               .attr("href", `/preview/${encodeURIComponent(item.name)}`)
               .attr("target", "_blank")

@@ -655,7 +655,8 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
               .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
               .children(
                 ...[
-                  ["/explore", "Community feed of public boxes. Search, sort by trending, newest, or most forked, star a box, and fork it into your own box in one click."],
+                  ["/repo/<box>", "Web Git Repo Browser for any box: browse the /workspace file tree, read or edit code inline into DO SQLite, inspect commit/step history with 1-click rewind, and query the SHA-256 commit imprint."],
+                  ["/explore", "Community feed of public boxes. Search, sort by trending, newest, or most forked, star a box, open its web repo, and fork it into your own box in one click."],
                   ["/u/:handle", "Public profile. Shows the handle, display name, bio, website, connected spore-cell badge, public boxes with their clone URL, and verified /p/<hash> proofs."],
                   ["/box/<name>", "Box drawer holds the same clone URL, so a fork, a star, and a Git remote always point at the same live object."],
                 ].map(([route, note]) =>

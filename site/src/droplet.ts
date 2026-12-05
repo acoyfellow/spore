@@ -1055,6 +1055,13 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                     .on("click", p.onToggleBoxDisplay())
                     .children("Display"),
                   h.a
+                    .attr("href", `/repo/${encodeURIComponent(p.box)}`)
+                    .attr("title", "Browse workspace files, git history, and imprint seal on the web")
+                    .class(
+                      "shrink-0 inline-flex items-center px-2 py-1 text-[11px] font-mono border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] hover:text-[#15803d] dark:hover:border-[#84ff4e] dark:hover:text-[#84ff4e] no-underline"
+                    )
+                    .children("Repo"),
+                  h.a
                     .attr("href", `/preview/${encodeURIComponent(p.box)}`)
                     .attr("target", "_blank")
                     .attr("rel", "noopener")

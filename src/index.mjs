@@ -3236,7 +3236,7 @@ const LAB_RUNNERS = {
   "heist-os": ({ body }) => runHeistOsLab({ payload: body.payload, attackId: body.attackId }),
   "cast-mario": ({ body }) => runCastMarioLab({ preset: body.preset, batchSize: body.batchSize, maxAmount: body.maxAmount }),
   talkto: ({ body }) => runTalkToLab({ channel: body.channel, message: body.message }),
-  "train-do": ({ body }) => runTrainDoLab({ epochs: body.epochs, dataset: body.dataset, vfsRegistry: WORKER_VFS_REGISTRY }),
+  "train-do": ({ env, body }) => runTrainDoLab({ epochs: body.epochs, dataset: body.dataset, vfsRegistry: WORKER_VFS_REGISTRY, env }),
   kernel3d: ({ env, body }) =>
     runKernel3dLab({
       env,
@@ -4107,6 +4107,9 @@ async function handleSporeWorkerFetch(request, env) {
         url.pathname === "/box" ||
         url.pathname === "/box/" ||
         url.pathname.startsWith("/box/") ||
+        url.pathname === "/repo" ||
+        url.pathname === "/repo/" ||
+        url.pathname.startsWith("/repo/") ||
         url.pathname.startsWith("/p/") ||
         url.pathname.startsWith("/u/") ||
         url.pathname === "/explore" ||

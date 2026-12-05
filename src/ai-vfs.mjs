@@ -1,6 +1,7 @@
 import { HotSwapVfsRegistry } from "./vfs-registry.mjs";
 import { IFC_LABELS } from "./ifc-lattice.mjs";
 import { getDefaultWardenBitproof, runBitproofZeroMultiply } from "./bitproof-model.mjs";
+import { inferSerializedTrainModel, loadPersistedTrainDoModel } from "./spores/train-do.mjs";
 
 export const AI_VFS_MOUNTPOINT = "/mnt/ai";
 export const AI_VFS_PATHS = Object.freeze({
@@ -449,10 +450,17 @@ export async function runHybridAiVfs({
       ? { ...outcome.guardrail, label: bp.label === "block" ? "block" : outcome.guardrail.label }
       : outcome.guardrail;
     const hotEntry = vfsRegistry?.mounts?.get("ai");
-    const hotSwapped = typeof hotEntry?.handler?.handle === "function";
+    const inMemoryHotSwap = typeof hotEntry?.handler?.handle === "function";
+    let persistedHot = null;
+    if (!inMemoryHotSwap && env?.SPORE) {
+      persistedHot = await loadPersistedTrainDoModel(env);
+    }
+    const hotSwapped = inMemoryHotSwap || Boolean(persistedHot);
     let pred = null;
-    if (hotSwapped) {
+    if (inMemoryHotSwap) {
       pred = await hotEntry.handler.handle({ text: prompt });
+    } else if (persistedHot) {
+      pred = inferSerializedTrainModel(persistedHot, prompt);
     }
     const hotBlocked = hotSwapped && pred?.label === 1;
     const mergedGuardrail = hotBlocked
@@ -461,8 +469,9 @@ export async function runHybridAiVfs({
     const hotFields = hotSwapped
       ? {
           activeModelSource: "train-do-hotswap",
-          activeCertHash: hotEntry.meta?.certHash || null,
-          activeVfsVersion: hotEntry.version,
+          activeModelStorage: inMemoryHotSwap ? "vfs-memory" : "do-persisted",
+          activeCertHash: (inMemoryHotSwap ? hotEntry.meta?.certHash : persistedHot?.certHash) || null,
+          activeVfsVersion: inMemoryHotSwap ? hotEntry.version : persistedHot?.version ?? 1,
           hotSwappedPrediction: pred,
         }
       : { activeModelSource: "bitproof-default" };

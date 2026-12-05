@@ -31,6 +31,8 @@ import { INITIAL_COMMUNITY_STATE } from './stage-community';
 import type { CommunityFeedState, CommunitySort, FeedBoxItem } from './stage-community';
 import { INITIAL_PROFILE_STATE } from './stage-profile';
 import type { ProfilePageState, PublicProfileData } from './stage-profile';
+import { INITIAL_REPO_STATE } from './stage-repo';
+import type { RepoBrowserState, RepoBrowserTab, RepoFileEntry, RepoHistoryStep, RepoImprintCitation } from './stage-repo';
 import { checkBrowserOfflineCaps, OfflineWorkspaceStore } from "../offline-opfs";
 
 export interface BoxDrawerTraceEntry {
@@ -108,6 +110,7 @@ export interface WaveHubState {
   readonly boxLoopReason: string | null;
   readonly boxRail: BoxRailState;
   readonly boxDoOs: BoxDoOsState;
+  readonly repo: RepoBrowserState;
 }
 
 export const INITIAL_WAVE_HUB_STATE: WaveHubState = {
@@ -133,6 +136,7 @@ export const INITIAL_WAVE_HUB_STATE: WaveHubState = {
   boxLoopReason: null,
   boxRail: INITIAL_BOX_RAIL_STATE,
   boxDoOs: INITIAL_BOX_DOOS_STATE,
+  repo: INITIAL_REPO_STATE,
 };
 
 let offlineStoreSingleton: OfflineWorkspaceStore | null = null;
@@ -209,6 +213,27 @@ export function applyWaveFieldChange(st: WaveHubState, field: string, value: str
       return { ...st, profile: { ...st.profile, editDisplayName: value } };
     case "profile.website":
       return { ...st, profile: { ...st.profile, editWebsite: value } };
+    case "repo.tab":
+      return { ...st, repo: { ...st.repo, tab: value as RepoBrowserTab, notice: null, error: null } };
+    case "repo.toggleEdit":
+      return {
+        ...st,
+        repo: {
+          ...st.repo,
+          editing: !st.repo.editing,
+          draftContent: !st.repo.editing ? st.repo.fileContent ?? "" : st.repo.draftContent,
+          notice: null,
+          error: null,
+        },
+      };
+    case "repo.draft":
+      return { ...st, repo: { ...st.repo, draftContent: value } };
+    case "repo.newFilePath":
+      return { ...st, repo: { ...st.repo, newFilePath: value } };
+    case "repo.askQuestion":
+      return { ...st, repo: { ...st.repo, askQuestion: value } };
+    case "repo.copiedClone":
+      return { ...st, repo: { ...st.repo, copiedClone: true } };
     default:
       return st;
   }
@@ -268,6 +293,17 @@ export function markWaveBusy(st: WaveHubState, action: string, arg: string): Wav
       return { ...st, profile: { ...st.profile, loading: true, handle: arg || st.profile.handle, error: null, savedNotice: null } };
     case "profile.save":
       return { ...st, profile: { ...st.profile, saving: true, error: null, savedNotice: null } };
+    case "repo.load":
+      return { ...st, repo: { ...st.repo, box: arg || st.repo.box, loading: true, error: null, notice: null, copiedClone: false } };
+    case "repo.open":
+      return { ...st, repo: { ...st.repo, selectedPath: arg, fileLoading: true, editing: false, tab: "files", error: null } };
+    case "repo.save":
+    case "repo.create":
+      return { ...st, repo: { ...st.repo, saving: true, error: null, notice: null } };
+    case "repo.rewind":
+    case "repo.seal":
+    case "repo.ask":
+      return { ...st, repo: { ...st.repo, loading: true, error: null, notice: null } };
     case "traces.refresh":
     case "traces.unfreeze":
       return { ...st, boxTracesLoading: true };
@@ -497,6 +533,108 @@ export async function runWaveActionAsync(
       return jsonPost("/api/mem/reclaim", { force: true });
     case "doos.overlayMount":
       return jsonPost("/api/overlays", { action: "mount", id: arg || "c-dev" });
+    case "repo.load": {
+      const box = arg || st.repo.box || activeBox || "default";
+      const q = `?box=${encodeURIComponent(box)}`;
+      const [filesRes, histRes] = await Promise.all([
+        fetch(`/api/files${q}`).then((r) => r.json()).catch(() => ({ ok: false, files: [] })),
+        fetch(`/api/history${q}`).then((r) => r.json()).catch(() => ({ ok: false, steps: [], currentStep: 0 })),
+      ]);
+      const files = Array.isArray(filesRes?.files) ? (filesRes.files as Array<RepoFileEntry>) : [];
+      const preferred =
+        files.find((f) => /^\/?readme(\.md|\.txt)?$/i.test(f.path)) ||
+        files.find((f) => !f.path.includes(".spore/")) ||
+        files[0] ||
+        null;
+      const selectedPath: string | null = preferred ? preferred.path.replace(/^\/+/, "") : null;
+      let fileContent: string | null = null;
+      if (selectedPath) {
+        const res = await fetch(`/api/files/${encodeURIComponent(selectedPath)}${q}`).catch(() => null);
+        fileContent = res && res.ok ? await res.text() : null;
+      }
+      return {
+        ok: true,
+        box,
+        files,
+        selectedPath,
+        fileContent,
+        history: Array.isArray(histRes?.steps) ? histRes.steps : [],
+        currentStep: Number(histRes?.currentStep || 0),
+      };
+    }
+    case "repo.open": {
+      const box = st.repo.box || activeBox || "default";
+      const path = arg.replace(/^\/+/, "");
+      const res = await fetch(`/api/files/${encodeURIComponent(path)}?box=${encodeURIComponent(box)}`).catch(() => null);
+      if (!res || !res.ok) {
+        return { ok: false, error: `Failed to read ${path} (${res?.status ?? "network"})` };
+      }
+      return { ok: true, path, content: await res.text() };
+    }
+    case "repo.save": {
+      const box = st.repo.box || activeBox || "default";
+      const path = (st.repo.selectedPath || "").replace(/^\/+/, "");
+      if (!path) {return { ok: false, error: "No file selected" };}
+      const res = await fetch(`/api/files/${encodeURIComponent(path)}?box=${encodeURIComponent(box)}`, {
+        method: "PUT",
+        body: st.repo.draftContent,
+      }).catch(() => null);
+      if (!res || !res.ok) {return { ok: false, error: `Failed to save ${path}` };}
+      const filesRes = await fetch(`/api/files?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      const histRes = await fetch(`/api/history?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      return {
+        ok: true,
+        path,
+        content: st.repo.draftContent,
+        files: Array.isArray(filesRes?.files) ? filesRes.files : st.repo.files,
+        history: Array.isArray(histRes?.steps) ? histRes.steps : st.repo.history,
+        currentStep: Number(histRes?.currentStep || st.repo.currentStep),
+      };
+    }
+    case "repo.create": {
+      const box = st.repo.box || activeBox || "default";
+      const path = st.repo.newFilePath.trim().replace(/^\/+/, "");
+      if (!path) {return { ok: false, error: "Enter a file path first" };}
+      const initial = "";
+      const res = await fetch(`/api/files/${encodeURIComponent(path)}?box=${encodeURIComponent(box)}`, {
+        method: "PUT",
+        body: initial,
+      }).catch(() => null);
+      if (!res || !res.ok) {return { ok: false, error: `Failed to create ${path}` };}
+      const filesRes = await fetch(`/api/files?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      const histRes = await fetch(`/api/history?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      return {
+        ok: true,
+        path,
+        content: initial,
+        files: Array.isArray(filesRes?.files) ? filesRes.files : st.repo.files,
+        history: Array.isArray(histRes?.steps) ? histRes.steps : st.repo.history,
+        currentStep: Number(histRes?.currentStep || st.repo.currentStep),
+      };
+    }
+    case "repo.rewind": {
+      const box = st.repo.box || activeBox || "default";
+      const step = Number.parseInt(arg, 10);
+      const rw = await jsonPost(`/api/rewind?box=${encodeURIComponent(box)}`, { step });
+      if (!rw?.ok) {return rw;}
+      const filesRes = await fetch(`/api/files?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      const histRes = await fetch(`/api/history?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      return {
+        ok: true,
+        step,
+        files: Array.isArray(filesRes?.files) ? filesRes.files : st.repo.files,
+        history: Array.isArray(histRes?.steps) ? histRes.steps : st.repo.history,
+        currentStep: Number(histRes?.currentStep || step),
+      };
+    }
+    case "repo.seal": {
+      const box = st.repo.box || activeBox || "default";
+      return jsonPost(`/api/boxes/${encodeURIComponent(box)}/imprint/seal`, {});
+    }
+    case "repo.ask": {
+      const box = st.repo.box || activeBox || "default";
+      return jsonPost(`/api/boxes/${encodeURIComponent(box)}/imprint/ask`, { question: st.repo.askQuestion });
+    }
     default:
       return { ok: false, error: `Unknown action: ${action}` };
   }
@@ -972,6 +1110,106 @@ export function applyWaveActionResult(
           overlayText: errStr
             ? st.boxDoOs.overlayText
             : `Mounted ${String(p.id || "c-dev")} (${Array.isArray(p.bins) ? p.bins.join(", ") : ""}) · ${String(p.totalFetchedBytes ?? 0)} B fetched from R2`,
+        },
+      };
+    case "repo.load":
+      return {
+        ...st,
+        repo: {
+          ...st.repo,
+          box: String(p.box || arg || st.repo.box),
+          loading: false,
+          error: errStr,
+          files: Array.isArray(p.files) ? (p.files as ReadonlyArray<RepoFileEntry>) : [],
+          selectedPath: typeof p.selectedPath === "string" ? p.selectedPath : null,
+          fileContent: typeof p.fileContent === "string" ? p.fileContent : null,
+          draftContent: typeof p.fileContent === "string" ? p.fileContent : "",
+          editing: false,
+          history: Array.isArray(p.history) ? (p.history as ReadonlyArray<RepoHistoryStep>) : [],
+          currentStep: Number(p.currentStep || 0),
+        },
+      };
+    case "repo.open":
+      return {
+        ...st,
+        repo: {
+          ...st.repo,
+          fileLoading: false,
+          error: errStr,
+          selectedPath: errStr ? st.repo.selectedPath : String(p.path || arg),
+          fileContent: errStr ? st.repo.fileContent : String(p.content ?? ""),
+          draftContent: errStr ? st.repo.draftContent : String(p.content ?? ""),
+          editing: false,
+        },
+      };
+    case "repo.save":
+      return {
+        ...st,
+        repo: {
+          ...st.repo,
+          saving: false,
+          editing: false,
+          error: errStr,
+          notice: errStr ? null : `Saved /workspace/${String(p.path || st.repo.selectedPath || "")} straight into DO SQLite.`,
+          fileContent: errStr ? st.repo.fileContent : String(p.content ?? st.repo.draftContent),
+          files: Array.isArray(p.files) ? (p.files as ReadonlyArray<RepoFileEntry>) : st.repo.files,
+          history: Array.isArray(p.history) ? (p.history as ReadonlyArray<RepoHistoryStep>) : st.repo.history,
+          currentStep: Number(p.currentStep ?? st.repo.currentStep),
+        },
+      };
+    case "repo.create":
+      return {
+        ...st,
+        repo: {
+          ...st.repo,
+          saving: false,
+          error: errStr,
+          newFilePath: errStr ? st.repo.newFilePath : "",
+          selectedPath: errStr ? st.repo.selectedPath : String(p.path || ""),
+          fileContent: errStr ? st.repo.fileContent : "",
+          draftContent: "",
+          editing: !errStr,
+          notice: errStr ? null : `Created /workspace/${String(p.path || "")} — edit and save to commit.`,
+          files: Array.isArray(p.files) ? (p.files as ReadonlyArray<RepoFileEntry>) : st.repo.files,
+          history: Array.isArray(p.history) ? (p.history as ReadonlyArray<RepoHistoryStep>) : st.repo.history,
+          currentStep: Number(p.currentStep ?? st.repo.currentStep),
+        },
+      };
+    case "repo.rewind":
+      return {
+        ...st,
+        repo: {
+          ...st.repo,
+          loading: false,
+          error: errStr,
+          notice: errStr ? null : `Rewound /workspace to step #${String(p.step ?? arg)}.`,
+          files: Array.isArray(p.files) ? (p.files as ReadonlyArray<RepoFileEntry>) : st.repo.files,
+          history: Array.isArray(p.history) ? (p.history as ReadonlyArray<RepoHistoryStep>) : st.repo.history,
+          currentStep: Number(p.currentStep ?? st.repo.currentStep),
+        },
+      };
+    case "repo.seal":
+      return {
+        ...st,
+        repo: {
+          ...st.repo,
+          loading: false,
+          error: errStr,
+          sealHash: typeof p.sealHash === "string" ? p.sealHash : st.repo.sealHash,
+          sealFileCount: Number(p.fileCount || st.repo.files.length),
+          notice: errStr ? null : `Sealed commit imprint ${String(p.sealHash || "").slice(0, 12)} into .spore/imprint.json`,
+        },
+      };
+    case "repo.ask":
+      return {
+        ...st,
+        repo: {
+          ...st.repo,
+          loading: false,
+          error: errStr,
+          sealHash: typeof p.sealHash === "string" ? p.sealHash : st.repo.sealHash,
+          askAnswer: errStr ? null : String(p.answer ?? ""),
+          askCitations: Array.isArray(p.citations) ? (p.citations as ReadonlyArray<RepoImprintCitation>) : [],
         },
       };
     default:

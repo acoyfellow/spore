@@ -53,6 +53,7 @@ import { INITIAL_WAVE_HUB_STATE, applyWaveActionResult, applyWaveFieldChange, ma
 import type { WaveHubState } from './spores/stage-wave-interactive';
 import { renderCommunityFeedView } from "./spores/stage-community";
 import { renderPublicProfileView } from "./spores/stage-profile";
+import { renderRepoBrowserView } from "./spores/stage-repo";
 import { installPwaViewportHygiene } from "./pwa-viewport";
 import { attachDisplayCanvas } from "./display-embed";
 import { INITIAL_ALLOWLIST_FORM } from './box-drawer';
@@ -87,7 +88,7 @@ const removeBoxFromList = (boxes: ReadonlyArray<SavedBox>, name: string): Array<
 const Theme = Schema.Literals(["light", "dark"]);
 type Theme = typeof Theme.Type;
 
-const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs", "explore", "profile", "cell", "offline"]);
+const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs", "explore", "profile", "repo", "cell", "offline"]);
 type PageKind = typeof PageKind.Type;
 
 const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
@@ -569,6 +570,7 @@ const AppMessage = UiSchema.TaggedEnum({
   V8RunDone: { payload: Schema.Unknown },
   NavigatedExplore: {},
   NavigatedProfile: { handle: Schema.String },
+  NavigatedRepo: { box: Schema.String },
   NavigatedCell: {},
   NavigatedOffline: {},
   WaveFieldChanged: { field: Schema.String, value: Schema.String },
@@ -609,6 +611,10 @@ const parseRoute = (
   if (clean.startsWith("/u/")) {
     const handle = decodeURIComponent(clean.slice("/u/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
     if (handle) {return { page: "profile", docSlug: "install", box: handle, tab: "console", lab: null };}
+  }
+  if (clean.startsWith("/repo/")) {
+    const box = decodeURIComponent(clean.slice("/repo/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
+    if (box) {return { page: "repo", docSlug: "install", box, tab: "console", lab: null };}
   }
   if (clean === "/labs" || clean.startsWith("/labs/") || (clean === "" && params.get("lab"))) {
     const qLab = clean.startsWith("/labs/") ? decodeURIComponent(clean.slice("/labs/".length)) : params.get("lab");
@@ -735,6 +741,10 @@ const syncDocumentTitle = (
     document.title = `@${box} — spore`;
     return;
   }
+  if (page === "repo" && box) {
+    document.title = `${box} · Repo — spore`;
+    return;
+  }
   if (page === "labs") {
     document.title = lab ? `${getLabEntry(lab).title} · Labs — spore` : "Labs Catalog — spore";
     return;
@@ -760,6 +770,7 @@ const pushRouteUrl = (
     else if (page === "cell") {target = "/cell";}
     else if (page === "offline") {target = "/offline";}
     else if (page === "profile" && box) {target = `/u/${encodeURIComponent(box)}`;}
+    else if (page === "repo" && box) {target = `/repo/${encodeURIComponent(box)}`;}
     else if (page === "labs") {target = lab ? `/labs?lab=${encodeURIComponent(lab)}` : "/labs";}
     else if (page === "box" && box) {target = `/box/${encodeURIComponent(box)}`;}
     if (location.pathname + location.search !== target) {
@@ -2389,6 +2400,12 @@ const SporeApp = Html.component({
             LoadAuthAndBoxesCmd.make({}),
             RunWaveActionCmd.make({ action: "profile.load", arg: $.props.initialBox, waveHub: hub, activeBox: null })
           );
+    }
+    if ($.props.initialPage === "repo" && $.props.initialBox) {
+      const hub = markWaveBusy(INITIAL_WAVE_HUB_STATE, "repo.load", $.props.initialBox);
+      const next = base.set({ ...base.model, waveHub: hub });
+      const cmd = RunWaveActionCmd.make({ action: "repo.load", arg: $.props.initialBox, waveHub: hub, activeBox: $.props.initialBox });
+      return hydratedAuth ? next.run(cmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd);
     }
     return hydratedAuth ? base : base.run(LoadAuthAndBoxesCmd.make({}));
   },
@@ -4290,6 +4307,13 @@ const SporeApp = Html.component({
           RunWaveActionCmd.make({ action: "profile.load", arg: handle, waveHub: nextHub, activeBox: null })
         );
       },
+      NavigatedRepo: ({ box }) => {
+        const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "repo.load", box);
+        return $.set({ ...$.model, page: "repo", box, switcherOpen: false, waveHub: nextHub }).run(
+          PushUrl.make({ page: "repo", docSlug: "install", box }),
+          RunWaveActionCmd.make({ action: "repo.load", arg: box, waveHub: nextHub, activeBox: box })
+        );
+      },
       NavigatedCell: () => {
         const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "cell.load", "");
         return $.set({ ...$.model, page: "cell", box: null, switcherOpen: false, waveHub: nextHub }).run(
@@ -4635,10 +4659,40 @@ const SporeApp = Html.component({
                         onStar: (boxName) => AppMessage.WaveActionTriggered({ action: "community.star", arg: boxName }),
                         onFork: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
                         onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
+                        onOpenRepo: (boxName) => AppMessage.NavigatedRepo({ box: boxName }),
                         onOpenProfile: (handle) => AppMessage.NavigatedProfile({ handle }),
                         onCopyGit: (boxName, cloneUrl) => {
                           navigator.clipboard?.writeText(`git clone ${cloneUrl}`).catch(() => {});
                           return AppMessage.WaveFieldChanged({ field: "community.copiedBox", value: boxName });
+                        },
+                      })
+                    )
+                  )
+            : typed.page === "repo"
+              ? h.div
+                  .class("min-h-screen flex flex-col bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]")
+                  .children(
+                    sharedTopBar(h, { ...sharedNav, activeBox: typed.box, activeNav: "explore" }),
+                    h.main.class("flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6").children(
+                      renderRepoBrowserView(h, typed.waveHub.repo, {
+                        onBackExplore: () => AppMessage.NavigatedExplore(),
+                        onOpenTerminal: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
+                        onForkBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
+                        onRefresh: (boxName) => AppMessage.WaveActionTriggered({ action: "repo.load", arg: boxName }),
+                        onSelectTab: (tab) => AppMessage.WaveFieldChanged({ field: "repo.tab", value: tab }),
+                        onSelectFile: (path) => AppMessage.WaveActionTriggered({ action: "repo.open", arg: path }),
+                        onToggleEdit: () => AppMessage.WaveFieldChanged({ field: "repo.toggleEdit", value: "1" }),
+                        onDraftChange: (v) => AppMessage.WaveFieldChanged({ field: "repo.draft", value: v }),
+                        onSaveFile: () => AppMessage.WaveActionTriggered({ action: "repo.save", arg: "" }),
+                        onNewFilePath: (v) => AppMessage.WaveFieldChanged({ field: "repo.newFilePath", value: v }),
+                        onCreateFile: () => AppMessage.WaveActionTriggered({ action: "repo.create", arg: "" }),
+                        onRewindStep: (step) => AppMessage.WaveActionTriggered({ action: "repo.rewind", arg: String(step) }),
+                        onSealRepo: () => AppMessage.WaveActionTriggered({ action: "repo.seal", arg: "" }),
+                        onAskQuestionChange: (v) => AppMessage.WaveFieldChanged({ field: "repo.askQuestion", value: v }),
+                        onAskSubmit: () => AppMessage.WaveActionTriggered({ action: "repo.ask", arg: "" }),
+                        onCopyClone: (url) => {
+                          navigator.clipboard?.writeText(`git clone ${url}`).catch(() => {});
+                          return AppMessage.WaveFieldChanged({ field: "repo.copiedClone", value: "1" });
                         },
                       })
                     )

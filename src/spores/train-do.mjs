@@ -20,6 +20,56 @@ export const TRAIN_DEFAULT_DATASET = Object.freeze([
 ]);
 
 const MODEL_LIMIT_BYTES = 8192;
+export const TRAIN_DO_HOTSWAP_BOX = 'lab-train-do';
+export const TRAIN_DO_HOTSWAP_PATH = '.spore/ai-hotswap.json';
+const INTERNAL_ORIGIN = `https:${String.fromCharCode(47, 47)}spore.internal`;
+
+function hotswapUrl(box = TRAIN_DO_HOTSWAP_BOX) {
+  return `${INTERNAL_ORIGIN}/files/${TRAIN_DO_HOTSWAP_PATH}?box=${encodeURIComponent(box)}`;
+}
+
+export function inferSerializedTrainModel(record, text) {
+  if (!record || !Array.isArray(record.vocab) || !Array.isArray(record.ternary)) {
+    return null;
+  }
+  const vocab = new Map(record.vocab);
+  const features = featureIndexes(text ?? '', vocab);
+  const bias = Number.isFinite(record.bias) ? record.bias : 0;
+  return { label: infer(record.ternary, bias, features), certHash: record.certHash || null };
+}
+
+export async function persistTrainDoModel(env, record, box = TRAIN_DO_HOTSWAP_BOX) {
+  if (!env?.SPORE) {return { ok: false, error: 'env.SPORE missing' };}
+  try {
+    const stub = env.SPORE.get(env.SPORE.idFromName(box));
+    const res = await stub.fetch(
+      new Request(hotswapUrl(box), {
+        method: 'PUT',
+        body: JSON.stringify(record),
+      }),
+    );
+    if (!res.ok) {return { ok: false, status: res.status };}
+    return { ok: true, box, path: TRAIN_DO_HOTSWAP_PATH };
+  } catch (err) {
+    return { ok: false, error: String(err?.message ?? err) };
+  }
+}
+
+export async function loadPersistedTrainDoModel(env, box = TRAIN_DO_HOTSWAP_BOX) {
+  if (!env?.SPORE) {return null;}
+  try {
+    const stub = env.SPORE.get(env.SPORE.idFromName(box));
+    const res = await stub.fetch(new Request(hotswapUrl(box), { method: 'GET' }));
+    if (!res.ok) {return null;}
+    const parsed = JSON.parse(await res.text());
+    if (!parsed || !Array.isArray(parsed.vocab) || !Array.isArray(parsed.ternary) || typeof parsed.certHash !== 'string') {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 function tokenize(text) {
   return String(text).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
@@ -99,7 +149,7 @@ async function sha256Hex(bytes) {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function runTrainDoLab({ epochs = 8, dataset = TRAIN_DEFAULT_DATASET, vfsRegistry } = {}) {
+export async function runTrainDoLab({ epochs = 8, dataset = TRAIN_DEFAULT_DATASET, vfsRegistry, env = null } = {}) {
   const started = Date.now();
   validateDataset(dataset);
   const epochCount = Math.min(100, Math.max(1, Math.trunc(Number(epochs)) || 1));
@@ -126,6 +176,16 @@ export async function runTrainDoLab({ epochs = 8, dataset = TRAIN_DEFAULT_DATASE
   };
   const meta = { certHash, modelBytes: packed.length, kind: 'ternary-perceptron' };
   const swapped = registry.has('ai') ? registry.swap('ai', handler, meta) : registry.mount('ai', '/mnt/ai', handler, meta);
+  const serialized = {
+    vocab: [...vocab.entries()],
+    ternary: Array.from(ternary),
+    bias: ternaryBias,
+    certHash,
+    modelBytes: packed.length,
+    version: swapped.version,
+    savedAt: Date.now(),
+  };
+  const persisted = await persistTrainDoModel(env, serialized);
   return {
     ok: true,
     epochs: epochCount,
@@ -136,7 +196,7 @@ export async function runTrainDoLab({ epochs = 8, dataset = TRAIN_DEFAULT_DATASE
     accuracyPct: (correct / dataset.length) * 100,
     multiplies: 0,
     gpusUsed: 0,
-    hotSwap: { swapped: true, rebooted: swapped.rebooted, version: swapped.version },
+    hotSwap: { swapped: true, rebooted: swapped.rebooted, version: swapped.version, persistedInDo: persisted.ok },
     zeroContainers: true,
     wallMs: Date.now() - started,
   };
