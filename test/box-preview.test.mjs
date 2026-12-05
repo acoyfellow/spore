@@ -123,20 +123,21 @@ test("detectPreviewEntrypoint falls back to directory mode and accepts byte maps
 test("buildPreviewCfConfig emits a typed cf/config cloudflare.config.ts", () => {
   const workerConfig = buildPreviewCfConfig("Demo Box", "worker.js");
   assert.equal(workerConfig.startsWith('import { defineConfig } from "cf/config";'), true);
+  assert.equal(workerConfig.includes('import * as entrypoint from "./worker.js" with { type: "cf-worker" };'), true);
   assert.equal(workerConfig.includes("export default defineConfig({"), true);
+  assert.equal(workerConfig.includes("worker: {"), true);
   assert.equal(workerConfig.includes('name: "spore-preview-demo-box",'), true);
-  assert.equal(workerConfig.includes('main: "worker.js",'), true);
+  assert.equal(workerConfig.includes("entrypoint,"), true);
   assert.equal(workerConfig.includes(`compatibilityDate: "${PREVIEW_COMPATIBILITY_DATE}",`), true);
-  assert.equal(workerConfig.includes("observability: {"), true);
-  assert.equal(workerConfig.includes("enabled: true,"), true);
+  assert.equal(workerConfig.includes("observability: { enabled: true },"), true);
   assert.equal(workerConfig.includes(COMMENT_MARKER), false);
 
   const staticConfig = buildPreviewCfConfig("demo box", "index.html");
-  assert.equal(staticConfig.includes('main: "worker.js",'), true);
+  assert.equal(staticConfig.includes('import * as entrypoint from "./worker.js" with { type: "cf-worker" };'), true);
   assert.equal(staticConfig.includes('name: "spore-preview-demo-box",'), true);
 
   const nestedConfig = buildPreviewCfConfig("Demo Box", "src/worker.js");
-  assert.equal(nestedConfig.includes('main: "src/worker.js",'), true);
+  assert.equal(nestedConfig.includes('import * as entrypoint from "./src/worker.js" with { type: "cf-worker" };'), true);
 });
 
 test("serveBoxLivePreview runs a box worker.js inside a zero-egress loader isolate", async () => {
