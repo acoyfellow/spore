@@ -108,9 +108,19 @@ export type ActiveLabId =
   | "heist-os"
   | "cast-mario"
   | "talkto"
-  | "train-do";
+  | "train-do"
+  | "kernel3d"
+  | "universes"
+  | "splat"
+  | "world3d"
+  | "swarm3d";
 
 export const SPEC_ONLY_LABS: ReadonlyArray<ActiveLabId> = [
+  "kernel3d",
+  "universes",
+  "splat",
+  "world3d",
+  "swarm3d",
   "xnu-edge",
   "killjoy",
   "heist-os",

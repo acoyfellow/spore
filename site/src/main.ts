@@ -146,6 +146,11 @@ const ActiveLabSchema = Schema.Literals([
   "cast-mario",
   "talkto",
   "train-do",
+  "kernel3d",
+  "universes",
+  "splat",
+  "world3d",
+  "swarm3d",
 ]);
 const LabCategorySchema = Schema.Literals(["all", "latest", "pty", "security", "timetravel", "plan9", "runtimes"]);
 const LabSortSchema = Schema.Literals(["latest", "featured", "az", "fast"]);
@@ -661,6 +666,11 @@ const parseRoute = (
       "cast-mario",
       "talkto",
       "train-do",
+      "kernel3d",
+      "universes",
+      "splat",
+      "world3d",
+      "swarm3d",
     ];
     const lab = qLab && validLabs.includes(qLab as ActiveLabId) ? (qLab as ActiveLabId) : null;
     return { page: "labs", docSlug: "install", box: null, tab: "console", lab };

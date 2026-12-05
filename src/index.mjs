@@ -94,6 +94,11 @@ import { runHeistOsLab } from "./spores/heist-os.mjs";
 import { runCastMarioLab } from "./spores/cast-mario.mjs";
 import { runTalkToLab } from "./spores/talkto.mjs";
 import { runTrainDoLab } from "./spores/train-do.mjs";
+import { createKernel3dStream, runKernel3dLab } from "./spores/kernel3d.mjs";
+import { runUniversesLab } from "./spores/universes.mjs";
+import { runSplatLab } from "./spores/splat.mjs";
+import { runWorld3dLab } from "./spores/world3d.mjs";
+import { runSwarm3dLab } from "./spores/swarm3d.mjs";
 import { runOscilloscopeLab } from "./spores/oscilloscope.mjs";
 import { runCamLab } from "./spores/cam.mjs";
 import { loadProofBundle, mintProofOfExecution, verifyAndRerunProof } from "./spores/proof.mjs";
@@ -3191,6 +3196,41 @@ const LAB_RUNNERS = {
   "cast-mario": ({ body }) => runCastMarioLab({ preset: body.preset, batchSize: body.batchSize, maxAmount: body.maxAmount }),
   talkto: ({ body }) => runTalkToLab({ channel: body.channel, message: body.message }),
   "train-do": ({ body }) => runTrainDoLab({ epochs: body.epochs, dataset: body.dataset, vfsRegistry: WORKER_VFS_REGISTRY }),
+  kernel3d: ({ env, body }) =>
+    runKernel3dLab({
+      env,
+      box: labBoxName(body, "lab-kernel3d"),
+      cmd: typeof body.cmd === "string" ? body.cmd : undefined,
+      preset: typeof body.preset === "string" ? body.preset : undefined,
+    }),
+  universes: ({ env, body }) =>
+    runUniversesLab({
+      env,
+      baseBox: labBoxName(body, "lab-universes"),
+      action: typeof body.action === "string" ? body.action : "fork",
+      gravityA: body.gravityA === undefined ? undefined : Number(body.gravityA),
+      gravityB: body.gravityB === undefined ? undefined : Number(body.gravityB),
+      frames: body.frames === undefined ? undefined : Number(body.frames),
+    }),
+  splat: ({ env, body }) =>
+    runSplatLab({
+      env,
+      box: labBoxName(body, "lab-splat"),
+      preset: typeof body.preset === "string" ? body.preset : "torus-knot",
+      cSource: typeof body.cSource === "string" && body.cSource.trim() ? body.cSource : undefined,
+    }),
+  world3d: ({ env, body }) =>
+    runWorld3dLab({
+      env,
+      box: labBoxName(body, "lab-world3d"),
+      seed: body.seed === undefined ? 1 : Number(body.seed),
+    }),
+  swarm3d: ({ env, body }) =>
+    runSwarm3dLab({
+      env,
+      boxes: Array.isArray(body.boxes) ? body.boxes : undefined,
+      seedWorkspace: body.seedWorkspace !== false,
+    }),
 };
 
 async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage = false } = {}) {
@@ -3568,6 +3608,11 @@ async function handleRailAndOsRoutes(request, env, url) {
     }
   }
 
+  if (url.pathname === "/api/lab/kernel3d/stream" && request.method === "GET") {
+    const box = sanitizeBoxName(url.searchParams.get("box") || "lab-kernel3d");
+    return createKernel3dStream({ env, box, signal: request.signal });
+  }
+
   const liveEventsMatch = url.pathname.match(/^\/live\/([^/]+)\/__rail_events$/);
   if (liveEventsMatch && request.method === "GET") {
     const box = splitBoxRef(decodeURIComponent(liveEventsMatch[1]));
@@ -3806,10 +3851,10 @@ async function handleSporeWorkerFetch(request, env) {
     const url = new URL(request.url);
     const controlPlane = await handleControlPlaneRoutes(request, env, url);
     if (controlPlane) {return controlPlane;}
-    const labMatch = url.pathname.match(/^\/api\/lab\/(workflows|memfs|queues|iceberg|mailfs|aigw|grove|det|qjssnap|dualverify|apk|cffs|mariovm|xnu-edge|killjoy|heist-os|cast-mario|talkto|train-do)$/);
-    if (labMatch && request.method === "POST") {
+    const labId = url.pathname.startsWith("/api/lab/") ? url.pathname.slice("/api/lab/".length) : "";
+    if (request.method === "POST" && Object.hasOwn(LAB_RUNNERS, labId)) {
       const body = await request.json().catch(() => ({}));
-      const data = await LAB_RUNNERS[labMatch[1]]({ env, body });
+      const data = await LAB_RUNNERS[labId]({ env, body });
       return Response.json(data, { status: data?.ok === false ? 400 : 200 });
     }
     if (url.pathname === "/auth/login" && request.method === "GET") {
