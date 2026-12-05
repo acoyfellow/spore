@@ -345,6 +345,7 @@ test("the repository's own cloudflare.config.ts passes InputConfigSchema.parse()
     AI: "ai",
     LOADER: "worker-loader",
     BROWSER: "browser",
+    CF_VERSION_METADATA: "version-metadata",
     ASSETS: "assets",
   });
   assert.equal(parsed.worker.env.SPORE_BINS.name, "spore-bins");

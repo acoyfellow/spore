@@ -15,6 +15,7 @@ export default defineConfig({
       AI: bindings.ai(),
       LOADER: bindings.workerLoader(),
       BROWSER: bindings.browser(),
+      CF_VERSION_METADATA: bindings.versionMetadata(),
       ASSETS: bindings.assets(),
     },
     exports: {

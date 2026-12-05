@@ -1,5 +1,6 @@
 import { HotSwapVfsRegistry } from "./vfs-registry.mjs";
 import { IFC_LABELS } from "./ifc-lattice.mjs";
+import { getDefaultWardenBitproof, runBitproofZeroMultiply } from "./bitproof-model.mjs";
 
 export const AI_VFS_MOUNTPOINT = "/mnt/ai";
 export const AI_VFS_PATHS = Object.freeze({
@@ -433,15 +434,28 @@ export async function runHybridAiVfs({
     await registry.dispatch(AI_VFS_PATHS.prompt, "write", prompt);
     const route = await registry.dispatch(AI_VFS_PATHS.route, "read");
     const outcome = await registry.dispatch(AI_VFS_PATHS.out, "read");
+    const bitproofModel = await getDefaultWardenBitproof();
+    const bp = runBitproofZeroMultiply(bitproofModel, prompt);
+    const mergedGuardrail = outcome.guardrail
+      ? { ...outcome.guardrail, label: bp.label === "block" ? "block" : outcome.guardrail.label }
+      : outcome.guardrail;
     return {
       ok: true,
       tier: outcome.tier,
       requestedTier: route.requestedTier,
       engine: outcome.engine,
       output: outcome.output,
-      guardrail: outcome.guardrail,
+      guardrail: mergedGuardrail,
+      bitproof: {
+        modelId: bitproofModel.modelId,
+        certHash: bitproofModel.certHash,
+        bytes: bitproofModel.bytes,
+        multiplies: bp.multiplies,
+        label: bp.label,
+        score: bp.score,
+      },
       externalBlockedByTaint: outcome.externalBlockedByTaint,
-      guardrailBlocked: outcome.guardrailBlocked,
+      guardrailBlocked: outcome.guardrailBlocked || bp.label === "block",
       fallback: outcome.fallback,
       aiCalls: outcome.aiCalls,
       aiError: outcome.aiError,

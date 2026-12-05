@@ -23,6 +23,8 @@ import { renderCfFsStage, INITIAL_CFFS_STATE } from './stage-cffs';
 import type { CfFsLabState } from './stage-cffs';
 import { renderMarioVmStage, INITIAL_MARIOVM_STATE, MARIOVM_PRESETS } from './stage-mariovm';
 import type { MarioVmLabState } from './stage-mariovm';
+import { renderTier10Stage, INITIAL_TIER10_STATE } from './stage-tier10';
+import type { Tier10LabId, Tier10LabState } from './stage-tier10';
 import { INITIAL_COMMUNITY_STATE } from './stage-community';
 import type { CommunityFeedState, CommunitySort, FeedBoxItem } from './stage-community';
 import { INITIAL_PROFILE_STATE } from './stage-profile';
@@ -94,6 +96,7 @@ export interface WaveHubState {
   readonly offline: OfflineLabState;
   readonly cffs: CfFsLabState;
   readonly mariovm: MarioVmLabState;
+  readonly tier10: Tier10LabState;
   readonly community: CommunityFeedState;
   readonly profile: ProfilePageState;
   readonly boxTraces: ReadonlyArray<BoxDrawerTraceEntry>;
@@ -117,6 +120,7 @@ export const INITIAL_WAVE_HUB_STATE: WaveHubState = {
   offline: INITIAL_OFFLINE_STATE,
   cffs: INITIAL_CFFS_STATE,
   mariovm: INITIAL_MARIOVM_STATE,
+  tier10: INITIAL_TIER10_STATE,
   community: INITIAL_COMMUNITY_STATE,
   profile: INITIAL_PROFILE_STATE,
   boxTraces: [],
@@ -171,6 +175,14 @@ export function applyWaveFieldChange(st: WaveHubState, field: string, value: str
       const found = MARIOVM_PRESETS.find((x) => x.id === value);
       return found ? { ...st, mariovm: { ...st.mariovm, dsl: found.dsl, gasLimit: found.gas } } : st;
     }
+    case "tier10.heistPayload":
+      return { ...st, tier10: { ...st.tier10, heistPayload: value } };
+    case "tier10.talktoMessage":
+      return { ...st, tier10: { ...st.tier10, talktoMessage: value } };
+    case "tier10.killAtStep":
+      return { ...st, tier10: { ...st.tier10, killAtStep: value } };
+    case "tier10.castBatch":
+      return { ...st, tier10: { ...st.tier10, castBatch: value } };
     case "community.query":
       return { ...st, community: { ...st.community, query: value } };
     case "community.sort":
@@ -228,6 +240,8 @@ export function markWaveBusy(st: WaveHubState, action: string, arg: string): Wav
       return { ...st, cffs: { ...st.cffs, running: true, error: null } };
     case "mariovm.run":
       return { ...st, mariovm: { ...st.mariovm, running: true, error: null } };
+    case "tier10.run":
+      return { ...st, tier10: { ...st.tier10, running: arg, error: null } };
     case "community.load":
       return { ...st, community: { ...st.community, loading: true, error: null } };
     case "community.fork":
@@ -325,6 +339,25 @@ export async function runWaveActionAsync(
       return jsonPost("/api/lab/cffs", { query: st.cffs.query });
     case "mariovm.run":
       return jsonPost("/api/lab/mariovm", { dsl: st.mariovm.dsl, gasLimit: st.mariovm.gasLimit });
+    case "tier10.run": {
+      const lab = arg as Tier10LabId;
+      if (lab === "heist-os") {
+        return jsonPost("/api/lab/heist-os", { payload: st.tier10.heistPayload });
+      }
+      if (lab === "talkto") {
+        return jsonPost("/api/lab/talkto", { channel: "general", message: st.tier10.talktoMessage });
+      }
+      if (lab === "killjoy") {
+        return jsonPost("/api/lab/killjoy", { steps: 5, killAtStep: Number.parseInt(st.tier10.killAtStep, 10) || 2 });
+      }
+      if (lab === "cast-mario") {
+        return jsonPost("/api/lab/cast-mario", { preset: "refund-policy", batchSize: Number.parseInt(st.tier10.castBatch, 10) || 1000 });
+      }
+      if (lab === "train-do") {
+        return jsonPost("/api/lab/train-do", { epochs: 8 });
+      }
+      return jsonPost("/api/lab/xnu-edge", {});
+    }
     case "aigw.run":
       return jsonPost("/api/lab/aigw", {});
     case "grove.run":
@@ -784,6 +817,16 @@ export function applyWaveActionResult(
             : (p as unknown as MarioVmLabState["result"]),
         },
       };
+    case "tier10.run":
+      return {
+        ...st,
+        tier10: {
+          ...st.tier10,
+          running: null,
+          error: errStr,
+          results: errStr ? st.tier10.results : { ...st.tier10.results, [arg]: p },
+        },
+      };
     case "traces.refresh":
     case "traces.unfreeze": {
       const rawTraces = Array.isArray(p.traces) ? (p.traces as ReadonlyArray<Record<string, unknown>>) : [];
@@ -906,6 +949,16 @@ export function renderWaveLabStage<M>(
         onGasChange: (v) => onField("mariovm.gas", v),
         onRun: () => onAction("mariovm.run"),
         onPreset: (id) => onField("mariovm.preset", id),
+      });
+    case "xnu-edge":
+    case "killjoy":
+    case "heist-os":
+    case "cast-mario":
+    case "talkto":
+    case "train-do":
+      return renderTier10Stage(h, lab, st.tier10, {
+        onRun: (id) => onAction("tier10.run", id),
+        onField,
       });
     case "workflows":
       return renderWorkflowsStage(h, st.workflows, {

@@ -1,4 +1,5 @@
 import { detectPreviewEntrypoint, serveBoxLivePreview } from "./box-preview.mjs";
+import { runTriadReleaseGate } from "./rail-triad.mjs";
 
 const SLASH = String.fromCharCode(47);
 const RAIL_FILE = "rail.json";
@@ -394,20 +395,27 @@ function stableProbes(probes) {
   return probes.map(({ path, status, ok }) => ({ path, status, ok }));
 }
 
-export async function runRailReleasePipeline({ env, boxName, commitOid, fileMap, store, origin, runExec }) {
-  const reject = (stage, error, checkReport = null, probeReport = null) => {
+export async function runRailReleasePipeline({ env, boxName, commitOid, fileMap, store, origin, runExec, enableTriad = false }) {
+  const reject = (stage, error, checkReport = null, probeReport = null, triadReport = null) => {
     store.recordRejected({ boxName, commitOid, fileMap, checkReport, probeReport, reason: `${stage}: ${error}` });
-    return { ok: false, stage, error, activeRelease: store.getLiveRelease(boxName) };
+    return { ok: false, stage, error, triadReport, activeRelease: store.getLiveRelease(boxName) };
   };
   const parsed = parseRailConfig(fileMap);
   if (!parsed.ok) {return reject("config", parsed.error);}
   const railConfig = parsed.config;
+  let triadReport = null;
+  if (enableTriad) {
+    triadReport = await runTriadReleaseGate({ fileMap });
+    if (!triadReport.ok) {
+      return reject("triad", (triadReport.blockedReasons || ["triad gate failed"]).join("; "), null, null, triadReport);
+    }
+  }
   const checkReport = await evaluateRailChecks({ fileMap, railConfig, runExec });
   if (!checkReport.ok) {
-    return reject("checks", `check failed: ${checkReport.failedCheck}`, checkReport);
+    return reject("checks", `check failed: ${checkReport.failedCheck}`, checkReport, null, triadReport);
   }
   const probeReport = await probeCandidatePreview({ env, boxName, fileMap, railConfig, origin });
-  if (!probeReport.ok) {return reject("probe", probeReport.error, checkReport, probeReport);}
+  if (!probeReport.ok) {return reject("probe", probeReport.error, checkReport, probeReport, triadReport);}
   const files = serializeFiles(fileMap);
   const receiptHash = await sha256Hex(
     JSON.stringify({
@@ -424,6 +432,7 @@ export async function runRailReleasePipeline({ env, boxName, commitOid, fileMap,
     ok: true,
     release,
     receiptHash,
+    triadReport,
     liveUrl: `${base}/live/${boxName}/`,
     previewUrl: `${base}/preview/${boxName}/`,
     zeroContainers: true,

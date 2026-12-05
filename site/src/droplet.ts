@@ -102,9 +102,21 @@ export type ActiveLabId =
   | "ifcverify"
   | "offline"
   | "cffs"
-  | "mariovm";
+  | "mariovm"
+  | "xnu-edge"
+  | "killjoy"
+  | "heist-os"
+  | "cast-mario"
+  | "talkto"
+  | "train-do";
 
 export const SPEC_ONLY_LABS: ReadonlyArray<ActiveLabId> = [
+  "xnu-edge",
+  "killjoy",
+  "heist-os",
+  "cast-mario",
+  "talkto",
+  "train-do",
   "mariovm",
   "cffs",
   "cell",
@@ -700,6 +712,39 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
                     .class("text-sm text-[#4e6154] dark:text-[#8aa391]")
                     .children("A Linux 7.3 server inside a Cloudflare Durable Object · private by default.")
                 ),
+
+          h.section
+            .class("flex flex-col gap-2.5")
+            .children(
+              h.div.class("text-xs font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children("0. Zero-Container Runtimes (Edge & Tethered)"),
+              h.div.class("grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono").children(
+                h.div.class("p-2.5 border border-[#16a34a] dark:border-[#84ff4e] bg-[#16a34a]/10 text-[#15803d] dark:text-[#84ff4e] flex flex-col gap-0.5").children(
+                  h.span.class("font-semibold").children("Linux 7.3 DO"),
+                  h.span.class("text-[10px] opacity-80").children("21ms · aarch64 · active")
+                ),
+                h.a
+                  .attr("href", "/labs/xnu-edge")
+                  .class("p-2.5 border border-[#cdd7c9] dark:border-[#1e3024] bg-white/70 dark:bg-[#0b120d] hover:border-[#16a34a] flex flex-col gap-0.5 no-underline")
+                  .children(
+                    h.span.class("font-semibold").children("Darwin 25.6 XNU"),
+                    h.span.class("text-[10px] text-[#4e6154] dark:text-[#8aa391]").children("xnu-edge · DO tether ↗")
+                  ),
+                h.a
+                  .attr("href", "/labs/v8sidecar")
+                  .class("p-2.5 border border-[#cdd7c9] dark:border-[#1e3024] bg-white/70 dark:bg-[#0b120d] hover:border-[#16a34a] flex flex-col gap-0.5 no-underline")
+                  .children(
+                    h.span.class("font-semibold").children("V8 Isolate"),
+                    h.span.class("text-[10px] text-[#4e6154] dark:text-[#8aa391]").children("env.LOADER · <2ms ↗")
+                  ),
+                h.a
+                  .attr("href", "/labs/mariovm")
+                  .class("p-2.5 border border-[#cdd7c9] dark:border-[#1e3024] bg-white/70 dark:bg-[#0b120d] hover:border-[#16a34a] flex flex-col gap-0.5 no-underline")
+                  .children(
+                    h.span.class("font-semibold").children("Mario / BEAM"),
+                    h.span.class("text-[10px] text-[#4e6154] dark:text-[#8aa391]").children("gas-metered VM ↗")
+                  )
+              )
+            ),
 
           h.section
             .class("flex flex-col gap-3")
@@ -1398,6 +1443,9 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
         onNewBox: p.onNewBox,
         onLogout: p.onLogout,
         onDocs: p.onDocs,
+        onExplore: p.onExplore,
+        onCell: p.onCell,
+        onProfile: p.onProfile,
         onToggleTheme: p.onToggleTheme,
       }),
       h.main

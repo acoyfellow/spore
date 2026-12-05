@@ -1,4 +1,5 @@
 import "./app.css";
+import { startProdHotReloadWatcher, saveReloadState } from './hot-reload';
 import { Effect, Layer, Queue, Schema, Stream } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
@@ -139,6 +140,12 @@ const ActiveLabSchema = Schema.Literals([
   "offline",
   "cffs",
   "mariovm",
+  "xnu-edge",
+  "killjoy",
+  "heist-os",
+  "cast-mario",
+  "talkto",
+  "train-do",
 ]);
 const LabCategorySchema = Schema.Literals(["all", "latest", "pty", "security", "timetravel", "plan9", "runtimes"]);
 const LabSortSchema = Schema.Literals(["latest", "featured", "az", "fast"]);
@@ -648,6 +655,12 @@ const parseRoute = (
       "offline",
       "cffs",
       "mariovm",
+      "xnu-edge",
+      "killjoy",
+      "heist-os",
+      "cast-mario",
+      "talkto",
+      "train-do",
     ];
     const lab = qLab && validLabs.includes(qLab as ActiveLabId) ? (qLab as ActiveLabId) : null;
     return { page: "labs", docSlug: "install", box: null, tab: "console", lab };
@@ -4772,7 +4785,18 @@ const rootEl = document.getElementById("root");
 if (rootEl) {
   installPwaViewportHygiene();
   const initialRoute = parseRoute(location.pathname, location.search);
-  syncDocumentTitle(initialRoute.page, initialRoute.docSlug, initialRoute.box);
+  syncDocumentTitle(initialRoute.page, initialRoute.docSlug, initialRoute.box, initialRoute.lab);
+  startProdHotReloadWatcher({
+    onNewVersion: ({ from, to }) => {
+      saveReloadState({ path: location.pathname + location.search, from, to, ts: Date.now() });
+      const banner = document.createElement("div");
+      banner.id = "spore-hot-reload-toast";
+      banner.className = "fixed bottom-3 right-3 z-50 px-3 py-2 text-xs font-mono border border-[#16a34a] bg-[#070b08] text-[#84ff4e] shadow-lg flex items-center gap-2";
+      banner.textContent = `New Spore deploy live (${to.slice(0, 8)}) — updating…`;
+      document.body.append(banner);
+      setTimeout(() => location.reload(), 900);
+    },
+  });
   const props = {
     initialTheme: readInitialTheme(),
     initialPage: initialRoute.page,

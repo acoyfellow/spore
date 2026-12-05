@@ -73,3 +73,21 @@ All items strictly obey:
 - [x] **Q42 · Zero-Static-Buffer On-Demand Memory Arena & Idle Reclaimer (`src/mem-reclaimer.mjs`)** — Lazy allocation & idle reclamation for `/dev/fb0`, binary caches, and snapshot buffers inside the 64 MiB DO cap (`GET/POST /api/mem/reclaim`).
 - [x] **Q43 · Razor-Thin 21ms Base Boot + On-Demand R2 Task Overlays (`src/r2-overlays.mjs`)** — Lazy on-demand R2 task overlays (`c-dev`, `polyglot`, `security`, `git`) via `GET/POST /api/overlays` (verified live `c-dev` fetching `460,655 B` from `env.SPORE_BINS` R2).
 - [x] **Q44 · `mario`-Inspired Single-File Zero-Dep Serializable Bytecode VM + Gas-Metered Agent DSL (`src/spores/mario-vm.mjs` + `?lab=mariovm`)** — Single-file zero-dep C bytecode VM compiled live with `tcc -static` inside Linux 7.3 with deterministic gas limits (`OUT_OF_GAS`) and serializable `bcdump` freeze/resume continuations across DOs (verified live `freezeOk: true`, `gasTrapOk: true`).
+
+## Tier 9 — Platform Upgrades (Prod Hot-Reload, Multi-Runtime + `xnu-edge` Bridge, `bitproof`, `triad` Rail, `imprint`, `capa`)
+
+- [x] **Q45 · Prod Hot-Reload on Deploy (`CF_VERSION_METADATA` + `x-spore-version` + `/live/:box/__rail_events` live push + `site/src/hot-reload.ts`)** — Zero-polling version detection across `spore.customer0.dev` (in-place CSS swap + state-preserving reload that reattaches live DO PTY) and instant live reload on `/live/:box/*` Rail promotes/rollbacks.
+- [x] **Q46 · Multi-Runtime Platform (`src/runtimes.mjs` + `/new` Runtime Picker + `xnu-edge` Darwin DO-Tethered Bridge)** — Support `linux-do`, `darwin-xnu` (browser Web Worker tethered via DO Hibernatable WS to `xnu.customer0.dev`), `v8-isolate`, and `mario-vm` across `/new`, `/api/runtimes`, and `/ws/tether/:box`.
+- [x] **Q47 · `bitproof` Zero-Multiply Proof-Carrying Guardrail (`src/bitproof-model.mjs` wired into `src/ai-vfs.mjs`)** — `<8 KB` ternary `{-1,0,+1}` zero-multiply model with SHA-256 proof certificate, fail-closed tamper rejection, and sub-ms hot-swap on `/mnt/ai`.
+- [x] **Q48 · `triad` + `lockfile-gate` + `teeth` Inside Rail Atomic Release Gate (`src/rail-triad.mjs` wired into `src/rail-gate.mjs`)** — Pre-promote Rail checks for bitproof/INT8 secret scan, lockfile registry allowlist, static syntax/teeth check, and candidate state-graph probe before flipping `/live/:box`.
+- [x] **Q49 · `imprint` Commit Sealing on `/git/:box.git` (`src/imprint.mjs` + `/api/boxes/:name/imprint`)** — Seal workspace commits into deterministic content-addressed manifests and answer grounded queries citing only sealed `path:line` spans.
+- [x] **Q50 · `capa` Proof-Carrying Zero-Key Plan 9 Mounts (`src/capa-fs.mjs` + `/api/capa`)** — Project Stripe/GitLab/Jira/GitHub capabilities at `/mnt/capa/*` with 0 guest keys, `IfcLattice` gating, and signed `{ result, evidence }` envelopes.
+
+## Tier 10 — Wild Spikes & Labs (`/labs/<id>`, 0 Containers)
+
+- [x] **Q51 · `/labs/xnu-edge` (`src/spores/xnu-lab.mjs` + `site/src/spores/stage-xnu.ts`)** — Two real kernels (Linux 7.3 DO + Darwin 25.6 XNU via `xnu.customer0.dev` DO tether) side-by-side with 0 containers.
+- [x] **Q52 · `/labs/killjoy` (`src/spores/killjoy.mjs` + `site/src/spores/stage-killjoy.ts`)** — Crash-test DO workloads at every save point and prove byte-exact recovery via `hibernate-snapshot` + `mario` `bcdump`.
+- [x] **Q53 · `/labs/heist-os` (`src/spores/heist-os.mjs` + `site/src/spores/stage-heist.ts`)** — Live prompt-injection & breakout CTF against `bitproof` + `IfcLattice` + `kw_warden` bitboards protecting `/secret/vault.txt`.
+- [x] **Q54 · `/labs/cast-mario` (`src/spores/cast-mario.mjs` + `site/src/spores/stage-cast-mario.ts`)** — Compile plain-word decision rules once to `MVM1` Mario bytecode and execute 1,000 zero-LLM decisions at $0 cost.
+- [x] **Q55 · `/labs/talkto` (`src/spores/talkto.mjs` + `site/src/spores/stage-talkto.ts`)** — Plan 9 `/mnt/board/#general` message board uniting parallel sibling Linux 7.3 DOs via file appends.
+- [x] **Q56 · `/labs/train-do` (`src/spores/train-do.mjs` + `site/src/spores/stage-train-do.ts`)** — Train an 8 KB ternary micro-classifier inside a DO (0 GPUs), mint its `bitproof` certificate, and hot-swap live into `/mnt/ai`.

@@ -84,6 +84,16 @@ import { runHybridAiVfs } from "./ai-vfs.mjs";
 import { OnDemandBufferArena } from "./mem-reclaimer.mjs";
 import { TaskOverlayManager } from "./r2-overlays.mjs";
 import { IfcLattice, IFC_LABELS, ifcLabelNames } from "./ifc-lattice.mjs";
+import { createRailEventStream, injectRailLiveReloadHtml, resolveDeployVersion, stampVersionHeader } from "./hot-reload.mjs";
+import { listRuntimes, normalizeRuntimeId } from "./runtimes.mjs";
+import { askSealedImprint, sealCommitImprint } from "./imprint.mjs";
+import { CAPA_CATALOG, invokeCapaOperation, projectCapaPlan9Tree } from "./capa-fs.mjs";
+import { runXnuDualKernelLab } from "./spores/xnu-lab.mjs";
+import { runKilljoyCrashLab } from "./spores/killjoy.mjs";
+import { runHeistOsLab } from "./spores/heist-os.mjs";
+import { runCastMarioLab } from "./spores/cast-mario.mjs";
+import { runTalkToLab } from "./spores/talkto.mjs";
+import { runTrainDoLab } from "./spores/train-do.mjs";
 import { runOscilloscopeLab } from "./spores/oscilloscope.mjs";
 import { runCamLab } from "./spores/cam.mjs";
 import { loadProofBundle, mintProofOfExecution, verifyAndRerunProof } from "./spores/proof.mjs";
@@ -3175,6 +3185,12 @@ const LAB_RUNNERS = {
       gasLimit: body.gasLimit === undefined || body.gasLimit === null ? undefined : Number(body.gasLimit),
       box: labBoxName(body, "lab-mariovm"),
     }),
+  "xnu-edge": ({ env, body }) => runXnuDualKernelLab({ env, box: labBoxName(body, "lab-xnu") }),
+  killjoy: ({ body }) => runKilljoyCrashLab({ steps: body.steps, killAtStep: body.killAtStep }),
+  "heist-os": ({ body }) => runHeistOsLab({ payload: body.payload, attackId: body.attackId }),
+  "cast-mario": ({ body }) => runCastMarioLab({ preset: body.preset, batchSize: body.batchSize, maxAmount: body.maxAmount }),
+  talkto: ({ body }) => runTalkToLab({ channel: body.channel, message: body.message }),
+  "train-do": ({ body }) => runTrainDoLab({ epochs: body.epochs, dataset: body.dataset, vfsRegistry: WORKER_VFS_REGISTRY }),
 };
 
 async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage = false } = {}) {
@@ -3503,6 +3519,68 @@ async function persistBoxRailStore(env, box, store) {
 }
 
 async function handleRailAndOsRoutes(request, env, url) {
+  if (url.pathname === "/api/version" && request.method === "GET") {
+    return Response.json(
+      { ok: true, version: resolveDeployVersion(env), zeroContainers: true, hotReload: true },
+      { headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  if (url.pathname === "/api/runtimes" && request.method === "GET") {
+    return Response.json({ ok: true, runtimes: listRuntimes(), defaultRuntime: normalizeRuntimeId("linux-do"), zeroContainers: true });
+  }
+
+  const imprintMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/imprint\/(seal|ask)$/);
+  if (imprintMatch && request.method === "POST") {
+    const box = splitBoxRef(decodeURIComponent(imprintMatch[1]));
+    const op = imprintMatch[2];
+    const body = await request.json().catch(() => ({}));
+    const fileMap = await readBoxWorkspaceFileMap(env, box);
+    const seal = await sealCommitImprint({
+      boxName: box,
+      commitOid: typeof body.commitOid === "string" ? body.commitOid : `head-${Date.now()}`,
+      fileMap,
+    });
+    if (op === "seal") {
+      return Response.json({ ...seal, zeroContainers: true });
+    }
+    const answer = askSealedImprint(seal, typeof body.question === "string" ? body.question : "");
+    return Response.json({ ...answer, box, fileCount: seal.fileCount, zeroContainers: true });
+  }
+
+  if (url.pathname === "/api/capa") {
+    if (request.method === "GET") {
+      const files = Array.from(projectCapaPlan9Tree().keys());
+      return Response.json({ ok: true, catalog: CAPA_CATALOG, plan9Files: files, guestKeysExposed: 0, zeroContainers: true });
+    }
+    if (request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const lattice = new IfcLattice();
+      if (body.taintedWeb) {lattice.join(IFC_LABELS.UNTRUSTED_WEB, "api:capa");}
+      if (body.secretTainted) {lattice.join(IFC_LABELS.SECRET_ENV, "api:capa");}
+      const res = await invokeCapaOperation({
+        service: typeof body.service === "string" ? body.service : "",
+        operation: typeof body.operation === "string" ? body.operation : "",
+        params: body.params && typeof body.params === "object" ? body.params : {},
+        lattice,
+      });
+      return Response.json({ ...res, zeroContainers: true }, { status: res.ok ? 200 : 400 });
+    }
+  }
+
+  const liveEventsMatch = url.pathname.match(/^\/live\/([^/]+)\/__rail_events$/);
+  if (liveEventsMatch && request.method === "GET") {
+    const box = splitBoxRef(decodeURIComponent(liveEventsMatch[1]));
+    const store = await loadBoxRailStore(env, box);
+    const active = store.getLiveRelease(box);
+    return createRailEventStream({
+      boxName: box,
+      releaseId: active?.id ?? 0,
+      version: resolveDeployVersion(env),
+      signal: request.signal,
+    });
+  }
+
   const liveMatch = url.pathname.match(/^\/live\/([^/]+)(\/.*)?$/);
   if (liveMatch && (request.method === "GET" || request.method === "POST" || request.method === "HEAD")) {
     const box = splitBoxRef(decodeURIComponent(liveMatch[1]));
@@ -3522,6 +3600,16 @@ async function handleRailAndOsRoutes(request, env, url) {
     const headers = new Headers(res.headers);
     headers.set("x-spore-rail-release", String(active.id));
     headers.set("x-spore-rail-receipt", String(active.receiptHash || ""));
+    const contentType = headers.get("content-type") || "";
+    if (request.method === "GET" && contentType.includes("text/html")) {
+      const html = injectRailLiveReloadHtml(await res.text(), {
+        boxName: box,
+        releaseId: active.id,
+        version: resolveDeployVersion(env),
+      });
+      headers.delete("content-length");
+      return new Response(html, { status: res.status, statusText: res.statusText, headers });
+    }
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
   }
 
@@ -3552,6 +3640,7 @@ async function handleRailAndOsRoutes(request, env, url) {
         fileMap,
         store,
         origin: url.origin,
+        enableTriad: body.triad !== false,
       });
       await persistBoxRailStore(env, box, store);
       return Response.json(result, { status: result.ok ? 200 : 422 });
@@ -3708,10 +3797,16 @@ async function handleControlPlaneRoutes(request, env, url) {
 
 export default {
   async fetch(request, env) {
+    const res = await handleSporeWorkerFetch(request, env);
+    return stampVersionHeader(res, resolveDeployVersion(env));
+  },
+};
+
+async function handleSporeWorkerFetch(request, env) {
     const url = new URL(request.url);
     const controlPlane = await handleControlPlaneRoutes(request, env, url);
     if (controlPlane) {return controlPlane;}
-    const labMatch = url.pathname.match(/^\/api\/lab\/(workflows|memfs|queues|iceberg|mailfs|aigw|grove|det|qjssnap|dualverify|apk|cffs|mariovm)$/);
+    const labMatch = url.pathname.match(/^\/api\/lab\/(workflows|memfs|queues|iceberg|mailfs|aigw|grove|det|qjssnap|dualverify|apk|cffs|mariovm|xnu-edge|killjoy|heist-os|cast-mario|talkto|train-do)$/);
     if (labMatch && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const data = await LAB_RUNNERS[labMatch[1]]({ env, body });
@@ -4899,5 +4994,4 @@ export default {
       });
     }
     return new Response("Not found", { status: 404 });
-  },
-};
+}
