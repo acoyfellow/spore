@@ -830,7 +830,9 @@ export function applyWaveActionResult(
         },
       };
     case "doos.aiGuardrail":
-    case "doos.aiTaint":
+    case "doos.aiTaint": {
+      const guard = (p.guardrail || {}) as Record<string, unknown>;
+      const label = String(guard.label ?? p.label ?? "allow");
       return {
         ...st,
         boxDoOs: {
@@ -839,9 +841,10 @@ export function applyWaveActionResult(
           error: errStr,
           aiText: errStr
             ? st.boxDoOs.aiText
-            : `tier=${String(p.tier)} · engine=${String(p.engine || "")} · label=${String(p.label || "")} · taintBlocked=${String(Boolean(p.externalBlockedByTaint))} · ${String(p.ms ?? 0)}ms`,
+            : `tier=${String(p.tier)} · engine=${String(p.engine || "")} · label=${label} · taintBlocked=${String(Boolean(p.externalBlockedByTaint))} · ${String(p.ms ?? 0)}ms`,
         },
       };
+    }
     case "doos.memAlloc":
     case "doos.memReclaim": {
       const stats = (p.stats || {}) as Record<string, unknown>;

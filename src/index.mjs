@@ -3097,7 +3097,7 @@ async function readBoxWorkspaceFileMap(env, box) {
   for (const entry of entries) {
     const path = String(entry?.path || "");
     const kind = String(entry?.kind || "file");
-    if (!path || kind !== "file") {continue;}
+    if (!path || kind !== "file" || path.startsWith(".spore/") || path.startsWith("/.spore/")) {continue;}
     const rel = path.startsWith("/") ? path : `/${path}`;
     const res = await stub
       .fetch(new Request(`https://spore.internal/files${rel}${query}`, { method: "GET" }))
@@ -3451,7 +3451,6 @@ async function handlePreviewRoutes(request, env, url) {
   return null;
 }
 
-const WORKER_RAIL_STORE = new RailReleaseStore();
 const WORKER_VFS_REGISTRY = (() => {
   const reg = new HotSwapVfsRegistry();
   for (const svc of DEFAULT_VFS_SERVICES) {
@@ -3465,35 +3464,35 @@ const WORKER_VFS_REGISTRY = (() => {
 })();
 const WORKER_BUFFER_ARENA = new OnDemandBufferArena();
 const WORKER_OVERLAY_MGR = new TaskOverlayManager();
-const HYDRATED_RAIL_BOXES = new Set();
 
-async function hydrateBoxRailStore(env, box) {
-  if (HYDRATED_RAIL_BOXES.has(box) || !env?.SPORE) {return;}
-  HYDRATED_RAIL_BOXES.add(box);
+async function loadBoxRailStore(env, box) {
+  const store = new RailReleaseStore();
+  if (!env?.SPORE) {return store;}
   try {
     const stub = env.SPORE.get(env.SPORE.idFromName(box));
     const res = await stub.fetch(
       new Request(`https:${String.fromCharCode(47, 47)}spore.internal/files/.spore/rail-releases.json?box=${encodeURIComponent(box)}`),
     );
-    if (!res.ok) {return;}
+    if (!res.ok) {return store;}
     const saved = await res.json().catch(() => null);
-    if (!saved || !Array.isArray(saved.releases)) {return;}
+    if (!saved || !Array.isArray(saved.releases)) {return store;}
     for (const rel of saved.releases) {
       if (rel && rel.id) {
-        WORKER_RAIL_STORE.recordRelease(rel);
+        store.recordRelease(rel);
       }
     }
     if (saved.liveId) {
-      WORKER_RAIL_STORE.promoteRelease(box, saved.liveId);
+      store.promoteRelease(box, saved.liveId);
     }
   } catch {}
+  return store;
 }
 
-async function persistBoxRailStore(env, box) {
+async function persistBoxRailStore(env, box, store) {
   if (!env?.SPORE) {return;}
   try {
-    const releases = WORKER_RAIL_STORE.listReleases(box, 20).reverse();
-    const live = WORKER_RAIL_STORE.getLiveRelease(box);
+    const releases = store.listReleases(box, 20).reverse();
+    const live = store.getLiveRelease(box);
     const stub = env.SPORE.get(env.SPORE.idFromName(box));
     await stub.fetch(
       new Request(`https:${String.fromCharCode(47, 47)}spore.internal/files/.spore/rail-releases.json?box=${encodeURIComponent(box)}`, {
@@ -3512,8 +3511,8 @@ async function handleRailAndOsRoutes(request, env, url) {
     if (!box) {
       return Response.json({ ok: false, error: "box is required" }, { status: 400 });
     }
-    await hydrateBoxRailStore(env, box);
-    const active = WORKER_RAIL_STORE.getLiveRelease(box);
+    const store = await loadBoxRailStore(env, box);
+    const active = store.getLiveRelease(box);
     if (!active) {
       return Response.json(
         { ok: false, box, error: "No live release promoted yet. POST /api/boxes/" + box + "/release first." },
@@ -3534,13 +3533,13 @@ async function handleRailAndOsRoutes(request, env, url) {
     if (!box) {
       return Response.json({ ok: false, error: "box is required" }, { status: 400 });
     }
-    await hydrateBoxRailStore(env, box);
+    const store = await loadBoxRailStore(env, box);
     if (op === "releases" && request.method === "GET") {
       return Response.json({
         ok: true,
         box,
-        live: WORKER_RAIL_STORE.getLiveRelease(box),
-        releases: WORKER_RAIL_STORE.listReleases(box, 20),
+        live: store.getLiveRelease(box),
+        releases: store.listReleases(box, 20),
         zeroContainers: true,
       });
     }
@@ -3552,19 +3551,19 @@ async function handleRailAndOsRoutes(request, env, url) {
         boxName: box,
         commitOid: typeof body.commitOid === "string" ? body.commitOid : `manual-${Date.now()}`,
         fileMap,
-        store: WORKER_RAIL_STORE,
+        store,
         origin: url.origin,
       });
-      await persistBoxRailStore(env, box);
+      await persistBoxRailStore(env, box, store);
       return Response.json(result, { status: result.ok ? 200 : 422 });
     }
     if (op === "rollback" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
-      const result = WORKER_RAIL_STORE.rollbackRelease(
+      const result = store.rollbackRelease(
         box,
         typeof body.targetReleaseId === "string" ? body.targetReleaseId : undefined,
       );
-      await persistBoxRailStore(env, box);
+      await persistBoxRailStore(env, box, store);
       return Response.json(result, { status: result.ok ? 200 : 400 });
     }
   }
