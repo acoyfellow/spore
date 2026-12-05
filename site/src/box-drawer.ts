@@ -206,29 +206,29 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
       h.aside
         .id("box-workspace-drawer")
         .class(
-          "relative z-10 w-full max-w-[480px] h-full bg-[#f5f7f3] dark:bg-[#070b08] border-l border-[#dce3d8] dark:border-[#1e3024] flex flex-col shadow-2xl"
+          "relative z-10 w-full max-w-[520px] h-full bg-[var(--sp-canvas)] border-l border-[var(--sp-hairline)] flex flex-col shadow-2xl"
         )
         .children(
           h.div
             .class(
-              "shrink-0 px-3 sm:px-4 py-2.5 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] flex items-start justify-between gap-2 min-w-0"
+              "shrink-0 px-5 sm:px-6 py-4 border-b border-[var(--sp-hairline)] bg-[var(--sp-base)] flex items-start justify-between gap-3 min-w-0"
             )
             .children(
-              h.div.class("flex flex-col gap-1 min-w-0 flex-1").children(
+              h.div.class("flex flex-col gap-2 min-w-0 flex-1").children(
                 h.div.class("flex items-center gap-2 min-w-0").children(
                   h.span
-                    .class("text-xs font-semibold uppercase tracking-wider text-[#15803d] dark:text-[#84ff4e] truncate")
+                    .class("font-mono text-sm font-semibold text-[var(--sp-text)] truncate")
                     .children(p.box),
-                  h.span.class("shrink-0 text-[11px] text-[#677b6e] dark:text-[#7f9a87]").children("Workspace Controls")
+                  h.span.class("shrink-0 text-xs text-[var(--sp-text-muted)]").children("Controls")
                 ),
-                h.div.class("flex items-center gap-1.5 min-w-0").children(
+                h.div.class("flex items-center gap-2 min-w-0 flex-wrap").children(
                   h.code
                     .attr("title", cloneCommand)
                     .class(
-                      "inline-flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden px-2 py-0.5 text-[10px] font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] text-[#2c4334] dark:text-[#9fc3a8]"
+                      "inline-flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden px-2.5 py-1 rounded-md text-[11px] font-mono bg-[var(--sp-subtle)] border border-[var(--sp-hairline)] text-[var(--sp-text-subtle)]"
                     )
                     .children(
-                      h.span.class("shrink-0 text-[#677b6e] dark:text-[#6f8978]").children("git clone"),
+                      h.span.class("shrink-0 text-[var(--sp-text-muted)]").children("git clone"),
                       h.span.class("min-w-0 truncate").children(cloneUrl)
                     ),
                   h.a
@@ -236,37 +236,31 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                     .attr("target", "_blank")
                     .attr("rel", "noopener")
                     .attr("title", "Open the box HTTP preview")
-                    .class(
-                      "shrink-0 px-2 py-0.5 text-[10px] font-mono whitespace-nowrap border border-[#16a34a]/50 text-[#15803d] dark:text-[#84ff4e] hover:bg-[#16a34a]/10"
-                    )
+                    .class("sp-btn sp-btn-secondary sp-btn-xs no-underline")
                     .children("Preview ↗"),
                   h.a
                     .attr("href", `/live/${encodeURIComponent(p.box)}`)
                     .attr("target", "_blank")
                     .attr("rel", "noopener")
                     .attr("title", "Open the live box session")
-                    .class(
-                      "shrink-0 px-2 py-0.5 text-[10px] font-mono whitespace-nowrap border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] dark:hover:border-[#84ff4e]"
-                    )
+                    .class("sp-btn sp-btn-ghost sp-btn-xs no-underline")
                     .children("Live ↗")
                 )
               ),
               h.button
                 .attr("type", "button")
                 .id("btn-close-drawer")
-                .class(
-                  "shrink-0 px-2 py-1 text-xs whitespace-nowrap border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer"
-                )
+                .class("sp-btn sp-btn-secondary sp-btn-xs shrink-0")
                 .on("click", p.onClose())
                 .children(
-                  h.span.class("hidden sm:inline").children("Esc · "),
+                  h.span.class("hidden sm:inline text-[var(--sp-text-muted)]").children("Esc · "),
                   h.span.children("Close")
                 )
             ),
 
           h.nav
             .class(
-              "shrink-0 px-3 sm:px-4 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white/75 dark:bg-[#0b120d]/75 flex items-center gap-2 sm:gap-4 min-w-0 spore-hscroll"
+              "shrink-0 px-5 sm:px-6 border-b border-[var(--sp-hairline)] bg-[var(--sp-subtle)] sp-utabs"
             )
             .children(
               ...tabs.map((t) => {
@@ -275,76 +269,67 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                   .key(`drawer-tab-${t.id}`)
                   .attr("type", "button")
                   .attr("data-drawer-tab", t.id)
-                  .class(
-                    active
-                      ? "shrink-0 py-2.5 px-0.5 text-xs font-semibold whitespace-nowrap text-[#15803d] dark:text-[#84ff4e] border-b-2 border-[#16a34a] dark:border-[#84ff4e] flex items-center gap-1.5 cursor-pointer"
-                      : "shrink-0 py-2.5 px-0.5 text-xs whitespace-nowrap text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] border-b-2 border-transparent flex items-center gap-1.5 cursor-pointer"
-                  )
+                  .attr("aria-selected", active ? "true" : "false")
+                  .class("sp-utab")
                   .on("click", p.onSelectDrawerTab(t.id))
                   .children(
                     h.span.children(t.label),
                     t.count !== undefined
                       ? h.span
-                          .class("text-[10px] px-1.5 py-0.5 bg-[#e4ece1] dark:bg-[#16241b] tabular-nums")
+                          .class("font-mono text-xs text-[var(--sp-text-muted)] tabular-nums")
                           .children(String(t.count))
                       : h.span.children("")
                   );
               })
             ),
 
-          h.div.class("flex-1 overflow-y-auto p-4 flex flex-col gap-5").children(
+          h.div.class("flex-1 overflow-y-auto p-5 sm:p-6 flex flex-col gap-6").children(
             p.addonNotice
               ? h.div
-                  .class("px-3 py-2 text-xs border border-[#16a34a]/40 bg-[#16a34a]/10 text-[#15803d] dark:text-[#84ff4e]")
+                  .class("px-4 py-3 rounded-lg text-sm border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] text-[var(--sp-accent)]")
                   .children(p.addonNotice)
               : h.span.class("hidden").children(""),
 
             p.tab === "allowlist"
-              ? h.div.class("flex flex-col gap-5").children(
-                  h.div.class("flex flex-col gap-1").children(
-                    h.div.class("flex items-center justify-between").children(
-                      h.h2.class("text-sm font-semibold").children("Outbound HTTPS Allowlist"),
-                      h.span
-                        .class("text-[10px] font-mono px-2 py-0.5 border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391]")
-                        .children("DEFAULT DENY")
+              ? h.div.class("flex flex-col gap-6").children(
+                  h.div.class("flex flex-col gap-1.5").children(
+                    h.div.class("flex items-center justify-between gap-2").children(
+                      h.h2.class("m-0 text-base font-semibold text-[var(--sp-text)]").children("Outbound HTTPS allowlist"),
+                      h.span.class("sp-badge").children("Default deny")
                     ),
-                    h.p.class("text-xs text-[#4e6154] dark:text-[#8aa391] leading-relaxed").children(
-                      "Every outbound request from Linux fails closed unless its origin, path prefix, and HTTP method match an enabled rule below. Private IPs and non-HTTPS schemes are always rejected."
+                    h.p.class("m-0 text-sm text-[var(--sp-text-subtle)] leading-relaxed").children(
+                      "Every outbound request from Linux fails closed unless its origin, path prefix, and HTTP method match an enabled rule below."
                     )
                   ),
 
                   p.canManage
                     ? h.form
                         .id("form-allowlist-rule")
-                        .class(
-                          "border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-4 flex flex-col gap-3.5"
-                        )
+                        .class("sp-surface p-5 flex flex-col gap-4")
                         .on(
                           "submit",
                           () => p.onCreateAllowlistRule(),
                           { preventDefault: true }
                         )
                         .children(
-                          h.div.class("flex flex-col gap-1").children(
+                          h.div.class("flex flex-col gap-1.5").children(
                             h.label
                               .attr("for", "allowlist-url-input")
-                              .class("text-[11px] font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]")
-                              .children("Allowed URL Prefix"),
+                              .class("text-xs font-medium text-[var(--sp-text)]")
+                              .children("Allowed URL prefix"),
                             h.input
                               .id("allowlist-url-input")
                               .attr("type", "url")
                               .attr("placeholder", HTTPS_EXAMPLE)
                               .prop("value", p.allowlistForm.url)
-                              .class(
-                                "w-full px-3 py-2 text-xs font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#cdd7c9] dark:border-[#1e3024] text-[#0e1711] dark:text-[#ecfdf2] focus:outline-none focus:border-[#16a34a] dark:focus:border-[#84ff4e]"
-                              )
+                              .class("sp-input sp-input-sm w-full font-mono text-xs")
                               .on("input", (ev) => p.onAllowlistUrl(ev.value))
                           ),
 
-                          h.div.class("flex flex-col gap-1.5").children(
+                          h.div.class("flex flex-col gap-2").children(
                             h.span
-                              .class("text-[11px] font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]")
-                              .children("Allowed Methods"),
+                              .class("text-xs font-medium text-[var(--sp-text)]")
+                              .children("Allowed methods"),
                             h.div.class("flex flex-wrap gap-1.5").children(
                               ...ALL_HTTP_METHODS.map((method) => {
                                 const active = p.allowlistForm.methods.includes(method);

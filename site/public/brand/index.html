@@ -1,202 +1,1111 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-mode="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>spore brand</title>
+<meta name="robots" content="noindex, nofollow">
+<title>Spore Design System & UI Kit</title>
 <link rel="icon" href="/brand/spore-favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,400..700&family=Google+Sans+Code:wght@400..600&display=swap" rel="stylesheet" referrerpolicy="no-referrer">
 <style>
-@font-face{font-family:"ObelMono";src:url("/fonts/ObelMono-VF.woff2") format("woff2");font-weight:100 900;font-display:swap}
 :root{
-  --bg:#070B08;--raise:#0E1611;--line:#1E3024;--text:#ECFDF2;--dim:#8AA391;--faint:#556B5C;--spore:#22C55E;--phosphor:#84FF4E;--teal:#14B8A6;
-  --mono:"ObelMono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --font-sans:"Google Sans Flex",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  --font-mono:"Google Sans Code",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --r-sm:6px;--r-md:8px;--r-lg:12px;
+  --gutter:16px;
+  --sec-py:56px;
+  --card-p:20px;
+  --canvas:#ffffff;
+  --base:#ffffff;
+  --subtle:#fafafa;
+  --recessed:#f3f4f3;
+  --hover:#f3f5f3;
+  --hairline:rgba(15,23,18,0.08);
+  --control:rgba(15,23,18,0.15);
+  --control-hover:rgba(15,23,18,0.28);
+  --text:#111412;
+  --text-subtle:#5a635d;
+  --text-muted:#828c85;
+  --ink-bg:#111412;
+  --ink-bg-hover:#262b28;
+  --ink-fg:#ffffff;
+  --accent:#15803d;
+  --accent-dot:#16a34a;
+  --accent-tint:rgba(22,163,74,0.08);
+  --accent-border:rgba(22,163,74,0.24);
+  --warn:#b45309;
+  --warn-tint:rgba(217,119,6,0.09);
+  --danger:#dc2626;
+  --danger-tint:rgba(220,38,38,0.07);
+  --danger-border:rgba(220,38,38,0.26);
+  --shadow-sm:0 1px 2px rgba(0,0,0,0.035);
 }
+[data-mode="dark"]{
+  --canvas:#0a0b0a;
+  --base:#101210;
+  --subtle:#151815;
+  --recessed:#191d1a;
+  --hover:#1d221e;
+  --hairline:rgba(240,253,244,0.085);
+  --control:rgba(240,253,244,0.15);
+  --control-hover:rgba(240,253,244,0.28);
+  --text:#ededec;
+  --text-subtle:#9ca69f;
+  --text-muted:#707a73;
+  --ink-bg:#ededec;
+  --ink-bg-hover:#ffffff;
+  --ink-fg:#0a0b0a;
+  --accent:#4ade80;
+  --accent-dot:#4ade80;
+  --accent-tint:rgba(74,222,128,0.1);
+  --accent-border:rgba(74,222,128,0.26);
+  --warn:#fbbf24;
+  --warn-tint:rgba(251,191,36,0.1);
+  --danger:#f87171;
+  --danger-tint:rgba(248,113,113,0.1);
+  --danger-border:rgba(248,113,113,0.28);
+  --shadow-sm:0 1px 2px rgba(0,0,0,0.3);
+}
+@media(min-width:390px){:root{--gutter:20px;--card-p:22px}}
+@media(min-width:640px){:root{--gutter:28px;--sec-py:72px;--card-p:24px}}
+@media(min-width:768px){:root{--gutter:36px;--sec-py:80px;--card-p:26px}}
+@media(min-width:1024px){:root{--gutter:48px;--sec-py:96px;--card-p:28px}}
+@media(min-width:1440px){:root{--gutter:64px;--sec-py:108px;--card-p:30px}}
+
 *{box-sizing:border-box}
-body{
-  margin:0;background:var(--bg);color:var(--text);font:400 14px/1.6 var(--mono);
-  background-image:radial-gradient(ellipse 70% 40% at 50% -10%,rgba(34,197,94,.16),transparent 65%),url("/brand/patterns/spores-dark.svg");
-  -webkit-font-smoothing:antialiased;
+html,body{margin:0;padding:0;background:var(--canvas);color:var(--text);font:400 14.5px/1.6 var(--font-sans);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow-x:clip}
+code,pre,.mono{font-family:var(--font-mono)}
+.num{font-variant-numeric:tabular-nums}
+a{color:inherit;text-decoration:none}
+
+.topbar{position:sticky;top:0;z-index:30;height:64px;background:color-mix(in srgb,var(--canvas) 92%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--hairline);display:flex;align-items:center}
+.topbar-inner{width:100%;max-width:1320px;margin:0 auto;padding:0 var(--gutter);display:flex;align-items:center;justify-content:space-between;gap:16px;min-width:0}
+.brand-id{display:inline-flex;align-items:center;gap:10px;font-weight:600;font-size:14.5px;letter-spacing:-0.015em;min-width:0}
+.brand-sub-wrap{display:none;align-items:center;gap:10px;color:var(--text-subtle);font-weight:400;white-space:nowrap}
+@media(min-width:640px){.brand-sub-wrap{display:inline-flex}}
+.brand-sep{color:var(--control)}
+
+.toc-links{display:none;align-items:center;gap:6px}
+@media(min-width:1024px){.toc-links{display:flex}}
+.toc-link{padding:6px 12px;border-radius:var(--r-sm);font-size:13.5px;color:var(--text-subtle);white-space:nowrap;transition:color 120ms ease,background-color 120ms ease}
+.toc-link:hover{color:var(--text);background:var(--hover)}
+.topbar-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.open-app-link{display:none}
+@media(min-width:480px){.open-app-link{display:inline-flex}}
+
+.shell{max-width:1320px;margin:0 auto;padding:0 var(--gutter) 140px}
+
+.hero{padding:48px 0 44px;border-bottom:1px solid var(--hairline)}
+@media(min-width:768px){.hero{padding:72px 0 64px}}
+@media(min-width:1024px){.hero{padding:88px 0 72px}}
+.hero-copy{max-width:680px;margin-bottom:40px}
+@media(min-width:768px){.hero-copy{margin-bottom:52px}}
+.hero h1{margin:0 0 16px;font-size:clamp(28px,4vw,42px);line-height:1.12;font-weight:600;letter-spacing:-0.035em}
+.hero p{margin:0;color:var(--text-subtle);font-size:clamp(15px,1.5vw,17px);line-height:1.6}
+
+.principles-grid{display:grid;grid-template-columns:1fr;border-top:1px solid var(--hairline)}
+@media(min-width:640px){.principles-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1024px){.principles-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.principle-cell{padding:20px 0;border-bottom:1px solid var(--hairline)}
+@media(min-width:640px){
+  .principle-cell{padding:24px 24px 24px 0}
+  .principle-cell:nth-child(even){padding-left:24px;padding-right:0;border-left:1px solid var(--hairline)}
 }
-.wrap{max-width:980px;margin:0 auto;padding:52px 24px 96px}
-header{display:flex;align-items:center;justify-content:space-between;gap:24px;padding-bottom:34px;border-bottom:1px solid var(--line)}
-header p{margin:6px 0 0;color:var(--dim);font-size:13px}
-a{color:var(--phosphor);text-decoration:none}
-a:hover{text-decoration:underline}
-h1{font-size:24px;font-weight:600;margin:0;letter-spacing:-.02em}
-h2{font-size:15px;font-weight:600;margin:0 0 8px;letter-spacing:.08em;text-transform:uppercase;color:var(--spore)}
-section{padding:44px 0;border-bottom:1px solid var(--line)}
-.lede{color:var(--dim);margin:0 0 24px;max-width:62ch;font-size:13px}
-.grid{display:grid;gap:16px}
-.g2{grid-template-columns:repeat(2,1fr)}
-.g3{grid-template-columns:repeat(3,1fr)}
-.g4{grid-template-columns:repeat(4,1fr)}
-@media(max-width:740px){.g2,.g3,.g4{grid-template-columns:1fr}}
-.tile{border-radius:10px;padding:30px 24px 36px;display:grid;place-items:center;min-height:190px;position:relative;box-shadow:inset 0 0 0 1px var(--line)}
-.tile.ink{background:#070B08}
-.tile.paper{background:#F5F7F3;box-shadow:inset 0 0 0 1px #DCE3D8}
-.tile.raise{background:#0E1611}
-.tile.bio{background:linear-gradient(135deg,#22C55E,#84FF4E)}
-.tile small{position:absolute;left:12px;bottom:10px;font-size:11px;color:var(--faint)}
-.tile.paper small{color:#4E6154}
-.tile.bio small{color:#052E16}
-.tile img{max-width:100%;display:block}
-.big-sw{border-radius:10px;padding:18px;min-height:124px;display:flex;flex-direction:column;justify-content:flex-end;gap:3px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
-.big-sw b{font-weight:600;font-size:13px}
-.big-sw code{font-size:12px;opacity:.82}
-.pat{min-height:170px;background-repeat:repeat}
-.sizes{display:flex;align-items:flex-end;gap:32px;flex-wrap:wrap}
-.sizes figure{margin:0;display:grid;gap:10px;justify-items:center}
-figcaption{font-size:11px;color:var(--faint)}
-.files{width:100%;border-collapse:collapse;font-size:13px}
-.files td{padding:10px 0;border-bottom:1px solid var(--line)}
-.files td:first-child{width:290px}
+@media(min-width:1024px){
+  .principle-cell{padding:24px 28px 4px 0;border-bottom:none}
+  .principle-cell:nth-child(even){padding-left:0;padding-right:28px;border-left:none}
+  .principle-cell:not(:first-child){padding-left:28px;border-left:1px solid var(--hairline)}
+  .principle-cell:last-child{padding-right:0}
+}
+.principle-cell b{display:block;font-weight:600;font-size:13.5px;margin-bottom:6px;color:var(--text)}
+.principle-cell span{display:block;font-size:13px;line-height:1.55;color:var(--text-subtle)}
+
+section.kit-sec{padding:var(--sec-py) 0;border-bottom:1px solid var(--hairline)}
+section.kit-sec:last-of-type{border-bottom:none}
+.sec-head{margin-bottom:32px;display:flex;align-items:flex-end;justify-content:space-between;gap:16px 32px;flex-wrap:wrap}
+@media(min-width:768px){.sec-head{margin-bottom:44px}}
+.sec-head h2{margin:0 0 8px;font-size:clamp(20px,2.2vw,24px);line-height:1.25;font-weight:600;letter-spacing:-0.025em}
+.sec-head p{margin:0;color:var(--text-subtle);font-size:14.5px;line-height:1.6;max-width:62ch}
+.sec-meta{font-family:var(--font-mono);font-size:12px;color:var(--text-muted)}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;padding:0 15px;border-radius:var(--r-sm);font:500 13.5px/1 var(--font-sans);border:1px solid transparent;cursor:pointer;white-space:nowrap;transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease}
+.btn-sm{height:34px;padding:0 12px;font-size:13px}
+.btn-xs{height:30px;padding:0 10px;font-size:12.5px}
+.btn-primary{background:var(--ink-bg);color:var(--ink-fg);border-color:var(--ink-bg)}
+.btn-primary:hover{background:var(--ink-bg-hover);border-color:var(--ink-bg-hover)}
+.btn-secondary{background:var(--base);color:var(--text);border-color:var(--control);box-shadow:var(--shadow-sm)}
+.btn-secondary:hover{background:var(--hover);border-color:var(--control-hover)}
+.btn-ghost{background:transparent;color:var(--text-subtle);border-color:transparent}
+.btn-ghost:hover{background:var(--hover);color:var(--text)}
+.btn-danger{background:var(--danger-tint);color:var(--danger);border-color:var(--danger-border)}
+.btn-danger:hover{background:var(--danger);color:#fff;border-color:var(--danger)}
+.btn:focus-visible,.input:focus-visible,.select:focus-visible{outline:2px solid var(--accent-dot);outline-offset:2px}
+.btn:disabled{opacity:0.42;cursor:not-allowed}
+
+.input,.select{height:40px;padding:0 13px;border-radius:var(--r-sm);border:1px solid var(--control);background:var(--base);color:var(--text);font:400 16px/1 var(--font-sans);box-shadow:var(--shadow-sm);min-width:0;width:100%}
+@media(min-width:768px){.input,.select{font-size:13.5px;height:38px}}
+.input-sm,.select-sm{height:38px}
+@media(min-width:768px){.input-sm,.select-sm{height:34px;font-size:13px}}
+.input::placeholder{color:var(--text-muted)}
+.search-wrap{position:relative;display:flex;align-items:center;flex:1;min-width:0;width:100%}
+.search-wrap svg{position:absolute;left:12px;color:var(--text-muted);pointer-events:none}
+.search-wrap .input{padding-left:36px;padding-right:42px}
+.kbd{display:none;position:absolute;right:9px;font:500 11px/1 var(--font-mono);color:var(--text-muted);border:1px solid var(--hairline);background:var(--subtle);padding:3px 6px;border-radius:4px}
+@media(min-width:768px){.kbd{display:inline-block}}
+
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:999px;font:500 12px/1 var(--font-sans);border:1px solid var(--hairline);background:var(--subtle);color:var(--text-subtle);white-space:nowrap}
+.badge-live{background:var(--accent-tint);border-color:var(--accent-border);color:var(--accent)}
+.badge-warn{background:var(--warn-tint);border-color:transparent;color:var(--warn)}
+.badge-danger{background:var(--danger-tint);border-color:var(--danger-border);color:var(--danger)}
+.dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
+
+.seg{display:inline-flex;align-items:center;background:var(--recessed);padding:3px;border-radius:var(--r-md);border:1px solid var(--hairline);gap:2px;max-width:100%;overflow-x:auto}
+.seg button{height:28px;padding:0 12px;border:none;background:transparent;color:var(--text-subtle);font:500 13px/1 var(--font-sans);border-radius:5px;cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed="true"]{background:var(--base);color:var(--text);box-shadow:var(--shadow-sm)}
+
+.utabs{display:flex;align-items:center;gap:24px;border-bottom:1px solid var(--hairline);overflow-x:auto;scrollbar-width:none}
+.utabs::-webkit-scrollbar{display:none}
+.utab{position:relative;padding:12px 2px;border:none;background:transparent;color:var(--text-subtle);font:500 13.5px/1 var(--font-sans);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:7px}
+.utab:hover{color:var(--text)}
+.utab[aria-selected="true"]{color:var(--text)}
+.utab[aria-selected="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--text)}
+.utab-count{font:400 12px/1 var(--font-mono);color:var(--text-muted)}
+
+.surface{background:var(--base);border:1px solid var(--hairline);border-radius:var(--r-lg);min-width:0}
+.layer-card{background:var(--subtle);border:1px solid var(--hairline);border-radius:var(--r-lg);padding:6px;min-width:0}
+.layer-card-head{padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--text-subtle);flex-wrap:wrap}
+.layer-card-body{background:var(--base);border:1px solid var(--hairline);border-radius:8px;padding:var(--card-p);min-width:0}
+
+.page-header{border:1px solid var(--hairline);border-radius:var(--r-lg);background:var(--base);overflow:hidden}
+.page-header-top{padding:var(--card-p);display:flex;align-items:flex-start;justify-content:space-between;gap:20px;flex-wrap:wrap}
+@media(min-width:768px){.page-header-top{align-items:center}}
+.crumbs{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--text-subtle);flex-wrap:wrap}
+.crumbs strong{color:var(--text);font-weight:600}
+.page-header-tabs{padding:0 var(--card-p);background:var(--subtle);border-top:1px solid var(--hairline)}
+
+.banner{padding:16px 18px;border-radius:var(--r-md);border:1px solid var(--hairline);background:var(--subtle);display:flex;align-items:center;justify-content:space-between;gap:14px;font-size:13.5px;line-height:1.5;flex-wrap:wrap}
+.banner-warn{background:var(--warn-tint);border-color:transparent;color:var(--text)}
+
+.grid-2{display:grid;grid-template-columns:1fr;gap:20px}
+@media(min-width:768px){.grid-2{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}}
+@media(min-width:1280px){.grid-2{gap:28px}}
+
+.grid-4{display:grid;grid-template-columns:1fr;gap:16px}
+@media(min-width:390px){.grid-4{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}}
+@media(min-width:768px){.grid-4{gap:20px}}
+@media(min-width:1024px){.grid-4{grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}}
+
+.mark-grid{display:grid;grid-template-columns:1fr;gap:16px}
+@media(min-width:640px){.mark-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}}
+@media(min-width:1024px){.mark-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}}
+
+.mark-tile{border:1px solid var(--hairline);border-radius:var(--r-lg);padding:40px 24px 28px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:24px;min-height:216px}
+.mark-tile.on-light{background:#ffffff;color:#111412}
+.mark-tile.on-dark{background:#0a0b0a;color:#ededec}
+.mark-tile.on-subtle{background:var(--subtle)}
+.mark-tile small{font-family:var(--font-mono);font-size:12px;opacity:0.65}
+
+.swatch{border:1px solid var(--hairline);border-radius:var(--r-md);overflow:hidden;background:var(--base)}
+.swatch-chip{height:56px;border-bottom:1px solid var(--hairline)}
+.swatch-info{padding:14px 16px;display:flex;flex-direction:column;gap:4px}
+.swatch-info b{font-size:13.5px;font-weight:500}
+.swatch-info code{font-size:12px;color:var(--text-muted)}
+
+.table-wrap{border:1px solid var(--hairline);border-radius:var(--r-lg);background:var(--base);overflow-x:auto}
+table.ktable{width:100%;border-collapse:collapse;font-size:13.5px}
+.ktable thead th{background:var(--subtle);color:var(--text-subtle);font-weight:500;font-size:12.5px;text-align:left;padding:12px 12px;border-bottom:1px solid var(--hairline);white-space:nowrap;vertical-align:bottom}
+.ktable tbody td{padding:14px 12px;border-bottom:1px solid var(--hairline);vertical-align:baseline}
+@media(min-width:640px){
+  .ktable thead th{padding:12px 16px}
+  .ktable tbody td{padding:15px 16px}
+}
+@media(min-width:768px){
+  .ktable thead th{padding:13px 20px}
+  .ktable tbody td{padding:16px 20px}
+}
+.ktable thead th.right,.ktable tbody td.right{text-align:right}
+.ktable tbody tr:last-child td{border-bottom:none}
+.ktable tbody tr:hover td{background:var(--hover)}
+.ktable-foot{padding:14px 16px;background:var(--subtle);border-top:1px solid var(--hairline);display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--text-subtle);flex-wrap:wrap}
+@media(min-width:768px){.ktable-foot{padding:14px 20px}}
+
+.col-xs{display:none}
+@media(min-width:390px){.col-xs{display:table-cell}}
+.col-sm{display:none}
+@media(min-width:640px){.col-sm{display:table-cell}}
+.col-md{display:none}
+@media(min-width:768px){.col-md{display:table-cell}}
+.col-lg{display:none}
+@media(min-width:1024px){.col-lg{display:table-cell}}
+.xs-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:8px;vertical-align:middle}
+@media(min-width:390px){.xs-dot{display:none}}
+
+.copy-inline{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--hairline);background:var(--subtle);padding:7px 11px;border-radius:var(--r-sm);font:400 12.5px/1.2 var(--font-mono);color:var(--text-subtle);cursor:pointer;max-width:100%;overflow:hidden}
+.copy-inline span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.copy-inline:hover{background:var(--hover);border-color:var(--control);color:var(--text)}
+
+.toolbar{display:flex;flex-direction:column;gap:12px;margin-bottom:20px}
+@media(min-width:768px){.toolbar{flex-direction:row;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}}
+.toolbar-left{display:flex;flex-direction:column;gap:12px;flex:1;min-width:0}
+@media(min-width:640px){.toolbar-left{flex-direction:row;align-items:center;flex-wrap:wrap}}
+.toolbar-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.search-limit{width:100%}
+@media(min-width:640px){.search-limit{max-width:340px}}
+
+.crud-grid{display:grid;grid-template-columns:1fr;gap:28px;align-items:start}
+@media(min-width:1024px){.crud-grid{grid-template-columns:minmax(0,1.35fr) minmax(340px,1fr);gap:32px}}
+.field{display:flex;flex-direction:column;gap:8px;margin-bottom:20px}
+.field label{font-size:13px;font-weight:500;color:var(--text)}
+.field .hint{font-size:12.5px;color:var(--text-muted);margin:0;line-height:1.45}
+
+.explore-card{background:var(--base);border:1px solid var(--hairline);border-radius:var(--r-lg);padding:var(--card-p);display:flex;flex-direction:column;gap:16px;transition:border-color 120ms ease}
+.explore-card:hover{border-color:var(--control)}
+.explore-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.explore-title{font-size:15px;font-weight:600;letter-spacing:-0.015em;display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.explore-owner{font-weight:400;color:var(--text-subtle)}
+.explore-desc{margin:0;font-size:14px;color:var(--text-subtle);line-height:1.55;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.explore-foot{padding-top:14px;border-top:1px solid var(--hairline);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.explore-meta{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--text-muted)}
+
+.ruled-grid{display:grid;grid-template-columns:1fr;border-top:1px solid var(--hairline)}
+@media(min-width:768px){.ruled-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ruled-cell{padding:var(--card-p);border-bottom:1px solid var(--hairline);display:flex;flex-direction:column;gap:10px;background:var(--base);cursor:pointer;transition:background-color 120ms ease}
+@media(min-width:768px){.ruled-cell:nth-child(odd){border-right:1px solid var(--hairline)}}
+.ruled-cell:hover{background:var(--subtle)}
+.ruled-cell-top{display:flex;align-items:baseline;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.ruled-cell h4{margin:0;font-size:15px;font-weight:600;letter-spacing:-0.015em}
+.ruled-cell p{margin:0;font-size:13.5px;color:var(--text-subtle);line-height:1.55}
+
+.stat-strip{display:grid;grid-template-columns:1fr;border-top:1px solid var(--hairline);border-bottom:1px solid var(--hairline)}
+@media(min-width:390px){.stat-strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:768px){.stat-strip{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.stat-item{padding:18px var(--card-p);border-bottom:1px solid var(--hairline)}
+@media(min-width:390px){
+  .stat-item:nth-child(odd){border-right:1px solid var(--hairline)}
+  .stat-item:nth-last-child(-n+2){border-bottom:none}
+}
+@media(min-width:768px){
+  .stat-item{border-bottom:none;border-right:1px solid var(--hairline)}
+  .stat-item:last-child{border-right:none}
+}
+.stat-item span{display:block;font-size:12.5px;color:var(--text-muted);margin-bottom:6px}
+.stat-item strong{font-size:20px;font-weight:600;letter-spacing:-0.025em;font-variant-numeric:tabular-nums}
+
+.repo-split{display:grid;grid-template-columns:1fr}
+@media(min-width:768px){.repo-split{grid-template-columns:240px minmax(0,1fr);min-height:290px}}
+.repo-tree{border-bottom:1px solid var(--hairline);background:var(--subtle);padding:12px;display:flex;flex-direction:column;gap:4px}
+@media(min-width:768px){.repo-tree{border-bottom:none;border-right:1px solid var(--hairline);padding:16px}}
+.repo-item{width:100%;display:flex;align-items:center;justify-content:space-between;padding:9px 12px;border:none;border-radius:var(--r-sm);background:transparent;color:var(--text-subtle);font:400 13px/1.2 var(--font-mono);cursor:pointer;text-align:left}
+.repo-item:hover{background:var(--hover);color:var(--text)}
+.repo-item[aria-current="true"]{background:var(--base);color:var(--text);font-weight:500;box-shadow:var(--shadow-sm)}
+.code-bar{padding:14px var(--card-p);border-bottom:1px solid var(--hairline);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.code-view{padding:20px var(--card-p);font:400 13px/1.7 var(--font-mono);overflow-x:auto;margin:0;color:var(--text)}
+.code-line{display:grid;grid-template-columns:28px 1fr;gap:16px;white-space:pre}
+.code-ln{text-align:right;color:var(--text-muted);user-select:none}
+
+.row-wrap{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.stack{display:flex;flex-direction:column;gap:18px;min-width:0}
+.meter{height:6px;background:var(--recessed);overflow:hidden;border-radius:0}
+.meter-fill{height:100%;background:var(--text);border-radius:0}
+.meter-fill.ok{background:var(--accent-dot)}
+.switch{width:36px;height:20px;border-radius:999px;border:1px solid var(--control);background:var(--recessed);position:relative;cursor:pointer;padding:0;flex-shrink:0}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--text-subtle);transition:transform 120ms ease}
+.switch[aria-checked="true"]{background:var(--accent-dot);border-color:var(--accent-dot)}
+.switch[aria-checked="true"]::after{transform:translateX(16px);background:#fff}
+
+.footer-quiet{margin-top:64px;padding-top:28px;border-top:1px solid var(--hairline);display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:13px;color:var(--text-muted);flex-wrap:wrap}
 </style>
 </head>
 <body>
-<div class="wrap">
-<header>
-  <div>
-    <h1>spore brand</h1>
-    <p>Negative-space Petri Eclipse identity · Generated by <code>scripts/build-brand.mjs</code> · <a href="/">Back to spore</a> · <a href="/docs">Docs</a></p>
-  </div>
-  <img src="/brand/spore-lockup-dark.svg" width="176" alt="spore">
-</header>
 
-<section>
-  <h2>01 · Mark &amp; Lockups</h2>
-  <p class="lede">Works in flat 1-bit black and white first. The circular cutout of the moon is the character's negative-space facemask; the three circles inside are its eyes.</p>
-  <div class="grid g2">
-    <div class="tile ink"><img src="/brand/spore-mark.svg" width="164" alt="spore mark on obsidian"><small>spore-mark.svg · obsidian</small></div>
-    <div class="tile paper"><img src="/brand/spore-mark.svg" width="164" alt="spore mark on agar"><small>spore-mark.svg · agar light</small></div>
-    <div class="tile raise"><img src="/brand/spore-lockup-dark.svg" width="320" alt="spore lockup dark"><small>spore-lockup-dark.svg</small></div>
-    <div class="tile paper"><img src="/brand/spore-lockup-light.svg" width="320" alt="spore lockup light"><small>spore-lockup-light.svg</small></div>
-  </div>
-</section>
-
-<section>
-  <h2>02 · Monochrome (1-Bit First)</h2>
-  <p class="lede">Pure flat shapes — zero gradients, zero 3D shading, zero glows. Every line weight and negative-space cutout holds cleanly from 16px favicon to print stamp.</p>
-  <div class="grid g3">
-    <div class="tile paper"><img src="/brand/spore-mark-bw-dark.svg" width="136" alt="mono dark"><small>spore-mark-bw-dark.svg</small></div>
-    <div class="tile ink"><img src="/brand/spore-mark-bw-light.svg" width="136" alt="mono light"><small>spore-mark-bw-light.svg</small></div>
-    <div class="tile bio"><img src="/brand/spore-mark-bw-dark.svg" width="136" alt="mono on phosphor"><small>spore-mark-bw-dark on phosphor</small></div>
-    <div class="tile paper"><img src="/brand/spore-mark-solid-dark.svg" width="136" alt="solid dark"><small>spore-mark-solid-dark.svg</small></div>
-    <div class="tile ink"><img src="/brand/spore-mark-solid-light.svg" width="136" alt="solid light"><small>spore-mark-solid-light.svg</small></div>
-    <div class="tile ink">
-      <div class="sizes">
-        <figure><img src="/brand/spore-favicon.svg" width="48" alt="48px"><figcaption>48px</figcaption></figure>
-        <figure><img src="/brand/spore-favicon.svg" width="24" alt="24px"><figcaption>24px</figcaption></figure>
-        <figure><img src="/brand/spore-favicon.svg" width="16" alt="16px"><figcaption>16px</figcaption></figure>
-      </div>
-      <small>spore-favicon.svg</small>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-id">
+      <img src="/brand/spore-favicon.svg" width="22" height="22" alt="Spore">
+      <span>Spore</span>
+      <span class="brand-sub-wrap"><span class="brand-sep">/</span><span>Design System</span></span>
+    </div>
+    <nav class="toc-links" aria-label="Sections">
+      <a class="toc-link" href="#identity">Foundations</a>
+      <a class="toc-link" href="#primitives">Controls</a>
+      <a class="toc-link" href="#tables">Tables</a>
+      <a class="toc-link" href="#crud">CRUD</a>
+      <a class="toc-link" href="#explore">Views</a>
+    </nav>
+    <div class="topbar-actions">
+      <button id="theme-toggle" type="button" class="btn btn-secondary btn-sm">Dark</button>
+      <a href="/" class="btn btn-ghost btn-sm open-app-link">Open App ↗</a>
     </div>
   </div>
-</section>
+</header>
 
-<section>
-  <h2>03 · Negative-Space Motion &amp; Construction</h2>
-  <p class="lede">Move your pointer across any tile (or click to poke): the negative-space circular facemask glides forward across the circle while the 3 eye dots turn to look at you and blink — purely in flat 2D vector geometry.</p>
-  <div class="grid g3" style="margin-bottom:16px">
-    <div class="tile paper" style="min-height:240px"><svg id="face-bw-paper" viewBox="0 0 64 64" width="160" height="160" fill="none" style="cursor:pointer;overflow:visible">
-    <defs>
-      <mask id="m-face-bw-paper">
-        <rect x="0" y="0" width="64" height="64" fill="white"/>
-        <circle data-facemask="1" cx="41.5" cy="23.5" r="19.5" fill="black"/>
-      </mask>
-    </defs>
-    <g data-face-body="1">
-      <circle cx="32" cy="32" r="25" fill="#0E1711" mask="url(#m-face-bw-paper)"/>
-      <g data-face-eyes="1">
-        <ellipse data-e1="1" cx="38.2" cy="23.8" rx="3.1" ry="3.1" fill="#0E1711"/>
-        <ellipse data-e2="1" cx="47.4" cy="28.4" rx="2.5" ry="2.5" fill="#0E1711"/>
-        <ellipse data-e3="1" cx="45.2" cy="16.4" rx="1.5" ry="1.5" fill="#0E1711"/>
-      </g>
-    </g>
-  </svg><small>1-bit black on paper</small></div>
-    <div class="tile ink" style="min-height:240px"><svg id="face-bw-ink" viewBox="0 0 64 64" width="160" height="160" fill="none" style="cursor:pointer;overflow:visible">
-    <defs>
-      <mask id="m-face-bw-ink">
-        <rect x="0" y="0" width="64" height="64" fill="white"/>
-        <circle data-facemask="1" cx="41.5" cy="23.5" r="19.5" fill="black"/>
-      </mask>
-    </defs>
-    <g data-face-body="1">
-      <circle cx="32" cy="32" r="25" fill="#ECFDF2" mask="url(#m-face-bw-ink)"/>
-      <g data-face-eyes="1">
-        <ellipse data-e1="1" cx="38.2" cy="23.8" rx="3.1" ry="3.1" fill="#ECFDF2"/>
-        <ellipse data-e2="1" cx="47.4" cy="28.4" rx="2.5" ry="2.5" fill="#ECFDF2"/>
-        <ellipse data-e3="1" cx="45.2" cy="16.4" rx="1.5" ry="1.5" fill="#ECFDF2"/>
-      </g>
-    </g>
-  </svg><small>1-bit white on obsidian</small></div>
-    <div class="tile ink" style="min-height:240px"><svg id="face-bio" viewBox="0 0 64 64" width="160" height="160" fill="none" style="cursor:pointer;overflow:visible">
-    <defs>
-      <mask id="m-face-bio">
-        <rect x="0" y="0" width="64" height="64" fill="white"/>
-        <circle data-facemask="1" cx="41.5" cy="23.5" r="19.5" fill="black"/>
-      </mask>
-    </defs>
-    <g data-face-body="1">
-      <circle cx="32" cy="32" r="25" fill="#22C55E" mask="url(#m-face-bio)"/>
-      <g data-face-eyes="1">
-        <ellipse data-e1="1" cx="38.2" cy="23.8" rx="3.1" ry="3.1" fill="#84FF4E"/>
-        <ellipse data-e2="1" cx="47.4" cy="28.4" rx="2.5" ry="2.5" fill="#4ADE80"/>
-        <ellipse data-e3="1" cx="45.2" cy="16.4" rx="1.5" ry="1.5" fill="#14B8A6"/>
-      </g>
-    </g>
-  </svg><small>phosphor on obsidian</small></div>
+<main class="shell">
+  <div class="hero">
+    <div class="hero-copy">
+      <h1>Calm, spacious interface system for Spore</h1>
+      <p>Spore's unified visual language — restrained typography, hairline geometry, semantic light/dark tokens, and generous spacing across six responsive breakpoints.</p>
+    </div>
+    <div class="principles-grid">
+      <div class="principle-cell">
+        <b>Typography</b>
+        <span>Google Sans Flex for headings, UI, and prose. Google Sans Code strictly for box IDs, file paths, commands, and hashes.</span>
+      </div>
+      <div class="principle-cell">
+        <b>Monochrome first</b>
+        <span>Neutral canvas and 1px hairlines. Spore green reserved for live state, verified status, and focus rings.</span>
+      </div>
+      <div class="principle-cell">
+        <b>Generous space</b>
+        <span>Roomier section cadence, card padding, and table cells. Every view breathes from 320px phone to 1440px desktop.</span>
+      </div>
+      <div class="principle-cell">
+        <b>Zero clutter</b>
+        <span>No background dot textures behind data, no nested bordered boxes, no all-caps eyebrows, no NEW badges.</span>
+      </div>
+    </div>
   </div>
-  <div class="tile ink" style="padding:16px"><img src="/brand/construction.svg" width="840" alt="spore construction grid"></div>
-</section>
 
-<section>
-  <h2>04 · Bioluminescent Palette</h2>
-  <p class="lede">Deep volcanic obsidian in dark mode, clean agar paper in light mode, lit by phosphor green and bio-teal signals.</p>
-  <div class="grid g4">
-    <div class="big-sw" style="background:#070B08;color:#ECFDF2"><b>Obsidian</b><code>#070B08</code></div>
-    <div class="big-sw" style="background:#0E1611;color:#ECFDF2"><b>Lichen</b><code>#0E1611</code></div>
-    <div class="big-sw" style="background:#F5F7F3;color:#0E1711"><b>Agar</b><code>#F5F7F3</code></div>
-    <div class="big-sw" style="background:#22C55E;color:#052E16"><b>Spore</b><code>#22C55E</code></div>
-    <div class="big-sw" style="background:#84FF4E;color:#052E16"><b>Phosphor</b><code>#84FF4E</code></div>
-    <div class="big-sw" style="background:#10B981;color:#042F2E"><b>Emerald</b><code>#10B981</code></div>
-    <div class="big-sw" style="background:#14B8A6;color:#042F2E"><b>Bio-Teal</b><code>#14B8A6</code></div>
-    <div class="big-sw" style="background:#1E3024;color:#ECFDF2"><b>Membrane</b><code>#1E3024</code></div>
-  </div>
-</section>
+  <section id="identity" class="kit-sec">
+    <div class="sec-head">
+      <div>
+        <h2>Brand mark</h2>
+        <p>The off-center Petri Eclipse crescent holds in 1-bit monochrome first. Move your cursor over the interactive tile to test subtle pointer tracking.</p>
+      </div>
+      <span class="sec-meta">01 · identity</span>
+    </div>
+    <div class="mark-grid">
+      <div class="mark-tile on-light">
+        <img src="/brand/spore-mark.svg" width="84" height="84" alt="Spore mark light">
+        <small>light</small>
+      </div>
+      <div class="mark-tile on-dark">
+        <img src="/brand/spore-mark.svg" width="84" height="84" alt="Spore mark dark">
+        <small>dark</small>
+      </div>
+      <div class="mark-tile on-light">
+        <img src="/brand/spore-mark-bw-dark.svg" width="84" height="84" alt="Spore mono">
+        <small>1-bit monochrome</small>
+      </div>
+      <div class="mark-tile on-subtle">
+        <svg id="interactive-mark" viewBox="0 0 64 64" width="84" height="84" fill="none" style="cursor:pointer;overflow:visible">
+          <defs>
+            <mask id="m-brand-face">
+              <rect x="0" y="0" width="64" height="64" fill="white"/>
+              <circle data-fm="1" cx="41.5" cy="23.5" r="19.5" fill="black"/>
+            </mask>
+          </defs>
+          <circle cx="32" cy="32" r="25" fill="currentColor" mask="url(#m-brand-face)"/>
+          <g data-eyes="1">
+            <ellipse data-e="1" cx="38.2" cy="23.8" rx="3.1" ry="3.1" fill="currentColor"/>
+            <ellipse data-e="2" cx="47.4" cy="28.4" rx="2.5" ry="2.5" fill="currentColor"/>
+            <ellipse data-e="3" cx="45.2" cy="16.4" rx="1.5" ry="1.5" fill="currentColor"/>
+          </g>
+        </svg>
+        <small>interactive</small>
+      </div>
+    </div>
+  </section>
 
-<section>
-  <h2>05 · Surface Textures</h2>
-  <p class="lede">Subtle tileable SVG textures engineered for both dark obsidian and light agar surfaces without hurting terminal legibility.</p>
-  <div class="grid g3">
-    <div class="tile ink pat" style="background-image:url('/brand/patterns/spores-dark.svg')"><small>patterns/spores-dark.svg</small></div>
-    <div class="tile ink pat" style="background-image:url('/brand/patterns/mycelium-dark.svg')"><small>patterns/mycelium-dark.svg</small></div>
-    <div class="tile ink pat" style="background-image:url('/brand/patterns/rings-dark.svg')"><small>patterns/rings-dark.svg</small></div>
-    <div class="tile paper pat" style="background-image:url('/brand/patterns/spores-light.svg')"><small>patterns/spores-light.svg</small></div>
-    <div class="tile paper pat" style="background-image:url('/brand/patterns/mycelium-light.svg')"><small>patterns/mycelium-light.svg</small></div>
-    <div class="tile paper pat" style="background-image:url('/brand/patterns/rings-light.svg')"><small>patterns/rings-light.svg</small></div>
-  </div>
-</section>
+  <section id="tokens" class="kit-sec">
+    <div class="sec-head">
+      <div>
+        <h2>Semantic tokens and type scale</h2>
+        <p>Role-named tokens switch automatically between light and dark mode via <code>data-mode</code>. Components read semantic surfaces and inks, never raw Tailwind hues.</p>
+      </div>
+      <span class="sec-meta">02 · tokens</span>
+    </div>
+    <div class="grid-4" style="margin-bottom:32px">
+      <div class="swatch"><div class="swatch-chip" style="background:var(--canvas)"></div><div class="swatch-info"><b>Canvas</b><code>--canvas</code></div></div>
+      <div class="swatch"><div class="swatch-chip" style="background:var(--base)"></div><div class="swatch-info"><b>Base surface</b><code>--base</code></div></div>
+      <div class="swatch"><div class="swatch-chip" style="background:var(--subtle)"></div><div class="swatch-info"><b>Subtle surface</b><code>--subtle</code></div></div>
+      <div class="swatch"><div class="swatch-chip" style="background:var(--recessed)"></div><div class="swatch-info"><b>Recessed</b><code>--recessed</code></div></div>
+      <div class="swatch"><div class="swatch-chip" style="background:var(--ink-bg)"></div><div class="swatch-info"><b>Primary ink</b><code>--ink-bg</code></div></div>
+      <div class="swatch"><div class="swatch-chip" style="background:var(--accent-dot)"></div><div class="swatch-info"><b>Live accent</b><code>--accent-dot</code></div></div>
+      <div class="swatch"><div class="swatch-chip" style="background:var(--warn)"></div><div class="swatch-info"><b>Warning</b><code>--warn</code></div></div>
+      <div class="swatch"><div class="swatch-chip" style="background:var(--danger)"></div><div class="swatch-info"><b>Danger</b><code>--danger</code></div></div>
+    </div>
+    <div class="table-wrap">
+      <table class="ktable">
+        <thead>
+          <tr><th>Role</th><th class="col-sm">Font</th><th>Scale</th><th class="col-md">Usage</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><span style="font-size:22px;font-weight:600;letter-spacing:-0.025em">Page title</span></td><td class="col-sm">Google Sans Flex</td><td class="mono num">24px / 600</td><td class="col-md" style="color:var(--text-subtle)">Page headers on Explore, Labs, Docs</td></tr>
+          <tr><td><span style="font-size:17px;font-weight:600;letter-spacing:-0.015em">Section heading</span></td><td class="col-sm">Google Sans Flex</td><td class="mono num">18px / 600</td><td class="col-md" style="color:var(--text-subtle)">Major content sections and drawers</td></tr>
+          <tr><td><span style="font-size:14.5px">Body copy</span></td><td class="col-sm">Google Sans Flex</td><td class="mono num">14.5px / 1.6</td><td class="col-md" style="color:var(--text-subtle)">Descriptions, table cells, prose</td></tr>
+          <tr><td><span class="mono" style="font-size:13px">lab-aigw</span></td><td class="col-sm">Google Sans Code</td><td class="mono num">13px / 400</td><td class="col-md" style="color:var(--text-subtle)">IDs, file paths, commands, hashes</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
 
-<section style="border-bottom:none">
-  <h2>06 · Assets</h2>
-  <table class="files">
-    <tr><td><a href="/brand/spore-mark.svg">spore-mark.svg</a></td><td>Primary flat Petri Eclipse mark</td></tr>
-    <tr><td><a href="/brand/spore-lockup-dark.svg">spore-lockup-dark.svg</a></td><td>Mark + wordmark for dark surfaces</td></tr>
-    <tr><td><a href="/brand/spore-lockup-light.svg">spore-lockup-light.svg</a></td><td>Mark + wordmark for light surfaces</td></tr>
-    <tr><td><a href="/brand/spore-mark-bw-dark.svg">spore-mark-bw-dark.svg</a></td><td>1-bit monochrome dark ink</td></tr>
-    <tr><td><a href="/brand/spore-mark-bw-light.svg">spore-mark-bw-light.svg</a></td><td>1-bit monochrome light ink</td></tr>
-    <tr><td><a href="/brand/spore-favicon.svg">spore-favicon.svg</a></td><td>Simplified 16px/32px favicon</td></tr>
-    <tr><td><a href="/brand/construction.svg">construction.svg</a></td><td>Negative-space facemask construction</td></tr>
-    <tr><td><a href="/brand/tokens.json">tokens.json</a></td><td>Palette and typography tokens</td></tr>
-  </table>
-</section>
-</div>
-<script type="module">
-import { mountSporeFace } from "/brand/spore-face.js";
-for (const id of ["face-bw-paper", "face-bw-ink", "face-bio"]) {
-  const el = document.getElementById(id);
-  if (el) mountSporeFace(el, { reach: 680 });
-}
+  <section id="primitives" class="kit-sec">
+    <div class="sec-head">
+      <div>
+        <h2>Controls and feedback</h2>
+        <p>Consistent 34px toolbar controls and 38px form controls, single-line flex centering, and honest quiet feedback.</p>
+      </div>
+      <span class="sec-meta">03 · controls</span>
+    </div>
+    <div class="grid-2">
+      <div class="layer-card">
+        <div class="layer-card-head"><span>Buttons</span><span class="mono">38px · 34px</span></div>
+        <div class="layer-card-body stack">
+          <div class="row-wrap">
+            <button type="button" class="btn btn-primary">Create box</button>
+            <button type="button" class="btn btn-secondary">Preview ↗</button>
+            <button type="button" class="btn btn-ghost">Cancel</button>
+            <button type="button" class="btn btn-danger">Destroy</button>
+          </div>
+          <div class="row-wrap">
+            <button type="button" class="btn btn-primary btn-sm">Deploy</button>
+            <button type="button" class="btn btn-secondary btn-sm">Repo</button>
+            <button type="button" class="btn btn-secondary btn-sm" disabled>Disabled</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="layer-card">
+        <div class="layer-card-head"><span>Status &amp; telemetry</span><span class="mono">max 1 badge / row</span></div>
+        <div class="layer-card-body stack">
+          <div class="row-wrap">
+            <span class="badge badge-live"><span class="dot"></span>Running</span>
+            <span class="badge">Public</span>
+            <span class="badge badge-warn">Beta</span>
+            <span class="badge badge-danger">Blocked</span>
+          </div>
+          <div>
+            <button type="button" class="copy-inline" data-copy="git clone https://spore.customer0.dev/git/lab-aigw.git">
+              <span>git clone …/git/lab-aigw.git</span>
+              <span style="font-family:var(--font-sans);font-size:12px;color:var(--text-muted)">Copy</span>
+            </button>
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--text-subtle);margin-bottom:8px">
+              <span>DO RAM window</span>
+              <span class="mono num">18.4 / 64 MiB</span>
+            </div>
+            <div class="meter"><div class="meter-fill ok" style="width:29%"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="layer-card">
+        <div class="layer-card-head"><span>Search, select &amp; segments</span><span class="mono">toolbar</span></div>
+        <div class="layer-card-body stack">
+          <div class="search-wrap">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input class="input" type="search" placeholder="Search boxes, repos, or commands">
+            <span class="kbd">/</span>
+          </div>
+          <div class="row-wrap" style="justify-content:space-between">
+            <div class="seg" role="group" aria-label="Sort demo">
+              <button type="button" aria-pressed="true" data-seg-demo>Trending</button>
+              <button type="button" aria-pressed="false" data-seg-demo>Newest</button>
+              <button type="button" aria-pressed="false" data-seg-demo>Forked</button>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:10px;font-size:13.5px;color:var(--text-subtle);cursor:pointer">
+              <button type="button" class="switch" role="switch" aria-checked="true" data-switch-demo aria-label="Public visibility"></button>
+              <span>Public</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="layer-card">
+        <div class="layer-card-head"><span>Notice &amp; empty state</span><span class="mono">quiet</span></div>
+        <div class="layer-card-body stack">
+          <div class="banner banner-warn">
+            <span><strong>Beta:</strong> Personal cell routing forwards MCP, Files, and Traces with <code>?cell=1</code>.</span>
+            <a href="#crud" class="btn btn-secondary btn-xs">Details</a>
+          </div>
+          <div style="border:1px dashed var(--control);border-radius:var(--r-md);padding:24px 20px;text-align:center">
+            <div style="font-weight:500;font-size:14px;margin-bottom:6px">No outbound allowlist rules</div>
+            <div style="font-size:13px;color:var(--text-subtle);margin-bottom:16px">Network egress stays denied by default until you allow an HTTPS origin.</div>
+            <button type="button" class="btn btn-secondary btn-sm">Add first rule</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tables" class="kit-sec">
+    <div class="sec-head">
+      <div>
+        <h2>Data tables</h2>
+        <p>Right-aligned tabular numeric columns matching their headers, baseline row alignment, contextual bulk actions, and responsive secondary column hiding below 768px.</p>
+      </div>
+      <span class="sec-meta">04 · tables</span>
+    </div>
+
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <div class="search-wrap search-limit">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="tbl-search" class="input input-sm" type="search" placeholder="Filter boxes…">
+        </div>
+        <div id="tbl-bulk" style="display:none;align-items:center;gap:8px;flex-wrap:wrap">
+          <span id="tbl-bulk-count" style="font-size:13px;color:var(--text-subtle)"></span>
+          <button type="button" class="btn btn-secondary btn-xs">Snapshot</button>
+          <button type="button" class="btn btn-danger btn-xs" id="tbl-bulk-clear">Clear</button>
+        </div>
+      </div>
+      <div class="toolbar-right">
+        <button type="button" class="btn btn-secondary btn-sm" id="tbl-sort-btn">Latency ↑</button>
+        <button type="button" class="btn btn-primary btn-sm">New box</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table class="ktable">
+        <thead>
+          <tr>
+            <th style="width:40px"><input id="tbl-all" type="checkbox" aria-label="Select all"></th>
+            <th>Box</th>
+            <th class="col-md">Runtime</th>
+            <th class="col-xs">Status</th>
+            <th class="right col-lg">Files</th>
+            <th class="right col-md">RAM</th>
+            <th class="right col-sm">Boot</th>
+            <th class="right">Action</th>
+          </tr>
+        </thead>
+        <tbody id="tbl-body"></tbody>
+      </table>
+      <div class="ktable-foot">
+        <span id="tbl-count">Showing 5 of 5 boxes</span>
+        <div class="row-wrap" style="gap:8px">
+          <button type="button" class="btn btn-secondary btn-xs" disabled>Previous</button>
+          <button type="button" class="btn btn-secondary btn-xs" disabled>Next</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="crud" class="kit-sec">
+    <div class="sec-head">
+      <div>
+        <h2>CRUD workspace</h2>
+        <p>Clean selectable rows paired with one structured inspector. Click any rule row to edit, toggle switches inline, or add a new origin without nested modals.</p>
+      </div>
+      <span class="sec-meta">05 · crud</span>
+    </div>
+
+    <div class="crud-grid">
+      <div class="table-wrap">
+        <table class="ktable">
+          <thead>
+            <tr>
+              <th>Allowed HTTPS origin</th>
+              <th class="col-sm">Methods</th>
+              <th class="col-lg">Secret header</th>
+              <th class="right">Active</th>
+            </tr>
+          </thead>
+          <tbody id="crud-body"></tbody>
+        </table>
+        <div class="ktable-foot">
+          <span id="crud-summary">3 allowlist rules</span>
+          <button type="button" class="btn btn-secondary btn-xs" id="crud-new-btn">+ Add rule</button>
+        </div>
+      </div>
+
+      <div class="layer-card">
+        <div class="layer-card-head">
+          <strong id="crud-form-title" style="color:var(--text);font-weight:600">New outbound rule</strong>
+          <span class="mono" id="crud-form-mode">create</span>
+        </div>
+        <div class="layer-card-body">
+          <form id="crud-form">
+            <div class="field">
+              <label for="crud-url">HTTPS URL prefix</label>
+              <input id="crud-url" class="input" type="url" placeholder="https://api.github.com/repos/*" required>
+              <p class="hint">Private IPs and loopback hosts are always blocked.</p>
+            </div>
+            <div class="field">
+              <label for="crud-methods">Allowed methods</label>
+              <select id="crud-methods" class="select">
+                <option value="GET">GET only</option>
+                <option value="GET, POST">GET, POST</option>
+                <option value="GET, POST, PUT, DELETE">Full CRUD</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="crud-header">Host-injected header (optional)</label>
+              <input id="crud-header" class="input mono" type="text" placeholder="Authorization: Bearer ••••">
+              <p class="hint">Injected outside Linux; never readable by the guest.</p>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:14px;border-top:1px solid var(--hairline);flex-wrap:wrap">
+              <button type="button" class="btn btn-danger btn-sm" id="crud-delete-btn" style="visibility:hidden">Delete</button>
+              <div class="row-wrap" style="gap:8px">
+                <button type="button" class="btn btn-ghost btn-sm" id="crud-reset-btn">Reset</button>
+                <button type="submit" class="btn btn-primary btn-sm" id="crud-save-btn">Add rule</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="explore" class="kit-sec">
+    <div class="sec-head">
+      <div>
+        <h2>/explore · Public boxes</h2>
+        <p>Drops the duplicate raw git-clone bar from every card, gives each card generous padding, and keeps only two calm footer actions alongside a Cards / Table toggle.</p>
+      </div>
+      <span class="sec-meta">06 · /explore</span>
+    </div>
+
+    <div class="page-header" style="margin-bottom:24px">
+      <div class="page-header-top">
+        <div>
+          <h3 style="margin:0 0 6px;font-size:19px;font-weight:600;letter-spacing:-0.02em">Explore public boxes</h3>
+          <p style="margin:0;font-size:14px;color:var(--text-subtle)">Persistent Linux 7.3 Durable Object workspaces you can browse, fork, or run live.</p>
+        </div>
+        <div class="row-wrap">
+          <a href="#labs" class="btn btn-ghost btn-sm">Labs →</a>
+          <button type="button" class="btn btn-primary btn-sm">New box</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <div class="search-wrap search-limit">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="exp-search" class="input input-sm" type="search" placeholder="Search boxes or owners…">
+          <span class="kbd">/</span>
+        </div>
+        <div class="seg" role="group" aria-label="Sort explore">
+          <button type="button" aria-pressed="true" data-exp-sort="trending">Trending</button>
+          <button type="button" aria-pressed="false" data-exp-sort="newest">Newest</button>
+          <button type="button" aria-pressed="false" data-exp-sort="forked">Forked</button>
+        </div>
+      </div>
+      <div class="toolbar-right">
+        <div class="seg" role="group" aria-label="View mode">
+          <button type="button" aria-pressed="true" data-exp-view="cards">Cards</button>
+          <button type="button" aria-pressed="false" data-exp-view="table">Table</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="exp-results"></div>
+  </section>
+
+  <section id="labs" class="kit-sec">
+    <div class="sec-head">
+      <div>
+        <h2>/labs · Ruled directory and unified shell</h2>
+        <p>Hairline-divided catalog rows replace dense card grids. Every lab opens in one predictable shell: breadcrumbs, one primary action, four-metric strip, and edge-to-edge stage.</p>
+      </div>
+      <span class="sec-meta">07 · /labs</span>
+    </div>
+
+    <div class="stack" style="gap:28px">
+      <div class="surface" style="overflow:hidden">
+        <div style="padding:16px var(--card-p) 0;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+          <div class="utabs" role="tablist" style="border-bottom:none">
+            <button type="button" class="utab" role="tab" aria-selected="true" data-lab-cat="all">All <span class="utab-count">6</span></button>
+            <button type="button" class="utab" role="tab" aria-selected="false" data-lab-cat="3d">3D <span class="utab-count">3</span></button>
+            <button type="button" class="utab" role="tab" aria-selected="false" data-lab-cat="security">Security <span class="utab-count">2</span></button>
+            <button type="button" class="utab" role="tab" aria-selected="false" data-lab-cat="runtimes">Runtimes <span class="utab-count">1</span></button>
+          </div>
+          <div class="search-wrap" style="max-width:260px;margin-bottom:12px">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="lab-search" class="input input-sm" type="search" placeholder="Filter labs…">
+          </div>
+        </div>
+        <div id="lab-grid" class="ruled-grid"></div>
+      </div>
+
+      <div class="page-header">
+        <div class="page-header-top">
+          <div>
+            <div class="crumbs" style="margin-bottom:6px">
+              <span>Labs</span><span>/</span><strong>World 3D · RAM Rewind</strong>
+            </div>
+            <p style="margin:0;font-size:14px;color:var(--text-subtle);max-width:58ch">Scripted agent explores a 3D room, hits hidden traps, and rewinds real Durable Object RAM with zero LLM calls.</p>
+          </div>
+          <div class="row-wrap">
+            <button type="button" class="btn btn-secondary btn-sm">Replay</button>
+            <button type="button" class="btn btn-primary btn-sm">Run rewind</button>
+          </div>
+        </div>
+        <div class="stat-strip">
+          <div class="stat-item"><span>Total time</span><strong>82 ms</strong></div>
+          <div class="stat-item"><span>RAM rewinds</span><strong>2</strong></div>
+          <div class="stat-item"><span>Snapshot gen</span><strong class="mono">#2</strong></div>
+          <div class="stat-item"><span>LLM calls</span><strong>0</strong></div>
+        </div>
+        <div style="padding:20px var(--card-p);background:var(--subtle);display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+          <span style="font-size:13.5px;color:var(--text-subtle)">Full-width stage canvas renders here, followed by a collapsible receipt disclosure.</span>
+          <span class="badge badge-live"><span class="dot"></span>Verified · SHA-256</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="repo" class="kit-sec">
+    <div class="sec-head">
+      <div>
+        <h2>/repo/:box · Web Git browser</h2>
+        <p>Breadcrumbs, underline tabs, and a calm split tree-and-code surface built on the exact same tokens.</p>
+      </div>
+      <span class="sec-meta">08 · /repo</span>
+    </div>
+
+    <div class="page-header">
+      <div class="page-header-top">
+        <div class="crumbs">
+          <span>@spore</span><span>/</span><strong>lab-aigw</strong>
+          <span class="badge">DO SQLite</span>
+        </div>
+        <div class="row-wrap">
+          <button type="button" class="btn btn-secondary btn-sm" data-copy-btn="git clone https://spore.customer0.dev/git/lab-aigw.git">Copy clone</button>
+          <button type="button" class="btn btn-secondary btn-sm">Preview ↗</button>
+          <button type="button" class="btn btn-primary btn-sm">Terminal</button>
+        </div>
+      </div>
+      <div class="page-header-tabs">
+        <div class="utabs" style="border-bottom:none">
+          <button type="button" class="utab" aria-selected="true">Files <span class="utab-count">3</span></button>
+          <button type="button" class="utab" aria-selected="false">History <span class="utab-count">12</span></button>
+          <button type="button" class="utab" aria-selected="false">Imprint <span class="utab-count">a48652d6</span></button>
+        </div>
+      </div>
+      <div class="repo-split">
+        <div class="repo-tree">
+          <button type="button" class="repo-item" aria-current="true"><span>main.c</span><span style="color:var(--text-muted)">412 B</span></button>
+          <button type="button" class="repo-item" aria-current="false"><span>Makefile</span><span style="color:var(--text-muted)">188 B</span></button>
+          <button type="button" class="repo-item" aria-current="false"><span>README.md</span><span style="color:var(--text-muted)">640 B</span></button>
+        </div>
+        <div style="min-width:0">
+          <div class="code-bar">
+            <span class="mono" style="font-size:13px;color:var(--text-subtle)">/workspace/main.c</span>
+            <div class="row-wrap" style="gap:6px">
+              <button type="button" class="btn btn-ghost btn-xs">Raw ↗</button>
+              <button type="button" class="btn btn-secondary btn-xs">Edit</button>
+            </div>
+          </div>
+          <div class="code-view">
+            <div class="code-line"><span class="code-ln">1</span><span>#include &lt;stdio.h&gt;</span></div>
+            <div class="code-line"><span class="code-ln">2</span><span>int main(void) {</span></div>
+            <div class="code-line"><span class="code-ln">3</span><span>  puts("Compiled with tcc -static inside a Durable Object");</span></div>
+            <div class="code-line"><span class="code-ln">4</span><span>  return 0;</span></div>
+            <div class="code-line"><span class="code-ln">5</span><span>}</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer-quiet">
+    <div style="display:inline-flex;align-items:center;gap:10px">
+      <img src="/brand/spore-favicon.svg" width="16" height="16" alt="Spore">
+      <span>Spore Design System · Private preview (noindex)</span>
+    </div>
+    <span class="mono">6-breakpoint responsive kit</span>
+  </footer>
+</main>
+
+<script>
+(() => {
+  const root = document.documentElement;
+  const themeBtn = document.getElementById("theme-toggle");
+  const syncTheme = (mode) => {
+    root.setAttribute("data-mode", mode);
+    themeBtn.textContent = mode === "dark" ? "Light" : "Dark";
+  };
+  themeBtn.addEventListener("click", () => {
+    syncTheme(root.getAttribute("data-mode") === "dark" ? "light" : "dark");
+  });
+
+  document.querySelectorAll("[data-seg-demo]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      btn.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+    });
+  });
+
+  document.querySelectorAll("[data-switch-demo]").forEach((sw) => {
+    sw.addEventListener("click", () => {
+      sw.setAttribute("aria-checked", sw.getAttribute("aria-checked") === "true" ? "false" : "true");
+    });
+  });
+
+  document.querySelectorAll("[data-copy]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      navigator.clipboard?.writeText(btn.getAttribute("data-copy") || "").catch(() => {});
+      const label = btn.lastElementChild;
+      if (label) {
+        const prev = label.textContent;
+        label.textContent = "Copied";
+        setTimeout(() => { label.textContent = prev; }, 1200);
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-copy-btn]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      navigator.clipboard?.writeText(btn.getAttribute("data-copy-btn") || "").catch(() => {});
+      const prev = btn.textContent;
+      btn.textContent = "Copied";
+      setTimeout(() => { btn.textContent = prev; }, 1200);
+    });
+  });
+
+  const mark = document.getElementById("interactive-mark");
+  if (mark) {
+    const fm = mark.querySelector("[data-fm]");
+    const eyes = mark.querySelector("[data-eyes]");
+    mark.parentElement.addEventListener("pointermove", (ev) => {
+      const r = mark.getBoundingClientRect();
+      const nx = Math.max(-1, Math.min(1, ((ev.clientX - (r.left + r.width / 2)) / (r.width / 2))));
+      const ny = Math.max(-1, Math.min(1, ((ev.clientY - (r.top + r.height / 2)) / (r.height / 2))));
+      fm.setAttribute("cx", (41.5 + nx * 2.2).toFixed(2));
+      fm.setAttribute("cy", (23.5 + ny * 2.2).toFixed(2));
+      eyes.setAttribute("transform", `translate(${(nx * 2.8).toFixed(2)} ${(ny * 2.8).toFixed(2)})`);
+    });
+    mark.parentElement.addEventListener("pointerleave", () => {
+      fm.setAttribute("cx", "41.5");
+      fm.setAttribute("cy", "23.5");
+      eyes.setAttribute("transform", "");
+    });
+  }
+
+  const BOXES = [
+    { name: "lab-aigw", owner: "@spore", runtime: "Linux 7.3 DO", status: "Running", files: 14, ram: "18.4 MiB", bootMs: 24, stars: 19, forks: 6, desc: "Zero-container tcc -static ELF compiler with content-addressed R2 artifact cache." },
+    { name: "lab-iceberg", owner: "@spore", runtime: "Linux 7.3 DO", status: "Running", files: 9, ram: "14.1 MiB", bootMs: 21, stars: 14, forks: 4, desc: "Partitioned NDJSON trace export to R2 with W3C PROV taint reachability." },
+    { name: "lab-mailfs", owner: "@spore", runtime: "Linux 7.3 DO", status: "Guarded", files: 11, ram: "16.0 MiB", bootMs: 26, stars: 11, forks: 3, desc: "Email routing projected into /workspace/mail under UNTRUSTED_MAIL kernel taint." },
+    { name: "lab-memfs", owner: "@spore", runtime: "Linux 7.3 DO", status: "Running", files: 17, ram: "21.8 MiB", bootMs: 29, stars: 16, forks: 5, desc: "Plan 9 /mnt/mem semantic memory filesystem backed by Workers AI embeddings." },
+    { name: "lab-queues", owner: "@spore", runtime: "V8 Isolate", status: "Running", files: 8, ram: "9.2 MiB", bootMs: 8, stars: 9, forks: 2, desc: "Durable queue and dead-letter replay with verified RAM snapshot restore." },
+  ];
+  let tblQuery = "";
+  let tblSortAsc = true;
+  const selectedBoxes = new Set();
+  const tblBody = document.getElementById("tbl-body");
+  const tblCount = document.getElementById("tbl-count");
+  const tblBulk = document.getElementById("tbl-bulk");
+  const tblBulkCount = document.getElementById("tbl-bulk-count");
+  const renderTable = () => {
+    const rows = BOXES
+      .filter((b) => !tblQuery || `${b.name} ${b.runtime} ${b.status}`.toLowerCase().includes(tblQuery))
+      .sort((a, b) => (tblSortAsc ? a.bootMs - b.bootMs : b.bootMs - a.bootMs));
+    tblBody.innerHTML = rows.map((b) => `
+      <tr>
+        <td><input type="checkbox" data-box-chk="${b.name}" ${selectedBoxes.has(b.name) ? "checked" : ""} aria-label="Select ${b.name}"></td>
+        <td style="white-space:nowrap"><span class="xs-dot" style="background:${b.status === "Running" ? "var(--accent-dot)" : "var(--warn)"}"></span><span class="mono" style="font-weight:500">${b.name}</span></td>
+        <td class="col-md" style="color:var(--text-subtle)">${b.runtime}</td>
+        <td class="col-xs"><span class="badge ${b.status === "Running" ? "badge-live" : "badge-warn"}"><span class="dot"></span>${b.status}</span></td>
+        <td class="right num col-lg">${b.files}</td>
+        <td class="right num col-md">${b.ram}</td>
+        <td class="right num mono col-sm">${b.bootMs} ms</td>
+        <td class="right"><button type="button" class="btn btn-secondary btn-xs">Open</button></td>
+      </tr>
+    `).join("");
+    tblCount.textContent = `Showing ${rows.length} of ${BOXES.length} boxes`;
+    tblBulk.style.display = selectedBoxes.size > 0 ? "inline-flex" : "none";
+    tblBulkCount.textContent = `${selectedBoxes.size} selected`;
+    tblBody.querySelectorAll("[data-box-chk]").forEach((el) => {
+      el.addEventListener("change", () => {
+        const name = el.getAttribute("data-box-chk");
+        if (el.checked) { selectedBoxes.add(name); } else { selectedBoxes.delete(name); }
+        renderTable();
+      });
+    });
+  };
+  document.getElementById("tbl-search").addEventListener("input", (e) => { tblQuery = e.target.value.trim().toLowerCase(); renderTable(); });
+  document.getElementById("tbl-sort-btn").addEventListener("click", (e) => {
+    tblSortAsc = !tblSortAsc;
+    e.target.textContent = tblSortAsc ? "Latency ↑" : "Latency ↓";
+    renderTable();
+  });
+  document.getElementById("tbl-all").addEventListener("change", (e) => {
+    if (e.target.checked) { BOXES.forEach((b) => selectedBoxes.add(b.name)); } else { selectedBoxes.clear(); }
+    renderTable();
+  });
+  document.getElementById("tbl-bulk-clear").addEventListener("click", () => {
+    selectedBoxes.clear();
+    document.getElementById("tbl-all").checked = false;
+    renderTable();
+  });
+  renderTable();
+
+  let rules = [
+    { id: 1, url: "https://api.github.com/repos/*", methods: "GET", header: "Authorization: Bearer ••••", enabled: true },
+    { id: 2, url: "https://registry.npmjs.org/*", methods: "GET", header: "None", enabled: true },
+    { id: 3, url: "https://api.stripe.com/v1/charges", methods: "GET, POST", header: "Authorization: Bearer ••••", enabled: false },
+  ];
+  let editingRuleId = null;
+  const crudBody = document.getElementById("crud-body");
+  const crudSummary = document.getElementById("crud-summary");
+  const crudTitle = document.getElementById("crud-form-title");
+  const crudMode = document.getElementById("crud-form-mode");
+  const crudUrl = document.getElementById("crud-url");
+  const crudMethods = document.getElementById("crud-methods");
+  const crudHeader = document.getElementById("crud-header");
+  const crudSaveBtn = document.getElementById("crud-save-btn");
+  const crudDelBtn = document.getElementById("crud-delete-btn");
+
+  const resetCrudForm = () => {
+    editingRuleId = null;
+    crudTitle.textContent = "New outbound rule";
+    crudMode.textContent = "create";
+    crudUrl.value = "";
+    crudMethods.value = "GET";
+    crudHeader.value = "";
+    crudSaveBtn.textContent = "Add rule";
+    crudDelBtn.style.visibility = "hidden";
+  };
+
+  const renderCrud = () => {
+    crudBody.innerHTML = rules.map((r) => `
+      <tr style="cursor:pointer;${editingRuleId === r.id ? "background:var(--subtle)" : ""}" data-rule-row="${r.id}">
+        <td class="mono" style="font-size:12.5px;word-break:break-word">${r.url}</td>
+        <td class="col-sm" style="color:var(--text-subtle)">${r.methods}</td>
+        <td class="col-lg mono" style="font-size:12px;color:var(--text-muted)">${r.header}</td>
+        <td class="right"><button type="button" class="switch" role="switch" aria-checked="${r.enabled}" data-rule-toggle="${r.id}" aria-label="Toggle rule"></button></td>
+      </tr>
+    `).join("");
+    crudSummary.textContent = `${rules.length} rule${rules.length === 1 ? "" : "s"} · default deny`;
+    crudBody.querySelectorAll("[data-rule-row]").forEach((tr) => {
+      tr.addEventListener("click", (ev) => {
+        if (ev.target.closest("[data-rule-toggle]")) { return; }
+        const id = Number(tr.getAttribute("data-rule-row"));
+        const found = rules.find((r) => r.id === id);
+        if (!found) { return; }
+        editingRuleId = id;
+        crudTitle.textContent = "Edit outbound rule";
+        crudMode.textContent = `edit #${id}`;
+        crudUrl.value = found.url;
+        crudMethods.value = found.methods;
+        crudHeader.value = found.header === "None" ? "" : found.header;
+        crudSaveBtn.textContent = "Save changes";
+        crudDelBtn.style.visibility = "visible";
+        renderCrud();
+      });
+    });
+    crudBody.querySelectorAll("[data-rule-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = Number(btn.getAttribute("data-rule-toggle"));
+        rules = rules.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r));
+        renderCrud();
+      });
+    });
+  };
+  document.getElementById("crud-new-btn").addEventListener("click", () => { resetCrudForm(); crudUrl.focus(); renderCrud(); });
+  document.getElementById("crud-reset-btn").addEventListener("click", () => { resetCrudForm(); renderCrud(); });
+  crudDelBtn.addEventListener("click", () => {
+    if (editingRuleId !== null) {
+      rules = rules.filter((r) => r.id !== editingRuleId);
+      resetCrudForm();
+      renderCrud();
+    }
+  });
+  document.getElementById("crud-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const url = crudUrl.value.trim();
+    if (!url) { return; }
+    const header = crudHeader.value.trim() || "None";
+    if (editingRuleId !== null) {
+      rules = rules.map((r) => (r.id === editingRuleId ? { ...r, url, methods: crudMethods.value, header } : r));
+    } else {
+      rules = [...rules, { id: Date.now(), url, methods: crudMethods.value, header, enabled: true }];
+    }
+    resetCrudForm();
+    renderCrud();
+  });
+  renderCrud();
+
+  let expQuery = "";
+  let expSort = "trending";
+  let expView = "cards";
+  const expResults = document.getElementById("exp-results");
+  const renderExplore = () => {
+    const items = BOXES
+      .filter((b) => !expQuery || `${b.name} ${b.owner} ${b.desc}`.toLowerCase().includes(expQuery))
+      .sort((a, b) => (expSort === "forked" ? b.forks - a.forks : expSort === "newest" ? a.bootMs - b.bootMs : b.stars - a.stars));
+    if (expView === "table") {
+      expResults.innerHTML = `
+        <div class="table-wrap"><table class="ktable">
+          <thead><tr><th>Box</th><th class="col-md">Description</th><th class="right col-sm">Stars</th><th class="right col-lg">Forks</th><th class="right">Action</th></tr></thead>
+          <tbody>${items.map((b) => `
+            <tr>
+              <td><span class="mono" style="font-weight:500">${b.owner}/${b.name}</span></td>
+              <td class="col-md" style="color:var(--text-subtle)">${b.desc}</td>
+              <td class="right num col-sm">${b.stars}</td>
+              <td class="right num col-lg">${b.forks}</td>
+              <td class="right"><button type="button" class="btn btn-primary btn-xs">Open →</button></td>
+            </tr>`).join("")}
+          </tbody>
+        </table></div>`;
+      return;
+    }
+    expResults.innerHTML = `<div class="grid-2">${items.map((b) => `
+      <article class="explore-card">
+        <div class="explore-card-top">
+          <div class="explore-title"><span class="explore-owner">${b.owner} /</span><span class="mono">${b.name}</span></div>
+          <button type="button" class="btn btn-secondary btn-xs num">☆ ${b.stars}</button>
+        </div>
+        <p class="explore-desc">${b.desc}</p>
+        <div class="explore-foot">
+          <div class="explore-meta num"><span>${b.runtime}</span><span>·</span><span>${b.forks} forks</span></div>
+          <div class="row-wrap" style="gap:8px">
+            <a href="#repo" class="btn btn-secondary btn-xs">Repo</a>
+            <button type="button" class="btn btn-primary btn-xs">Open →</button>
+          </div>
+        </div>
+      </article>`).join("")}</div>`;
+  };
+  document.getElementById("exp-search").addEventListener("input", (e) => { expQuery = e.target.value.trim().toLowerCase(); renderExplore(); });
+  document.querySelectorAll("[data-exp-sort]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      expSort = btn.getAttribute("data-exp-sort");
+      document.querySelectorAll("[data-exp-sort]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+      renderExplore();
+    });
+  });
+  document.querySelectorAll("[data-exp-view]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      expView = btn.getAttribute("data-exp-view");
+      document.querySelectorAll("[data-exp-view]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+      renderExplore();
+    });
+  });
+  renderExplore();
+
+  const LABS = [
+    { id: "kernel3d", title: "Kernel 3D · Syscall Graph", cat: "3d", meta: "Linux DO · WebGL", desc: "Live kwtel syscall trace stream rendered in 3D with kw_warden taint shield." },
+    { id: "world3d", title: "World 3D · RAM Rewind", cat: "3d", meta: "DO Snapshot · 82 ms", desc: "Scripted agent hits hidden traps and restores verified Durable Object RAM pages." },
+    { id: "splat", title: "Gaussian Splat 3D", cat: "3d", meta: "tcc -static · PLY", desc: "Edit C99 source in-browser, compile to aarch64 ELF in a DO, and inspect 4,000 splats." },
+    { id: "heist-os", title: "Heist OS · Prompt Injection CTF", cat: "security", meta: "Bitproof · IFC", desc: "Try breaking out of /vault across ternary bitproof weights and IFC taint fences." },
+    { id: "train-do", title: "Train DO · Hot-Swap Weights", cat: "security", meta: "0 GPUs · <8 KB", desc: "Train ternary weights inside a Durable Object and hot-swap /mnt/ai with zero reboot." },
+    { id: "xnu-edge", title: "XNU Edge · Dual Kernel", cat: "runtimes", meta: "Linux 7.3 · Darwin 25.6", desc: "Compare deterministic Linux DO execution beside a browser-tethered Darwin runtime." },
+  ];
+  let labCat = "all";
+  let labQ = "";
+  const labGrid = document.getElementById("lab-grid");
+  const renderLabs = () => {
+    const rows = LABS.filter((l) => (labCat === "all" || l.cat === labCat) && (!labQ || `${l.title} ${l.desc} ${l.meta}`.toLowerCase().includes(labQ)));
+    labGrid.innerHTML = rows.map((l) => `
+      <div class="ruled-cell">
+        <div class="ruled-cell-top"><h4>${l.title}</h4><span class="mono" style="font-size:12px;color:var(--text-muted)">${l.meta}</span></div>
+        <p>${l.desc}</p>
+      </div>`).join("");
+  };
+  document.getElementById("lab-search").addEventListener("input", (e) => { labQ = e.target.value.trim().toLowerCase(); renderLabs(); });
+  document.querySelectorAll("[data-lab-cat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      labCat = btn.getAttribute("data-lab-cat");
+      document.querySelectorAll("[data-lab-cat]").forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
+      renderLabs();
+    });
+  });
+  renderLabs();
+})();
 </script>
 </body>
 </html>

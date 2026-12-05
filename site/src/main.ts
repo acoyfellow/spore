@@ -4648,10 +4648,10 @@ const SporeApp = Html.component({
               })
             : typed.page === "explore"
               ? h.div
-                  .class("min-h-screen flex flex-col bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]")
+                  .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
                   .children(
                     sharedTopBar(h, { ...sharedNav, activeBox: null, activeNav: "explore" }),
-                    h.main.class("flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6").children(
+                    h.main.class("flex-1 sp-shell py-8 sm:py-10 lg:py-12").children(
                       renderCommunityFeedView(h, typed.waveHub.community, {
                         onQuery: (v) => AppMessage.WaveFieldChanged({ field: "community.query", value: v }),
                         onSort: (s) => AppMessage.WaveFieldChanged({ field: "community.sort", value: s }),
@@ -4670,10 +4670,10 @@ const SporeApp = Html.component({
                   )
             : typed.page === "repo"
               ? h.div
-                  .class("min-h-screen flex flex-col bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]")
+                  .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
                   .children(
                     sharedTopBar(h, { ...sharedNav, activeBox: typed.box, activeNav: "explore" }),
-                    h.main.class("flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6").children(
+                    h.main.class("flex-1 sp-shell py-8 sm:py-10 lg:py-12").children(
                       renderRepoBrowserView(h, typed.waveHub.repo, {
                         onBackExplore: () => AppMessage.NavigatedExplore(),
                         onOpenTerminal: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
@@ -4699,10 +4699,10 @@ const SporeApp = Html.component({
                   )
             : typed.page === "profile"
               ? h.div
-                  .class("min-h-screen flex flex-col bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]")
+                  .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
                   .children(
                     sharedTopBar(h, { ...sharedNav, activeBox: null, activeNav: "profile" }),
-                    h.main.class("flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6").children(
+                    h.main.class("flex-1 sp-shell py-8 sm:py-10 lg:py-12").children(
                       renderPublicProfileView(h, typed.waveHub.profile, {
                         onBioChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.bio", value: v }),
                         onDisplayNameChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.displayName", value: v }),
@@ -4717,10 +4717,10 @@ const SporeApp = Html.component({
                   )
             : typed.page === "cell"
               ? h.div
-                  .class("min-h-screen flex flex-col bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]")
+                  .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
                   .children(
                     sharedTopBar(h, { ...sharedNav, activeBox: null, activeNav: "cell" }),
-                    h.main.class("flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6").children(
+                    h.main.class("flex-1 sp-shell py-8 sm:py-10 lg:py-12").children(
                       renderWaveLabStage(
                         h,
                         "cell",

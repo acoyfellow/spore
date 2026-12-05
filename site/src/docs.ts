@@ -822,10 +822,10 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
   const next = idx < DOC_PAGES.length - 1 ? DOC_PAGES[idx + 1] : null;
 
   return h.div
-    .class("min-h-screen flex flex-col justify-between max-w-3xl mx-auto px-6 py-10 sm:py-16")
+    .class("min-h-screen flex flex-col justify-between max-w-4xl mx-auto px-5 sm:px-8 lg:px-10 py-10 sm:py-16")
     .children(
       h.div
-        .class("flex flex-col gap-10")
+        .class("flex flex-col gap-12")
         .children(
           siteHeader(h, {
             active: "docs",
@@ -837,18 +837,15 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
 
           h.nav
             .attr("aria-label", "Documentation topics")
-            .class("flex items-center gap-x-5 gap-y-2 flex-wrap border-y border-[#dce3d8] dark:border-[#1e3024] py-3 text-xs")
+            .class("sp-utabs")
             .children(
               ...DOC_PAGES.map((page) =>
                 h.a
                   .key(page.slug)
                   .attr("href", page.path)
                   .attr("data-doc-tab", page.slug)
-                  .class(
-                    page.slug === current.slug
-                      ? "font-semibold text-[#15803d] dark:text-[#84ff4e] underline underline-offset-4 no-underline"
-                      : "text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline transition-colors"
-                  )
+                  .attr("aria-selected", page.slug === current.slug ? "true" : "false")
+                  .class("sp-utab no-underline")
                   .on(
                     "click",
                     (ev) => {
@@ -862,30 +859,27 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
             ),
 
           h.header
-            .class("flex flex-col gap-3 max-w-xl")
+            .class("flex flex-col gap-3 max-w-2xl")
             .children(
-              h.p
-                .class("text-[11px] uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0")
-                .children(`Docs · ${current.label}`),
               h.h1
                 .class(
-                  "text-2xl sm:text-4xl font-semibold tracking-tight leading-[1.15] text-[#0e1711] dark:text-[#ecfdf2] m-0"
+                  "text-2xl sm:text-4xl font-semibold tracking-tight leading-[1.14] text-[var(--sp-text)] m-0"
                 )
                 .children(current.title),
               h.p
-                .class("text-sm text-[#4e6154] dark:text-[#8aa391] leading-relaxed m-0")
+                .class("text-[15px] text-[var(--sp-text-subtle)] leading-relaxed m-0")
                 .children(current.summary)
             ),
 
           renderPageBody(h, p, origin),
 
           h.nav
-            .class("pt-8 mt-4 border-t border-[#dce3d8] dark:border-[#1e3024] flex items-center justify-between gap-4 text-xs")
+            .class("pt-8 mt-6 border-t border-[var(--sp-hairline)] flex items-center justify-between gap-4 text-sm")
             .children(
               prev
                 ? h.a
                     .attr("href", prev.path)
-                    .class("text-[#4e6154] dark:text-[#8aa391] hover:text-[#15803d] dark:hover:text-[#84ff4e] no-underline")
+                    .class("text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
                     .on(
                       "click",
                       (ev) => {
@@ -899,7 +893,7 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
               next
                 ? h.a
                     .attr("href", next.path)
-                    .class("font-semibold text-[#15803d] dark:text-[#84ff4e] hover:underline underline-offset-4 no-underline")
+                    .class("font-medium text-[var(--sp-text)] hover:text-[var(--sp-accent)] no-underline")
                     .on(
                       "click",
                       (ev) => {
@@ -910,9 +904,9 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
                     )
                     .children(`${next.label} →`)
                 : h.a
-                    .attr("href", "/brand/")
-                    .class("text-[#4e6154] dark:text-[#8aa391] hover:text-[#15803d] dark:hover:text-[#84ff4e] no-underline")
-                    .children("Brand kit →")
+                    .attr("href", "/explore")
+                    .class("text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
+                    .children("Explore boxes →")
             )
         ),
       siteFooter(h)

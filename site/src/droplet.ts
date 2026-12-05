@@ -472,7 +472,7 @@ const deployHref =
 
 export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
   h.div
-    .class("min-h-screen flex flex-col bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]")
+    .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
     .children(
       sharedTopBar(h, {
         activeBox: null,
@@ -496,47 +496,41 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
         onToggleTheme: p.onToggleTheme,
       }),
       h.main
-        .class("flex-1 max-w-2xl w-full mx-auto px-6 py-20 flex flex-col items-center justify-center gap-12")
+        .class("flex-1 max-w-2xl w-full mx-auto px-5 sm:px-8 py-16 sm:py-24 flex flex-col items-center justify-center gap-14")
         .children(
           h.div
-            .class("flex flex-col items-center text-center gap-4 max-w-md")
+            .class("flex flex-col items-center text-center gap-5 max-w-lg")
             .children(
               animatedSporeMark(h, 76, "home-hero-mark"),
-              h.h1.class("text-2xl font-semibold tracking-tight").children("Linux inside a Durable Object"),
+              h.h1.class("m-0 text-3xl sm:text-4xl font-semibold tracking-tight leading-[1.12] text-[var(--sp-text)]").children("Linux inside a Durable Object"),
               h.p
-                .class("text-sm text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
+                .class("m-0 text-[15px] text-[var(--sp-text-subtle)] leading-relaxed")
                 .children(
                   p.auth.authenticated
                     ? "Your Linux 7.3 boxes are saved server-side and private by default. Toggle any box public whenever you want to share it."
-                    : "Sign up with Cloudflare (open to anyone) to spin up private Linux 7.3 boxes saved to your account, or explore public Labs now."
+                    : "Sign in with Cloudflare to spin up persistent Linux 7.3 boxes saved to your account, or explore public Labs now."
                 ),
               h.div
-                .class("flex flex-wrap items-center justify-center gap-2.5 pt-2")
+                .class("flex flex-wrap items-center justify-center gap-3 pt-2")
                 .children(
                   ...(p.auth.authenticated
                     ? [
                         h.button
                           .attr("type", "button")
                           .id("btn-empty-create-box")
-                          .class(
-                            "px-4 py-2.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
-                          )
+                          .class("sp-btn sp-btn-primary")
                           .on("click", p.onNewBox())
-                          .children("+ Create Box"),
+                          .children("Create box"),
                         h.button
                           .attr("type", "button")
                           .id("btn-empty-browse-labs")
-                          .class(
-                            "px-4 py-2.5 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
-                          )
+                          .class("sp-btn sp-btn-secondary")
                           .on("click", p.onLabs())
-                          .children("Browse Labs"),
+                          .children("Browse labs"),
                         h.button
                           .attr("type", "button")
                           .id("btn-empty-quick-start")
-                          .class(
-                            "px-4 py-2.5 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
-                          )
+                          .class("sp-btn sp-btn-ghost")
                           .on("click", p.onQuickStart())
                           .children("Blank Linux →"),
                       ]
@@ -544,36 +538,30 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
                         h.a
                           .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent("/")}`)
                           .id("btn-empty-signin")
-                          .class(
-                            "px-4 py-2.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 no-underline"
-                          )
+                          .class("sp-btn sp-btn-primary no-underline")
                           .children("Sign in with Cloudflare →"),
                         h.button
                           .attr("type", "button")
                           .id("btn-empty-browse-labs")
-                          .class(
-                            "px-4 py-2.5 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
-                          )
+                          .class("sp-btn sp-btn-secondary")
                           .on("click", p.onLabs())
-                          .children("Browse Labs"),
+                          .children("Browse labs"),
                       ])
                 )
             ),
 
           p.auth.authenticated && p.boxes.length > 0
             ? h.section
-                .class("w-full flex flex-col gap-2.5")
+                .class("w-full flex flex-col gap-3")
                 .children(
                   h.div
-                    .class("flex items-center justify-between text-xs text-[#4e6154] dark:text-[#8aa391]")
+                    .class("flex items-center justify-between text-xs text-[var(--sp-text-muted)]")
                     .children(
-                      h.span.class("font-semibold uppercase tracking-wider text-[11px]").children(`Your boxes (${p.boxes.length})`),
-                      h.span.class("text-[11px]").children("Saved server-side · private by default")
+                      h.span.class("font-medium text-[var(--sp-text)]").children(`Your boxes (${p.boxes.length})`),
+                      h.span.children("Private by default")
                     ),
                   h.div
-                    .class(
-                      "border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] divide-y divide-[#dce3d8] dark:divide-[#1e3024]"
-                    )
+                    .class("sp-surface overflow-hidden divide-y divide-[var(--sp-hairline)]")
                     .children(
                       ...p.boxes.map((b) => {
                         const vis = b.visibility === "public" ? "public" : "private";
@@ -581,25 +569,21 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
                           .key(b.id || b.name)
                           .attr("type", "button")
                           .class(
-                            "w-full text-left px-4 py-3 flex items-center justify-between gap-4 hover:bg-[#f5f7f3] dark:hover:bg-[#101c14] cursor-pointer"
+                            "w-full text-left px-5 py-4 flex items-center justify-between gap-4 hover:bg-[var(--sp-hover)] transition-colors cursor-pointer"
                           )
                           .on("click", p.onSelectBox(b.name))
                           .children(
                             h.div
-                              .class("flex items-center gap-2.5 min-w-0")
+                              .class("flex items-center gap-3 min-w-0")
                               .children(
-                                h.span.class("w-2 h-2 rounded-full bg-[#16a34a] dark:bg-[#84ff4e] shrink-0").children(""),
-                                h.span.class("text-xs font-semibold truncate").children(b.name),
-                                h.span.class("text-[11px] text-[#677b6e] shrink-0").children(b.image),
+                                h.span.class("w-1.5 h-1.5 rounded-full bg-[var(--sp-accent-dot)] shrink-0").children(""),
+                                h.span.class("font-mono text-sm font-medium text-[var(--sp-text)] truncate").children(b.name),
+                                h.span.class("hidden sm:inline text-xs text-[var(--sp-text-muted)] shrink-0").children(b.image),
                                 h.span
-                                  .class(
-                                    vis === "public"
-                                      ? "text-[10px] px-1.5 py-0.5 border border-[#16a34a]/40 dark:border-[#84ff4e]/40 text-[#15803d] dark:text-[#84ff4e] shrink-0"
-                                      : "text-[10px] px-1.5 py-0.5 border border-[#dce3d8] dark:border-[#1e3024] text-[#677b6e] shrink-0"
-                                  )
+                                  .class(vis === "public" ? "sp-badge sp-badge-live" : "sp-badge")
                                   .children(vis)
                               ),
-                            h.span.class("text-xs text-[#15803d] dark:text-[#84ff4e] shrink-0").children("Open →")
+                            h.span.class("text-xs font-medium text-[var(--sp-text-subtle)] shrink-0").children("Open →")
                           );
                       })
                     )
@@ -608,13 +592,13 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
         ),
       h.footer
         .class(
-          "px-6 py-4 border-t border-[#dce3d8] dark:border-[#1e3024] flex flex-wrap items-center justify-center gap-6 text-[11px] text-[#677b6e] dark:text-[#6f8978]"
+          "px-6 py-6 border-t border-[var(--sp-hairline)] flex flex-wrap items-center justify-center gap-6 text-xs text-[var(--sp-text-muted)]"
         )
         .children(
           h.a
             .attr("href", "/labs")
             .id("link-footer-labs")
-            .class("hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline")
+            .class("hover:text-[var(--sp-text)] no-underline transition-colors")
             .on(
               "click",
               (ev) => {
@@ -628,17 +612,17 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
             .attr("href", deployHref)
             .attr("target", "_blank")
             .attr("rel", "noopener noreferrer")
-            .class("hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline")
+            .class("hover:text-[var(--sp-text)] no-underline transition-colors")
             .children("Deploy to Cloudflare ↗"),
           h.a
             .attr("href", "https:" + "//github.com/acoyfellow/spore")
             .attr("target", "_blank")
             .attr("rel", "noopener noreferrer")
-            .class("hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline")
-            .children("Fork on GitHub ↗"),
+            .class("hover:text-[var(--sp-text)] no-underline transition-colors")
+            .children("GitHub ↗"),
           h.a
             .attr("href", "/docs")
-            .class("hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline")
+            .class("hover:text-[var(--sp-text)] no-underline transition-colors")
             .on(
               "click",
               (ev) => {
@@ -665,7 +649,7 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
   ];
 
   return h.div
-    .class("min-h-screen bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]")
+    .class("min-h-screen bg-[var(--sp-canvas)] text-[var(--sp-text)]")
     .children(
       sharedTopBar(h, {
         activeBox: null,
@@ -687,72 +671,68 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
 
       !p.auth.authenticated
         ? h.main
-            .class("max-w-lg mx-auto px-6 py-20 flex flex-col items-center text-center gap-4")
+            .class("max-w-lg mx-auto px-6 py-24 flex flex-col items-center text-center gap-5")
             .children(
-              h.h1.class("text-xl font-semibold tracking-tight").children("Sign in to create a private Box"),
+              h.h1.class("m-0 text-2xl font-semibold tracking-tight").children("Sign in to create a private box"),
               h.p
-                .class("text-xs text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
-                .children("Boxes are saved server-side to your Cloudflare identity and start private by default. Signup is open to anyone."),
+                .class("m-0 text-sm text-[var(--sp-text-subtle)] leading-relaxed")
+                .children("Boxes are saved server-side to your Cloudflare identity and start private by default."),
               h.div
-                .class("flex flex-wrap items-center justify-center gap-2.5 pt-2")
+                .class("flex flex-wrap items-center justify-center gap-3 pt-2")
                 .children(
                   h.a
                     .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent("/new")}`)
                     .id("btn-new-signin")
-                    .class(
-                      "px-4 py-2.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 no-underline"
-                    )
+                    .class("sp-btn sp-btn-primary no-underline")
                     .children("Continue with Cloudflare →"),
                   h.button
                     .attr("type", "button")
-                    .class(
-                      "px-4 py-2.5 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] cursor-pointer"
-                    )
+                    .class("sp-btn sp-btn-secondary")
                     .on("click", p.onLabs())
-                    .children("Browse Public Labs")
+                    .children("Browse public labs")
                 )
             )
         : h.main
-            .class("max-w-3xl mx-auto px-6 py-12 flex flex-col gap-10")
+            .class("max-w-3xl mx-auto px-5 sm:px-8 py-12 sm:py-16 flex flex-col gap-12")
             .children(
               h.div
-                .class("flex flex-col gap-1.5")
+                .class("flex flex-col gap-2")
                 .children(
-                  h.h1.class("text-2xl font-semibold tracking-tight").children("Create a Box"),
+                  h.h1.class("m-0 text-2xl sm:text-3xl font-semibold tracking-tight").children("Create a box"),
                   h.p
-                    .class("text-sm text-[#4e6154] dark:text-[#8aa391]")
-                    .children("A Linux 7.3 server inside a Cloudflare Durable Object · private by default.")
+                    .class("m-0 text-sm text-[var(--sp-text-subtle)]")
+                    .children("A persistent Linux 7.3 server inside a Cloudflare Durable Object, private by default.")
                 ),
 
           h.section
-            .class("flex flex-col gap-2.5")
+            .class("flex flex-col gap-3")
             .children(
-              h.div.class("text-xs font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children("0. Zero-Container Runtimes (Edge & Tethered)"),
-              h.div.class("grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono").children(
-                h.div.class("p-2.5 border border-[#16a34a] dark:border-[#84ff4e] bg-[#16a34a]/10 text-[#15803d] dark:text-[#84ff4e] flex flex-col gap-0.5").children(
+              h.div.class("text-sm font-semibold text-[var(--sp-text)]").children("Zero-container runtimes"),
+              h.div.class("grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs").children(
+                h.div.class("p-4 rounded-xl border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] text-[var(--sp-accent)] flex flex-col gap-1").children(
                   h.span.class("font-semibold").children("Linux 7.3 DO"),
-                  h.span.class("text-[10px] opacity-80").children("21ms · aarch64 · active")
+                  h.span.class("font-mono text-[11px] opacity-80").children("21ms · aarch64")
                 ),
                 h.a
                   .attr("href", "/labs/xnu-edge")
-                  .class("p-2.5 border border-[#cdd7c9] dark:border-[#1e3024] bg-white/70 dark:bg-[#0b120d] hover:border-[#16a34a] flex flex-col gap-0.5 no-underline")
+                  .class("sp-surface p-4 hover:border-[var(--sp-control)] flex flex-col gap-1 no-underline")
                   .children(
-                    h.span.class("font-semibold").children("Darwin 25.6 XNU"),
-                    h.span.class("text-[10px] text-[#4e6154] dark:text-[#8aa391]").children("xnu-edge · DO tether ↗")
+                    h.span.class("font-semibold text-[var(--sp-text)]").children("Darwin 25.6 XNU"),
+                    h.span.class("font-mono text-[11px] text-[var(--sp-text-muted)]").children("DO tether ↗")
                   ),
                 h.a
                   .attr("href", "/labs/v8sidecar")
-                  .class("p-2.5 border border-[#cdd7c9] dark:border-[#1e3024] bg-white/70 dark:bg-[#0b120d] hover:border-[#16a34a] flex flex-col gap-0.5 no-underline")
+                  .class("sp-surface p-4 hover:border-[var(--sp-control)] flex flex-col gap-1 no-underline")
                   .children(
-                    h.span.class("font-semibold").children("V8 Isolate"),
-                    h.span.class("text-[10px] text-[#4e6154] dark:text-[#8aa391]").children("env.LOADER · <2ms ↗")
+                    h.span.class("font-semibold text-[var(--sp-text)]").children("V8 Isolate"),
+                    h.span.class("font-mono text-[11px] text-[var(--sp-text-muted)]").children("env.LOADER ↗")
                   ),
                 h.a
                   .attr("href", "/labs/mariovm")
-                  .class("p-2.5 border border-[#cdd7c9] dark:border-[#1e3024] bg-white/70 dark:bg-[#0b120d] hover:border-[#16a34a] flex flex-col gap-0.5 no-underline")
+                  .class("sp-surface p-4 hover:border-[var(--sp-control)] flex flex-col gap-1 no-underline")
                   .children(
-                    h.span.class("font-semibold").children("Mario / BEAM"),
-                    h.span.class("text-[10px] text-[#4e6154] dark:text-[#8aa391]").children("gas-metered VM ↗")
+                    h.span.class("font-semibold text-[var(--sp-text)]").children("Mario / BEAM"),
+                    h.span.class("font-mono text-[11px] text-[var(--sp-text-muted)]").children("gas-metered ↗")
                   )
               )
             ),
@@ -760,7 +740,7 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
           h.section
             .class("flex flex-col gap-3")
             .children(
-              h.div.class("text-xs font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children("1. Choose an image"),
+              h.div.class("text-sm font-semibold text-[var(--sp-text)]").children("Choose an image"),
               h.div
                 .class("grid grid-cols-1 sm:grid-cols-2 gap-3")
                 .children(
@@ -887,7 +867,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
 
   return h.div
     .class(
-      "spore-console-shell flex flex-col overflow-hidden bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]"
+      "spore-console-shell flex flex-col overflow-hidden bg-[var(--sp-canvas)] text-[var(--sp-text)]"
     )
     .children(
       sharedTopBar(h, {
@@ -946,14 +926,14 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
         : h.div.class("flex-1 min-h-0 flex flex-col").children(
             h.nav
               .class(
-                "shrink-0 pl-2 sm:pl-3 pr-2 py-1 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white/85 dark:bg-[#0b120d]/90 flex items-center justify-between gap-1 sm:gap-2 min-w-0"
+                "shrink-0 px-3 sm:px-5 py-1.5 border-b border-[var(--sp-hairline)] bg-[var(--sp-subtle)] flex items-center justify-between gap-2 min-w-0"
               )
               .children(
-                h.div.class("flex-1 min-w-0 flex items-center gap-1").children(
+                h.div.class("flex-1 min-w-0 flex items-center gap-1.5").children(
                   h.div.class("hidden sm:flex max-w-full min-w-0 items-center gap-1").children(
                     h.div
                       .id("spore-console-rail")
-                      .class("max-w-full min-w-0 flex items-center gap-0.5 spore-hscroll spore-tab-fade")
+                      .class("max-w-full min-w-0 flex items-center gap-1 spore-hscroll spore-tab-fade")
                       .children(
                         ...p.consoles.map((c, idx) => {
                           const active = p.activeConsoleId === c.id;
@@ -961,8 +941,8 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                             .key(`con-tab-${c.id}`)
                             .class(
                               active
-                                ? "shrink-0 flex items-center border-b-2 border-[#16a34a] dark:border-[#84ff4e]"
-                                : "shrink-0 flex items-center border-b-2 border-transparent"
+                                ? "shrink-0 flex items-center rounded-md bg-[var(--sp-base)] border border-[var(--sp-hairline)] shadow-xs"
+                                : "shrink-0 flex items-center rounded-md border border-transparent"
                             )
                             .children(
                               h.button
@@ -971,16 +951,16 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                                 .attr("title", c.label)
                                 .class(
                                   active
-                                    ? "px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-[#15803d] dark:text-[#84ff4e] cursor-pointer flex items-center gap-1.5"
-                                    : "px-2.5 py-1.5 text-xs whitespace-nowrap text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer flex items-center gap-1.5"
+                                    ? "px-3 py-1.5 text-xs font-medium whitespace-nowrap text-[var(--sp-text)] cursor-pointer flex items-center gap-1.5"
+                                    : "px-3 py-1.5 text-xs whitespace-nowrap text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer flex items-center gap-1.5"
                                 )
                                 .on("click", p.onSelectConsole(c.id))
                                 .children(
                                   h.span
                                     .class(
                                       active
-                                        ? "w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#84ff4e]"
-                                        : "w-1.5 h-1.5 rounded-full bg-[#9fb0a4] dark:bg-[#334d3b]"
+                                        ? "w-1.5 h-1.5 rounded-full bg-[var(--sp-accent-dot)]"
+                                        : "w-1.5 h-1.5 rounded-full bg-[var(--sp-control)]"
                                     )
                                     .children(""),
                                   h.span.children(c.label)
@@ -991,7 +971,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                                     .attr("aria-label", `Close ${c.label}`)
                                     .attr("data-close-console", c.id)
                                     .class(
-                                      "pr-2 py-1.5 text-[11px] text-[#677b6e] hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                                      "pr-2.5 py-1.5 text-xs text-[var(--sp-text-muted)] hover:text-[var(--sp-danger)] cursor-pointer"
                                     )
                                     .on("click", p.onCloseConsole(c.id))
                                     .children("×")
@@ -1003,9 +983,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                   h.div.class("flex sm:hidden flex-1 min-w-0 items-center gap-1.5").children(
                     h.select
                       .attr("aria-label", "Switch console")
-                      .class(
-                        "flex-1 min-w-0 max-w-full px-1.5 py-1 text-xs font-mono border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] text-[#0e1711] dark:text-[#dcfce7] cursor-pointer"
-                      )
+                      .class("sp-select sp-select-sm flex-1 min-w-0 max-w-full font-mono text-xs cursor-pointer")
                       .on("change", (ev) => p.onSelectConsole(ev.value))
                       .children(
                         ...p.consoles.map((c, idx) =>
@@ -1022,14 +1000,12 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                     .attr("type", "button")
                     .attr("title", "Open another independent PTY console in this Linux VM")
                     .attr("aria-label", "Add console")
-                    .class(
-                      "shrink-0 w-7 h-7 flex items-center justify-center text-sm leading-none font-mono border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] hover:text-[#15803d] dark:hover:border-[#84ff4e] dark:hover:text-[#84ff4e] cursor-pointer"
-                    )
+                    .class("sp-btn sp-btn-secondary sp-btn-xs w-8 px-0 font-mono")
                     .on("click", p.onAddConsole())
                     .children("+")
                 ),
 
-                h.div.class("shrink-0 flex items-center gap-1 sm:gap-1.5 pl-2 border-l border-[#dce3d8] dark:border-[#1e3024]").children(
+                h.div.class("shrink-0 flex items-center gap-1.5 pl-2 border-l border-[var(--sp-hairline)]").children(
                   p.boxMeta
                     ? h.button
                         .attr("type", "button")
@@ -1037,8 +1013,8 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                         .attr("title", "Box visibility (editable in Settings)")
                         .class(
                           p.boxMeta.visibility === "public"
-                            ? "hidden min-[480px]:inline-flex items-center px-2 py-1 text-[10px] font-mono uppercase tracking-wider border border-[#16a34a]/50 bg-[#16a34a]/10 text-[#15803d] dark:text-[#84ff4e] cursor-pointer"
-                            : "hidden min-[480px]:inline-flex items-center px-2 py-1 text-[10px] font-mono uppercase tracking-wider border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] cursor-pointer"
+                            ? "hidden min-[520px]:inline-flex sp-badge sp-badge-live cursor-pointer"
+                            : "hidden min-[520px]:inline-flex sp-badge cursor-pointer"
                         )
                         .on("click", p.onOpenDrawer("settings"))
                         .children(p.boxMeta.visibility === "public" ? "Public" : "Private")
@@ -1047,27 +1023,19 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                     .id("btn-toggle-display")
                     .attr("type", "button")
                     .attr("title", "Toggle live Linux /dev/fb0 framebuffer display for this box")
-                    .class(
-                      p.boxDisplayOpen
-                        ? "shrink-0 px-2 py-1 text-[11px] font-mono font-semibold border border-[#16a34a] dark:border-[#84ff4e] bg-[#16a34a]/15 dark:bg-[#84ff4e]/15 text-[#15803d] dark:text-[#84ff4e] cursor-pointer"
-                        : "shrink-0 px-2 py-1 text-[11px] font-mono border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] hover:text-[#15803d] dark:hover:border-[#84ff4e] dark:hover:text-[#84ff4e] cursor-pointer"
-                    )
+                    .class(p.boxDisplayOpen ? "sp-btn sp-btn-primary sp-btn-xs" : "sp-btn sp-btn-secondary sp-btn-xs")
                     .on("click", p.onToggleBoxDisplay())
                     .children("Display"),
                   h.a
                     .attr("href", `/repo/${encodeURIComponent(p.box)}`)
                     .attr("title", "Browse workspace files, git history, and imprint seal on the web")
-                    .class(
-                      "shrink-0 inline-flex items-center px-2 py-1 text-[11px] font-mono border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] hover:text-[#15803d] dark:hover:border-[#84ff4e] dark:hover:text-[#84ff4e] no-underline"
-                    )
+                    .class("sp-btn sp-btn-secondary sp-btn-xs no-underline")
                     .children("Repo"),
                   h.a
                     .attr("href", `/preview/${encodeURIComponent(p.box)}`)
                     .attr("target", "_blank")
                     .attr("rel", "noopener")
-                    .class(
-                      "hidden md:inline-flex shrink-0 items-center px-2 py-1 text-[11px] font-mono border border-[#16a34a]/50 text-[#15803d] dark:text-[#84ff4e] hover:bg-[#16a34a]/10 no-underline"
-                    )
+                    .class("hidden md:inline-flex sp-btn sp-btn-secondary sp-btn-xs no-underline")
                     .children("Preview ↗"),
                   ...drawerQuickJumps.map((btn) =>
                     h.button
@@ -1076,16 +1044,14 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                       .attr("data-open-drawer", btn.id)
                       .class(
                         p.drawerTab === btn.id
-                          ? "hidden xl:inline-flex shrink-0 items-center gap-1 px-2 py-1 text-[11px] font-semibold border border-[#16a34a] dark:border-[#84ff4e] bg-[#16a34a]/15 dark:bg-[#84ff4e]/15 text-[#15803d] dark:text-[#84ff4e] cursor-pointer"
-                          : "hidden xl:inline-flex shrink-0 items-center gap-1 px-2 py-1 text-[11px] border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] text-[#35463b] dark:text-[#a6bca9] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
+                          ? "hidden xl:inline-flex sp-btn sp-btn-primary sp-btn-xs"
+                          : "hidden xl:inline-flex sp-btn sp-btn-ghost sp-btn-xs"
                       )
                       .on("click", p.onOpenDrawer(p.drawerTab === btn.id ? null : btn.id))
                       .children(
                         h.span.children(btn.label),
                         btn.count !== undefined
-                          ? h.span
-                              .class("text-[10px] px-1 bg-[#e4ece1] dark:bg-[#16241b] tabular-nums")
-                              .children(String(btn.count))
+                          ? h.span.class("font-mono text-[11px] opacity-70 tabular-nums").children(String(btn.count))
                           : h.span.children("")
                       )
                   ),
@@ -1094,25 +1060,19 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                     .attr("type", "button")
                     .attr("data-open-drawer", "allowlist")
                     .attr("title", "Workspace controls: allowlist, mounts, snapshots, traces, settings")
-                    .class(
-                      p.drawerTab
-                        ? "shrink-0 flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold border border-[#16a34a] dark:border-[#84ff4e] bg-[#16a34a]/15 dark:bg-[#84ff4e]/15 text-[#15803d] dark:text-[#84ff4e] cursor-pointer"
-                        : "shrink-0 flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] text-[#35463b] dark:text-[#a6bca9] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
-                    )
+                    .class(p.drawerTab ? "sp-btn sp-btn-primary sp-btn-xs" : "sp-btn sp-btn-secondary sp-btn-xs")
                     .on("click", p.onOpenDrawer(p.drawerTab ? null : "allowlist"))
                     .children(
                       h.span.children("Controls"),
                       controlsBadge > 0
-                        ? h.span
-                            .class("text-[10px] px-1 bg-[#e4ece1] dark:bg-[#16241b] tabular-nums")
-                            .children(String(controlsBadge))
+                        ? h.span.class("font-mono text-[11px] opacity-75 tabular-nums").children(String(controlsBadge))
                         : h.span.children("")
                     )
                 )
               ),
 
             h.main
-              .class("flex-1 min-h-0 relative px-1.5 py-1.5 sm:px-3 sm:py-2 bg-[#f5f7f3] dark:bg-[#070b08]")
+              .class("flex-1 min-h-0 relative px-2 py-2 sm:px-4 sm:py-3 bg-[var(--sp-canvas)]")
               .children(
                 h.div
                   .class(!p.boxDisplayOpen && p.activeConsoleId === primaryId ? "w-full h-full" : "hidden")
@@ -1445,7 +1405,7 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
   };
 
   return h.div
-    .class("min-h-screen flex flex-col bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]")
+    .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
     .children(
       sharedTopBar(h, {
         activeBox: null,
@@ -1469,7 +1429,7 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
         onToggleTheme: p.onToggleTheme,
       }),
       h.main
-        .class("max-w-6xl w-full mx-auto px-6 py-8 flex flex-col gap-6")
+        .class("flex-1 sp-shell py-8 sm:py-10 lg:py-12 flex flex-col gap-8")
         .children(
           p.activeLab === null
             ? renderLabsDirectory(h, {

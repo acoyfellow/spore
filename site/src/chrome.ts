@@ -53,7 +53,7 @@ export const themeIconButton = <M>(h: Html.H<M>, onToggle: M) =>
     .attr("aria-label", "Toggle color theme")
     .attr("title", "Toggle light / dark")
     .class(
-      "inline-flex items-center justify-center w-7 h-7 text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] transition-colors cursor-pointer"
+      "inline-flex items-center justify-center w-8 h-8 rounded-md text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-hover)] transition-colors cursor-pointer"
     )
     .on("click", onToggle)
     .children(
@@ -117,11 +117,11 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
 
   return h.header
     .class(
-      "sticky top-0 z-30 shrink-0 h-12 px-2.5 sm:px-4 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white/95 dark:bg-[#0b120d]/95 backdrop-blur-sm flex items-center justify-between gap-2"
+      "sticky top-0 z-30 shrink-0 h-14 px-4 sm:px-6 lg:px-8 border-b border-[var(--sp-hairline)] bg-[var(--sp-canvas)]/95 backdrop-blur-md flex items-center justify-between gap-3"
     )
     .children(
       h.div
-        .class("flex items-center gap-1.5 sm:gap-2.5 min-w-0 relative z-40")
+        .class("flex items-center gap-2 sm:gap-3 min-w-0 relative z-40")
         .children(
           p.switcherOpen
             ? h.div
@@ -131,7 +131,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
             : h.span.class("hidden").children(""),
           h.a
             .attr("href", "/")
-            .class("relative z-40 flex items-center gap-1.5 sm:gap-2 text-sm font-semibold no-underline text-[#0e1711] dark:text-[#ecfdf2] shrink-0")
+            .class("relative z-40 flex items-center gap-2 text-[15px] font-semibold tracking-tight no-underline text-[var(--sp-text)] shrink-0")
             .on(
               "click",
               (ev) => {
@@ -144,17 +144,17 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
               animatedSporeMark(h, 22, "topbar-mark"),
               h.span
                 .class(p.auth.authenticated && p.activeBox ? "hidden sm:inline" : "inline")
-                .children("spore")
+                .children("Spore")
             ),
           p.auth.authenticated || p.activeBox
-            ? h.span.class("text-[#cdd7c9] dark:text-[#1e3024] shrink-0").children("/")
+            ? h.span.class("text-[var(--sp-control)] shrink-0").children("/")
             : h.span.class("hidden").children(""),
           p.auth.authenticated || p.activeBox
             ? h.button
                 .attr("type", "button")
                 .id("btn-box-switcher")
                 .class(
-                  "inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 text-xs font-medium border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] dark:hover:border-[#84ff4e] text-[#0e1711] dark:text-[#ecfdf2] cursor-pointer max-w-[120px] sm:max-w-[200px] min-w-0"
+                  "sp-btn sp-btn-secondary sp-btn-sm max-w-[132px] sm:max-w-[220px] min-w-0 font-mono text-xs"
                 )
                 .on("click", p.onToggleSwitcher())
                 .children(
@@ -163,19 +163,19 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                     .children(
                       p.activeBox || `Boxes (${p.boxes.length})`
                     ),
-                  h.span.class("text-[#677b6e] shrink-0").children("▾")
+                  h.span.class("text-[var(--sp-text-muted)] shrink-0").children("▾")
                 )
             : h.span.class("hidden").children(""),
           p.activeBox
             ? h.span
-                .class("hidden md:inline-flex items-center gap-1.5 text-[11px] text-[#4e6154] dark:text-[#8aa391] pl-1 shrink-0")
+                .class("hidden md:inline-flex items-center gap-2 text-xs text-[var(--sp-text-subtle)] pl-1 shrink-0")
                 .children(
-                  h.span.class("w-2 h-2 rounded-full bg-[#16a34a] dark:bg-[#84ff4e]").children(""),
+                  h.span.class("w-1.5 h-1.5 rounded-full bg-[var(--sp-accent-dot)]").children(""),
                   h.span.children("Running"),
                   p.statusMeta
-                    ? h.span.class("text-[#cdd7c9] dark:text-[#1e3024]").children("·")
+                    ? h.span.class("text-[var(--sp-control)]").children("·")
                     : h.span.children(""),
-                  p.statusMeta ? h.span.class("tabular-nums").children(p.statusMeta) : h.span.children("")
+                  p.statusMeta ? h.span.class("font-mono text-[11.5px] tabular-nums text-[var(--sp-text-muted)]").children(p.statusMeta) : h.span.children("")
                 )
             : h.span.children(""),
 
@@ -183,13 +183,13 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
             ? h.div
                 .id("box-switcher-menu")
                 .class(
-                  "fixed sm:absolute left-3 sm:left-16 top-12 sm:top-9 z-50 w-[min(18rem,calc(100vw-24px))] border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] shadow-xl flex flex-col overflow-hidden"
+                  "fixed sm:absolute left-4 sm:left-16 top-14 sm:top-11 z-50 w-[min(20rem,calc(100vw-32px))] rounded-xl border border-[var(--sp-control)] bg-[var(--sp-base)] shadow-xl flex flex-col overflow-hidden"
                 )
                 .children(
                   ...(p.auth.authenticated
                     ? [
                         h.div
-                          .class("p-2 border-b border-[#dce3d8] dark:border-[#1e3024]")
+                          .class("p-3 border-b border-[var(--sp-hairline)]")
                           .children(
                             h.input
                               .attrs({
@@ -198,17 +198,15 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                                 placeholder: `Search ${p.boxes.length} box${p.boxes.length === 1 ? "" : "es"}…`,
                                 value: p.switcherQuery,
                               })
-                              .class(
-                                "w-full px-2.5 py-1.5 text-xs bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] outline-none focus:border-[#16a34a] dark:focus:border-[#84ff4e]"
-                              )
+                              .class("sp-input sp-input-sm w-full")
                               .on("input", (ev) => p.onSwitcherQuery(ev.value))
                           ),
                         h.div
-                          .class("max-h-64 overflow-y-auto py-1")
+                          .class("max-h-64 overflow-y-auto py-1.5")
                           .children(
                             filtered.length === 0
                               ? h.div
-                                  .class("px-3 py-4 text-xs text-[#677b6e] dark:text-[#6f8978] text-center")
+                                  .class("px-4 py-6 text-xs text-[var(--sp-text-muted)] text-center")
                                   .children(p.boxes.length === 0 ? "No boxes yet." : "No matching boxes.")
                               : h.div
                                   .class("flex flex-col")
@@ -222,124 +220,92 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                                         .attr("data-switch-box", b.name)
                                         .class(
                                           isCurrent
-                                            ? "w-full text-left px-3 py-2 text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] bg-[#16a34a]/10 dark:bg-[#84ff4e]/10 flex items-center justify-between gap-2 cursor-pointer"
-                                            : "w-full text-left px-3 py-2 text-xs hover:bg-[#f5f7f3] dark:hover:bg-[#132018] flex items-center justify-between gap-2 cursor-pointer"
+                                            ? "w-full text-left px-3.5 py-2.5 text-xs font-medium text-[var(--sp-text)] bg-[var(--sp-subtle)] flex items-center justify-between gap-2 cursor-pointer"
+                                            : "w-full text-left px-3.5 py-2.5 text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-hover)] flex items-center justify-between gap-2 cursor-pointer"
                                         )
                                         .on("click", p.onSelectBox(b.name))
                                         .children(
                                           h.div
-                                            .class("flex items-center gap-2 min-w-0")
+                                            .class("flex items-center gap-2.5 min-w-0")
                                             .children(
                                               h.span
                                                 .class(
                                                   isCurrent
-                                                    ? "w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#84ff4e] shrink-0"
-                                                    : "w-1.5 h-1.5 rounded-full bg-[#9cb0a3] dark:bg-[#34503e] shrink-0"
+                                                    ? "w-1.5 h-1.5 rounded-full bg-[var(--sp-accent-dot)] shrink-0"
+                                                    : "w-1.5 h-1.5 rounded-full bg-[var(--sp-control)] shrink-0"
                                                 )
                                                 .children(""),
-                                              h.span.class("truncate").children(b.name)
+                                              h.span.class("truncate font-mono").children(b.name)
                                             ),
                                           h.span
-                                            .class(
-                                              vis === "public"
-                                                ? "text-[10px] px-1.5 py-0.5 border border-[#16a34a]/40 dark:border-[#84ff4e]/40 text-[#15803d] dark:text-[#84ff4e] shrink-0"
-                                                : "text-[10px] px-1.5 py-0.5 border border-[#dce3d8] dark:border-[#1e3024] text-[#677b6e] shrink-0"
-                                            )
+                                            .class(vis === "public" ? "sp-badge sp-badge-live text-[11px] h-5 px-2" : "sp-badge text-[11px] h-5 px-2")
                                             .children(vis)
                                         );
                                     })
                                   )
                           ),
                         h.div
-                          .class("border-t border-[#dce3d8] dark:border-[#1e3024] p-1.5 flex items-center justify-between gap-2 bg-[#f5f7f3]/70 dark:bg-[#070b08]/70")
+                          .class("border-t border-[var(--sp-hairline)] p-2.5 flex items-center justify-between gap-2 bg-[var(--sp-subtle)]")
                           .children(
                             h.button
                               .attr("type", "button")
                               .id("btn-menu-create-box")
-                              .class(
-                                "px-2.5 py-1.5 text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] hover:bg-[#16a34a]/10 cursor-pointer"
-                              )
+                              .class("sp-btn sp-btn-primary sp-btn-xs")
                               .on("click", p.onNewBox())
-                              .children("+ Create Box"),
+                              .children("+ Create box"),
                             h.button
                               .attr("type", "button")
                               .id("btn-auth-signout")
-                              .class("px-2 py-1.5 text-[11px] text-[#4e6154] dark:text-[#8aa391] hover:text-red-600 dark:hover:text-red-400 cursor-pointer")
+                              .class("sp-btn sp-btn-ghost sp-btn-xs hover:text-[var(--sp-danger)]")
                               .on("click", p.onLogout())
                               .children("Sign out")
                           ),
                         h.div
-                          .class("px-3 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] text-[10px] text-[#677b6e] dark:text-[#5c7865] flex items-center justify-between gap-2")
+                          .class("px-3.5 py-2 border-t border-[var(--sp-hairline)] text-[11px] text-[var(--sp-text-muted)] flex items-center justify-between gap-2")
                           .children(
                             p.onProfile && p.auth.user?.email
                               ? h.button
                                   .attr("type", "button")
-                                  .class("truncate hover:text-[#15803d] dark:hover:text-[#84ff4e] cursor-pointer text-left")
+                                  .class("truncate hover:text-[var(--sp-text)] cursor-pointer text-left")
                                   .on("click", p.onProfile(p.auth.user.email.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-")))
                                   .children(p.auth.user.email)
                               : h.span.class("truncate").children(p.auth.user?.email || "Signed in"),
-                            h.span.class("shrink-0 uppercase").children(p.auth.user?.isAdmin ? "admin" : "private")
+                            h.span.class("shrink-0 font-mono").children(p.auth.user?.isAdmin ? "admin" : "private")
                           ),
                       ]
                     : [
                         h.div
-                          .class("p-4 flex flex-col gap-2.5")
+                          .class("p-5 flex flex-col gap-3")
                           .children(
                             h.div
-                              .class("text-xs font-semibold text-[#0e1711] dark:text-[#ecfdf2]")
-                              .children("Sign up / Sign in with Cloudflare"),
+                              .class("text-sm font-semibold text-[var(--sp-text)]")
+                              .children("Sign in with Cloudflare"),
                             h.p
-                              .class("text-[11px] text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
-                              .children("Open to anyone. Save private Linux boxes to your account and toggle public sharing whenever you want."),
+                              .class("text-xs text-[var(--sp-text-subtle)] leading-relaxed m-0")
+                              .children("Save private Linux boxes to your account and toggle public sharing whenever you want."),
                             h.a
                               .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(location.pathname + location.search)}`)
                               .id("btn-dropdown-cf-oauth")
-                              .class(
-                                "w-full text-center px-3 py-2 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 no-underline block"
-                              )
+                              .class("sp-btn sp-btn-primary w-full no-underline")
                               .children("Continue with Cloudflare →"),
                             h.div
-                              .class("text-[10px] text-[#677b6e] dark:text-[#5c7865] pt-1 border-t border-[#dce3d8] dark:border-[#1e3024]")
-                              .children("Private by default · Public Labs stay open to everyone")
+                              .class("text-[11px] text-[var(--sp-text-muted)] pt-2 border-t border-[var(--sp-hairline)]")
+                              .children("Private by default · Public Labs stay open")
                           ),
                       ])
                 )
             : h.span.children("")
         ),
       h.div
-        .class("flex items-center gap-2 sm:gap-3 shrink-0 z-40")
+        .class("flex items-center gap-2 sm:gap-4 shrink-0 z-40")
         .children(
-          p.auth.authenticated
-            ? p.activeNav !== "new"
-              ? h.button
-                  .attr("type", "button")
-                  .id("btn-header-new-box")
-                  .class(
-                    "px-2 sm:px-2.5 py-1 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer whitespace-nowrap"
-                  )
-                  .on("click", p.onNewBox())
-                  .children(
-                    h.span.class("sm:hidden").children("+ Box"),
-                    h.span.class("hidden sm:inline").children("+ Create Box")
-                  )
-              : h.span.children("")
-            : h.a
-                .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(location.pathname + location.search)}`)
-                .id("btn-header-signin")
-                .class(
-                  "px-2.5 py-1 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 no-underline whitespace-nowrap"
-                )
-                .children(
-                  h.span.class("sm:hidden").children("Sign in"),
-                  h.span.class("hidden sm:inline").children("Sign in with Cloudflare")
-                ),
           p.onExplore
             ? h.a
                 .attr("href", "/explore")
                 .class(
                   p.activeNav === "explore"
-                    ? "hidden sm:inline text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] no-underline"
-                    : "hidden sm:inline text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline"
+                    ? "hidden sm:inline text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
+                    : "hidden sm:inline text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
                 )
                 .on(
                   "click",
@@ -356,8 +322,8 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                 .attr("href", "/labs")
                 .class(
                   p.activeNav === "labs"
-                    ? "hidden sm:inline text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] no-underline"
-                    : "hidden sm:inline text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline"
+                    ? "hidden sm:inline text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
+                    : "hidden sm:inline text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
                 )
                 .on(
                   "click",
@@ -373,8 +339,8 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
             .attr("href", "/docs")
             .class(
               p.activeNav === "docs"
-                ? "text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] no-underline"
-                : "text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline"
+                ? "text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
+                : "text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
             )
             .on(
               "click",
@@ -385,6 +351,26 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
               { preventDefault: true }
             )
             .children("Docs"),
+          p.auth.authenticated
+            ? p.activeNav !== "new"
+              ? h.button
+                  .attr("type", "button")
+                  .id("btn-header-new-box")
+                  .class("sp-btn sp-btn-primary sp-btn-sm")
+                  .on("click", p.onNewBox())
+                  .children(
+                    h.span.class("sm:hidden").children("+ Box"),
+                    h.span.class("hidden sm:inline").children("New box")
+                  )
+              : h.span.children("")
+            : h.a
+                .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(location.pathname + location.search)}`)
+                .id("btn-header-signin")
+                .class("sp-btn sp-btn-primary sp-btn-sm no-underline")
+                .children(
+                  h.span.class("sm:hidden").children("Sign in"),
+                  h.span.class("hidden sm:inline").children("Sign in")
+                ),
           themeIconButton(h, p.onToggleTheme())
         )
     );
@@ -400,11 +386,11 @@ export interface HeaderProps<M> {
 
 export const siteHeader = <M>(h: Html.H<M>, p: HeaderProps<M>) =>
   h.header
-    .class("flex items-center justify-between py-5 border-b border-[#dce3d8] dark:border-[#1e3024]")
+    .class("flex items-center justify-between py-6 border-b border-[var(--sp-hairline)]")
     .children(
       h.a
         .attr("href", "/")
-        .class("flex items-center gap-2.5 text-sm font-semibold tracking-tight text-[#0e1711] dark:text-[#ecfdf2] no-underline")
+        .class("flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-[var(--sp-text)] no-underline")
         .on(
           "click",
           (ev) => {
@@ -413,13 +399,13 @@ export const siteHeader = <M>(h: Html.H<M>, p: HeaderProps<M>) =>
           },
           { preventDefault: true }
         )
-        .children(animatedSporeMark(h, 24, "docs-mark"), h.span.children("spore")),
+        .children(animatedSporeMark(h, 24, "docs-mark"), h.span.children("Spore")),
       h.nav
-        .class("flex items-center gap-5 text-xs text-[#4e6154] dark:text-[#8aa391]")
+        .class("flex items-center gap-5 text-[13.5px] text-[var(--sp-text-subtle)]")
         .children(
           h.a
             .attr("href", "/")
-            .class("hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline transition-colors")
+            .class("hover:text-[var(--sp-text)] no-underline transition-colors")
             .on(
               "click",
               (ev) => {
@@ -431,7 +417,7 @@ export const siteHeader = <M>(h: Html.H<M>, p: HeaderProps<M>) =>
             .children("Boxes"),
           h.a
             .attr("href", "/new")
-            .class("hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline transition-colors")
+            .class("hover:text-[var(--sp-text)] no-underline transition-colors")
             .on(
               "click",
               (ev) => {
@@ -440,13 +426,13 @@ export const siteHeader = <M>(h: Html.H<M>, p: HeaderProps<M>) =>
               },
               { preventDefault: true }
             )
-            .children("+ Create Box"),
+            .children("New box"),
           h.a
             .attr("href", "/docs")
             .class(
               p.active === "docs"
-                ? "text-[#15803d] dark:text-[#84ff4e] font-semibold no-underline"
-                : "hover:text-[#0e1711] dark:hover:text-[#ecfdf2] no-underline transition-colors"
+                ? "text-[var(--sp-text)] font-medium no-underline"
+                : "hover:text-[var(--sp-text)] no-underline transition-colors"
             )
             .on(
               "click",

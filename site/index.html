@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
 <title>spore — Linux 7.3 inside a Cloudflare Durable Object</title>
 <meta name="description" content="Real Linux 7.3 (aarch64 Wasm) booting in ~26 ms inside a Cloudflare Durable Object with 0 containers, async 9p Git mounts, Plan 9 /mnt/mcp, kw_warden, and Ed25519 receipts.">
-<meta name="theme-color" content="#f5f7f3" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#070b08" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0b0a" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
 <meta name="application-name" content="spore">
 <meta name="mobile-web-app-capable" content="yes">
@@ -14,7 +14,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="spore">
 <link rel="canonical" href="https://spore.customer0.dev/">
-<link rel="preload" href="/fonts/ObelMono-VF.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,400..700&family=Google+Sans+Code:wght@400..600&display=swap" rel="stylesheet" referrerpolicy="no-referrer">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="any">
@@ -55,7 +57,7 @@
   }
 </script>
 </head>
-<body class="spore-field bg-[#f5f7f3] text-[#0e1711] dark:bg-[#070b08] dark:text-[#ecfdf2] font-mono antialiased selection:bg-emerald-500/25">
+<body class="bg-[var(--sp-canvas)] text-[var(--sp-text)] font-sans antialiased selection:bg-emerald-500/20">
 <div id="root"></div>
 <script type="module" src="/src/main.ts"></script>
 </body>

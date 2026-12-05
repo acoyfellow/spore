@@ -843,13 +843,13 @@ export function renderLabsDirectory<M>(
     .filter((x): x is LabCatalogEntry => x !== undefined);
   const showFeatured = p.query.trim().length === 0 && p.category === "all" && featured.length > 0;
 
-  const renderCard = (item: LabCatalogEntry) =>
+  const renderFeaturedCard = (item: LabCatalogEntry) =>
     h.a
-      .key(item.id)
+      .key(`feat-${item.id}`)
       .attr("href", `/labs?lab=${item.id}`)
       .attr("data-lab-card", item.id)
       .class(
-        "group border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e] p-4 flex flex-col justify-between gap-3 transition-colors"
+        "group sp-surface p-5 sm:p-6 hover:border-[var(--sp-control)] transition-colors flex flex-col justify-between gap-4 no-underline"
       )
       .on(
         "click",
@@ -857,239 +857,176 @@ export function renderLabsDirectory<M>(
         { preventDefault: true }
       )
       .children(
-        h.div
-          .class("flex flex-col gap-2")
-          .children(
-            h.div
-              .class("flex items-center justify-between gap-2")
-              .children(
-                h.span
-                  .class("text-[10px] font-mono uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]")
-                  .children(getCategoryLabel(item.category)),
-                h.span
-                  .class("text-[10px] font-mono px-1.5 py-0.5 bg-[#16a34a]/10 dark:bg-[#84ff4e]/12 text-[#15803d] dark:text-[#84ff4e]")
-                  .children(item.badge)
-              ),
+        h.div.class("flex flex-col gap-2 min-w-0").children(
+          h.div.class("flex items-baseline justify-between gap-3").children(
             h.h2
-              .class("text-sm font-semibold tracking-tight group-hover:text-[#15803d] dark:group-hover:text-[#84ff4e] transition-colors")
-              .children(item.title),
-            h.p
-              .class("text-xs text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
-              .children(item.summary)
+              .class("m-0 text-[15px] font-semibold tracking-tight text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] transition-colors")
+              .children(item.shortTitle),
+            h.span.class("font-mono text-[11.5px] text-[var(--sp-text-muted)] shrink-0").children(item.badge)
           ),
-        h.div
-          .class("flex items-center justify-between gap-2 pt-2 border-t border-[#cdd7c9]/60 dark:border-[#1e3024]/70")
-          .children(
-            h.div
-              .class("flex flex-wrap gap-1")
-              .children(
-                ...item.tags.slice(0, 3).map((tag) =>
-                  h.span
-                    .key(tag)
-                    .class("text-[10px] font-mono px-1.5 py-0.5 bg-[#f5f7f3] dark:bg-[#070b08] text-[#4e6154] dark:text-[#8aa391]")
-                    .children(tag)
-                )
-              ),
-            h.span
-              .class("text-[11px] font-mono font-semibold text-[#15803d] dark:text-[#84ff4e] shrink-0")
-              .children("Open →")
-          )
+          h.p.class("m-0 text-sm text-[var(--sp-text-subtle)] leading-relaxed line-clamp-2").children(item.summary)
+        ),
+        h.div.class("pt-3.5 border-t border-[var(--sp-hairline)] flex items-center justify-between gap-2 text-xs").children(
+          h.span.class("text-[var(--sp-text-muted)]").children(getCategoryLabel(item.category)),
+          h.span.class("font-medium text-[var(--sp-text)] group-hover:text-[var(--sp-accent)]").children("Open →")
+        )
+      );
+
+  const renderRuledCell = (item: LabCatalogEntry) =>
+    h.a
+      .key(item.id)
+      .attr("href", `/labs?lab=${item.id}`)
+      .attr("data-lab-card", item.id)
+      .class("sp-ruled-cell group no-underline")
+      .on(
+        "click",
+        () => p.onOpenLab(item.id),
+        { preventDefault: true }
       )
+      .children(
+        h.div.class("flex items-baseline justify-between gap-3 flex-wrap").children(
+          h.h3
+            .class("m-0 text-[15px] font-semibold tracking-tight text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] transition-colors")
+            .children(item.title),
+          h.span.class("font-mono text-xs text-[var(--sp-text-muted)] shrink-0").children(item.badge)
+        ),
+        h.p.class("m-0 text-[13.5px] text-[var(--sp-text-subtle)] leading-relaxed").children(item.summary)
+      );
 
   return h.div
-    .class("flex flex-col gap-6")
+    .class("flex flex-col gap-8")
     .children(
-      h.div
-        .class("flex flex-col gap-4 border-b border-[#cdd7c9] dark:border-[#1e3024] pb-5")
-        .children(
-          h.div
-            .class("flex flex-col gap-1")
-            .children(
-              h.div.class("flex items-center gap-2.5").children(
-                h.h1.class("text-xl font-semibold tracking-tight").children("Labs · Interactive DO Experiments"),
-                h.span
-                  .class(
-                    "px-2 py-0.5 text-[11px] font-mono tabular-nums border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] text-[#4e6154] dark:text-[#8aa391]"
-                  )
-                  .children(String(LAB_CATALOG.length))
-              ),
-              h.p
-                .class("text-xs text-[#4e6154] dark:text-[#8aa391]")
-                .children(
-                  "Single-purpose playgrounds proving real Linux 7.3 Durable Object primitives (0 containers). Looking for user-created persistent boxes? Visit ",
-                  h.a.attr("href", "/explore").class("underline text-[#15803d] dark:text-[#84ff4e]").children("/explore →")
-                )
+      h.div.class("sp-page-header").children(
+        h.div.class("sp-page-header-top").children(
+          h.div.class("flex flex-col gap-1.5 min-w-0").children(
+            h.div.class("flex items-center gap-2.5").children(
+              h.h1.class("m-0 text-xl sm:text-2xl font-semibold tracking-tight text-[var(--sp-text)]").children("Labs"),
+              h.span.class("sp-badge font-mono tabular-nums").children(String(LAB_CATALOG.length))
             ),
-          h.div
-            .class("flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5")
-            .children(
-              h.div
-                .class(
-                  "relative flex-1 min-w-0 flex items-center h-9 bg-white dark:bg-[#0b120d] border border-[#cdd7c9] dark:border-[#1e3024] focus-within:border-[#16a34a] dark:focus-within:border-[#84ff4e] transition-colors"
-                )
-                .children(
-                  h.svg
-                    .attrs({
-                      viewBox: "0 0 24 24",
-                      fill: "none",
-                      stroke: "currentColor",
-                      "stroke-width": "1.75",
-                      "stroke-linecap": "round",
-                      "stroke-linejoin": "round",
-                      class: "w-3.5 h-3.5 ml-3 shrink-0 text-[#677b6e] dark:text-[#6f8978]",
-                      "aria-hidden": "true",
-                    })
-                    .children(
-                      h.circle.attrs({ cx: "11", cy: "11", r: "7" }),
-                      h.path.attrs({ d: "m20 20-3.5-3.5" })
-                    ),
-                  h.input
-                    .attr("type", "search")
-                    .attr("data-labs-search", "1")
-                    .attr("placeholder", "Search labs by name or primitive...")
-                    .class(
-                      "w-full h-full px-2.5 text-xs bg-transparent text-[#0e1711] dark:text-[#ecfdf2] placeholder:text-[#7a8f80] dark:placeholder:text-[#5d7766] focus:outline-none"
-                    )
-                    .prop("value", p.query)
-                    .on("input", ({ value }) => p.onQuery(value)),
-                  p.query.trim().length > 0
-                    ? h.button
-                        .attr("type", "button")
-                        .attr("aria-label", "Clear search")
-                        .class(
-                          "px-2.5 h-full text-xs text-[#677b6e] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer shrink-0"
-                        )
-                        .on("click", p.onQuery(""))
-                        .children("×")
-                    : h.span.class("hidden").children("")
-                ),
-              h.div
-                .class(
-                  "inline-flex shrink-0 h-9 border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] divide-x divide-[#dce3d8] dark:divide-[#1e3024]"
-                )
-                .children(
-                  ...(
-                    [
-                      { id: "latest", label: "Latest" },
-                      { id: "featured", label: "Featured" },
-                      { id: "az", label: "A–Z" },
-                      { id: "fast", label: "Fastest" },
-                    ] as const
-                  ).map((s) =>
-                    h.button
-                      .key(s.id)
-                      .attr("type", "button")
-                      .attr("data-labs-sort", s.id)
-                      .class(
-                        p.sort === s.id
-                          ? "flex-1 sm:flex-none px-3 h-full text-[11px] font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer whitespace-nowrap"
-                          : "flex-1 sm:flex-none px-3 h-full text-[11px] text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer whitespace-nowrap"
-                      )
-                      .on("click", p.onSort(s.id))
-                      .children(s.label)
-                  )
-                )
+            h.p.class("m-0 text-sm text-[var(--sp-text-subtle)] max-w-2xl leading-relaxed").children(
+              "Interactive Linux 7.3 Durable Object experiments running with zero containers."
             )
+          ),
+          h.div.class("flex items-center gap-2 shrink-0").children(
+            h.a
+              .attr("href", "/explore")
+              .class("sp-btn sp-btn-ghost sp-btn-sm no-underline")
+              .children("Explore boxes →")
+          )
         ),
-
-      h.div
-        .class("grid grid-cols-1 lg:grid-cols-[210px_minmax(0,1fr)] gap-6 items-start")
-        .children(
-          h.aside
-            .class("flex flex-row lg:flex-col flex-wrap gap-1 lg:sticky lg:top-6")
-            .children(
-              h.div
-                .class("hidden lg:block text-[10px] font-mono uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391] px-2.5 pb-1")
-                .children("Categories"),
-              ...LAB_CATEGORIES.map((cat) => {
-                const active = p.category === cat.id;
-                return h.button
-                  .key(cat.id)
-                  .attr("type", "button")
-                  .attr("data-labs-cat", cat.id)
-                  .class(
-                    active
-                      ? "flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs font-semibold bg-[#16a34a]/12 dark:bg-[#84ff4e]/15 text-[#15803d] dark:text-[#84ff4e] border border-[#16a34a]/40 dark:border-[#84ff4e]/40 cursor-pointer"
-                      : "flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] border border-transparent hover:border-[#cdd7c9] dark:hover:border-[#1e3024] cursor-pointer"
-                  )
-                  .on("click", p.onCategory(cat.id))
-                  .children(
-                    h.span.children(cat.label),
-                    h.span.class("text-[10px] font-mono opacity-75").children(String(categoryCount(cat.id)))
-                  );
-              }),
-              h.div
-                .class("w-full flex flex-col gap-1.5 pt-3 mt-1 lg:pt-4 lg:mt-2 border-t border-[#cdd7c9] dark:border-[#1e3024]")
+        h.div.class("sp-page-header-tabs").children(
+          h.div.class("sp-utabs border-b-0").attr("role", "tablist").children(
+            ...LAB_CATEGORIES.map((cat) =>
+              h.button
+                .key(cat.id)
+                .attr("type", "button")
+                .attr("role", "tab")
+                .attr("data-labs-cat", cat.id)
+                .attr("aria-selected", p.category === cat.id ? "true" : "false")
+                .class("sp-utab")
+                .on("click", p.onCategory(cat.id))
                 .children(
-                  h.div
-                    .class("text-[10px] font-mono uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391] px-1 lg:px-2.5")
-                    .children("Primitives"),
-                  h.div
-                    .class("flex flex-wrap gap-1 px-0.5 lg:px-2")
-                    .children(
-                      ...primitiveCounts.map(({ prim, count }) => {
-                        const active = p.query.trim().toLowerCase() === prim.toLowerCase();
-                        return h.button
-                          .key(prim)
-                          .attr("type", "button")
-                          .attr("data-labs-prim", prim)
-                          .class(
-                            active
-                              ? "px-2 py-0.5 text-[10px] font-mono font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer inline-flex items-center gap-1"
-                              : "px-2 py-0.5 text-[10px] font-mono border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer inline-flex items-center gap-1"
-                          )
-                          .on("click", p.onSelectPrimitive(active ? "" : prim))
-                          .children(
-                            h.span.children(prim),
-                            h.span.class("opacity-65 tabular-nums").children(String(count))
-                          );
-                      })
-                    )
+                  h.span.children(cat.label),
+                  h.span.class("font-mono text-xs text-[var(--sp-text-muted)] tabular-nums").children(String(categoryCount(cat.id)))
                 )
-            ),
-
-          h.div
-            .class("flex flex-col gap-4")
-            .children(
-              h.div
-                .class("flex items-center justify-between text-[11px] font-mono text-[#4e6154] dark:text-[#8aa391]")
-                .children(
-                  h.span.children(`Showing ${visible.length} of ${LAB_CATALOG.length} labs`),
-                  hasFilters
-                    ? h.button
-                        .attr("type", "button")
-                        .class("underline hover:text-[#15803d] dark:hover:text-[#84ff4e] cursor-pointer")
-                        .on("click", p.onClearFilters())
-                        .children("Clear filters")
-                    : h.span.children("")
-                ),
-
-              visible.length === 0
-                ? h.div
-                    .class("p-8 border border-dashed border-[#cdd7c9] dark:border-[#1e3024] text-center flex flex-col items-center gap-2")
-                    .children(
-                      h.span.class("text-xs font-semibold").children("No labs match that filter."),
-                      h.button
-                        .attr("type", "button")
-                        .class("px-3 py-1.5 text-xs border border-[#16a34a] dark:border-[#84ff4e] text-[#15803d] dark:text-[#84ff4e] cursor-pointer")
-                        .on("click", p.onClearFilters())
-                        .children("Reset catalog filters")
-                    )
-                : h.div.class("flex flex-col gap-6").children(
-                    showFeatured
-                      ? h.section.attr("data-featured-labs", "true").class("flex flex-col gap-3").children(
-                          h.h2.class("text-sm font-semibold tracking-tight").children("Featured Live Labs"),
-                          h.div.class("grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5").children(...featured.map(renderCard)),
-                          h.div.class("flex items-center gap-3 pt-3 text-xs font-mono text-[#4e6154] dark:text-[#8aa391]").children(
-                            h.span.children(`All Experiments (${visible.length})`),
-                            h.span.class("flex-1 border-t border-[#cdd7c9] dark:border-[#1e3024]").children("")
-                          )
-                        )
-                      : h.span.class("hidden").children(""),
-                    h.div.class("grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5").children(...visible.map(renderCard))
-                  )
             )
+          )
         )
+      ),
+
+      h.div.class("flex flex-col gap-4").children(
+        h.div.class("flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4").children(
+          h.div.class("flex flex-col sm:flex-row sm:items-center gap-3 flex-1 min-w-0").children(
+            h.div.class("relative flex-1 sm:max-w-sm min-w-0").children(
+              h.input
+                .attr("type", "search")
+                .attr("data-labs-search", "1")
+                .attr("placeholder", "Search labs by name or primitive…")
+                .class("sp-input sp-input-sm w-full")
+                .prop("value", p.query)
+                .on("input", ({ value }) => p.onQuery(value))
+            ),
+            h.div.class("sp-seg").attr("role", "group").attr("aria-label", "Sort labs").children(
+              ...(
+                [
+                  { id: "latest", label: "Latest" },
+                  { id: "featured", label: "Featured" },
+                  { id: "az", label: "A–Z" },
+                  { id: "fast", label: "Fastest" },
+                ] as const
+              ).map((s) =>
+                h.button
+                  .key(s.id)
+                  .attr("type", "button")
+                  .attr("data-labs-sort", s.id)
+                  .attr("aria-pressed", p.sort === s.id ? "true" : "false")
+                  .on("click", p.onSort(s.id))
+                  .children(s.label)
+              )
+            )
+          ),
+          h.div.class("flex items-center gap-3 text-xs text-[var(--sp-text-muted)] shrink-0").children(
+            h.span.class("tabular-nums").children(`Showing ${visible.length} of ${LAB_CATALOG.length}`),
+            hasFilters
+              ? h.button
+                  .attr("type", "button")
+                  .class("sp-btn sp-btn-ghost sp-btn-xs")
+                  .on("click", p.onClearFilters())
+                  .children("Clear")
+              : h.span.class("hidden").children("")
+          )
+        ),
+        h.div.class("flex flex-wrap items-center gap-1.5").children(
+          ...primitiveCounts.map(({ prim, count }) => {
+            const active = p.query.trim().toLowerCase() === prim.toLowerCase();
+            return h.button
+              .key(prim)
+              .attr("type", "button")
+              .attr("data-labs-prim", prim)
+              .class(
+                active
+                  ? "sp-btn sp-btn-primary sp-btn-xs font-mono text-[11.5px]"
+                  : "sp-btn sp-btn-secondary sp-btn-xs font-mono text-[11.5px] text-[var(--sp-text-subtle)]"
+              )
+              .on("click", p.onSelectPrimitive(active ? "" : prim))
+              .children(
+                h.span.children(prim),
+                h.span.class("opacity-60 tabular-nums").children(String(count))
+              );
+          })
+        )
+      ),
+
+      visible.length === 0
+        ? h.div
+            .class("rounded-xl border border-dashed border-[var(--sp-control)] p-10 text-center flex flex-col items-center gap-3")
+            .children(
+              h.span.class("text-sm font-medium text-[var(--sp-text)]").children("No labs match that filter."),
+              h.button
+                .attr("type", "button")
+                .class("sp-btn sp-btn-secondary sp-btn-sm")
+                .on("click", p.onClearFilters())
+                .children("Reset filters")
+            )
+        : h.div.class("flex flex-col gap-10").children(
+            showFeatured
+              ? h.section.attr("data-featured-labs", "true").class("flex flex-col gap-4").children(
+                  h.h2.class("m-0 text-base font-semibold tracking-tight text-[var(--sp-text)]").children("Featured live labs"),
+                  h.div.class("grid grid-cols-1 md:grid-cols-2 gap-5").children(...featured.map(renderFeaturedCard))
+                )
+              : h.span.class("hidden").children(""),
+            h.section.class("flex flex-col gap-4").children(
+              h.div.class("flex items-baseline justify-between gap-4").children(
+                h.h2.class("m-0 text-base font-semibold tracking-tight text-[var(--sp-text)]").children(
+                  showFeatured ? `All experiments` : `Matching experiments`
+                ),
+                h.span.class("font-mono text-xs text-[var(--sp-text-muted)] tabular-nums").children(`${visible.length} labs`)
+              ),
+              h.div.class("sp-surface overflow-hidden").children(
+                h.div.class("sp-ruled-grid border-t-0").children(...visible.map(renderRuledCell))
+              )
+            )
+          )
     );
 }
 
@@ -1112,40 +1049,40 @@ export function renderLabDetailChrome<M>(
   const related = LAB_CATALOG.filter((x) => x.category === entry.category && x.id !== entry.id).slice(0, 3);
 
   return h.div
-    .class("flex flex-col gap-6")
+    .class("flex flex-col gap-8")
     .children(
       h.div
-        .class("flex flex-wrap items-center justify-between gap-3 border-b border-[#cdd7c9] dark:border-[#1e3024] pb-3.5")
+        .class("flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[var(--sp-hairline)]")
         .children(
           h.nav
-            .class("flex flex-wrap items-center gap-1.5 text-xs font-mono")
+            .class("flex flex-wrap items-center gap-2 text-sm text-[var(--sp-text-subtle)] min-w-0")
             .children(
               h.a
                 .attr("href", "/labs")
                 .attr("data-labs-back", "1")
-                .class("text-[#15803d] dark:text-[#84ff4e] hover:underline font-semibold")
+                .class("hover:text-[var(--sp-text)] no-underline font-medium")
                 .on("click", () => p.onBackToCatalog(), { preventDefault: true })
-                .children("← All Labs"),
-              h.span.class("text-[#4e6154] dark:text-[#8aa391]").children("/"),
+                .children("← Labs"),
+              h.span.class("text-[var(--sp-control)]").children("/"),
               h.button
                 .attr("type", "button")
-                .class("text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer")
+                .class("hover:text-[var(--sp-text)] cursor-pointer")
                 .on("click", p.onOpenCategory(entry.category))
                 .children(getCategoryLabel(entry.category)),
-              h.span.class("text-[#4e6154] dark:text-[#8aa391]").children("/"),
-              h.span.class("font-semibold").children(entry.title)
+              h.span.class("text-[var(--sp-control)]").children("/"),
+              h.span.class("font-semibold text-[var(--sp-text)]").children(entry.shortTitle)
             ),
           h.div
-            .class("flex items-center gap-1.5 text-[11px] font-mono")
+            .class("flex items-center gap-2")
             .children(
               h.a
                 .attr("href", `/labs?lab=${prev.id}`)
-                .class("px-2 py-1 border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e]")
+                .class("sp-btn sp-btn-secondary sp-btn-xs no-underline")
                 .on("click", () => p.onOpenLab(prev.id), { preventDefault: true })
                 .children(`← ${prev.shortTitle}`),
               h.a
                 .attr("href", `/labs?lab=${next.id}`)
-                .class("px-2 py-1 border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e]")
+                .class("sp-btn sp-btn-secondary sp-btn-xs no-underline")
                 .on("click", () => p.onOpenLab(next.id), { preventDefault: true })
                 .children(`${next.shortTitle} →`)
             )
@@ -1155,39 +1092,39 @@ export function renderLabDetailChrome<M>(
 
       related.length > 0
         ? h.section
-            .class("flex flex-col gap-3 pt-4 border-t border-[#cdd7c9] dark:border-[#1e3024]")
+            .class("flex flex-col gap-4 pt-8 border-t border-[var(--sp-hairline)]")
             .children(
               h.div
-                .class("flex items-center justify-between")
+                .class("flex items-center justify-between gap-4")
                 .children(
-                  h.span
-                    .class("text-xs font-mono uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]")
+                  h.h2
+                    .class("m-0 text-sm font-semibold text-[var(--sp-text)]")
                     .children(`More in ${getCategoryLabel(entry.category)}`),
                   h.a
                     .attr("href", "/labs")
-                    .class("text-xs font-mono text-[#15803d] dark:text-[#84ff4e] hover:underline")
+                    .class("text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
                     .on("click", () => p.onBackToCatalog(), { preventDefault: true })
-                    .children(`Browse all ${LAB_CATALOG.length} labs →`)
+                    .children(`All ${LAB_CATALOG.length} labs →`)
                 ),
               h.div
-                .class("grid grid-cols-1 md:grid-cols-3 gap-3")
+                .class("grid grid-cols-1 md:grid-cols-3 gap-4")
                 .children(
                   ...related.map((item) =>
                     h.a
                       .key(item.id)
                       .attr("href", `/labs?lab=${item.id}`)
                       .class(
-                        "border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] hover:border-[#16a34a] dark:hover:border-[#84ff4e] p-3.5 flex flex-col gap-1.5 transition-colors"
+                        "sp-surface p-5 hover:border-[var(--sp-control)] flex flex-col gap-2 transition-colors no-underline"
                       )
                       .on("click", () => p.onOpenLab(item.id), { preventDefault: true })
                       .children(
                         h.div
-                          .class("flex items-center justify-between gap-2")
+                          .class("flex items-baseline justify-between gap-2")
                           .children(
-                            h.span.class("text-xs font-semibold").children(item.title),
-                            h.span.class("text-[10px] font-mono text-[#15803d] dark:text-[#84ff4e]").children("Open →")
+                            h.span.class("text-sm font-semibold text-[var(--sp-text)]").children(item.shortTitle),
+                            h.span.class("text-xs text-[var(--sp-text-muted)]").children("→")
                           ),
-                        h.p.class("text-[11px] text-[#4e6154] dark:text-[#8aa391] leading-relaxed").children(item.summary)
+                        h.p.class("m-0 text-xs text-[var(--sp-text-subtle)] leading-relaxed line-clamp-2").children(item.summary)
                       )
                   )
                 )
