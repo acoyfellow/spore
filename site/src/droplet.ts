@@ -136,9 +136,11 @@ export type ActiveLabId =
   | "aigw"
   | "grove"
   | "ifcverify"
-  | "offline";
+  | "offline"
+  | "cffs";
 
 export const SPEC_ONLY_LABS: readonly ActiveLabId[] = [
+  "cffs",
   "cell",
   "workflows",
   "memfs",

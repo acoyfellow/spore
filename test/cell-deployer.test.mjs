@@ -4,8 +4,10 @@ import test from "node:test";
 import {
   CELL_BINDING_CATALOG,
   CellRegistryStore,
+  buildCellCfConfigTs,
   buildCellManifest,
   buildCellWranglerConfig,
+  buildCfDeployCommands,
   buildProgressiveScopeString,
   deployUserSporeCell,
   sanitizeWorkerName,
@@ -66,7 +68,7 @@ function sqlStorageMock() {
 
 test("CELL_BINDING_CATALOG has zero container entries and complete metadata", () => {
   assert.ok(Array.isArray(CELL_BINDING_CATALOG));
-  assert.equal(CELL_BINDING_CATALOG.length, 13);
+  assert.equal(CELL_BINDING_CATALOG.length, 18);
 
   for (const entry of CELL_BINDING_CATALOG) {
     assert.equal(typeof entry.id, "string");
@@ -97,6 +99,11 @@ test("CELL_BINDING_CATALOG has zero container entries and complete metadata", ()
     "email_routing",
     "ai_gateway",
     "kv",
+    "agent_memory",
+    "artifacts",
+    "analytics_sql",
+    "ai_search",
+    "dispatch_namespace",
   ]);
 
   const core = CELL_BINDING_CATALOG.filter((entry) => entry.core);
@@ -152,6 +159,83 @@ test("buildCellWranglerConfig emits selected bindings plus the LinuxBox durable 
   assert.equal(JSON.stringify(bare).toLowerCase().includes("container"), false);
 });
 
+test("buildCellCfConfigTs emits a typed cf/config cloudflare.config.ts with zero containers", () => {
+  const ts = buildCellCfConfigTs({
+    workerName: "My-Cell",
+    bindings: [
+      "durable_objects",
+      "r2",
+      "analytics_engine",
+      "ai",
+      "worker_loaders",
+      "workflows",
+      "queues",
+      "agent_memory",
+      "artifacts",
+      "analytics_sql",
+      "ai_search",
+      "dispatch_namespace",
+    ],
+  });
+
+  assert.ok(ts.includes('import { bindings, defineConfig, exports } from "cf/config";'));
+  assert.ok(ts.includes('import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };'));
+  assert.ok(ts.includes("export default defineConfig({"));
+  assert.ok(ts.includes('name: "my-cell"'));
+  assert.ok(ts.includes("entrypoint,"));
+  assert.ok(ts.includes('compatibilityDate: "2026-11-01"'));
+  assert.ok(ts.includes('compatibilityFlags: ["nodejs_compat"]'));
+  assert.ok(ts.includes("workersDev: true"));
+  assert.ok(ts.includes('LinuxBox: exports.durableObject({ storage: "sqlite" })'));
+  assert.ok(ts.includes('SporeWorkflow: exports.workflow({ name: "my-cell-workflow" })'));
+
+  assert.ok(ts.includes('SPORE_R2: bindings.r2({ bucket: "my-cell-r2" })'));
+  assert.ok(ts.includes('SPORE_ANALYTICS: bindings.analyticsEngineDataset({ dataset: "my-cell_events" })'));
+  assert.ok(ts.includes("SPORE_AI: bindings.ai()"));
+  assert.ok(ts.includes("SPORE_LOADER: bindings.workerLoader()"));
+  assert.ok(ts.includes('AGENT_MEMORY: bindings.agentMemory({ name: "my-cell-memory" })'));
+  assert.ok(ts.includes('ARTIFACTS: bindings.artifacts({ name: "my-cell-artifacts" })'));
+  assert.ok(ts.includes("ANALYTICS_SQL: bindings.analytics()"));
+  assert.ok(ts.includes('AI_SEARCH: bindings.aiSearch({ name: "my-cell-search" })'));
+  assert.ok(ts.includes('SPORE_DISPATCH: bindings.dispatchNamespace({ namespace: "my-cell-dispatch" })'));
+
+  assert.ok(ts.includes("triggers: {"));
+  assert.ok(ts.includes('consumers: [{ queue: "my-cell-queue" }]'));
+
+  assert.equal(/container/i.test(ts), false);
+  assert.equal(ts.includes(SLASHES), false, "generated config must not contain slash-slash comments");
+  assert.ok(ts.trimEnd().endsWith("});"));
+
+  const bare = buildCellCfConfigTs({ workerName: "spore-cell", bindings: [] });
+  assert.ok(bare.includes("worker: {"));
+  assert.ok(bare.includes('LinuxBox: exports.durableObject({ storage: "sqlite" })'));
+  assert.ok(bare.includes("env: {"));
+  assert.equal(bare.includes("SporeWorkflow"), false);
+  assert.equal(bare.includes("triggers"), false);
+  assert.equal(bare.includes("bindings.r2"), false);
+  assert.equal(/container/i.test(bare), false);
+
+  const defaulted = buildCellCfConfigTs({});
+  assert.ok(defaulted.includes('name: "spore-cell"'));
+  assert.equal(/container/i.test(defaulted), false);
+});
+
+test("buildCfDeployCommands returns the cf CLI 1.0 deploy, previews and secret guidance", () => {
+  const commands = buildCfDeployCommands("Spore-Cell");
+
+  assert.deepEqual(Object.keys(commands), ["init", "deploy", "preview", "secretNote"]);
+  assert.equal(commands.init, "npx cf@1.0.0-beta.20 init spore-cell");
+  assert.equal(commands.deploy, "npx cf@1.0.0-beta.20 deploy");
+  assert.equal(commands.preview, "npx cf@1.0.0-beta.20 previews deploy");
+  assert.ok(commands.secretNote.includes("wrangler secret put"));
+  assert.ok(commands.secretNote.toLowerCase().includes("history"));
+  assert.equal(commands.deploy.includes(SLASHES), false);
+
+  const fallback = buildCfDeployCommands("");
+  assert.equal(fallback.init, "npx cf@1.0.0-beta.20 init spore-cell");
+  assert.equal(fallback.deploy, "npx cf@1.0.0-beta.20 deploy");
+});
+
 test("buildCellManifest advertises a zero-container user-owned cell", () => {
   const manifest = buildCellManifest({
     user: { email: "a@b.co" },
@@ -168,9 +252,19 @@ test("buildCellManifest advertises a zero-container user-owned cell", () => {
   assert.ok(manifest.oauthStartUrl.startsWith(HTTPS + "spore.test/oauth/start?scope="));
   assert.ok(manifest.progressiveScopes.includes("workers_r2:write"));
 
+  assert.equal(manifest.cfCliVersion, "1.0.0-beta.20");
+  assert.equal(manifest.wranglerConfig.name, "spore-cell-a");
+  assert.ok(manifest.cfConfigTs.includes('import { bindings, defineConfig, exports } from "cf/config";'));
+  assert.ok(manifest.cfConfigTs.includes('name: "spore-cell-a"'));
+  assert.ok(manifest.cfConfigTs.includes('SPORE_R2: bindings.r2({ bucket: "spore-cell-a-r2" })'));
+  assert.equal(/container/i.test(manifest.cfConfigTs), false);
+  assert.equal(manifest.cfCommands.deploy, "npx cf@1.0.0-beta.20 deploy");
+
   const empty = buildCellManifest({});
   assert.equal(empty.userCell, null);
   assert.equal(empty.oauthStartUrl.includes("?"), true);
+  assert.ok(empty.cfConfigTs.includes('name: "spore-cell"'));
+  assert.equal(/container/i.test(empty.cfConfigTs), false);
 });
 
 test("deployUserSporeCell rejects missing credentials and returns a dry-run plan", async () => {
@@ -199,6 +293,10 @@ test("deployUserSporeCell rejects missing credentials and returns a dry-run plan
   assert.ok(plan.plan.endpoint.endsWith("/client/v4/accounts/acct/workers/scripts/cell"));
   assert.equal(plan.plan.metadata.main_module, "worker.mjs");
   assert.equal(JSON.stringify(plan.config).toLowerCase().includes("container"), false);
+  assert.ok(plan.cfConfigTs.includes('name: "cell"'));
+  assert.ok(plan.cfConfigTs.includes('SPORE_R2: bindings.r2({ bucket: "cell-r2" })'));
+  assert.equal(/container/i.test(plan.cfConfigTs), false);
+  assert.deepEqual(plan.cfCommands, buildCfDeployCommands("cell"));
 });
 
 test("deployUserSporeCell uploads through the Cloudflare api with a bearer token", async () => {

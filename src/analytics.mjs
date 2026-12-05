@@ -95,6 +95,7 @@ export async function getAnalyticsSummary(env) {
     schema: ANALYTICS_SCHEMA,
     sampleSql: ANALYTICS_SAMPLE_SQL,
     source: "isolate-ring",
+    bindingMode: "isolate-ring",
     totals: {
       bufferedEvents: recentEvents.length,
       byEvent,
@@ -102,6 +103,19 @@ export async function getAnalyticsSummary(env) {
     recent: recentEvents.slice(-20).reverse(),
     sqlRows: null,
   };
+
+  if (typeof env?.ANALYTICS_SQL?.query === "function") {
+    try {
+      const out = await env.ANALYTICS_SQL.query(ANALYTICS_SAMPLE_SQL);
+      const rows = Array.isArray(out) ? out : out?.data;
+      if (Array.isArray(rows)) {
+        summary.source = "analytics-engine-sql";
+        summary.bindingMode = "cf-analytics-sql-binding";
+        summary.sqlRows = rows;
+        return summary;
+      }
+    } catch {}
+  }
 
   const accountId = String(env?.CF_ACCOUNT_ID || "").trim();
   const apiToken = String(env?.CF_ANALYTICS_API_TOKEN || "").trim();
@@ -121,6 +135,7 @@ export async function getAnalyticsSummary(env) {
         if (Array.isArray(json?.data)) {
           summary.source = "analytics-engine-sql";
           summary.sqlRows = json.data;
+          summary.bindingMode = "rest-sql-api";
         }
       }
     } catch {}
@@ -128,3 +143,5 @@ export async function getAnalyticsSummary(env) {
 
   return summary;
 }
+
+export const queryAnalyticsSummary = getAnalyticsSummary;

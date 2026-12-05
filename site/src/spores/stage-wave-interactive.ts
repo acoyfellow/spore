@@ -9,6 +9,7 @@ import { renderAiGwStage, INITIAL_AIGW_STATE, type AiGwLabState } from "./stage-
 import { renderGroveStage, INITIAL_GROVE_STATE, type GroveLabState } from "./stage-grove";
 import { renderIfcVerifyStage, INITIAL_IFC_VERIFY_STATE, type IfcVerifyState } from "./stage-ifc-verify";
 import { renderOfflineStage, INITIAL_OFFLINE_STATE, type OfflineLabState } from "./stage-offline";
+import { renderCfFsStage, INITIAL_CFFS_STATE, type CfFsLabState } from "./stage-cffs";
 import { INITIAL_COMMUNITY_STATE, type CommunityFeedState, type CommunitySort, type FeedBoxItem } from "./stage-community";
 import { INITIAL_PROFILE_STATE, type ProfilePageState, type PublicProfileData } from "./stage-profile";
 import { checkBrowserOfflineCaps, OfflineWorkspaceStore } from "../offline-opfs";
@@ -33,6 +34,7 @@ export interface WaveHubState {
   readonly grove: GroveLabState;
   readonly ifcverify: IfcVerifyState;
   readonly offline: OfflineLabState;
+  readonly cffs: CfFsLabState;
   readonly community: CommunityFeedState;
   readonly profile: ProfilePageState;
   readonly boxTraces: readonly BoxDrawerTraceEntry[];
@@ -52,6 +54,7 @@ export const INITIAL_WAVE_HUB_STATE: WaveHubState = {
   grove: INITIAL_GROVE_STATE,
   ifcverify: INITIAL_IFC_VERIFY_STATE,
   offline: INITIAL_OFFLINE_STATE,
+  cffs: INITIAL_CFFS_STATE,
   community: INITIAL_COMMUNITY_STATE,
   profile: INITIAL_PROFILE_STATE,
   boxTraces: [],
@@ -92,6 +95,8 @@ export function applyWaveFieldChange(st: WaveHubState, field: string, value: str
       return { ...st, memfs: { ...st.memfs, docBody: value } };
     case "offline.cmd":
       return { ...st, offline: { ...st.offline, cmd: value } };
+    case "cffs.query":
+      return { ...st, cffs: { ...st.cffs, query: value } };
     case "community.query":
       return { ...st, community: { ...st.community, query: value } };
     case "community.sort":
@@ -145,6 +150,8 @@ export function markWaveBusy(st: WaveHubState, action: string, arg: string): Wav
       return { ...st, offline: { ...st.offline, syncMessage: null } };
     case "offline.sync":
       return { ...st, offline: { ...st.offline, syncing: true, syncMessage: null } };
+    case "cffs.run":
+      return { ...st, cffs: { ...st.cffs, running: true, error: null } };
     case "community.load":
       return { ...st, community: { ...st.community, loading: true, error: null } };
     case "community.fork":
@@ -227,6 +234,8 @@ export async function runWaveActionAsync(
       return jsonPost("/api/lab/iceberg", {});
     case "mailfs.run":
       return jsonPost("/api/lab/mailfs", { action: "demo" });
+    case "cffs.run":
+      return jsonPost("/api/lab/cffs", { query: st.cffs.query });
     case "aigw.run":
       return jsonPost("/api/lab/aigw", {});
     case "grove.run":
@@ -334,6 +343,7 @@ export function applyWaveActionResult(
           busy: false,
           error: errStr,
           wranglerPreview: p.wranglerConfig ? JSON.stringify(p.wranglerConfig, null, 2) : st.cell.wranglerPreview,
+          cfConfigTs: p.cfConfigTs ? String(p.cfConfigTs) : st.cell.cfConfigTs,
           progressiveScopeUrl: String(p.oauthStartUrl || st.cell.progressiveScopeUrl),
           notice: errStr ? null : `Generated zero-container cell plan (${String(p.progressiveScopes || "")})`,
         },
@@ -605,6 +615,18 @@ export function applyWaveActionResult(
         },
       };
     }
+    case "cffs.run":
+      return {
+        ...st,
+        cffs: {
+          ...st.cffs,
+          running: false,
+          error: errStr,
+          result: errStr
+            ? st.cffs.result
+            : (p as unknown as CfFsLabState["result"]),
+        },
+      };
     case "traces.refresh":
     case "traces.unfreeze": {
       const rawTraces = Array.isArray(p.traces) ? (p.traces as readonly Record<string, unknown>[]) : [];
@@ -646,6 +668,11 @@ export function renderWaveLabStage<M>(
         onGeneratePlan: () => onAction("cell.plan"),
         onConnectCell: () => onAction("cell.connect"),
         onDisconnectCell: () => onAction("cell.disconnect"),
+      });
+    case "cffs":
+      return renderCfFsStage(h, st.cffs, {
+        onQueryChange: (v) => onField("cffs.query", v),
+        onRun: () => onAction("cffs.run"),
       });
     case "workflows":
       return renderWorkflowsStage(h, st.workflows, {

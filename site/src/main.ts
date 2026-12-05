@@ -188,6 +188,7 @@ const ActiveLabSchema = Schema.Literals([
   "grove",
   "ifcverify",
   "offline",
+  "cffs",
 ]);
 const LabCategorySchema = Schema.Literals(["all", "latest", "pty", "security", "timetravel", "plan9", "runtimes"]);
 const LabSortSchema = Schema.Literals(["latest", "featured", "az", "fast"]);
@@ -695,6 +696,7 @@ const parseRoute = (
       "grove",
       "ifcverify",
       "offline",
+      "cffs",
     ];
     const lab = qLab && validLabs.includes(qLab as ActiveLabId) ? (qLab as ActiveLabId) : null;
     return { page: "labs", docSlug: "install", box: null, tab: "console", lab };

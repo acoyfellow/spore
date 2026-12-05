@@ -202,15 +202,25 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                   ),
                   h.span.class("text-[11px] text-[#677b6e] dark:text-[#7f9a87]").children("Workspace Controls")
                 ),
-                h.code
-                  .attr("title", cloneCommand)
-                  .class(
-                    "inline-flex items-center gap-1.5 max-w-full px-2 py-0.5 text-[10px] font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] text-[#2c4334] dark:text-[#9fc3a8]"
-                  )
-                  .children(
-                    h.span.class("shrink-0 text-[#677b6e] dark:text-[#6f8978]").children("git clone"),
-                    h.span.class("min-w-0 truncate").children(cloneUrl)
-                  )
+                h.div.class("flex items-center gap-1.5 max-w-full").children(
+                  h.code
+                    .attr("title", cloneCommand)
+                    .class(
+                      "inline-flex items-center gap-1.5 min-w-0 flex-1 px-2 py-0.5 text-[10px] font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] text-[#2c4334] dark:text-[#9fc3a8]"
+                    )
+                    .children(
+                      h.span.class("shrink-0 text-[#677b6e] dark:text-[#6f8978]").children("git clone"),
+                      h.span.class("min-w-0 truncate").children(cloneUrl)
+                    ),
+                  h.a
+                    .attr("href", `/preview/${encodeURIComponent(p.box)}`)
+                    .attr("target", "_blank")
+                    .attr("rel", "noopener")
+                    .class(
+                      "shrink-0 px-2 py-0.5 text-[10px] font-mono border border-[#16a34a]/50 text-[#15803d] dark:text-[#84ff4e] hover:bg-[#16a34a]/10"
+                    )
+                    .children("Preview ↗")
+                )
               ),
               h.button
                 .attr("type", "button")

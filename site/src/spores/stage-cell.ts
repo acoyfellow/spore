@@ -19,6 +19,7 @@ export interface CellLabState {
   readonly error: string | null;
   readonly notice: string | null;
   readonly wranglerPreview: string;
+  readonly cfConfigTs?: string;
   readonly progressiveScopeUrl: string;
   readonly connectedCellUrl: string | null;
 }
@@ -115,6 +116,41 @@ export const CELL_BINDINGS: ReadonlyArray<CellBindingOption> = [
     scope: "account:workers_kv:write",
     core: false,
   },
+  {
+    id: "agent_memory",
+    label: "Agent Memory (cf/config)",
+    desc: "Typed long-term agent recall — namespaces, summaries and TTLs from bindings.agentMemory().",
+    scope: "account:agent_memory:write",
+    core: false,
+  },
+  {
+    id: "artifacts",
+    label: "Artifacts (cf/config)",
+    desc: "Versioned files the spore writes and serves — bindings.artifacts(), no bucket to wire up.",
+    scope: "account:artifacts:write",
+    core: false,
+  },
+  {
+    id: "analytics_sql",
+    label: "Analytics SQL (cf/config)",
+    desc: "Direct SQL over your Analytics Engine datasets via bindings.analytics().",
+    scope: "account:analytics_engine:write",
+    core: false,
+  },
+  {
+    id: "ai_search",
+    label: "AI Search (cf/config)",
+    desc: "Managed retrieval index with chunking, embeddings and reranking via bindings.aiSearch().",
+    scope: "account:ai_search:write",
+    core: false,
+  },
+  {
+    id: "dispatch_namespace",
+    label: "Dispatch Namespace (cf/config)",
+    desc: "Spawn per-user workers from the cell into your own namespace via bindings.dispatchNamespace().",
+    scope: "account:workers_scripts:write",
+    core: false,
+  },
 ];
 
 export const INITIAL_CELL_STATE: CellLabState = {
@@ -126,6 +162,7 @@ export const INITIAL_CELL_STATE: CellLabState = {
   error: null,
   notice: null,
   wranglerPreview: "",
+  cfConfigTs: "",
   progressiveScopeUrl:
     HTTPS_P +
     "dash.cloudflare.com/oauth2/auth?client_id=spore-cell&response_type=code&scope=account%3Adurable_objects%3Awrite+account%3Ar2%3Awrite",
@@ -158,6 +195,12 @@ export function renderCellStage<M>(
   }
 ) {
   const connected = st.connectedCellUrl != null;
+  const cfConfigTs = (st.cfConfigTs ?? "").trim();
+  const generatedConfig = cfConfigTs !== "" ? cfConfigTs : st.wranglerPreview;
+  const configTitle =
+    cfConfigTs !== "" ? "cloudflare.config.ts · cf CLI 1.0 (typed cf/config)" : "wrangler.jsonc · generated cell plan";
+  const cfDeployCmd = "npx cf deploy";
+  const cfPreviewCmd = "npx cf previews deploy";
 
   const fieldLabel = (text: string) =>
     h.div
@@ -215,7 +258,7 @@ export function renderCellStage<M>(
 
     h.div.class(PANEL_CLASS).children(
       h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-        h.div.class("text-xs font-semibold").children("Cloudflare Bindings · 13 non-Container primitives"),
+        h.div.class("text-xs font-semibold").children("Cloudflare Bindings · 18 zero-container primitives"),
         h.span.class("font-mono text-[10px] text-[#677b6e] dark:text-[#8aa391]").children(
           "durable_objects is core and always on"
         )
@@ -318,18 +361,31 @@ export function renderCellStage<M>(
         : h.span.class("hidden").children("")
     ),
 
-    st.wranglerPreview
+    generatedConfig
       ? h.div
-          .class("border border-[#dce3d8] dark:border-[#1e3024] bg-[#070b08] text-[#ecfdf2] p-4 flex flex-col gap-2")
+          .class("border border-[#dce3d8] dark:border-[#1e3024] bg-[#070b08] text-[#ecfdf2] p-4 flex flex-col gap-3")
           .children(
             h.div.class("flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]").children(
-              h.span.class("text-[#84ff4e]").children("wrangler.jsonc · generated cell plan"),
+              h.span.class("text-[#84ff4e]").children(configTitle),
               h.span.class("text-[#8aa391]").children(
                 `${st.workerName || "spore-cell"} · ${st.enabledBindings.length} bindings · 0 containers`
               )
             ),
+            cfConfigTs !== ""
+              ? h.div.class("flex flex-col gap-1 font-mono text-[11px]").children(
+                  h.div.class("text-[#8aa391]").children("Ship it from your own account with the cf CLI 1.0:"),
+                  h.div.class("flex flex-wrap items-center gap-1.5").children(
+                    h.code
+                      .class("px-2 py-1 bg-[#16a34a]/15 text-[#84ff4e] border border-[#16a34a]/40")
+                      .children(cfDeployCmd),
+                    h.code
+                      .class("px-2 py-1 bg-[#16a34a]/15 text-[#84ff4e] border border-[#16a34a]/40")
+                      .children(cfPreviewCmd)
+                  )
+                )
+              : h.span.class("hidden").children(""),
             h.pre.class("text-[11px] text-[#dcfce7] whitespace-pre-wrap break-words overflow-x-auto m-0").children(
-              st.wranglerPreview
+              generatedConfig
             )
           )
       : h.div
@@ -337,7 +393,7 @@ export function renderCellStage<M>(
             "border border-dashed border-[#cdd7c9] dark:border-[#1e3024] p-6 text-center text-xs font-mono text-[#556158] dark:text-[#8aa391]"
           )
           .children(
-            "Generate a cell plan to preview the exact wrangler.jsonc for your own account — bindings, migrations and zero containers."
+            "Generate a cell plan to preview the exact cloudflare.config.ts (cf CLI 1.0) for your own account — typed bindings, LinuxBox SQLite export and zero containers."
           )
   );
 }

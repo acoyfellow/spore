@@ -41,6 +41,19 @@ export const LAB_CATEGORIES: ReadonlyArray<{ readonly id: LabCategoryId; readonl
 
 export const LAB_CATALOG: readonly LabCatalogEntry[] = [
   {
+    id: "cffs",
+    title: "Plan 9 /mnt/cf · Zero-Token cf CLI 1.0 + Next-Gen Bindings",
+    shortTitle: "/mnt/cf CLI 1.0",
+    category: "plan9",
+    isLatest: true,
+    badge: "cf CLI 1.0",
+    summary: "Project cf cli search, cf schema, and host-signed cf previews deploy into /workspace/cf with 0 API tokens in guest, gated by IfcLattice + Tool Passport, plus agentMemory, artifacts, analytics SQL, and dispatchNamespace bindings.",
+    tags: ["cf CLI 1.0", "9p VFS", "IfcLattice", "0 tokens"],
+    typicalMs: 420,
+    featuredRank: 0,
+    endpoint: "/api/lab/cffs",
+  },
+  {
     id: "cell",
     title: "spore-cell · BYO Cloudflare Account",
     shortTitle: "spore-cell",

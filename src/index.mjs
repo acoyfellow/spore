@@ -74,6 +74,8 @@ import { runGroveFsLab } from "./spores/grovefs.mjs";
 import { runQjsSnapLab } from "./spores/qjs-snap.mjs";
 import { runDualVerifyLab } from "./spores/dual-verify.mjs";
 import { runApkPathLab } from "./spores/apk-path.mjs";
+import { runCfFsLab } from "./spores/cffs.mjs";
+import { buildBoxPreviewManifest, serveBoxLivePreview } from "./box-preview.mjs";
 import { runOscilloscopeLab } from "./spores/oscilloscope.mjs";
 import { runCamLab } from "./spores/cam.mjs";
 import { loadProofBundle, mintProofOfExecution, verifyAndRerunProof } from "./spores/proof.mjs";
@@ -98,8 +100,10 @@ import {
   serializeBoxForCaller,
 } from "./box-registry.mjs";
 import {
+  buildCellCfConfigTs,
   buildCellManifest,
   buildCellWranglerConfig,
+  buildCfDeployCommands,
   buildProgressiveScopeString,
   defaultBindingIds,
   deployUserSporeCell,
@@ -3146,6 +3150,12 @@ const LAB_RUNNERS = {
       pkg: typeof body.pkg === "string" && body.pkg.trim() ? body.pkg.trim() : undefined,
       box: labBoxName(body, "lab-apk"),
     }),
+  cffs: ({ env, body }) =>
+    runCfFsLab({
+      env,
+      query: typeof body.query === "string" ? body.query : undefined,
+      box: labBoxName(body, "lab-cffs"),
+    }),
 };
 
 async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage = false } = {}) {
@@ -3279,6 +3289,8 @@ async function handleCellRoutes(request, env, url) {
     return Response.json({
       ok: true,
       wranglerConfig: buildCellWranglerConfig({ workerName: body.workerName, bindings }),
+      cfConfigTs: buildCellCfConfigTs({ workerName: body.workerName, bindings }),
+      cfCommands: buildCfDeployCommands(body.workerName),
       progressiveScopes,
       oauthStartUrl: `${url.origin}/oauth/start?scope=${encodeURIComponent(progressiveScopes)}`,
     });
@@ -3399,8 +3411,30 @@ async function handleCommunityRoutes(request, env, url) {
   return null;
 }
 
+async function handlePreviewRoutes(request, env, url) {
+  const apiMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/preview$/);
+  if (apiMatch && request.method === "GET") {
+    const box = splitBoxRef(decodeURIComponent(apiMatch[1]));
+    if (!box) return Response.json({ ok: false, error: "box is required" }, { status: 400 });
+    const fileMap = await readBoxWorkspaceFileMap(env, box);
+    return Response.json(buildBoxPreviewManifest({ boxName: box, fileMap, origin: url.origin }), {
+      headers: { "cache-control": "no-store" },
+    });
+  }
+  const previewMatch = url.pathname.match(/^\/preview\/([^/]+)(\/.*)?$/);
+  if (previewMatch && (request.method === "GET" || request.method === "POST" || request.method === "HEAD")) {
+    const box = splitBoxRef(decodeURIComponent(previewMatch[1]));
+    const subpath = previewMatch[2] || "/";
+    if (!box) return Response.json({ ok: false, error: "box is required" }, { status: 400 });
+    const fileMap = await readBoxWorkspaceFileMap(env, box);
+    return serveBoxLivePreview({ env, boxName: box, fileMap, request, subpath });
+  }
+  return null;
+}
+
 async function handleControlPlaneRoutes(request, env, url) {
   return (
+    (await handlePreviewRoutes(request, env, url)) ||
     (await handleGitRoutes(request, env, url)) ||
     (await handleCellRoutes(request, env, url)) ||
     (await handleCellForwarding(request, env, url)) ||
@@ -3413,7 +3447,7 @@ export default {
     const url = new URL(request.url);
     const controlPlane = await handleControlPlaneRoutes(request, env, url);
     if (controlPlane) return controlPlane;
-    const labMatch = url.pathname.match(/^\/api\/lab\/(workflows|memfs|queues|iceberg|mailfs|aigw|grove|det|qjssnap|dualverify|apk)$/);
+    const labMatch = url.pathname.match(/^\/api\/lab\/(workflows|memfs|queues|iceberg|mailfs|aigw|grove|det|qjssnap|dualverify|apk|cffs)$/);
     if (labMatch && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const data = await LAB_RUNNERS[labMatch[1]]({ env, body });

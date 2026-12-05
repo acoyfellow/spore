@@ -1,6 +1,8 @@
 export const COMPATIBILITY_DATE = "2026-11-01";
 export const WORKER_MODULE_NAME = "worker.mjs";
 export const CELL_WORKER_PREFIX = "spore-cell";
+export const CF_CLI_VERSION = "1.0.0-beta.20";
+export const CF_CONFIG_VERSION = "0.27.0";
 
 const SLASHES = String.fromCharCode(47, 47);
 const HTTPS = "https:" + SLASHES;
@@ -109,6 +111,46 @@ export const CELL_BINDING_CATALOG = [
     label: "KV",
     desc: "Low-latency key/value namespace for cell config",
     scope: "workers_kv_storage:write",
+    core: false,
+    defaultEnabled: false,
+  },
+  {
+    id: "agent_memory",
+    label: "Agent Memory",
+    desc: "Typed long-term agent recall with namespaces, summaries and TTLs",
+    scope: "agent_memory:write",
+    core: false,
+    defaultEnabled: false,
+  },
+  {
+    id: "artifacts",
+    label: "Artifacts",
+    desc: "Versioned file artifacts the cell writes and serves without a bucket",
+    scope: "artifacts:write",
+    core: false,
+    defaultEnabled: false,
+  },
+  {
+    id: "analytics_sql",
+    label: "Analytics SQL",
+    desc: "Direct SQL over your Analytics Engine datasets from inside the cell",
+    scope: "account_analytics:write",
+    core: false,
+    defaultEnabled: false,
+  },
+  {
+    id: "ai_search",
+    label: "AI Search",
+    desc: "Managed retrieval index with chunking, embeddings and reranking",
+    scope: "ai_search:write",
+    core: false,
+    defaultEnabled: false,
+  },
+  {
+    id: "dispatch_namespace",
+    label: "Dispatch Namespace",
+    desc: "Spawn per-user workers from the cell into your own dispatch namespace",
+    scope: "workers_scripts:write",
     core: false,
     defaultEnabled: false,
   },
@@ -286,6 +328,116 @@ export function buildCellWranglerConfig({ workerName, bindings } = {}) {
   return config;
 }
 
+function buildCfBindingPairs(enabled, workerName) {
+  const pairs = [];
+  const seen = new Set();
+  const push = (key, expression) => {
+    if (seen.has(key)) return;
+    seen.add(key);
+    pairs.push([key, expression]);
+  };
+  for (const id of enabled) {
+    switch (id) {
+      case "r2":
+        push("SPORE_R2", `bindings.r2({ bucket: "${workerName}-r2" })`);
+        break;
+      case "analytics_engine":
+        push("SPORE_ANALYTICS", `bindings.analyticsEngineDataset({ dataset: "${workerName}_events" })`);
+        break;
+      case "ai":
+      case "ai_gateway":
+        push(
+          "SPORE_AI",
+          enabled.includes("ai_gateway") ? `bindings.ai({ gateway: "${workerName}-gateway" })` : "bindings.ai()",
+        );
+        break;
+      case "worker_loaders":
+        push("SPORE_LOADER", "bindings.workerLoader()");
+        break;
+      case "vectorize":
+        push("SPORE_VECTORIZE", `bindings.vectorize({ index: "${workerName}-vectors" })`);
+        break;
+      case "browser_rendering":
+        push("SPORE_BROWSER", "bindings.browser()");
+        break;
+      case "email_routing":
+        push("SPORE_EMAIL", `bindings.sendEmail({ name: "${workerName}-email" })`);
+        break;
+      case "kv":
+        push("SPORE_KV", `bindings.kv({ title: "${workerName}-kv" })`);
+        break;
+      case "agent_memory":
+        push("AGENT_MEMORY", `bindings.agentMemory({ name: "${workerName}-memory" })`);
+        break;
+      case "artifacts":
+        push("ARTIFACTS", `bindings.artifacts({ name: "${workerName}-artifacts" })`);
+        break;
+      case "analytics_sql":
+        push("ANALYTICS_SQL", "bindings.analytics()");
+        break;
+      case "ai_search":
+        push("AI_SEARCH", `bindings.aiSearch({ name: "${workerName}-search" })`);
+        break;
+      case "dispatch_namespace":
+        push("SPORE_DISPATCH", `bindings.dispatchNamespace({ namespace: "${workerName}-dispatch" })`);
+        break;
+      default:
+        break;
+    }
+  }
+  return pairs;
+}
+
+export function buildCellCfConfigTs({ workerName, bindings } = {}) {
+  const name = sanitizeWorkerName(workerName) || CELL_WORKER_PREFIX;
+  const enabled = normalizeBindingIds(bindings);
+  const pairs = buildCfBindingPairs(enabled, name);
+  const exportLines = ['      LinuxBox: exports.durableObject({ storage: "sqlite" }),'];
+  if (enabled.includes("workflows")) {
+    exportLines.push(`      SporeWorkflow: exports.workflow({ name: "${name}-workflow" }),`);
+  }
+  const lines = [
+    'import { bindings, defineConfig, exports } from "cf/config";',
+    'import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };',
+    "",
+    "export default defineConfig({",
+    "  worker: {",
+    `    name: "${name}",`,
+    "    entrypoint,",
+    `    compatibilityDate: "${COMPATIBILITY_DATE}",`,
+    '    compatibilityFlags: ["nodejs_compat"],',
+    "    workersDev: true,",
+    "    observability: { enabled: true },",
+    "    env: {",
+  ];
+  for (const [key, expression] of pairs) lines.push(`      ${key}: ${expression},`);
+  lines.push("    },");
+  lines.push("    exports: {", ...exportLines, "    },");
+  if (enabled.includes("queues")) {
+    lines.push(
+      "    triggers: {",
+      "      queue: {",
+      `        consumers: [{ queue: "${name}-queue" }],`,
+      "      },",
+      "    },",
+    );
+  }
+  lines.push("  },", "});", "");
+  return lines.join("\n");
+}
+
+export function buildCfDeployCommands(workerName) {
+  const name = sanitizeWorkerName(workerName) || CELL_WORKER_PREFIX;
+  const cf = `npx cf@${CF_CLI_VERSION}`;
+  return {
+    init: `${cf} init ${name}`,
+    deploy: `${cf} deploy`,
+    preview: `${cf} previews deploy`,
+    secretNote:
+      "Set secrets with `npx wrangler secret put <NAME>` so the value is read from stdin and never lands in shell history, argv or CI logs.",
+  };
+}
+
 function trimTrailingSlashes(value) {
   let out = String(value || "").trim();
   while (out.endsWith("/")) out = out.slice(0, -1);
@@ -297,6 +449,7 @@ export function buildCellManifest({ user, cellRecord, origin, enabledBindingIds 
   const progressiveScopes = buildProgressiveScopeString(enabled);
   const base = trimTrailingSlashes(origin);
   const oauthPath = `/oauth/start?scope=${encodeURIComponent(progressiveScopes)}`;
+  const workerName = sanitizeWorkerName(cellRecord?.workerName) || CELL_WORKER_PREFIX;
   return {
     ok: true,
     zeroContainers: true,
@@ -305,6 +458,11 @@ export function buildCellManifest({ user, cellRecord, origin, enabledBindingIds 
     userCell: cellRecord || null,
     user: user || null,
     enabledBindingIds: enabled,
+    cfCliVersion: CF_CLI_VERSION,
+    cfConfigVersion: CF_CONFIG_VERSION,
+    wranglerConfig: buildCellWranglerConfig({ workerName, bindings: enabled }),
+    cfConfigTs: buildCellCfConfigTs({ workerName, bindings: enabled }),
+    cfCommands: buildCfDeployCommands(workerName),
     oauthStartUrl: base ? base + oauthPath : oauthPath,
     progressiveScopes,
   };
@@ -364,6 +522,8 @@ export async function deployUserSporeCell(options = {}) {
   const name = sanitizeWorkerName(workerName);
   const enabled = normalizeBindingIds(bindings);
   const config = name ? buildCellWranglerConfig({ workerName: name, bindings: enabled }) : null;
+  const cfConfigTs = name ? buildCellCfConfigTs({ workerName: name, bindings: enabled }) : "";
+  const cfCommands = buildCfDeployCommands(name);
   const base = {
     ok: false,
     deployed: false,
@@ -371,6 +531,8 @@ export async function deployUserSporeCell(options = {}) {
     workerName: name,
     cellUrl: null,
     config,
+    cfConfigTs,
+    cfCommands,
     error: null,
   };
   if (!account) return { ...base, error: "accountId is required" };

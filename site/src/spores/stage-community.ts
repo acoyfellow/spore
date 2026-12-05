@@ -119,6 +119,12 @@ export function renderCommunityFeedView<M>(
             `${item.forks} forks · ${item.createdAt.slice(0, 10)}`
           ),
           h.div.class("flex items-center gap-1.5").children(
+            h.a
+              .attr("href", `/preview/${encodeURIComponent(item.name)}`)
+              .attr("target", "_blank")
+              .attr("rel", "noopener")
+              .class(BTN_BASE)
+              .children("Preview ↗"),
             h.button
               .attr("type", "button")
               .attr("disabled", st.forkingBox === item.name ? "true" : undefined)
