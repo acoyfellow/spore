@@ -78,7 +78,8 @@ test("presets are frozen, comment free C", () => {
   assert.deepEqual(Object.keys(SPLAT_PRESETS).sort(), ["dna-helix", "spore-galaxy", "torus-knot"]);
   assert.ok(Object.isFrozen(SPLAT_PRESETS));
   for (const src of Object.values(SPLAT_PRESETS)) {
-    assert.doesNotMatch(src, new RegExp(String.fromCharCode(47, 47) + "|" + String.fromCharCode(47, 42)));
+    assert.equal(src.includes(String.fromCharCode(47, 47)), false);
+    assert.equal(src.includes(String.fromCharCode(47, 42)), false);
     assert.doesNotMatch(src, /math\.h/);
     assert.match(src, /\/workspace\/scene\.ply/);
     assert.match(src, /WROTE_PLY=/);
