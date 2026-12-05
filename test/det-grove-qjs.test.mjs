@@ -4,14 +4,14 @@ import { buildDeterministicEnv } from "../src/spores/deterministic.mjs";
 import { GroveLedger } from "../src/spores/grovefs.mjs";
 
 test("buildDeterministicEnv is canonical and repeatable", () => {
-  const env = buildDeterministicEnv({ seed: 7, frozenEpoch: 1700000000 });
+  const env = buildDeterministicEnv({ seed: 7, frozenEpoch: 1_700_000_000 });
   assert.equal(env.TZ, "UTC");
   assert.equal(env.LC_ALL, "C");
   assert.equal(env.SOURCE_DATE_EPOCH, "1700000000");
   assert.equal(env.SPORE_FROZEN_TIME, "1700000000");
   assert.equal(env.SPORE_DET_SEED, "7");
   assert.equal(env.HOME, "/workspace");
-  assert.deepEqual(env, buildDeterministicEnv({ seed: 7, frozenEpoch: 1700000000 }));
+  assert.deepEqual(env, buildDeterministicEnv({ seed: 7, frozenEpoch: 1_700_000_000 }));
   assert.equal(buildDeterministicEnv().SPORE_DET_SEED, "1337");
 });
 
@@ -30,7 +30,7 @@ test("GroveLedger fork, diff and graft", () => {
   ledger.forkBranch("main", "branch-a");
   ledger.commitTree("branch-a", { "a.txt": "one", "b.txt": "TWO", "d.txt": "four" });
   const diff = ledger.diffBranches("main", "branch-a");
-  for (const key of ["added", "modified", "removed"]) assert.ok(key in diff);
+  for (const key of ["added", "modified", "removed"]) {assert.ok(key in diff);}
   assert.equal(diff.added.length, 1);
   assert.equal(diff.modified.length, 1);
   assert.equal(diff.removed.length, 1);

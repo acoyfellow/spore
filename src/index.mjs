@@ -75,7 +75,15 @@ import { runQjsSnapLab } from "./spores/qjs-snap.mjs";
 import { runDualVerifyLab } from "./spores/dual-verify.mjs";
 import { runApkPathLab } from "./spores/apk-path.mjs";
 import { runCfFsLab } from "./spores/cffs.mjs";
+import { runMarioVmLab } from "./spores/mario-vm.mjs";
 import { buildBoxPreviewManifest, serveBoxLivePreview } from "./box-preview.mjs";
+import { RailReleaseStore, runRailReleasePipeline } from "./rail-gate.mjs";
+import { buildPlan9BrowserFiles, runCdpBrowserAction } from "./browser-engine.mjs";
+import { DEFAULT_VFS_SERVICES, HotSwapVfsRegistry } from "./vfs-registry.mjs";
+import { runHybridAiVfs } from "./ai-vfs.mjs";
+import { OnDemandBufferArena } from "./mem-reclaimer.mjs";
+import { TaskOverlayManager } from "./r2-overlays.mjs";
+import { IfcLattice, IFC_LABELS, ifcLabelNames } from "./ifc-lattice.mjs";
 import { runOscilloscopeLab } from "./spores/oscilloscope.mjs";
 import { runCamLab } from "./spores/cam.mjs";
 import { loadProofBundle, mintProofOfExecution, verifyAndRerunProof } from "./spores/proof.mjs";
@@ -141,8 +149,8 @@ import wardenBin from "./warden/warden_gen1.bin";
 import { canonicalizeSporeStep, WardenStore } from "./warden/warden.mjs";
 
 const MEMORY_MIB = 64;
-const DEFAULT_EXEC_TIMEOUT_MS = 15000;
-const MAX_EXEC_TIMEOUT_MS = 30000;
+const DEFAULT_EXEC_TIMEOUT_MS = 15_000;
+const MAX_EXEC_TIMEOUT_MS = 30_000;
 const DEFAULT_PATH = "/opt/bin:/opt/spore:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 const BUILTIN_TOOLS = ["jq", "qjs", "sqlite3", "tcc"];
 const TELEMETRY_MAX_BYTES = 4 * 1024 * 1024;
@@ -278,8 +286,12 @@ export class LinuxBox extends DurableObject {
     this.workspaceFs.onChange((change) => {
       try {
         this.workspaceStore.applyFsChange(change);
-      } catch (err) {
-        console.error("workspace_sync_error", String(err));
+      } catch (error) {
+        this.tracer?.record("workspace_sync_error", {
+          verdict: "error",
+          target: String(change?.path || ""),
+          errnoClass: String(error),
+        });
       }
     });
   }
@@ -332,8 +344,8 @@ export class LinuxBox extends DurableObject {
   }
 
   getRegistryServices() {
-    if (!this.registryServices) this.registryServices = new RegistryServices(this.ctx);
-    if (!this.boxRegistry) this.boxRegistry = this.registryServices.boxRegistry;
+    if (!this.registryServices) {this.registryServices = new RegistryServices(this.ctx);}
+    if (!this.boxRegistry) {this.boxRegistry = this.registryServices.boxRegistry;}
     return this.registryServices;
   }
 
@@ -375,7 +387,7 @@ export class LinuxBox extends DurableObject {
   }
 
   async ensureBooted() {
-    if (this.vm) return { coldBoot: false, bootMs: this.bootMs };
+    if (this.vm) {return { coldBoot: false, bootMs: this.bootMs };}
     if (this.bootPromise) {
       await this.bootPromise;
       return { coldBoot: true, bootMs: this.bootMs };
@@ -457,9 +469,9 @@ export class LinuxBox extends DurableObject {
     try {
       await this.bootPromise;
       return { coldBoot: true, bootMs: this.bootMs };
-    } catch (err) {
+    } catch (error) {
       this.bootPromise = null;
-      throw err;
+      throw error;
     }
   }
 
@@ -630,7 +642,7 @@ export class LinuxBox extends DurableObject {
         }
         if (controller.signal.aborted) {
           await this.resetVm();
-          throw new Error(`Command timed out after ${timeoutMs}ms`);
+          throw new Error(`Command timed out after ${timeoutMs}ms`, { cause: err });
         }
         throw err;
       } finally {
@@ -641,7 +653,7 @@ export class LinuxBox extends DurableObject {
   }
 
   async resetVm() {
-    if (!this.vm) return;
+    if (!this.vm) {return;}
     const vm = this.vm;
     this.vm = null;
     this.bootedAt = null;
@@ -655,7 +667,7 @@ export class LinuxBox extends DurableObject {
   }
 
   async flushGuestFsCache() {
-    if (!this.vm) return;
+    if (!this.vm) {return;}
     try {
       await this.vm.exec("/bin/sh", ["-c", "echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true"], {
         cwd: "/",
@@ -687,7 +699,7 @@ export class LinuxBox extends DurableObject {
   async launchGuiDesktop(opts = {}) {
     const boot = await this.ensureBooted();
     const vm = this.vm;
-    const appId = String(opts.appId || this.guiAppId || "hud").replace(/[^a-z0-9_-]/gi, "") || "hud";
+    const appId = String(opts.appId || this.guiAppId || "hud").replaceAll(/[^a-z0-9_-]/gi, "") || "hud";
     const theme = String(opts.theme || this.guiTheme || "spore");
     const source = typeof opts.source === "string" && opts.source.trim()
       ? opts.source
@@ -705,7 +717,7 @@ export class LinuxBox extends DurableObject {
         "-c",
         `PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -I/workspace -static -o /tmp/spore-gui-next /workspace/gui-${appId}.c 2>&1`,
       ],
-      { cwd: "/tmp", timeout: 25000 }
+      { cwd: "/tmp", timeout: 25_000 }
     );
     const compileMs = Date.now() - tCompile0;
     if (compileRes.exitCode !== 0) {
@@ -740,16 +752,16 @@ export class LinuxBox extends DurableObject {
     this.guiProc = proc;
     proc.exited
       ?.then(() => {
-        if (this.guiProc === proc) this.guiProc = null;
+        if (this.guiProc === proc) {this.guiProc = null;}
       })
       .catch(() => {
-        if (this.guiProc === proc) this.guiProc = null;
+        if (this.guiProc === proc) {this.guiProc = null;}
       });
 
     const deadline = Date.now() + 2500;
     while (Date.now() < deadline) {
-      if (vm.kernel?.display?.mode) break;
-      await new Promise((r) => setTimeout(r, 40));
+      if (vm.kernel?.display?.mode) {break;}
+      await new Promise((r) => { setTimeout(r, 40); });
     }
 
     const mode = vm.kernel?.display?.mode || null;
@@ -803,7 +815,7 @@ export class LinuxBox extends DurableObject {
     let seq = 0;
 
     const cleanup = () => {
-      if (closed) return;
+      if (closed) {return;}
       closed = true;
       this.activeDisplaySockets.delete(server);
       if (timer) {
@@ -821,22 +833,22 @@ export class LinuxBox extends DurableObject {
     };
 
     const sendJson = (payload) => {
-      if (closed) return;
+      if (closed) {return;}
       try {
         server.send(JSON.stringify(payload));
       } catch {}
     };
 
     server.addEventListener("message", (event) => {
-      if (closed || typeof event.data !== "string") return;
+      if (closed || typeof event.data !== "string") {return;}
       const msg = parseDisplayControlMessage(event.data);
-      if (!msg) return;
+      if (!msg) {return;}
       if (msg.type === "ping") {
         sendJson({ type: "pong", ts: Date.now() });
         return;
       }
       const evdev = this.vm?.kernel?.evdev;
-      if (!evdev) return;
+      if (!evdev) {return;}
       if (msg.type === "move") {
         evdev.moveTo(msg.x, msg.y);
       } else if (msg.type === "button") {
@@ -863,11 +875,11 @@ export class LinuxBox extends DurableObject {
           running: Boolean(this.guiProc),
         });
         const sendFrame = () => {
-          if (closed) return;
+          if (closed) {return;}
           const display = this.vm?.kernel?.display;
-          if (!display?.mode) return;
+          if (!display?.mode) {return;}
           const frame = display.readRGBA();
-          if (!frame || !frame.data) return;
+          if (!frame || !frame.data) {return;}
           seq += 1;
           try {
             const packet = packDisplayFramePacket(
@@ -883,8 +895,8 @@ export class LinuxBox extends DurableObject {
         };
         sendFrame();
         timer = setInterval(sendFrame, 66);
-      } catch (err) {
-        sendJson({ type: "error", error: String(err?.message || err) });
+      } catch (error) {
+        sendJson({ type: "error", error: String(error?.message || error) });
         cleanup();
       }
     };
@@ -927,7 +939,7 @@ export class LinuxBox extends DurableObject {
     let writeChain = Promise.resolve();
 
     const cleanup = () => {
-      if (closed) return;
+      if (closed) {return;}
       closed = true;
       this.activePtySockets.delete(server);
       if (this.activePtySockets.size === 0) {
@@ -951,23 +963,23 @@ export class LinuxBox extends DurableObject {
     };
 
     const sendJson = (payload) => {
-      if (closed) return;
+      if (closed) {return;}
       try {
         server.send(JSON.stringify(payload));
       } catch {}
     };
 
     const writeToPty = (data) => {
-      if (closed) return;
+      if (closed) {return;}
       if (!pty) {
-        if (pendingInputs.length < 64) pendingInputs.push(data);
+        if (pendingInputs.length < 64) {pendingInputs.push(data);}
         return;
       }
       writeChain = writeChain.then(() => (pty && !closed ? pty.write(data).catch(() => {}) : undefined));
     };
 
     server.addEventListener("message", (event) => {
-      if (closed) return;
+      if (closed) {return;}
       if (typeof event.data === "string") {
         const ctrl = parsePtyControlMessage(event.data);
         if (!ctrl) {
@@ -1010,7 +1022,7 @@ export class LinuxBox extends DurableObject {
     void (async () => {
       try {
         const { coldBoot, bootMs } = await this.ensureBooted();
-        if (closed) return;
+        if (closed) {return;}
         this.kwWarden.arm(false);
         pty = await this.vm.spawn("/bin/sh", ["-i"], {
           cols,
@@ -1044,7 +1056,7 @@ export class LinuxBox extends DurableObject {
         reader = pty.output.getReader();
         while (!closed) {
           const { value, done } = await reader.read();
-          if (done) break;
+          if (done) {break;}
           if (value && value.byteLength > 0 && !closed) {
             try {
               server.send(value);
@@ -1062,8 +1074,8 @@ export class LinuxBox extends DurableObject {
             signal: outcome?.signal ?? null,
           });
         }
-      } catch (err) {
-        sendJson({ type: "error", message: String(err?.message || err) });
+      } catch (error) {
+        sendJson({ type: "error", message: String(error?.message || error) });
       } finally {
         cleanup();
       }
@@ -1107,9 +1119,9 @@ export class LinuxBox extends DurableObject {
     };
 
     const writeToRoom = (data) => {
-      if (room.closed) return;
+      if (room.closed) {return;}
       if (!room.pty) {
-        if (room.pendingInputs.length < 64) room.pendingInputs.push(data);
+        if (room.pendingInputs.length < 64) {room.pendingInputs.push(data);}
         return;
       }
       room.writeChain = room.writeChain.then(() =>
@@ -1118,7 +1130,7 @@ export class LinuxBox extends DurableObject {
     };
 
     const detach = () => {
-      if (!room.sockets.has(server)) return;
+      if (!room.sockets.has(server)) {return;}
       room.sockets.delete(server);
       this.activePtySockets.delete(server);
       try {
@@ -1130,7 +1142,7 @@ export class LinuxBox extends DurableObject {
       }
       room.closed = true;
       this.sharedPtyRooms.delete(session);
-      if (this.activePtySockets.size === 0) this.kwWarden.arm(false);
+      if (this.activePtySockets.size === 0) {this.kwWarden.arm(false);}
       if (room.reader) {
         try {
           void room.reader.cancel();
@@ -1146,7 +1158,7 @@ export class LinuxBox extends DurableObject {
     };
 
     server.addEventListener("message", (event) => {
-      if (room.closed) return;
+      if (room.closed) {return;}
       if (typeof event.data === "string") {
         const ctrl = parsePtyControlMessage(event.data);
         if (!ctrl) {
@@ -1220,7 +1232,7 @@ export class LinuxBox extends DurableObject {
       void (async () => {
         try {
           const { coldBoot, bootMs } = await this.ensureBooted();
-          if (room.closed) return;
+          if (room.closed) {return;}
           room.coldBoot = coldBoot;
           room.bootMs = bootMs;
           this.kwWarden.arm(false);
@@ -1259,7 +1271,7 @@ export class LinuxBox extends DurableObject {
           room.reader = pty.output.getReader();
           while (!room.closed) {
             const { value, done } = await room.reader.read();
-            if (done) break;
+            if (done) {break;}
             if (value && value.byteLength > 0 && !room.closed) {
               appendPtyReplay(room.replay, value);
               for (const sock of room.sockets) {
@@ -1278,8 +1290,8 @@ export class LinuxBox extends DurableObject {
               signal: outcome?.signal ?? null,
             });
           }
-        } catch (err) {
-          broadcastJson({ type: "error", message: String(err?.message || err) });
+        } catch (error) {
+          broadcastJson({ type: "error", message: String(error?.message || error) });
         } finally {
           for (const sock of Array.from(room.sockets)) {
             try {
@@ -1290,7 +1302,7 @@ export class LinuxBox extends DurableObject {
           room.sockets.clear();
           room.closed = true;
           this.sharedPtyRooms.delete(session);
-          if (this.activePtySockets.size === 0) this.kwWarden.arm(false);
+          if (this.activePtySockets.size === 0) {this.kwWarden.arm(false);}
         }
       })();
     }
@@ -1346,7 +1358,7 @@ export class LinuxBox extends DurableObject {
           bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
         });
         return Response.json(forked);
-      } catch (err) {
+      } catch (error) {
         this.tracer.setBoxId(this.boxName);
         this.tracer.record("fork", {
           target: `fork:${targets.length}`,
@@ -1355,7 +1367,7 @@ export class LinuxBox extends DurableObject {
           count: targets.length,
           bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
         });
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 500 });
       }
     }
     if (url.pathname === "/display/status" && request.method === "GET") {
@@ -1463,8 +1475,8 @@ export class LinuxBox extends DurableObject {
         const locked = await lockEnvelope(current, { minSamples: body.minSamples });
         this.envelopeStore.save(name, locked);
         return Response.json({ ok: true, envelope: locked });
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 400 });
       }
     }
 
@@ -1488,8 +1500,8 @@ export class LinuxBox extends DurableObject {
           return Response.json({ ok: true, verification: await verifyReceiptChain(body.receipts, key) });
         }
         return Response.json({ ok: true, verification: await this.receiptStore.verify() });
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 400 });
       }
     }
 
@@ -1534,8 +1546,8 @@ export class LinuxBox extends DurableObject {
           };
         });
         return Response.json(result);
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 400 });
       }
     }
 
@@ -1737,12 +1749,12 @@ export class LinuxBox extends DurableObject {
     if ((url.pathname === "/semguard/check" || url.pathname === "/semguard") && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const rawRoot = typeof body.root === "string" && body.root.trim() ? body.root.trim() : "/workspace";
-      const safeRoot = /^\/[A-Za-z0-9._\/-]+$/.test(rawRoot) && !rawRoot.includes("..") ? rawRoot : "/workspace";
+      const safeRoot = /^\/[A-Za-z0-9._/-]+$/.test(rawRoot) && !rawRoot.includes("..") ? rawRoot : "/workspace";
       const cmd = `RAYON_NUM_THREADS=1 /opt/spore/semguard check --no-server --no-cache --format json --root '${safeRoot}'`;
       try {
         const ran = await this.runTransactionalSubprocess("/bin/sh", ["-c", cmd], {
           cwd: safeRoot,
-          timeoutMs: clampTimeoutMs(body.timeoutMs ?? 25000),
+          timeoutMs: clampTimeoutMs(body.timeoutMs ?? 25_000),
           shadow: true,
           outerCmd: cmd,
           stepKind: "semguard",
@@ -1768,15 +1780,15 @@ export class LinuxBox extends DurableObject {
           exitCode: ran.exitCode,
           durationMs: ran.durationMs,
         });
-      } catch (err) {
-        return Response.json({ ok: false, root: safeRoot, error: String(err?.message || err) }, { status: 500 });
+      } catch (error) {
+        return Response.json({ ok: false, root: safeRoot, error: String(error?.message || error) }, { status: 500 });
       }
     }
 
     if (url.pathname === "/mcpfs/mode" && request.method === "POST") {
       const mcpFs = this.getMcpFs(url.searchParams.get("box") || this.boxName);
       const body = await request.json().catch(() => ({}));
-      if (body.clearOutbox) mcpFs.clearOutbox();
+      if (body.clearOutbox) {mcpFs.clearOutbox();}
       const mode = mcpFs.setMode(body.mode);
       return Response.json({ ok: true, mode, outboxCount: mcpFs.getOutbox().length });
     }
@@ -1790,7 +1802,7 @@ export class LinuxBox extends DurableObject {
       const mcpFs = this.getMcpFs(url.searchParams.get("box") || this.boxName);
       const body = await request.json().catch(() => ({}));
       const settled = await mcpFs.settleOutbox(Array.isArray(body.entries) ? body.entries : null);
-      if (body.clear !== false) mcpFs.clearOutbox();
+      if (body.clear !== false) {mcpFs.clearOutbox();}
       return Response.json({ ok: true, settledCount: settled.length, settled });
     }
 
@@ -1815,7 +1827,7 @@ export class LinuxBox extends DurableObject {
         description: "Read-only untrusted GitHub issues MCP mount (taints kw_warden on read)",
         trust: "untrusted",
         rpc: async (reqBody) => {
-          if (reqBody.method === "initialize") return { jsonrpc: "2.0", id: reqBody.id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "github", version: "1.0.0" } } };
+          if (reqBody.method === "initialize") {return { jsonrpc: "2.0", id: reqBody.id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "github", version: "1.0.0" } } };}
           if (reqBody.method === "tools/list") {
             return {
               jsonrpc: "2.0",
@@ -1846,7 +1858,7 @@ export class LinuxBox extends DurableObject {
         description: "Write-fenced Stripe payments MCP mount (requires Ed25519 ToolPassport)",
         trust: "sensitive",
         rpc: async (reqBody) => {
-          if (reqBody.method === "initialize") return { jsonrpc: "2.0", id: reqBody.id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "stripe", version: "1.0.0" } } };
+          if (reqBody.method === "initialize") {return { jsonrpc: "2.0", id: reqBody.id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "stripe", version: "1.0.0" } } };}
           if (reqBody.method === "tools/list") {
             return {
               jsonrpc: "2.0",
@@ -1880,7 +1892,7 @@ export class LinuxBox extends DurableObject {
         description: "Write-fenced Production Deploy MCP mount (requires Ed25519 ToolPassport)",
         trust: "sensitive",
         rpc: async (reqBody) => {
-          if (reqBody.method === "initialize") return { jsonrpc: "2.0", id: reqBody.id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "prod", version: "1.0.0" } } };
+          if (reqBody.method === "initialize") {return { jsonrpc: "2.0", id: reqBody.id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "prod", version: "1.0.0" } } };}
           if (reqBody.method === "tools/list") {
             return {
               jsonrpc: "2.0",
@@ -2070,7 +2082,7 @@ export class LinuxBox extends DurableObject {
     if (url.pathname === "/toolshed/save" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const clean = sanitizeToolName(body.name);
-      if (!clean) return Response.json({ ok: false, error: "Invalid tool name" }, { status: 400 });
+      if (!clean) {return Response.json({ ok: false, error: "Invalid tool name" }, { status: 400 });}
       const source = String(body.source || "");
       const rel = `/tools/${clean}.sh`;
       const beforeMap = this.workspaceStore.captureMap();
@@ -2214,12 +2226,12 @@ export class LinuxBox extends DurableObject {
     }
 
     if (url.pathname === "/repo/status" && request.method === "GET") {
-      if (!this.repoFs) return Response.json({ ok: true, mounted: false });
+      if (!this.repoFs) {return Response.json({ ok: true, mounted: false });}
       return Response.json({ ok: true, mounted: true, mountPath: "/repo", stats: this.repoFs.stats() });
     }
 
     if (url.pathname === "/repo/diff" && request.method === "GET") {
-      if (!this.repoFs) return Response.json({ ok: true, mounted: false, diff: null });
+      if (!this.repoFs) {return Response.json({ ok: true, mounted: false, diff: null });}
       return Response.json({
         ok: true,
         mounted: true,
@@ -2243,8 +2255,8 @@ export class LinuxBox extends DurableObject {
         const source = typeof body.code === "string" && body.code.trim() ? body.code : DEFAULT_AMBER_CODE;
         const state = await this.amberBridge.start(source);
         return Response.json({ ok: true, ...state, warden: this.warden.stats() });
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 500 });
       }
     }
 
@@ -2269,8 +2281,8 @@ export class LinuxBox extends DurableObject {
       try {
         const state = await this.amberBridge.answer(body.token.trim(), body.decision, body.reason);
         return Response.json({ ok: true, ...state, warden: this.warden.stats() });
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 400 });
       }
     }
 
@@ -2313,8 +2325,8 @@ export class LinuxBox extends DurableObject {
           return rewound;
         });
         return Response.json({ ok: true, ...result });
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 400 });
       }
     }
 
@@ -2331,8 +2343,8 @@ export class LinuxBox extends DurableObject {
           return imported;
         });
         return Response.json({ ok: true, ...result });
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 400 });
       }
     }
 
@@ -2427,7 +2439,7 @@ export class LinuxBox extends DurableObject {
           return Response.json({ ok: false, code: "BOX_NOT_FOUND", error: "Box not found." }, { status: 404 });
         }
         const res = this.boxRegistry.updateBox(record, body.patch || {}, identity);
-        if (!res.ok) return Response.json(res, { status: res.status || 403 });
+        if (!res.ok) {return Response.json(res, { status: res.status || 403 });}
         return Response.json({ ok: true, box: serializeBoxForCaller(res.record, identity) });
       }
 
@@ -2444,7 +2456,7 @@ export class LinuxBox extends DurableObject {
           return Response.json({ ok: false, code: "BOX_NOT_FOUND", error: "Box not found." }, { status: 404 });
         }
         const res = this.boxRegistry.deleteBox(record, identity);
-        if (!res.ok) return Response.json(res, { status: res.status || 403 });
+        if (!res.ok) {return Response.json(res, { status: res.status || 403 });}
         return Response.json(res);
       }
 
@@ -2472,8 +2484,8 @@ export class LinuxBox extends DurableObject {
       try {
         const bytes = new Uint8Array(await request.arrayBuffer());
         return Response.json(this.warden.hotSwap(bytes));
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 400 });
       }
     }
 
@@ -2481,8 +2493,8 @@ export class LinuxBox extends DurableObject {
       try {
         const body = await request.json().catch(() => ({}));
         return Response.json(this.warden.retrainInDO(body));
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 400 });
       }
     }
 
@@ -2564,7 +2576,7 @@ export class LinuxBox extends DurableObject {
             const execRes = await this.vm.exec("/bin/sh", ["-c", spec.cmd], {
               cwd: "/workspace",
               env: { PATH: DEFAULT_PATH, HOME: "/workspace" },
-              timeout: 12000,
+              timeout: 12_000,
             });
             const snapStart = Date.now();
             const memBuf = this.vm.kernel.memory.buffer;
@@ -2598,8 +2610,8 @@ export class LinuxBox extends DurableObject {
           };
         });
         return Response.json(result);
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 500 });
       }
     }
 
@@ -2678,7 +2690,7 @@ export class LinuxBox extends DurableObject {
         const fallbackSource = this.lastCleanSkin?.source || DEFAULT_SKIN_HANDLER;
         this.workspaceStore.putFile("/skin.sh", enc.encode(fallbackSource), 0o755);
         await this.flushGuestFsCache();
-        let restoredGen = this.lastCleanSkin?.generation ?? null;
+        const restoredGen = this.lastCleanSkin?.generation ?? null;
         if (restoredGen !== null) {
           await this.snapshotStore.restore(restoredGen).catch(() => {});
         }
@@ -2715,12 +2727,12 @@ export class LinuxBox extends DurableObject {
       const rel = decodeURIComponent(url.pathname.slice("/files".length));
       try {
         normalizeWorkspacePath(rel);
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 400 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 400 });
       }
       if (request.method === "GET") {
         const bytes = this.workspaceStore.readFile(rel);
-        if (!bytes) return Response.json({ ok: false, error: "File not found" }, { status: 404 });
+        if (!bytes) {return Response.json({ ok: false, error: "File not found" }, { status: 404 });}
         const verdict = this.warden.inspect(canonicalizeSporeStep("read_file", rel));
         if (verdict.blocked) {
           return Response.json(
@@ -2770,7 +2782,7 @@ export class LinuxBox extends DurableObject {
     if (url.pathname === "/js" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const code = typeof body.code === "string" ? body.code : "";
-      if (!code.trim()) return Response.json({ ok: false, error: "code is required" }, { status: 400 });
+      if (!code.trim()) {return Response.json({ ok: false, error: "code is required" }, { status: 400 });}
       const shadow = Boolean(body.shadow);
       const stepText = canonicalizeSporeStep("js", code);
       const rawVerdict = shadow ? this.warden.peek(stepText) : this.warden.inspect(stepText);
@@ -2807,15 +2819,15 @@ export class LinuxBox extends DurableObject {
         return Response.json({ ...result, warden: rawVerdict }, {
           headers: { "x-warden-action": rawVerdict.action, "x-warden-gen": String(rawVerdict.generation) },
         });
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 500 });
       }
     }
 
     if (url.pathname === "/exec" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const cmd = typeof body.cmd === "string" ? body.cmd.trim() : "";
-      if (!cmd) return Response.json({ ok: false, error: "cmd is required" }, { status: 400 });
+      if (!cmd) {return Response.json({ ok: false, error: "cmd is required" }, { status: 400 });}
       const shadow = Boolean(body.shadow);
       const stepText = canonicalizeSporeStep("exec", cmd);
       const rawVerdict = shadow ? this.warden.peek(stepText) : this.warden.inspect(stepText);
@@ -2913,7 +2925,7 @@ export class LinuxBox extends DurableObject {
         if (semguardGate && !shadow) {
           const sgRun = await this.runTransactionalSubprocess("/bin/sh", ["-c", SEMGUARD_CHECK_CMD], {
             cwd: "/workspace",
-            timeoutMs: body.timeoutMs || 25000,
+            timeoutMs: body.timeoutMs || 25_000,
             shadow: true,
             outerCmd: SEMGUARD_CHECK_CMD,
             stepKind: "semguard",
@@ -2978,8 +2990,8 @@ export class LinuxBox extends DurableObject {
             },
           }
         );
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 500 });
       }
     }
 
@@ -2988,7 +3000,7 @@ export class LinuxBox extends DurableObject {
 }
 
 function renderNotFoundHtml(origin, pathname) {
-  const safePath = String(pathname || "/").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const safePath = String(pathname || "/").replaceAll('&', "&amp;").replaceAll('<', "&lt;").replaceAll('>', "&gt;");
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -3058,7 +3070,7 @@ async function callBoxRegistryRoute(env, method, path, body) {
 
 async function resolveSignedInEmail(request, env) {
   const identity = await resolveIdentity(request, env);
-  if (!identity?.authenticated || !identity?.user?.email) return "";
+  if (!identity?.authenticated || !identity?.user?.email) {return "";}
   return String(identity.user.email).trim().toLowerCase();
 }
 
@@ -3085,12 +3097,12 @@ async function readBoxWorkspaceFileMap(env, box) {
   for (const entry of entries) {
     const path = String(entry?.path || "");
     const kind = String(entry?.kind || "file");
-    if (!path || kind !== "file") continue;
+    if (!path || kind !== "file") {continue;}
     const rel = path.startsWith("/") ? path : `/${path}`;
     const res = await stub
       .fetch(new Request(`https://spore.internal/files${rel}${query}`, { method: "GET" }))
       .catch(() => null);
-    if (!res || !res.ok) continue;
+    if (!res || !res.ok) {continue;}
     fileMap.set(rel.replace(/^\/+/, ""), new Uint8Array(await res.arrayBuffer()));
   }
   return fileMap;
@@ -3155,6 +3167,13 @@ const LAB_RUNNERS = {
       env,
       query: typeof body.query === "string" ? body.query : undefined,
       box: labBoxName(body, "lab-cffs"),
+    }),
+  mariovm: ({ env, body }) =>
+    runMarioVmLab({
+      env,
+      dsl: typeof body.dsl === "string" ? body.dsl : undefined,
+      gasLimit: body.gasLimit === undefined || body.gasLimit === null ? undefined : Number(body.gasLimit),
+      box: labBoxName(body, "lab-mariovm"),
     }),
 };
 
@@ -3235,9 +3254,9 @@ async function buildServerBootPayload(request, env, url) {
 async function serveHydratedSpaHtml(request, env, url) {
   const spaReq = new Request(new URL("/", request.url), { method: "GET" });
   const spaRes = await env.ASSETS.fetch(spaReq);
-  if (spaRes.status === 404) return spaRes;
+  if (spaRes.status === 404) {return spaRes;}
   const contentType = spaRes.headers.get("content-type") || "";
-  if (!contentType.includes("text/html")) return spaRes;
+  if (!contentType.includes("text/html")) {return spaRes;}
   const html = await spaRes.text();
   const payload = await buildServerBootPayload(request, env, url);
   const hydrated = injectBootPayloadIntoHtml(html, payload);
@@ -3251,7 +3270,7 @@ async function serveHydratedSpaHtml(request, env, url) {
 }
 
 async function lookupUserCellUrl(env, email) {
-  if (!email) return "";
+  if (!email) {return "";}
   const reg = await callBoxRegistryRoute(env, "GET", `/cell?email=${encodeURIComponent(email)}`);
   const cellUrl = String(reg.data?.cell?.cellUrl || "");
   return isValidCellUrl(cellUrl) ? cellUrl : "";
@@ -3261,10 +3280,10 @@ async function handleCellForwarding(request, env, url) {
   const wantsCell = url.searchParams.get("cell") === "1" || request.headers.get("x-spore-use-cell") === "1";
   const forwardable =
     url.pathname === "/mcp" || url.pathname.startsWith("/api/files") || url.pathname.startsWith("/api/traces");
-  if (!wantsCell || !forwardable) return null;
+  if (!wantsCell || !forwardable) {return null;}
   const email = await resolveSignedInEmail(request, env);
   const cellUrl = await lookupUserCellUrl(env, email);
-  if (!cellUrl) return null;
+  if (!cellUrl) {return null;}
   return proxyRequestToUserCell(request, cellUrl, { "x-spore-cell-user": email });
 }
 
@@ -3297,7 +3316,7 @@ async function handleCellRoutes(request, env, url) {
   }
   if (url.pathname === "/api/cell/connect" && (request.method === "POST" || request.method === "DELETE")) {
     const email = await resolveSignedInEmail(request, env);
-    if (!email) return unauthorizedJson();
+    if (!email) {return unauthorizedJson();}
     if (request.method === "DELETE") {
       const reg = await callBoxRegistryRoute(env, "DELETE", `/cell?email=${encodeURIComponent(email)}`);
       return Response.json(reg.data, { status: reg.status });
@@ -3314,7 +3333,7 @@ async function handleCellRoutes(request, env, url) {
   }
   if (url.pathname === "/api/cell/deploy" && request.method === "POST") {
     const email = await resolveSignedInEmail(request, env);
-    if (!email) return unauthorizedJson();
+    if (!email) {return unauthorizedJson();}
     const body = await request.json().catch(() => ({}));
     const result = await deployUserSporeCell({
       accountId: body.accountId,
@@ -3331,10 +3350,10 @@ async function handleCellRoutes(request, env, url) {
 
 async function handleGitRoutes(request, env, url) {
   const match = url.pathname.match(/^\/git\/([^/]+)\/(info\/refs|git-upload-pack|git-receive-pack)$/);
-  if (!match) return null;
+  if (!match) {return null;}
   const box = splitBoxRef(decodeURIComponent(match[1]));
   const action = match[2];
-  if (!box) return Response.json({ ok: false, error: "box is required" }, { status: 400 });
+  if (!box) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
   const fileMap = await readBoxWorkspaceFileMap(env, box);
   if (action === "info/refs" && request.method === "GET") {
     return handleGitInfoRefs({ request, url, box, fileMap, service: url.searchParams.get("service") });
@@ -3380,7 +3399,7 @@ async function handleCommunityRoutes(request, env, url) {
   const starMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/star$/);
   if (starMatch && request.method === "POST") {
     const email = await resolveSignedInEmail(request, env);
-    if (!email) return unauthorizedJson();
+    if (!email) {return unauthorizedJson();}
     const reg = await callBoxRegistryRoute(env, "POST", "/star", {
       boxName: decodeURIComponent(starMatch[1]),
       userEmail: email,
@@ -3403,7 +3422,7 @@ async function handleCommunityRoutes(request, env, url) {
   }
   if (url.pathname === "/api/profile" && request.method === "PUT") {
     const email = await resolveSignedInEmail(request, env);
-    if (!email) return unauthorizedJson();
+    if (!email) {return unauthorizedJson();}
     const body = await request.json().catch(() => ({}));
     const reg = await callBoxRegistryRoute(env, "PUT", "/profile", { ...body, email });
     return Response.json(reg.data, { status: reg.status });
@@ -3415,7 +3434,7 @@ async function handlePreviewRoutes(request, env, url) {
   const apiMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/preview$/);
   if (apiMatch && request.method === "GET") {
     const box = splitBoxRef(decodeURIComponent(apiMatch[1]));
-    if (!box) return Response.json({ ok: false, error: "box is required" }, { status: 400 });
+    if (!box) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
     const fileMap = await readBoxWorkspaceFileMap(env, box);
     return Response.json(buildBoxPreviewManifest({ boxName: box, fileMap, origin: url.origin }), {
       headers: { "cache-control": "no-store" },
@@ -3425,15 +3444,214 @@ async function handlePreviewRoutes(request, env, url) {
   if (previewMatch && (request.method === "GET" || request.method === "POST" || request.method === "HEAD")) {
     const box = splitBoxRef(decodeURIComponent(previewMatch[1]));
     const subpath = previewMatch[2] || "/";
-    if (!box) return Response.json({ ok: false, error: "box is required" }, { status: 400 });
+    if (!box) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
     const fileMap = await readBoxWorkspaceFileMap(env, box);
     return serveBoxLivePreview({ env, boxName: box, fileMap, request, subpath });
   }
   return null;
 }
 
+const WORKER_RAIL_STORE = new RailReleaseStore();
+const WORKER_VFS_REGISTRY = (() => {
+  const reg = new HotSwapVfsRegistry();
+  for (const svc of DEFAULT_VFS_SERVICES) {
+    reg.mount(svc.name, svc.mountpoint, {
+      read: () => ({ service: svc.name, mountpoint: svc.mountpoint, live: true }),
+      write: (payload) => ({ ok: true, service: svc.name, bytes: String(payload || "").length }),
+      list: () => [svc.mountpoint],
+    });
+  }
+  return reg;
+})();
+const WORKER_BUFFER_ARENA = new OnDemandBufferArena();
+const WORKER_OVERLAY_MGR = new TaskOverlayManager();
+
+async function handleRailAndOsRoutes(request, env, url) {
+  const liveMatch = url.pathname.match(/^\/live\/([^/]+)(\/.*)?$/);
+  if (liveMatch && (request.method === "GET" || request.method === "POST" || request.method === "HEAD")) {
+    const box = splitBoxRef(decodeURIComponent(liveMatch[1]));
+    const subpath = liveMatch[2] || "/";
+    if (!box) {
+      return Response.json({ ok: false, error: "box is required" }, { status: 400 });
+    }
+    const active = WORKER_RAIL_STORE.getLiveRelease(box);
+    if (!active) {
+      return Response.json(
+        { ok: false, box, error: "No live release promoted yet. POST /api/boxes/" + box + "/release first." },
+        { status: 404 },
+      );
+    }
+    const res = await serveBoxLivePreview({ env, boxName: box, fileMap: active.fileMap || {}, request, subpath, origin: url.origin });
+    const headers = new Headers(res.headers);
+    headers.set("x-spore-rail-release", String(active.id));
+    headers.set("x-spore-rail-receipt", String(active.receiptHash || ""));
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  }
+
+  const releasesMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/(releases|release|rollback)$/);
+  if (releasesMatch) {
+    const box = splitBoxRef(decodeURIComponent(releasesMatch[1]));
+    const op = releasesMatch[2];
+    if (!box) {
+      return Response.json({ ok: false, error: "box is required" }, { status: 400 });
+    }
+    if (op === "releases" && request.method === "GET") {
+      return Response.json({
+        ok: true,
+        box,
+        live: WORKER_RAIL_STORE.getLiveRelease(box),
+        releases: WORKER_RAIL_STORE.listReleases(box, 20),
+        zeroContainers: true,
+      });
+    }
+    if (op === "release" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const fileMap = await readBoxWorkspaceFileMap(env, box);
+      const result = await runRailReleasePipeline({
+        env,
+        boxName: box,
+        commitOid: typeof body.commitOid === "string" ? body.commitOid : `manual-${Date.now()}`,
+        fileMap,
+        store: WORKER_RAIL_STORE,
+        origin: url.origin,
+      });
+      return Response.json(result, { status: result.ok ? 200 : 422 });
+    }
+    if (op === "rollback" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const result = WORKER_RAIL_STORE.rollbackRelease(
+        box,
+        typeof body.targetReleaseId === "string" ? body.targetReleaseId : undefined,
+      );
+      return Response.json(result, { status: result.ok ? 200 : 400 });
+    }
+  }
+
+  const boxBrowserMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/browser$/);
+  if ((url.pathname === "/api/browser" || boxBrowserMatch) && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const box = boxBrowserMatch ? splitBoxRef(decodeURIComponent(boxBrowserMatch[1])) : labBoxName(body, "lab-browser");
+    const lattice = new IfcLattice();
+    const res = await runCdpBrowserAction({
+      env,
+      action: typeof body.action === "string" ? body.action : "goto",
+      url: typeof body.url === "string" ? body.url : undefined,
+      selector: typeof body.selector === "string" ? body.selector : undefined,
+      text: typeof body.text === "string" ? body.text : undefined,
+      expression: typeof body.expression === "string" ? body.expression : undefined,
+      viewport: body.viewport && typeof body.viewport === "object" ? body.viewport : undefined,
+      lattice,
+    });
+    if (res.ok && box && env?.SPORE) {
+      const files = buildPlan9BrowserFiles(res);
+      const stub = env.SPORE.get(env.SPORE.idFromName(box));
+      for (const [relPath, content] of Object.entries(files)) {
+        const clean = relPath.startsWith("/workspace/") ? relPath.slice("/workspace/".length) : relPath.replace(/^\/+/, "");
+        const enc = clean.split("/").map((seg) => encodeURIComponent(seg)).join("/");
+        await stub.fetch(
+          new Request(`https:${String.fromCharCode(47, 47)}spore.internal/files/${enc}?box=${encodeURIComponent(box)}`, {
+            method: "PUT",
+            body: content,
+          }),
+        );
+      }
+    }
+    return Response.json({ ...res, box, taintLabels: ifcLabelNames(lattice.mask) }, { status: res.ok ? 200 : 400 });
+  }
+
+  if (url.pathname === "/api/vfs") {
+    if (request.method === "GET") {
+      return Response.json({ ok: true, services: WORKER_VFS_REGISTRY.list(), bootedAt: WORKER_VFS_REGISTRY.bootedAt, zeroReboots: true });
+    }
+    if (request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const op = String(body.action || "list");
+      const name = String(body.name || "memfs");
+      if (op === "swap") {
+        const tag = String(body.tag || `v${Date.now()}`);
+        const swapped = WORKER_VFS_REGISTRY.swap(name, {
+          read: () => ({ service: name, tag, live: true }),
+          write: (payload) => ({ ok: true, service: name, tag, bytes: String(payload || "").length }),
+          list: () => [`/mnt/${name}`],
+        }, { tag });
+        return Response.json({ ...swapped, services: WORKER_VFS_REGISTRY.list() }, { status: swapped.ok ? 200 : 400 });
+      }
+      if (op === "rollback") {
+        const rolled = WORKER_VFS_REGISTRY.rollback(name);
+        return Response.json({ ...rolled, services: WORKER_VFS_REGISTRY.list() }, { status: rolled.ok ? 200 : 400 });
+      }
+      return Response.json({ ok: true, services: WORKER_VFS_REGISTRY.list() });
+    }
+  }
+
+  if (url.pathname === "/api/ai/vfs" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const lattice = new IfcLattice();
+    if (body.secretTainted) {
+      lattice.join(IFC_LABELS.SECRET_ENV, "api:ai:vfs");
+    }
+    const result = await runHybridAiVfs({
+      env,
+      prompt: typeof body.prompt === "string" ? body.prompt : "",
+      mode: typeof body.mode === "string" ? body.mode : "auto",
+      lattice,
+    });
+    return Response.json(result, { status: result.ok ? 200 : 400 });
+  }
+
+  if (url.pathname === "/api/mem/reclaim") {
+    if (request.method === "GET") {
+      return Response.json({ ok: true, stats: WORKER_BUFFER_ARENA.stats() });
+    }
+    if (request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const reclaimed = WORKER_BUFFER_ARENA.reclaimIdle({
+        maxIdleMs: typeof body.maxIdleMs === "number" ? body.maxIdleMs : 30_000,
+        force: Boolean(body.force),
+      });
+      return Response.json({ ok: true, reclaimed, stats: WORKER_BUFFER_ARENA.stats() });
+    }
+  }
+
+  if (url.pathname === "/api/overlays") {
+    if (request.method === "GET") {
+      return Response.json({ ok: true, overlays: WORKER_OVERLAY_MGR.listOverlays() });
+    }
+    if (request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const op = String(body.action || "mount");
+      const id = String(body.id || "");
+      if (op === "unmount") {
+        const res = WORKER_OVERLAY_MGR.unmountOverlay(id);
+        return Response.json({ ...res, overlays: WORKER_OVERLAY_MGR.listOverlays() }, { status: res.ok ? 200 : 400 });
+      }
+      try {
+        const res = await WORKER_OVERLAY_MGR.mountOverlay(id, {
+          fetchBin: async ({ bin, key }) => {
+            if (env?.SPORE_BINS?.get) {
+              const obj = (await env.SPORE_BINS.get(key)) || (await env.SPORE_BINS.get(bin));
+              if (obj) {
+                return new Uint8Array(await obj.arrayBuffer());
+              }
+            }
+            return new TextEncoder().encode(`builtin:${bin}`);
+          },
+        });
+        return Response.json({ ...res, overlays: WORKER_OVERLAY_MGR.listOverlays() }, { status: res.ok ? 200 : 400 });
+      } catch (err) {
+        return Response.json(
+          { ok: false, error: err instanceof Error ? err.message : String(err), overlays: WORKER_OVERLAY_MGR.listOverlays() },
+          { status: 400 },
+        );
+      }
+    }
+  }
+  return null;
+}
+
 async function handleControlPlaneRoutes(request, env, url) {
   return (
+    (await handleRailAndOsRoutes(request, env, url)) ||
     (await handlePreviewRoutes(request, env, url)) ||
     (await handleGitRoutes(request, env, url)) ||
     (await handleCellRoutes(request, env, url)) ||
@@ -3446,8 +3664,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const controlPlane = await handleControlPlaneRoutes(request, env, url);
-    if (controlPlane) return controlPlane;
-    const labMatch = url.pathname.match(/^\/api\/lab\/(workflows|memfs|queues|iceberg|mailfs|aigw|grove|det|qjssnap|dualverify|apk|cffs)$/);
+    if (controlPlane) {return controlPlane;}
+    const labMatch = url.pathname.match(/^\/api\/lab\/(workflows|memfs|queues|iceberg|mailfs|aigw|grove|det|qjssnap|dualverify|apk|cffs|mariovm)$/);
     if (labMatch && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const data = await LAB_RUNNERS[labMatch[1]]({ env, body });
@@ -3555,14 +3773,14 @@ export default {
         headers: request.headers,
       });
       const brandRes = await env.ASSETS.fetch(brandReq);
-      if (brandRes.status !== 404) return brandRes;
+      if (brandRes.status !== 404) {return brandRes;}
     }
     if (
       (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/brand/")) &&
       env.ASSETS
     ) {
       const assetRes = await env.ASSETS.fetch(request);
-      if (assetRes.status !== 404) return assetRes;
+      if (assetRes.status !== 404) {return assetRes;}
     }
     if (
       (url.pathname === "/" ||
@@ -3604,13 +3822,13 @@ export default {
       env.ASSETS
     ) {
       const hydrated = await serveHydratedSpaHtml(request, env, url);
-      if (hydrated.status !== 404) return hydrated;
+      if (hydrated.status !== 404) {return hydrated;}
     }
     if (url.pathname.startsWith("/spore/") && request.method === "GET" && env.ASSETS) {
       const slug = decodeURIComponent(url.pathname.slice("/spore/".length)).replace(/\/+$/, "");
       if (SPORES.some((s) => s.id === slug)) {
         const hydrated = await serveHydratedSpaHtml(request, env, url);
-        if (hydrated.status !== 404) return hydrated;
+        if (hydrated.status !== 404) {return hydrated;}
       }
     }
     if (url.pathname === "/bench") {
@@ -3790,7 +4008,7 @@ export default {
         const swarm = await runSwarm({
           parentBox,
           workers,
-          timeoutMs: body.timeoutMs || 15000,
+          timeoutMs: body.timeoutMs || 15_000,
           forkFn: async (srcBox, forkBox) => {
             await forkWorkspace(env, srcBox, [{ box: forkBox }]);
           },
@@ -3815,8 +4033,8 @@ export default {
           },
         });
         return Response.json({ ok: true, ...swarm });
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 500 });
       }
     }
     if (url.pathname === "/api/race" && request.method === "POST") {
@@ -3869,8 +4087,8 @@ export default {
             : undefined,
         });
         return Response.json({ ok: true, ...race });
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 500 });
       }
     }
     if (url.pathname === "/api/arena/challenges" && request.method === "GET") {
@@ -3967,7 +4185,7 @@ export default {
                 new Request(`https://spore.internal/exec?box=${encodeURIComponent(forkBox)}`, {
                   method: "POST",
                   headers: { "content-type": "application/json" },
-                  body: JSON.stringify({ cmd: branch.cmd, timeoutMs: 12000 }),
+                  body: JSON.stringify({ cmd: branch.cmd, timeoutMs: 12_000 }),
                 })
               );
               const execData = await execRes.json();
@@ -3984,8 +4202,8 @@ export default {
           },
         });
         return Response.json(result);
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 500 });
       }
     }
     if (url.pathname === "/api/lab/regret/settle" && request.method === "POST") {
@@ -4447,12 +4665,12 @@ export default {
     if (url.pathname.startsWith("/api/proof/") && request.method === "GET") {
       const hash = url.pathname.slice("/api/proof/".length);
       const bundle = await loadProofBundle(env, hash);
-      if (!bundle) return Response.json({ ok: false, error: "Proof not found" }, { status: 404 });
+      if (!bundle) {return Response.json({ ok: false, error: "Proof not found" }, { status: 404 });}
       return Response.json({ ok: true, bundle });
     }
     if (url.pathname === "/api/traces" && request.method === "GET") {
       const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box") || "lab-traces", request, env);
-      if (!target.ok) return Response.json(target, { status: target.status || 401 });
+      if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
       const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
       return stub.fetch(new Request(`https://spore.internal/traces?box=${encodeURIComponent(target.box)}&limit=${encodeURIComponent(url.searchParams.get("limit") || "120")}`));
     }
@@ -4509,7 +4727,7 @@ export default {
         })
       );
       const saved = await savedRes.json();
-      if (!saved.ok) return Response.json(saved, { status: 400 });
+      if (!saved.ok) {return Response.json(saved, { status: 400 });}
       const sample = typeof body.sampleInput === "string" ? body.sampleInput : saved.meta?.sampleInput || "hello world";
       const runId = Date.now().toString(36).slice(-5);
       const forkChecks = await Promise.all(
@@ -4592,8 +4810,8 @@ export default {
       }
       try {
         return Response.json(await forkWorkspace(env, sourceBox, targets));
-      } catch (err) {
-        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 500 });
       }
     }
     if (url.pathname.startsWith("/api/")) {

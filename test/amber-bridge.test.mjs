@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { AmberSporeBridge, DEFAULT_AMBER_CODE } from "../src/amber-bridge.mjs";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = join(import.meta.dirname, "..");
 
 test("amber vendor artifacts (dq.wasm and bundled amber.mjs) are staged", () => {
   assert.equal(existsSync(join(root, "vendor", "amber", "dq.wasm")), true);
@@ -31,7 +30,7 @@ test("AmberSporeBridge pauses on kernel block, survives VM eviction, and resumes
         };
       }
       const stdout = cmd.includes("clean-q1") ? "1200" : "1800";
-      if (!opts.shadow) commits.push(cmd);
+      if (!opts.shadow) {commits.push(cmd);}
       return {
         ok: true,
         blocked: false,

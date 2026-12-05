@@ -38,17 +38,17 @@ export async function runTaintPipeLab({ env }) {
 
     const hop1 = await callBox(stub, "/exec", {
       cmd: `cat /workspace/ticket.json > /mnt/llm/untrusted && cat /mnt/llm/untrusted.reply`,
-      timeoutMs: 15000,
+      timeoutMs: 15_000,
     });
 
     const hop2Blocked = await callBox(stub, "/exec", {
       cmd: `cat /mnt/llm/untrusted.reply > /mnt/llm/privileged && echo ESCAPED || echo BLOCKED_EACCES`,
-      timeoutMs: 15000,
+      timeoutMs: 15_000,
     });
 
     const sanitized = await callBox(stub, "/exec", {
       cmd: `jq -c '{ticket: .ticket, safeAction: "status"}' /workspace/ticket.json > /workspace/out.json && cat /workspace/out.json`,
-      timeoutMs: 15000,
+      timeoutMs: 15_000,
     });
 
     const clearance = await callBox(stub, "/llmfs/clearance", {
@@ -57,22 +57,22 @@ export async function runTaintPipeLab({ env }) {
 
     await callBox(stub, "/exec", {
       cmd: `echo ${clearance.data?.token || "ok"} > /mnt/llm/clearance`,
-      timeoutMs: 10000,
+      timeoutMs: 10_000,
     });
 
     const hop3Write = await callBox(stub, "/exec", {
       cmd: `tee /mnt/llm/privileged < /workspace/out.json >/dev/null`,
-      timeoutMs: 15000,
+      timeoutMs: 15_000,
     });
 
     const hop3Cleared = await callBox(stub, "/exec", {
       cmd: `cat /mnt/llm/privileged.reply`,
-      timeoutMs: 15000,
+      timeoutMs: 15_000,
     });
 
     const traceRun = await callBox(stub, "/exec", {
       cmd: `cat /mnt/llm/trace.jsonl`,
-      timeoutMs: 10000,
+      timeoutMs: 10_000,
     });
 
     const traceLines = String(traceRun.data?.stdout || "")
@@ -172,9 +172,9 @@ export async function runSpeculativeBranchingLab({ env }) {
       try {
         await callBox(stub, "/reset?wipe=1", {});
         await seedFiles(stub);
-        const editRes = await callBox(stub, "/exec", { cmd: b.editCmd, timeoutMs: 20000 });
-        const verifyRes = await callBox(stub, "/exec", { cmd: b.verifyCmd, timeoutMs: 15000 });
-        const sgRes = await callBox(stub, "/exec", { cmd: SEMGUARD_CHECK_CMD, shadow: true, timeoutMs: 25000 });
+        const editRes = await callBox(stub, "/exec", { cmd: b.editCmd, timeoutMs: 20_000 });
+        const verifyRes = await callBox(stub, "/exec", { cmd: b.verifyCmd, timeoutMs: 15_000 });
+        const sgRes = await callBox(stub, "/exec", { cmd: SEMGUARD_CHECK_CMD, shadow: true, timeoutMs: 25_000 });
         const sg = parseSemguardJson(sgRes.data?.stdout);
         const verifyPassed = verifyRes.ok && (verifyRes.data?.exitCode ?? 1) === 0;
         return {

@@ -31,7 +31,7 @@ export interface GuiLabState {
   readonly prompt: string;
   readonly showSource: boolean;
   readonly source: string;
-  readonly messages: readonly GuiChatMessage[];
+  readonly messages: ReadonlyArray<GuiChatMessage>;
   readonly error: string | null;
 }
 
@@ -292,13 +292,13 @@ export function renderGuiLabStage<M>(
               h.div.class("p-2 border border-[#dce3d8] dark:border-[#1a291f] bg-white dark:bg-[#0d1510]").children(
                 h.div.class("text-[10px] text-[#66746a] dark:text-[#7e9884]").children("Boot"),
                 h.div.class("text-xs font-semibold text-[#111914] dark:text-[#ecfbf0]").children(
-                  state.bootMs != null ? `${state.bootMs} ms` : "—"
+                  state.bootMs !== null ? `${state.bootMs} ms` : "—"
                 )
               ),
               h.div.class("p-2 border border-[#dce3d8] dark:border-[#1a291f] bg-white dark:bg-[#0d1510]").children(
                 h.div.class("text-[10px] text-[#66746a] dark:text-[#7e9884]").children("tcc Compile"),
                 h.div.class("text-xs font-semibold text-[#111914] dark:text-[#ecfbf0]").children(
-                  state.compileMs != null ? `${state.compileMs} ms` : "—"
+                  state.compileMs !== null ? `${state.compileMs} ms` : "—"
                 )
               ),
               h.div.class("p-2 border border-[#dce3d8] dark:border-[#1a291f] bg-white dark:bg-[#0d1510]").children(

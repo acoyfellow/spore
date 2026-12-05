@@ -40,7 +40,7 @@ function makeSporeEnv({ exec } = {}) {
               return Response.json({ ok: true, path: rel });
             }
             const raw = files.get(`${box}:${rel}`);
-            if (raw === undefined) return new Response("not found", { status: 404 });
+            if (raw === undefined) {return new Response("not found", { status: 404 });}
             return new Response(raw);
           }
           if (url.pathname === "/exec") {
@@ -63,7 +63,7 @@ function makeR2() {
       store.set(key, value);
     },
     async get(key) {
-      if (!store.has(key)) return null;
+      if (!store.has(key)) {return null;}
       const raw = store.get(key);
       return { async json() { return JSON.parse(raw); } };
     },

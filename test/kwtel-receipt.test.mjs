@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { auditKernelForWarden, decodeKwtelChunks, syscallName } from "../src/kwtel-receipt.mjs";
 import { canonicalizeSporeStep, parseWardenPack, stepFixedPoint } from "../src/warden/warden.mjs";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = join(import.meta.dirname, "..");
 const pack = parseWardenPack(readFileSync(join(root, "src", "warden", "warden_gen1.bin")));
 
 function makeExecRecord(pid, comm, path) {

@@ -14,7 +14,7 @@ export interface MemFsLabState {
   readonly engine: string | null;
   readonly docCount: number;
   readonly query: string;
-  readonly matches: readonly MemFsMatch[];
+  readonly matches: ReadonlyArray<MemFsMatch>;
   readonly unixPipeOut: string;
   readonly wallMs: number | null;
   readonly docTitle: string;
@@ -35,8 +35,8 @@ export const INITIAL_MEMFS_STATE: MemFsLabState = {
 };
 
 function engineBadge(engine: string | null) {
-  if (!engine) return "engine: (idle)";
-  if (engine.indexOf("@cf/") === 0) return `engine: ${engine}`;
+  if (!engine) {return "engine: (idle)";}
+  if (engine.indexOf("@cf/") === 0) {return `engine: ${engine}`;}
   return `engine: ${engine} (deterministic fallback)`;
 }
 

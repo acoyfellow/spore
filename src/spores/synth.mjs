@@ -2,7 +2,7 @@ export const SYNTH_PRESETS = {
   bytebeat: {
     id: "bytebeat",
     name: "Bytebeat Classic",
-    sampleRate: 22050,
+    sampleRate: 22_050,
     durationSec: 3,
     expr: "((t * ((t >> 12 | t >> 8) & 63 & t >> 4)) & 255) - 128",
     note: "Classic 1-line algorithmic C bytebeat compiled by tcc to native aarch64.",
@@ -10,7 +10,7 @@ export const SYNTH_PRESETS = {
   acid: {
     id: "acid",
     name: "FM Acid Bass",
-    sampleRate: 22050,
+    sampleRate: 22_050,
     durationSec: 3,
     expr: "(int)(92.0 * sin(6.28318 * (55.0 + 27.5 * ((t / 5512) % 4)) * sec + 2.4 * sin(6.28318 * 110.0 * sec)) * (1.0 - fmod(sec * 4.0, 1.0) * 0.7))",
     note: "4-step FM acid sequence with per-beat envelope inside Linux 7.3.",
@@ -18,7 +18,7 @@ export const SYNTH_PRESETS = {
   ambient: {
     id: "ambient",
     name: "Spore Ambient Pad",
-    sampleRate: 22050,
+    sampleRate: 22_050,
     durationSec: 3,
     expr: "(int)(42.0 * (sin(6.28318 * 220.0 * sec) + sin(6.28318 * 277.18 * sec) + sin(6.28318 * 329.63 * sec)) * (0.55 + 0.45 * sin(6.28318 * 0.65 * sec)))",
     note: "Warm A-major triad pad with slow LFO breath.",
@@ -26,7 +26,7 @@ export const SYNTH_PRESETS = {
   arp: {
     id: "arp",
     name: "Chiptune Arpeggio",
-    sampleRate: 22050,
+    sampleRate: 22_050,
     durationSec: 3,
     expr: "(((int)(sec * (261.63 * (1.0 + 0.25 * ((t / 2756) % 4))) * 2.0) & 1) ? 72 : -72) * (10 - ((t / 275) % 10)) / 10",
     note: "Square-wave chiptune arpeggio with plucked decay.",
@@ -35,16 +35,16 @@ export const SYNTH_PRESETS = {
 
 export function sanitizeSynthExpr(raw) {
   const s = String(raw || "").trim();
-  if (!s) return { ok: false, error: "Expression cannot be empty." };
-  if (s.length > 320) return { ok: false, error: "Expression too long (max 320 chars)." };
+  if (!s) {return { ok: false, error: "Expression cannot be empty." };}
+  if (s.length > 320) {return { ok: false, error: "Expression too long (max 320 chars)." };}
   if (/[;{}\\]|#include|system\s*\(|popen\s*\(|exec|fopen|open\s*\(|unlink/.test(s)) {
     return { ok: false, error: "Expression must be a pure single C math expression (no statements or I/O)." };
   }
   return { ok: true, expr: s };
 }
 
-export function buildSynthCSource({ expr, sampleRate = 22050, durationSec = 3 }) {
-  const sr = Math.max(8000, Math.min(44100, Number(sampleRate) || 22050));
+export function buildSynthCSource({ expr, sampleRate = 22_050, durationSec = 3 }) {
+  const sr = Math.max(8000, Math.min(44_100, Number(sampleRate) || 22_050));
   const dur = Math.max(1, Math.min(5, Number(durationSec) || 3));
   const totalSamples = sr * dur;
   return `#include <stdio.h>
@@ -110,13 +110,13 @@ int main(void) {
 `;
 }
 
-export async function runSynthLab({ env, preset = "bytebeat", expr = "", sampleRate = 22050, durationSec = 3, box = "lab-synth" }) {
+export async function runSynthLab({ env, preset = "bytebeat", expr = "", sampleRate = 22_050, durationSec = 3, box = "lab-synth" }) {
   const chosen = SYNTH_PRESETS[preset] || SYNTH_PRESETS.bytebeat;
   const check = sanitizeSynthExpr(expr || chosen.expr);
   if (!check.ok) {
     return { ok: false, error: check.error, presets: Object.values(SYNTH_PRESETS) };
   }
-  const sr = Math.max(8000, Math.min(44100, Number(sampleRate) || chosen.sampleRate));
+  const sr = Math.max(8000, Math.min(44_100, Number(sampleRate) || chosen.sampleRate));
   const dur = Math.max(1, Math.min(5, Number(durationSec) || chosen.durationSec));
   const source = buildSynthCSource({ expr: check.expr, sampleRate: sr, durationSec: dur });
 
@@ -134,7 +134,7 @@ export async function runSynthLab({ env, preset = "bytebeat", expr = "", sampleR
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        cmd: "PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -static /workspace/synth.c -o /tmp/synth-bin && ls -l /tmp/synth-bin && /tmp/synth-bin && base64 /workspace/synth.wav | tr -d '\\n'",
+        cmd: String.raw`PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -static /workspace/synth.c -o /tmp/synth-bin && ls -l /tmp/synth-bin && /tmp/synth-bin && base64 /workspace/synth.wav | tr -d '\n'`,
       }),
     })
   );
@@ -161,7 +161,7 @@ export async function runSynthLab({ env, preset = "bytebeat", expr = "", sampleR
   for (const line of lines) {
     if (line.includes("/tmp/synth-bin")) {
       const m = line.match(/\s(\d+)\s+[A-Z][a-z]{2}\s+/);
-      if (m) binaryBytes = Number(m[1]);
+      if (m) {binaryBytes = Number(m[1]);}
     } else if (line.startsWith("PEAKS:")) {
       peaks = line
         .slice(6)

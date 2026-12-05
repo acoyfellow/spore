@@ -19,7 +19,7 @@ export interface NetAllowlistRule {
   readonly origin: string;
   readonly host: string;
   readonly pathPrefix: string;
-  readonly methods: readonly string[];
+  readonly methods: ReadonlyArray<string>;
   readonly enabled: boolean;
   readonly headerName: string | null;
   readonly hasSecret: boolean;
@@ -40,7 +40,7 @@ export interface NetLogEntry {
 
 export interface AllowlistFormState {
   readonly url: string;
-  readonly methods: readonly string[];
+  readonly methods: ReadonlyArray<string>;
   readonly headerName: string;
   readonly headerValue: string;
   readonly note: string;
@@ -73,16 +73,16 @@ export interface BoxDrawerProps<M> {
   readonly wsBytes: number;
   readonly binsFetched: number;
   readonly binsTotal: number;
-  readonly mcpServers: readonly string[];
+  readonly mcpServers: ReadonlyArray<string>;
   readonly r2Files: number;
   readonly repoMounted: string | null;
-  readonly rules: readonly NetAllowlistRule[];
-  readonly netLog: readonly NetLogEntry[];
+  readonly rules: ReadonlyArray<NetAllowlistRule>;
+  readonly netLog: ReadonlyArray<NetLogEntry>;
   readonly allowlistForm: AllowlistFormState;
   readonly shareEmailInput: string;
   readonly shareBusy: boolean;
   readonly shareError: string | null;
-  readonly grantedScopes: readonly string[];
+  readonly grantedScopes: ReadonlyArray<string>;
   readonly snapshots: ReadonlyArray<{
     readonly generation: number;
     readonly label?: string;
@@ -90,7 +90,7 @@ export interface BoxDrawerProps<M> {
   }>;
   readonly busyAddon: string | null;
   readonly addonNotice: string | null;
-  readonly traces?: readonly BoxTraceEntry[];
+  readonly traces?: ReadonlyArray<BoxTraceEntry>;
   readonly tracesLoading?: boolean;
   readonly loopFrozen?: boolean;
   readonly loopReason?: string | null;
@@ -119,9 +119,9 @@ export interface BoxDrawerProps<M> {
 }
 
 function fmtBytes(bytes: number): string {
-  if (!bytes) return "0 B";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (!bytes) {return "0 B";}
+  if (bytes < 1024) {return `${bytes} B`;}
+  if (bytes < 1024 * 1024) {return `${(bytes / 1024).toFixed(1)} KB`;}
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
@@ -192,21 +192,21 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
         .children(
           h.div
             .class(
-              "shrink-0 px-4 py-3 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] flex items-center justify-between gap-2"
+              "shrink-0 px-3 sm:px-4 py-2.5 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] flex items-start justify-between gap-2 min-w-0"
             )
             .children(
-              h.div.class("flex flex-col gap-1 min-w-0").children(
+              h.div.class("flex flex-col gap-1 min-w-0 flex-1").children(
                 h.div.class("flex items-center gap-2 min-w-0").children(
-                  h.span.class("text-xs font-semibold uppercase tracking-wider text-[#15803d] dark:text-[#84ff4e]").children(
-                    p.box
-                  ),
-                  h.span.class("text-[11px] text-[#677b6e] dark:text-[#7f9a87]").children("Workspace Controls")
+                  h.span
+                    .class("text-xs font-semibold uppercase tracking-wider text-[#15803d] dark:text-[#84ff4e] truncate")
+                    .children(p.box),
+                  h.span.class("shrink-0 text-[11px] text-[#677b6e] dark:text-[#7f9a87]").children("Workspace Controls")
                 ),
-                h.div.class("flex items-center gap-1.5 max-w-full").children(
+                h.div.class("flex items-center gap-1.5 min-w-0").children(
                   h.code
                     .attr("title", cloneCommand)
                     .class(
-                      "inline-flex items-center gap-1.5 min-w-0 flex-1 px-2 py-0.5 text-[10px] font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] text-[#2c4334] dark:text-[#9fc3a8]"
+                      "inline-flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden px-2 py-0.5 text-[10px] font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] text-[#2c4334] dark:text-[#9fc3a8]"
                     )
                     .children(
                       h.span.class("shrink-0 text-[#677b6e] dark:text-[#6f8978]").children("git clone"),
@@ -216,25 +216,38 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                     .attr("href", `/preview/${encodeURIComponent(p.box)}`)
                     .attr("target", "_blank")
                     .attr("rel", "noopener")
+                    .attr("title", "Open the box HTTP preview")
                     .class(
-                      "shrink-0 px-2 py-0.5 text-[10px] font-mono border border-[#16a34a]/50 text-[#15803d] dark:text-[#84ff4e] hover:bg-[#16a34a]/10"
+                      "shrink-0 px-2 py-0.5 text-[10px] font-mono whitespace-nowrap border border-[#16a34a]/50 text-[#15803d] dark:text-[#84ff4e] hover:bg-[#16a34a]/10"
                     )
-                    .children("Preview ↗")
+                    .children("Preview ↗"),
+                  h.a
+                    .attr("href", `/live/${encodeURIComponent(p.box)}`)
+                    .attr("target", "_blank")
+                    .attr("rel", "noopener")
+                    .attr("title", "Open the live box session")
+                    .class(
+                      "shrink-0 px-2 py-0.5 text-[10px] font-mono whitespace-nowrap border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] dark:hover:border-[#84ff4e]"
+                    )
+                    .children("Live ↗")
                 )
               ),
               h.button
                 .attr("type", "button")
                 .id("btn-close-drawer")
                 .class(
-                  "px-2 py-1 text-xs border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer"
+                  "shrink-0 px-2 py-1 text-xs whitespace-nowrap border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer"
                 )
                 .on("click", p.onClose())
-                .children("Esc · Close")
+                .children(
+                  h.span.class("hidden sm:inline").children("Esc · "),
+                  h.span.children("Close")
+                )
             ),
 
           h.nav
             .class(
-              "shrink-0 px-4 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white/75 dark:bg-[#0b120d]/75 flex items-center gap-4 overflow-x-auto"
+              "shrink-0 px-3 sm:px-4 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white/75 dark:bg-[#0b120d]/75 flex items-center gap-2 sm:gap-4 min-w-0 spore-hscroll"
             )
             .children(
               ...tabs.map((t) => {
@@ -245,8 +258,8 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                   .attr("data-drawer-tab", t.id)
                   .class(
                     active
-                      ? "shrink-0 py-2.5 text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] border-b-2 border-[#16a34a] dark:border-[#84ff4e] -mb-px flex items-center gap-1.5 cursor-pointer"
-                      : "shrink-0 py-2.5 text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] border-b-2 border-transparent -mb-px flex items-center gap-1.5 cursor-pointer"
+                      ? "shrink-0 py-2.5 px-0.5 text-xs font-semibold whitespace-nowrap text-[#15803d] dark:text-[#84ff4e] border-b-2 border-[#16a34a] dark:border-[#84ff4e] flex items-center gap-1.5 cursor-pointer"
+                      : "shrink-0 py-2.5 px-0.5 text-xs whitespace-nowrap text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] border-b-2 border-transparent flex items-center gap-1.5 cursor-pointer"
                   )
                   .on("click", p.onSelectDrawerTab(t.id))
                   .children(
@@ -510,7 +523,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                                       entry.secretInjected
                                         ? h.span.class("text-amber-600 dark:text-amber-300").children("secret injected")
                                         : h.span.class("hidden").children(""),
-                                      h.span.children(entry.durationMs != null ? `${entry.durationMs}ms` : "")
+                                      h.span.children(entry.durationMs !== undefined ? `${entry.durationMs}ms` : "")
                                     )
                                   ),
                                   h.div.class("text-[10px] text-[#4e6154] dark:text-[#8aa391] break-all").children(
@@ -700,7 +713,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                                             )
                                           ),
                                           h.span.class("shrink-0 text-[10px] tabular-nums text-[#677b6e] dark:text-[#6f8978]").children(
-                                            t.ms != null ? `${t.ms}ms` : ""
+                                            t.ms !== undefined ? `${t.ms}ms` : ""
                                           )
                                         ),
                                         t.bitboardHex

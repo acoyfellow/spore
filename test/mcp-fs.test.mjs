@@ -8,8 +8,8 @@ const DEC = new TextDecoder();
 async function readAll(fs, path) {
   const st = await fs.getattr(path);
   const h = await fs.open(path);
-  const bytes = await h.read(0, Math.max(st.size, 65536));
-  await h.close();
+  const bytes = await h.read(0, Math.max(st.size, 65_536));
+  h.close();
   return DEC.decode(bytes);
 }
 
@@ -68,7 +68,7 @@ describe("McpFs (Plan 9 /mnt/mcp)", () => {
     await fs.truncate("/peer/tools/echo_upper/call", 0);
     const callHandle = await fs.open("/peer/tools/echo_upper/call");
     await callHandle.write(0, ENC.encode('{"msg":"hello plan 9"}'));
-    await callHandle.close();
+    callHandle.close();
 
     const lastTxt = await readAll(fs, "/peer/tools/echo_upper/last.txt");
     assert.equal(lastTxt.trim(), "HELLO PLAN 9");
@@ -138,7 +138,7 @@ describe("McpFs (Plan 9 /mnt/mcp)", () => {
 
     const h1 = await fs.open("/docs/tools/ping/call");
     await h1.write(0, ENC.encode("{}"));
-    await h1.close();
+    h1.close();
     assert.equal(seenHostHeader, "host-only-tag-123");
     assert.equal((await readAll(fs, "/docs/tools/ping/last.txt")).trim(), "pong-remote");
 

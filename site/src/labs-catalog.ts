@@ -12,13 +12,13 @@ export interface LabCatalogEntry {
   readonly isLatest?: boolean;
   readonly badge: string;
   readonly summary: string;
-  readonly tags: readonly string[];
+  readonly tags: ReadonlyArray<string>;
   readonly typicalMs: number;
   readonly featuredRank: number;
   readonly endpoint: string;
 }
 
-export const LAB_PRIMITIVE_FILTERS: readonly string[] = [
+export const LAB_PRIMITIVE_FILTERS: ReadonlyArray<string> = [
   "/dev/fb0",
   "/ws/pty",
   "kw_warden",
@@ -39,7 +39,20 @@ export const LAB_CATEGORIES: ReadonlyArray<{ readonly id: LabCategoryId; readonl
   { id: "runtimes", label: "Compilers & Runtimes" },
 ];
 
-export const LAB_CATALOG: readonly LabCatalogEntry[] = [
+export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
+  {
+    id: "mariovm",
+    title: "Mario Zero-Dep Bytecode VM · Gas-Metered & Freezable DSL",
+    shortTitle: "Mario Bytecode VM",
+    category: "runtimes",
+    isLatest: true,
+    badge: "Bytecode VM",
+    summary: "Compile a policy/plan mini-DSL into MVM1 bcdump bytecode, execute inside a single-file zero-dep C VM compiled live by tcc in Linux 7.3, freeze mid-YIELD to resume on a sibling DO, and trap infinite loops deterministically at exact gas limits.",
+    tags: ["tcc", "Bytecode VM", "Gas Limit", "0 deps"],
+    typicalMs: 380,
+    featuredRank: 0,
+    endpoint: "/api/lab/mariovm",
+  },
   {
     id: "cffs",
     title: "Plan 9 /mnt/cf · Zero-Token cf CLI 1.0 + Next-Gen Bindings",
@@ -632,24 +645,24 @@ export function filterLabsCatalog(
   query: string,
   category: LabCategoryId,
   sort: LabSortId
-): readonly LabCatalogEntry[] {
+): ReadonlyArray<LabCatalogEntry> {
   const q = query.trim().toLowerCase();
   const filtered = LAB_CATALOG.filter((item) => {
     if (category === "latest") {
-      if (!item.isLatest) return false;
+      if (!item.isLatest) {return false;}
     } else if (category !== "all" && item.category !== category) {
       return false;
     }
-    if (!q) return true;
+    if (!q) {return true;}
     const haystack = `${item.title} ${item.summary} ${item.badge} ${item.tags.join(" ")} ${item.id} ${item.category}`.toLowerCase();
     return haystack.includes(q);
   });
 
   const sorted = [...filtered];
-  if (sort === "az") sorted.sort((a, b) => a.title.localeCompare(b.title));
-  else if (sort === "fast") sorted.sort((a, b) => a.typicalMs - b.typicalMs);
-  else if (sort === "latest") return sorted;
-  else sorted.sort((a, b) => a.featuredRank - b.featuredRank);
+  if (sort === "az") {sorted.sort((a, b) => a.title.localeCompare(b.title));}
+  else if (sort === "fast") {sorted.sort((a, b) => a.typicalMs - b.typicalMs);}
+  else if (sort === "latest") {return sorted;}
+  else {sorted.sort((a, b) => a.featuredRank - b.featuredRank);}
   return sorted;
 }
 

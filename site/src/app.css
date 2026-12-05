@@ -54,6 +54,35 @@ body {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
 }
 
+.spore-hscroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.spore-hscroll::-webkit-scrollbar {
+  display: none;
+}
+
+.spore-tab-fade {
+  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
+}
+
+.spore-tab-fade-none {
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+
+.spore-chip-row {
+  scroll-padding-inline: 0.25rem;
+}
+
+.spore-chip-row > * {
+  scroll-margin-inline: 0.25rem;
+}
+
 @media (max-width: 640px) {
   input,
   textarea,

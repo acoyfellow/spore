@@ -28,7 +28,7 @@ describe("Plan 9 SwarmFs (/mnt/swarm)", () => {
             return new Response("ok");
           }
           const bytes = store.get(key);
-          if (!bytes) return new Response("not found", { status: 404 });
+          if (!bytes) {return new Response("not found", { status: 404 });}
           return new Response(bytes);
         },
       }),

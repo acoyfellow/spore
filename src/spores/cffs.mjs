@@ -61,8 +61,8 @@ export function searchCfCatalog(query) {
     const haystack = `${command} ${entry.summary.toLowerCase()} ${entry.binding.toLowerCase()}`;
     let score = 0;
     for (const term of terms) {
-      if (command.includes(term)) score += 3;
-      if (haystack.includes(term)) score += 1;
+      if (command.includes(term)) {score += 3;}
+      if (haystack.includes(term)) {score += 1;}
     }
     return { entry, index, score };
   });
@@ -94,21 +94,21 @@ export function renderCloudflareConfig() {
   ].join("\n");
 }
 
-function mintPassport() {
+export function mintPassport() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   const nonce = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   const spent = new Set();
   return {
     nonce,
     redeem(presented) {
-      if (spent.has(presented) || presented !== nonce) return false;
+      if (spent.has(presented) || presented !== nonce) {return false;}
       spent.add(presented);
       return true;
     },
   };
 }
 
-async function attemptPreviewDeploy({ lattice, passport, presented, config }) {
+export async function attemptPreviewDeploy({ lattice, passport, presented, config }) {
   const flow = lattice.explainFlow("net_egress");
   if (!flow.allowed) {
     return {

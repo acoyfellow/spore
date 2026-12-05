@@ -8,7 +8,7 @@ export interface ThesisPillarView {
   readonly headline: string;
   readonly humanTakeaway: string;
   readonly mechanism: string;
-  readonly modules: readonly string[];
+  readonly modules: ReadonlyArray<string>;
   readonly ok: boolean;
   readonly wallMs: number;
   readonly summary: string;
@@ -34,7 +34,7 @@ export interface ThesisResultData {
     readonly oracleExecMs: number;
   };
   readonly humanSummary: string;
-  readonly pillars: readonly ThesisPillarView[];
+  readonly pillars: ReadonlyArray<ThesisPillarView>;
   readonly receipt: {
     readonly index: number | null;
     readonly entryHash: string | null;

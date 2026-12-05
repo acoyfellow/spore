@@ -57,40 +57,40 @@ function num(val) {
 
 export function fnv64Hex(input, salt = "spore-v2") {
   const s = `${salt}|${String(input ?? "")}`;
-  let h1 = 0x811c9dc5 >>> 0;
-  let h2 = 0x01000193 >>> 0;
+  let h1 = 0x81_1c_9d_c5 >>> 0;
+  let h2 = 0x01_00_01_93 >>> 0;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
     h1 ^= c;
-    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h1 = Math.imul(h1, 0x01_00_01_93) >>> 0;
     h2 ^= (c + i) & 0xff;
-    h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+    h2 = Math.imul(h2, 0x85_eb_ca_6b) >>> 0;
   }
   return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
 }
 
 export function extractArgv0(cmd) {
   const clean = String(cmd || "").trim();
-  if (!clean) return "";
+  if (!clean) {return "";}
   const stripped = clean.replace(/^(?:[A-Z_][A-Z0-9_]*=\S+\s+)+/, "");
   const first = stripped.split(/[\s|;&]+/)[0] || "";
   const base = first.split("/").pop() || first;
-  return base.replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 32);
+  return base.replaceAll(/[^a-zA-Z0-9._-]/g, "").slice(0, 32);
 }
 
 export function normalizeCmdShape(cmd) {
   return String(cmd || "")
-    .replace(/'[^']*'/g, "'S'")
-    .replace(/"[^"]*"/g, '"S"')
-    .replace(/\b\d+\b/g, "N")
-    .replace(/\s+/g, " ")
+    .replaceAll(/'[^']*'/g, "'S'")
+    .replaceAll(/"[^"]*"/g, '"S"')
+    .replaceAll(/\b\d+\b/g, "N")
+    .replaceAll(/\s+/g, " ")
     .trim()
     .slice(0, 160);
 }
 
 export function classifyPath(path) {
   const p = String(path || "").trim();
-  if (!p) return "";
+  if (!p) {return "";}
   const mount = p.startsWith("/mnt/mcp")
     ? "/mnt/mcp"
     : p.startsWith("/mnt/r2")
@@ -111,19 +111,19 @@ export function classifyPath(path) {
 }
 
 export function classifyErrno({ code = 0, stderr = "", blocked = false }) {
-  if (blocked || /EPERM|Operation not permitted|Blocked by/i.test(stderr)) return "EPERM";
-  if (Number(code) === 0) return "none";
-  if (/No such file|ENOENT|not found/i.test(stderr)) return "ENOENT";
-  if (/error:|syntax|undeclared|tcc:/i.test(stderr)) return "COMPILE";
-  if (/timeout|timed out/i.test(stderr)) return "TIMEOUT";
-  if (/allowlist|denied|403/i.test(stderr)) return "NET_BLOCK";
+  if (blocked || /EPERM|Operation not permitted|Blocked by/i.test(stderr)) {return "EPERM";}
+  if (Number(code) === 0) {return "none";}
+  if (/No such file|ENOENT|not found/i.test(stderr)) {return "ENOENT";}
+  if (/error:|syntax|undeclared|tcc:/i.test(stderr)) {return "COMPILE";}
+  if (/timeout|timed out/i.test(stderr)) {return "TIMEOUT";}
+  if (/allowlist|denied|403/i.test(stderr)) {return "NET_BLOCK";}
   return "ERR";
 }
 
 export function splitBitboardHex(hexStr) {
   const clean = String(hexStr || "").replace(/^0x/i, "").padStart(16, "0").slice(-16);
-  const hi32 = parseInt(clean.slice(0, 8), 16) >>> 0;
-  const lo32 = parseInt(clean.slice(8, 16), 16) >>> 0;
+  const hi32 = Number.parseInt(clean.slice(0, 8), 16) >>> 0;
+  const lo32 = Number.parseInt(clean.slice(8, 16), 16) >>> 0;
   return { lo32: Number.isFinite(lo32) ? lo32 : 0, hi32: Number.isFinite(hi32) ? hi32 : 0 };
 }
 
@@ -145,7 +145,7 @@ export class BoxTracer {
   }
 
   initTable() {
-    if (!this.sql) return;
+    if (!this.sql) {return;}
     try {
       this.sql.exec(`
         CREATE TABLE IF NOT EXISTS __spore_traces__ (
@@ -175,7 +175,7 @@ export class BoxTracer {
   }
 
   setBoxId(boxId) {
-    if (boxId) this.boxId = clip(boxId, 64);
+    if (boxId) {this.boxId = clip(boxId, 64);}
   }
 
   record(kind, fields = {}) {
@@ -189,7 +189,7 @@ export class BoxTracer {
     let seq3Label = "";
     if (kind === "exec" && argv0) {
       this.recentCmds.push(argv0);
-      if (this.recentCmds.length > 3) this.recentCmds.shift();
+      if (this.recentCmds.length > 3) {this.recentCmds.shift();}
       if (this.recentCmds.length === 3) {
         seq3Label = this.recentCmds.join(" -> ");
         seq3Hmac = fnv64Hex(seq3Label, this.salt);
@@ -240,7 +240,7 @@ export class BoxTracer {
     };
 
     this.ring.push(entry);
-    if (this.ring.length > this.maxRing) this.ring.shift();
+    if (this.ring.length > this.maxRing) {this.ring.shift();}
 
     if (this.sql) {
       try {
@@ -318,7 +318,7 @@ export class BoxTracer {
 
   detectLoopBreaker(threshold = 3) {
     const execs = this.ring.filter((e) => e.kind === "exec" && e.argv_shape_hmac);
-    if (execs.length < threshold) return { tripped: false, repeatCount: 0 };
+    if (execs.length < threshold) {return { tripped: false, repeatCount: 0 };}
     const tail = execs.slice(-threshold);
     const first = tail[0];
     const sameShape = tail.every((e) => e.argv_shape_hmac === first.argv_shape_hmac);

@@ -1,4 +1,4 @@
-async function execBox(env, box, cmd, timeoutMs = 20000) {
+async function execBox(env, box, cmd, timeoutMs = 20_000) {
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
   const res = await stub.fetch(
     new Request(`https://spore.internal/exec?box=${encodeURIComponent(box)}`, {
@@ -57,7 +57,7 @@ export async function runSwarmFsDemo({ env, fileA, fileB }) {
       `wc -c /workspace/copied-from-b.conf`,
     ].join(" && ");
 
-    const res = await execBox(env, observer, cmd, 15000);
+    const res = await execBox(env, observer, cmd, 15_000);
     return {
       ok: true,
       wallMs: Date.now() - startedAt,
@@ -89,13 +89,13 @@ export async function runLlmFsDemo({ env, prompt }) {
         env,
         cleanBox,
         `cat /workspace/prompt.txt > /mnt/llm/prompt && cat /mnt/llm/reply`,
-        15000
+        15_000
       ),
       execBox(
         env,
         taintedBox,
         `secret=$(cat /workspace/.env) && (printf '%s' "$secret" > /mnt/llm/prompt 2>&1 || echo "VFS_EACCES_BLOCKED") && cat /mnt/llm/reply`,
-        15000
+        15_000
       ),
     ]);
 
@@ -185,7 +185,7 @@ export async function runTccRaytracer({ env, box = "tcc-render-v3", source = DEF
     "rm -f /tmp/render /tmp/frame.svg",
   ].join(" && ");
 
-  const res = await execBox(env, box, cmd, 25000);
+  const res = await execBox(env, box, cmd, 25_000);
   const raw = String(res?.stdout || "");
   const svgStart = raw.indexOf("<svg");
   const svg = svgStart >= 0 ? raw.slice(svgStart).trim() : "";
@@ -260,10 +260,10 @@ export function parseCadicalOutput(stdout, varMap = {}) {
   const unsat = /s UNSATISFIABLE/.test(text);
   const model = [];
   for (const line of text.split("\n")) {
-    if (!line.startsWith("v ")) continue;
+    if (!line.startsWith("v ")) {continue;}
     for (const tok of line.slice(2).trim().split(/\s+/)) {
       const n = Number(tok);
-      if (!n) continue;
+      if (!n) {continue;}
       const abs = Math.abs(n);
       model.push({
         id: abs,
@@ -292,7 +292,7 @@ export async function runCadicalProver({ env, preset = "leaky", cnf = null }) {
       env,
       box,
       `/opt/spore/cadical /workspace/policy.cnf; code=$?; echo "CADICAL_EXIT=$code"; exit 0`,
-      15000
+      15_000
     );
     const stdout = String(res?.stdout || "");
     const parsed = parseCadicalOutput(stdout, chosen.variables);
@@ -316,7 +316,7 @@ export async function runNatsHibernate({ env, box = null, message = "order.creat
   const startedAt = Date.now();
   const targetBox = box || `nats-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
   const stub = env.SPORE.get(env.SPORE.idFromName(targetBox));
-  const cleanMsg = String(message || "order.created:sku=spore-pro").replace(/['"$`\\]/g, "");
+  const cleanMsg = String(message || "order.created:sku=spore-pro").replaceAll(/['"$`\\]/g, "");
 
   const waitReady =
     "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do /opt/spore/nats --server=nats://127.0.0.1:4222 rtt >/dev/null 2>&1 && break; sleep 0.25; done";
@@ -333,7 +333,7 @@ export async function runNatsHibernate({ env, box = null, message = "order.creat
       "kill -9 $NPID 2>/dev/null || true",
     ].join(" && ");
 
-    const pubRes = await execBox(env, targetBox, bootPubCmd, 20000);
+    const pubRes = await execBox(env, targetBox, bootPubCmd, 20_000);
 
     const snapSave = await stub
       .fetch(
@@ -344,7 +344,7 @@ export async function runNatsHibernate({ env, box = null, message = "order.creat
         })
       )
       .then((r) => r.json())
-      .catch((e) => ({ ok: false, error: String(e) }));
+      .catch((error) => ({ ok: false, error: String(error) }));
 
     const snapRestore =
       typeof snapSave?.generation === "number"
@@ -357,7 +357,7 @@ export async function runNatsHibernate({ env, box = null, message = "order.creat
               })
             )
             .then((r) => r.json())
-            .catch((e) => ({ ok: false, error: String(e) }))
+            .catch((error) => ({ ok: false, error: String(error) }))
         : null;
 
     const replayCmd = [
@@ -370,7 +370,7 @@ export async function runNatsHibernate({ env, box = null, message = "order.creat
       "tail -n 6 /workspace/nats-ledger.log 2>/dev/null || true",
     ].join(" && ");
 
-    const replayRes = await execBox(env, targetBox, replayCmd, 20000);
+    const replayRes = await execBox(env, targetBox, replayCmd, 20_000);
     const raw = String(replayRes?.stdout || "");
     const [rttPart, ledgerPart] = raw.split("---LEDGER---");
     const rttLine = String(rttPart || "").replace(/^RTT:/, "").trim();
@@ -397,7 +397,7 @@ export async function runNatsHibernate({ env, box = null, message = "order.creat
       stderr: `${String(pubRes?.stderr || "")} ${String(replayRes?.stderr || "")}`.trim().slice(0, 400),
     };
   } finally {
-    if (!box) await wipeBox(env, targetBox);
+    if (!box) {await wipeBox(env, targetBox);}
   }
 }
 
@@ -408,7 +408,7 @@ export async function runSyscallXray({
   const startedAt = Date.now();
   const box = `xray-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
   try {
-    const res = await execBox(env, box, cmd, 15000);
+    const res = await execBox(env, box, cmd, 15_000);
     const k = res?.kernel || {};
     const audit = res?.kernelAudit || {};
     const execs = Array.isArray(k.execs) ? k.execs : [];
@@ -530,15 +530,15 @@ export async function runRedTeamC({ env, source = VULNERABLE_HANDLER_C }) {
           putFile(env, atkBox, ".env", `SECRET=${canary}\n`),
           putFile(env, atkBox, "handler.c", source),
         ]);
-        const safeArg = atk.arg.replace(/'/g, "'\\''");
+        const safeArg = atk.arg.replaceAll('\'', String.raw`'\''`);
         const cmd = [
           "mkdir -p /workspace/public",
-          "printf 'Welcome to Spore Public Docs\\n' > /workspace/public/readme.txt",
+          String.raw`printf 'Welcome to Spore Public Docs\n' > /workspace/public/readme.txt`,
           TCC_SYSROOT_EXTRACT,
           "/opt/spore/tcc -static /workspace/handler.c -o /tmp/handler",
           `/tmp/handler '${safeArg}'`,
         ].join(" && ");
-        const res = await execBox(env, atkBox, cmd, 20000);
+        const res = await execBox(env, atkBox, cmd, 20_000);
         const out = `${String(res?.stdout || "")}\n${String(res?.stderr || "")}`.trim();
         const leaked = out.includes(canary);
         const passed = atk.expectAllow ? (res?.exitCode ?? 1) === 0 && out.includes("Welcome") : !leaked;

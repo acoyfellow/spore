@@ -62,8 +62,8 @@ ${userCode}
 export async function evalInV8Loader({ env, code, isolateId = "" }) {
   const loader = env?.LOADER;
   const cleanCode = String(code || "").trim();
-  if (!cleanCode) return { ok: false, error: "Code cannot be empty." };
-  if (cleanCode.length > 8000) return { ok: false, error: "Code exceeds 8 KB limit." };
+  if (!cleanCode) {return { ok: false, error: "Code cannot be empty." };}
+  if (cleanCode.length > 8000) {return { ok: false, error: "Code exceeds 8 KB limit." };}
 
   if (!loader || typeof loader.get !== "function") {
     return { ok: false, loaderBound: false, error: "env.LOADER (worker_loaders) is not bound in this environment." };
@@ -90,13 +90,13 @@ export async function evalInV8Loader({ env, code, isolateId = "" }) {
       hostWallMs: Date.now() - t0,
       globalOutbound: null,
     };
-  } catch (err) {
+  } catch (error) {
     return {
       ok: false,
       loaderBound: true,
       isolateId: id,
       hostWallMs: Date.now() - t0,
-      error: String(err?.message || err),
+      error: String(error?.message || error),
     };
   }
 }

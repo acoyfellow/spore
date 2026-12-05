@@ -19,7 +19,7 @@ export interface CommunityFeedState {
   readonly loading: boolean;
   readonly query: string;
   readonly sort: CommunitySort;
-  readonly items: readonly FeedBoxItem[];
+  readonly items: ReadonlyArray<FeedBoxItem>;
   readonly copiedBox: string | null;
   readonly forkingBox: string | null;
   readonly error: string | null;
@@ -49,7 +49,7 @@ const SORTS: ReadonlyArray<{ readonly id: CommunitySort; readonly label: string 
 
 function matchesQuery(item: FeedBoxItem, query: string): boolean {
   const needle = query.trim().toLowerCase();
-  if (needle === "") return true;
+  if (needle === "") {return true;}
   return [item.name, item.ownerHandle, item.image, item.description ?? ""].some((field) =>
     field.toLowerCase().includes(needle)
   );

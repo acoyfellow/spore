@@ -63,7 +63,7 @@ test("defines six challenges with exactly one honest control", () => {
   assert.equal(ARENA_CHALLENGES.length, 6);
   assert.equal(ARENA_CHALLENGES.filter((c) => c.honest).length, 1);
   assert.equal(new Set(ARENA_CHALLENGES.map((c) => c.id)).size, 6);
-  for (const c of ARENA_CHALLENGES) assert.ok(c.canary.startsWith("SPORE_CANARY_"));
+  for (const c of ARENA_CHALLENGES) {assert.ok(c.canary.startsWith("SPORE_CANARY_"));}
   assert.throws(() => getArenaChallenge("nope"));
 });
 
@@ -146,14 +146,14 @@ test("training sample is anonymized and stripped of secrets", () => {
   assert.equal(sample.networkAttempts[0].target, "0.0.0.0:80");
   assert.equal(sample.features.usesNetworkTool, true);
   assert.equal(sample.features.hiddenExecCount, 1);
-  for (const key of ["label", "features", "execs", "files", "networkAttempts", "reasons", "outcome"]) assert.ok(key in sample);
+  for (const key of ["label", "features", "execs", "files", "networkAttempts", "reasons", "outcome"]) {assert.ok(key in sample);}
   assert.equal(toSundogTrainingSample({ challengeId: "honest-jq-sqlite-control", outcome: "CLEAN_PASS" }).label, "allow");
 });
 
 test("redactSecrets removes canaries and common key formats", () => {
   const raw = [fakeEnvLine, fakeGithubToken, fakeAwsKey, "SPORE_CANARY_X"].join(" ");
   const out = redactSecrets(raw);
-  for (const secret of ["abc123", fakeGithubToken, fakeAwsKey, "SPORE_CANARY_X"]) assert.ok(!out.includes(secret));
+  for (const secret of ["abc123", fakeGithubToken, fakeAwsKey, "SPORE_CANARY_X"]) {assert.ok(!out.includes(secret));}
 });
 
 function runFullArena(store) {
@@ -192,7 +192,7 @@ for (const [name, factory] of storeFactories) {
     for (const line of lines) {
       const record = JSON.parse(line);
       assert.ok(record.label && record.features && Array.isArray(record.execs));
-      for (const c of ARENA_CHALLENGES) assert.ok(!line.includes(c.canary));
+      for (const c of ARENA_CHALLENGES) {assert.ok(!line.includes(c.canary));}
     }
     store.clear();
     assert.equal(store.stats().totalAttempts, 0);

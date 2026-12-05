@@ -14,7 +14,7 @@ export interface CellLabState {
   readonly workerName: string;
   readonly accountId: string;
   readonly cellUrl: string;
-  readonly enabledBindings: readonly string[];
+  readonly enabledBindings: ReadonlyArray<string>;
   readonly busy: boolean;
   readonly error: string | null;
   readonly notice: string | null;
@@ -194,7 +194,7 @@ export function renderCellStage<M>(
     onDisconnectCell: () => M;
   }
 ) {
-  const connected = st.connectedCellUrl != null;
+  const connected = st.connectedCellUrl !== null;
   const cfConfigTs = (st.cfConfigTs ?? "").trim();
   const generatedConfig = cfConfigTs !== "" ? cfConfigTs : st.wranglerPreview;
   const configTitle =

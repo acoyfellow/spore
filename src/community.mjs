@@ -94,29 +94,29 @@ export function sanitizeHandle(raw) {
   const cleaned = String(raw ?? "")
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replaceAll(/[^a-z0-9-]+/g, "-")
+    .replaceAll(/-+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
     .slice(0, HANDLE_MAX)
-    .replace(/-+$/g, "");
+    .replaceAll(/-+$/g, "");
   return HANDLE_PATTERN.test(cleaned) ? cleaned : null;
 }
 
 export function deriveDefaultHandle(email) {
   const value = String(email ?? "").trim().toLowerCase();
-  if (!value) return null;
+  if (!value) {return null;}
   const at = value.indexOf("@");
   const local = at === -1 ? value : value.slice(0, at);
   const fromLocal = sanitizeHandle(local);
-  if (fromLocal) return fromLocal;
-  return sanitizeHandle(value.replace(/@/g, "-"));
+  if (fromLocal) {return fromLocal;}
+  return sanitizeHandle(value.replaceAll('@', "-"));
 }
 
 function normalizeEmail(raw) {
   const value = String(raw ?? "").trim().toLowerCase();
-  if (!value || !value.includes("@")) return "";
+  if (!value || !value.includes("@")) {return "";}
   const at = value.indexOf("@");
-  if (at === 0 || at === value.length - 1) return "";
+  if (at === 0 || at === value.length - 1) {return "";}
   return value.slice(0, 254);
 }
 
@@ -126,19 +126,19 @@ function normalizeBoxName(raw) {
 
 function trimTrailingSlashes(value) {
   let out = String(value ?? "");
-  while (out.endsWith(SLASH)) out = out.slice(0, -1);
+  while (out.endsWith(SLASH)) {out = out.slice(0, -1);}
   return out;
 }
 
 function cleanUrl(raw) {
   const value = String(raw ?? "").trim();
-  if (!value) return "";
-  if (!value.startsWith(URL_PREFIX_HTTP) && !value.startsWith(URL_PREFIX_HTTPS)) return "";
+  if (!value) {return "";}
+  if (!value.startsWith(URL_PREFIX_HTTP) && !value.startsWith(URL_PREFIX_HTTPS)) {return "";}
   return value.slice(0, 512);
 }
 
 function rowToProfile(row) {
-  if (!row) return null;
+  if (!row) {return null;}
   return {
     handle: String(row.handle),
     email: String(row.email),
@@ -157,7 +157,7 @@ function boxTimestamp(box) {
 }
 
 function compareText(a, b) {
-  if (a === b) return 0;
+  if (a === b) {return 0;}
   return a < b ? -1 : 1;
 }
 
@@ -167,8 +167,8 @@ function boxTags(box) {
 }
 
 function shouldIncludeShowcase({ hasList, listLength, includeShowcase }) {
-  if (includeShowcase === false) return false;
-  if (includeShowcase === true) return true;
+  if (includeShowcase === false) {return false;}
+  if (includeShowcase === true) {return true;}
   return hasList && listLength === 0;
 }
 
@@ -177,12 +177,12 @@ function mergeShowcaseBoxes(boxes) {
   const merged = [];
   for (const box of boxes) {
     const name = box && typeof box === "object" ? normalizeBoxName(box.name) : "";
-    if (!name || seen.has(name)) continue;
+    if (!name || seen.has(name)) {continue;}
     seen.add(name);
     merged.push(box);
   }
   for (const box of SHOWCASE_PUBLIC_BOXES) {
-    if (seen.has(box.name)) continue;
+    if (seen.has(box.name)) {continue;}
     seen.add(box.name);
     merged.push(box);
   }
@@ -203,10 +203,10 @@ function sortFeedItems(items, sort) {
 export class CommunityStore {
   constructor(source, options = {}) {
     const sql = source && source.storage && source.storage.sql ? source.storage.sql : source;
-    if (!sql || typeof sql.exec !== "function") throw new TypeError("CommunityStore needs ctx.storage.sql");
+    if (!sql || typeof sql.exec !== "function") {throw new TypeError("CommunityStore needs ctx.storage.sql");}
     this.sql = sql;
     this.now = options.now ?? (() => new Date().toISOString());
-    for (const statement of SCHEMA) this.sql.exec(statement);
+    for (const statement of SCHEMA) {this.sql.exec(statement);}
   }
 
   rows(query, ...bindings) {
@@ -215,20 +215,20 @@ export class CommunityStore {
 
   getProfileByHandle(handle) {
     const clean = sanitizeHandle(handle);
-    if (!clean) return null;
+    if (!clean) {return null;}
     const [row] = this.rows(
       "SELECT handle, email, display_name, bio, website, cell_url, updated_at FROM profiles WHERE handle = ?",
       clean
     );
     const profile = rowToProfile(row);
-    if (profile) return profile;
-    if (clean === DEFAULT_SPORE_PROFILE.handle) return { ...DEFAULT_SPORE_PROFILE };
+    if (profile) {return profile;}
+    if (clean === DEFAULT_SPORE_PROFILE.handle) {return { ...DEFAULT_SPORE_PROFILE };}
     return null;
   }
 
   getProfileByEmail(email) {
     const clean = normalizeEmail(email);
-    if (!clean) return null;
+    if (!clean) {return null;}
     const [row] = this.rows(
       "SELECT handle, email, display_name, bio, website, cell_url, updated_at FROM profiles WHERE email = ?",
       clean
@@ -315,7 +315,7 @@ export class CommunityStore {
 
   getBoxSocialStats(boxName) {
     const box = normalizeBoxName(boxName);
-    if (!box) return { stars: 0, forks: 0 };
+    if (!box) {return { stars: 0, forks: 0 };}
     const [starRow] = this.rows("SELECT COUNT(*) AS n FROM stars WHERE box_name = ?", box);
     const [forkRow] = this.rows("SELECT COUNT(*) AS n FROM forks WHERE source_box = ?", box);
     return { stars: Number(starRow?.n ?? 0), forks: Number(forkRow?.n ?? 0) };
@@ -373,16 +373,16 @@ export class CommunityStore {
     const needle = String(query ?? "").trim().toLowerCase();
     const items = [];
     for (const box of boxes) {
-      if (!box || typeof box !== "object") continue;
+      if (!box || typeof box !== "object") {continue;}
       const name = normalizeBoxName(box.name);
-      if (!name) continue;
+      if (!name) {continue;}
       const ownerEmail = normalizeEmail(box.ownerEmail);
       const ownerHandle = handlesByEmail.get(ownerEmail) ?? (box.ownerHandle ? String(box.ownerHandle) : "");
       const image = String(box.image ?? "");
       const tags = boxTags(box);
       if (needle) {
         const haystack = [name, ownerHandle, image, ...tags].join(" ").toLowerCase();
-        if (!haystack.includes(needle)) continue;
+        if (!haystack.includes(needle)) {continue;}
       }
       const stars = starCounts.get(name) ?? 0;
       const forks = forkCounts.get(name) ?? 0;

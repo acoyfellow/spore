@@ -141,7 +141,7 @@ export function renderV8SidecarStage<M>(
                 h.div.class("flex items-center justify-between text-[11px]").children(
                   h.span.class("font-bold").children("GUEST LINUX 7.3 QUICKJS (jit: false)"),
                   h.span.class("text-[#15803d] dark:text-[#84ff4e] font-bold").children(
-                    st.speedupX != null ? `${st.qjs.qjsMs ?? 0}ms (${st.speedupX}× slower)` : `${st.qjs.qjsMs ?? 0}ms`
+                    st.speedupX !== null ? `${st.qjs.qjsMs ?? 0}ms (${st.speedupX}× slower)` : `${st.qjs.qjsMs ?? 0}ms`
                   )
                 ),
                 h.pre.class("text-[11px] text-[#4e6154] dark:text-[#8aa391] overflow-x-auto m-0").children(

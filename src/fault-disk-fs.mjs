@@ -5,12 +5,12 @@ function fsErr(code, message) {
 }
 
 function normalizePath(raw) {
-  const s = String(raw || "/").replace(/\\/g, "/");
+  const s = String(raw || "/").replaceAll('\\', "/");
   const parts = s.split("/").filter((p) => p && p !== ".");
   const out = [];
   for (const p of parts) {
-    if (p === "..") out.pop();
-    else out.push(p);
+    if (p === "..") {out.pop();}
+    else {out.push(p);}
   }
   return "/" + out.join("/");
 }
@@ -22,15 +22,15 @@ function parentDir(p) {
 
 function bytesToBase64(bytes) {
   let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < bytes.length; i++) {bin += String.fromCharCode(bytes[i]);}
   return btoa(bin);
 }
 
 function base64ToBytes(b64) {
-  if (!b64) return new Uint8Array(0);
+  if (!b64) {return new Uint8Array(0);}
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  for (let i = 0; i < bin.length; i++) {out[i] = bin.charCodeAt(i);}
   return out;
 }
 
@@ -72,7 +72,7 @@ export class FaultDiskFs {
 
   stats() {
     let totalBytes = 0;
-    for (const v of this.files.values()) totalBytes += v.byteLength;
+    for (const v of this.files.values()) {totalBytes += v.byteLength;}
     return {
       files: this.files.size,
       totalBytes,
@@ -87,23 +87,23 @@ export class FaultDiskFs {
       return { type: "dir", mode: 0o755, size: 0, mtimeMs: Date.now() };
     }
     const bytes = this.files.get(p);
-    if (!bytes) throw fsErr("ENOENT", p);
+    if (!bytes) {throw fsErr("ENOENT", p);}
     return { type: "file", mode: 0o644, size: bytes.byteLength, mtimeMs: Date.now() };
   }
 
   readdir(rawPath) {
     const p = normalizePath(rawPath);
-    if (!this.dirs.has(p)) throw fsErr("ENOTDIR", p);
+    if (!this.dirs.has(p)) {throw fsErr("ENOTDIR", p);}
     const prefix = p === "/" ? "/" : `${p}/`;
     const seen = new Map();
     for (const d of this.dirs) {
-      if (d === p || !d.startsWith(prefix)) continue;
+      if (d === p || !d.startsWith(prefix)) {continue;}
       const rest = d.slice(prefix.length);
       const seg = rest.split("/")[0];
-      if (seg && !seen.has(seg)) seen.set(seg, { name: seg, type: "dir" });
+      if (seg && !seen.has(seg)) {seen.set(seg, { name: seg, type: "dir" });}
     }
     for (const f of this.files.keys()) {
-      if (!f.startsWith(prefix)) continue;
+      if (!f.startsWith(prefix)) {continue;}
       const rest = f.slice(prefix.length);
       const seg = rest.split("/")[0];
       if (seg && !seen.has(seg)) {
@@ -131,7 +131,7 @@ export class FaultDiskFs {
 
   open(rawPath, flags = {}) {
     const p = normalizePath(rawPath);
-    if (!this.files.has(p)) throw fsErr("ENOENT", p);
+    if (!this.files.has(p)) {throw fsErr("ENOENT", p);}
     if (flags && flags.truncate) {
       this.files.set(p, new Uint8Array(0));
       this.record("truncate", p, { byteLen: 0 });
@@ -140,7 +140,7 @@ export class FaultDiskFs {
     return {
       read(offset, length) {
         const cur = self.files.get(p) || new Uint8Array(0);
-        if (offset >= cur.byteLength) return new Uint8Array(0);
+        if (offset >= cur.byteLength) {return new Uint8Array(0);}
         return cur.slice(offset, Math.min(cur.byteLength, offset + length));
       },
       write(offset, data) {
@@ -148,7 +148,7 @@ export class FaultDiskFs {
         const cur = self.files.get(p) || new Uint8Array(0);
         const end = offset + chunk.byteLength;
         const next = end > cur.byteLength ? new Uint8Array(end) : cur.slice();
-        if (end > cur.byteLength) next.set(cur, 0);
+        if (end > cur.byteLength) {next.set(cur, 0);}
         next.set(chunk, offset);
         self.files.set(p, next);
         self.record("write", p, {
@@ -195,13 +195,13 @@ export class FaultDiskFs {
   }
 
   remove(rawPath, dir = false) {
-    if (dir) return this.rmdir(rawPath);
+    if (dir) {return this.rmdir(rawPath);}
     return this.unlink(rawPath);
   }
 
   unlink(rawPath) {
     const p = normalizePath(rawPath);
-    if (!this.files.has(p)) throw fsErr("ENOENT", p);
+    if (!this.files.has(p)) {throw fsErr("ENOENT", p);}
     this.files.delete(p);
     this.record("unlink", p);
   }
@@ -216,7 +216,7 @@ export class FaultDiskFs {
     const a = normalizePath(oldRaw);
     const b = normalizePath(newRaw);
     const bytes = this.files.get(a);
-    if (!bytes) throw fsErr("ENOENT", a);
+    if (!bytes) {throw fsErr("ENOENT", a);}
     this.files.delete(a);
     this.files.set(b, bytes);
     this.record("rename", b, { from: a, byteLen: bytes.byteLength });
@@ -230,10 +230,10 @@ export function replayFaultJournal(journal, cutIndex, opts = {}) {
 
   for (let i = 0; i < limit; i++) {
     const entry = journal[i];
-    if (!entry) continue;
+    if (!entry) {continue;}
     const isLast = i === limit - 1;
     if (entry.op === "create") {
-      if (!files.has(entry.path)) files.set(entry.path, new Uint8Array(0));
+      if (!files.has(entry.path)) {files.set(entry.path, new Uint8Array(0));}
     } else if (entry.op === "write") {
       const rawChunk = base64ToBytes(entry.dataB64 || "");
       const chunk =
@@ -244,7 +244,7 @@ export function replayFaultJournal(journal, cutIndex, opts = {}) {
       const offset = Number(entry.offset || 0);
       const end = offset + chunk.byteLength;
       const next = end > cur.byteLength ? new Uint8Array(end) : cur.slice();
-      if (end > cur.byteLength) next.set(cur, 0);
+      if (end > cur.byteLength) {next.set(cur, 0);}
       next.set(chunk, offset);
       files.set(entry.path, next);
     } else if (entry.op === "truncate") {

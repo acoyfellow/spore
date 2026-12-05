@@ -1,17 +1,32 @@
 import type { Html } from "effect/ui/html";
-import { renderCellStage, INITIAL_CELL_STATE, type CellLabState } from "./stage-cell";
-import { renderWorkflowsStage, INITIAL_WORKFLOW_STATE, type WorkflowLabState } from "./stage-workflows";
-import { renderMemFsStage, INITIAL_MEMFS_STATE, type MemFsLabState } from "./stage-memfs";
-import { renderQueuesStage, INITIAL_QUEUES_STATE, type QueuesLabState } from "./stage-queues";
-import { renderIcebergStage, INITIAL_ICEBERG_STATE, type IcebergLabState } from "./stage-iceberg";
-import { renderMailFsStage, INITIAL_MAILFS_STATE, type MailFsLabState } from "./stage-mailfs";
-import { renderAiGwStage, INITIAL_AIGW_STATE, type AiGwLabState } from "./stage-aigw";
-import { renderGroveStage, INITIAL_GROVE_STATE, type GroveLabState } from "./stage-grove";
-import { renderIfcVerifyStage, INITIAL_IFC_VERIFY_STATE, type IfcVerifyState } from "./stage-ifc-verify";
-import { renderOfflineStage, INITIAL_OFFLINE_STATE, type OfflineLabState } from "./stage-offline";
-import { renderCfFsStage, INITIAL_CFFS_STATE, type CfFsLabState } from "./stage-cffs";
-import { INITIAL_COMMUNITY_STATE, type CommunityFeedState, type CommunitySort, type FeedBoxItem } from "./stage-community";
-import { INITIAL_PROFILE_STATE, type ProfilePageState, type PublicProfileData } from "./stage-profile";
+import { renderCellStage, INITIAL_CELL_STATE } from './stage-cell';
+import type { CellLabState } from './stage-cell';
+import { renderWorkflowsStage, INITIAL_WORKFLOW_STATE } from './stage-workflows';
+import type { WorkflowLabState } from './stage-workflows';
+import { renderMemFsStage, INITIAL_MEMFS_STATE } from './stage-memfs';
+import type { MemFsLabState } from './stage-memfs';
+import { renderQueuesStage, INITIAL_QUEUES_STATE } from './stage-queues';
+import type { QueuesLabState } from './stage-queues';
+import { renderIcebergStage, INITIAL_ICEBERG_STATE } from './stage-iceberg';
+import type { IcebergLabState } from './stage-iceberg';
+import { renderMailFsStage, INITIAL_MAILFS_STATE } from './stage-mailfs';
+import type { MailFsLabState } from './stage-mailfs';
+import { renderAiGwStage, INITIAL_AIGW_STATE } from './stage-aigw';
+import type { AiGwLabState } from './stage-aigw';
+import { renderGroveStage, INITIAL_GROVE_STATE } from './stage-grove';
+import type { GroveLabState } from './stage-grove';
+import { renderIfcVerifyStage, INITIAL_IFC_VERIFY_STATE } from './stage-ifc-verify';
+import type { IfcVerifyState } from './stage-ifc-verify';
+import { renderOfflineStage, INITIAL_OFFLINE_STATE } from './stage-offline';
+import type { OfflineLabState } from './stage-offline';
+import { renderCfFsStage, INITIAL_CFFS_STATE } from './stage-cffs';
+import type { CfFsLabState } from './stage-cffs';
+import { renderMarioVmStage, INITIAL_MARIOVM_STATE, MARIOVM_PRESETS } from './stage-mariovm';
+import type { MarioVmLabState } from './stage-mariovm';
+import { INITIAL_COMMUNITY_STATE } from './stage-community';
+import type { CommunityFeedState, CommunitySort, FeedBoxItem } from './stage-community';
+import { INITIAL_PROFILE_STATE } from './stage-profile';
+import type { ProfilePageState, PublicProfileData } from './stage-profile';
 import { checkBrowserOfflineCaps, OfflineWorkspaceStore } from "../offline-opfs";
 
 export interface BoxDrawerTraceEntry {
@@ -35,9 +50,10 @@ export interface WaveHubState {
   readonly ifcverify: IfcVerifyState;
   readonly offline: OfflineLabState;
   readonly cffs: CfFsLabState;
+  readonly mariovm: MarioVmLabState;
   readonly community: CommunityFeedState;
   readonly profile: ProfilePageState;
-  readonly boxTraces: readonly BoxDrawerTraceEntry[];
+  readonly boxTraces: ReadonlyArray<BoxDrawerTraceEntry>;
   readonly boxTracesLoading: boolean;
   readonly boxLoopFrozen: boolean;
   readonly boxLoopReason: string | null;
@@ -55,6 +71,7 @@ export const INITIAL_WAVE_HUB_STATE: WaveHubState = {
   ifcverify: INITIAL_IFC_VERIFY_STATE,
   offline: INITIAL_OFFLINE_STATE,
   cffs: INITIAL_CFFS_STATE,
+  mariovm: INITIAL_MARIOVM_STATE,
   community: INITIAL_COMMUNITY_STATE,
   profile: INITIAL_PROFILE_STATE,
   boxTraces: [],
@@ -80,7 +97,7 @@ export function applyWaveFieldChange(st: WaveHubState, field: string, value: str
     case "cell.cellUrl":
       return { ...st, cell: { ...st.cell, cellUrl: value } };
     case "cell.toggleBinding": {
-      if (value === "durable_objects") return st;
+      if (value === "durable_objects") {return st;}
       const has = st.cell.enabledBindings.includes(value);
       const next = has
         ? st.cell.enabledBindings.filter((x) => x !== value)
@@ -97,6 +114,16 @@ export function applyWaveFieldChange(st: WaveHubState, field: string, value: str
       return { ...st, offline: { ...st.offline, cmd: value } };
     case "cffs.query":
       return { ...st, cffs: { ...st.cffs, query: value } };
+    case "mariovm.dsl":
+      return { ...st, mariovm: { ...st.mariovm, dsl: value } };
+    case "mariovm.gas": {
+      const n = Number.parseInt(value, 10);
+      return { ...st, mariovm: { ...st.mariovm, gasLimit: Number.isFinite(n) && n > 0 ? n : 64 } };
+    }
+    case "mariovm.preset": {
+      const found = MARIOVM_PRESETS.find((x) => x.id === value);
+      return found ? { ...st, mariovm: { ...st.mariovm, dsl: found.dsl, gasLimit: found.gas } } : st;
+    }
     case "community.query":
       return { ...st, community: { ...st.community, query: value } };
     case "community.sort":
@@ -152,6 +179,8 @@ export function markWaveBusy(st: WaveHubState, action: string, arg: string): Wav
       return { ...st, offline: { ...st.offline, syncing: true, syncMessage: null } };
     case "cffs.run":
       return { ...st, cffs: { ...st.cffs, running: true, error: null } };
+    case "mariovm.run":
+      return { ...st, mariovm: { ...st.mariovm, running: true, error: null } };
     case "community.load":
       return { ...st, community: { ...st.community, loading: true, error: null } };
     case "community.fork":
@@ -176,8 +205,8 @@ async function fetchJsonSafe(url: string, init?: RequestInit): Promise<Record<st
       return { ok: false, status: res.status, error: String(data.error || `HTTP ${res.status}`), ...data };
     }
     return { status: res.status, ...data };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -236,6 +265,8 @@ export async function runWaveActionAsync(
       return jsonPost("/api/lab/mailfs", { action: "demo" });
     case "cffs.run":
       return jsonPost("/api/lab/cffs", { query: st.cffs.query });
+    case "mariovm.run":
+      return jsonPost("/api/lab/mariovm", { dsl: st.mariovm.dsl, gasLimit: st.mariovm.gasLimit });
     case "aigw.run":
       return jsonPost("/api/lab/aigw", {});
     case "grove.run":
@@ -266,13 +297,13 @@ export async function runWaveActionAsync(
           method: "PUT",
           body: f.content,
         }).catch(() => null);
-        if (res && res.ok) synced += 1;
+        if (res && res.ok) {synced += 1;}
       }
       return { ok: true, synced, total: payload.files.length, targetBox };
     }
     case "community.load": {
       const qs = new URLSearchParams();
-      if (st.community.query.trim()) qs.set("q", st.community.query.trim());
+      if (st.community.query.trim()) {qs.set("q", st.community.query.trim());}
       qs.set("sort", st.community.sort);
       return fetchJsonSafe(`/api/feed?${qs.toString()}`);
     }
@@ -525,7 +556,7 @@ export function applyWaveActionResult(
           caps: (p.caps as OfflineLabState["caps"]) || st.offline.caps,
           cmd: "",
           transcript: nextLog,
-          files: Array.isArray(p.files) ? (p.files as readonly string[]) : st.offline.files,
+          files: Array.isArray(p.files) ? (p.files as ReadonlyArray<string>) : st.offline.files,
           syncMessage: errStr,
         },
       };
@@ -548,7 +579,7 @@ export function applyWaveActionResult(
           ...st.community,
           loading: false,
           error: errStr,
-          items: Array.isArray(p.items) ? (p.items as readonly FeedBoxItem[]) : st.community.items,
+          items: Array.isArray(p.items) ? (p.items as ReadonlyArray<FeedBoxItem>) : st.community.items,
         },
       };
     case "community.star": {
@@ -627,10 +658,22 @@ export function applyWaveActionResult(
             : (p as unknown as CfFsLabState["result"]),
         },
       };
+    case "mariovm.run":
+      return {
+        ...st,
+        mariovm: {
+          ...st.mariovm,
+          running: false,
+          error: errStr,
+          result: errStr
+            ? st.mariovm.result
+            : (p as unknown as MarioVmLabState["result"]),
+        },
+      };
     case "traces.refresh":
     case "traces.unfreeze": {
-      const rawTraces = Array.isArray(p.traces) ? (p.traces as readonly Record<string, unknown>[]) : [];
-      const mapped: BoxDrawerTraceEntry[] = rawTraces.map((t) => ({
+      const rawTraces = Array.isArray(p.traces) ? (p.traces as ReadonlyArray<Record<string, unknown>>) : [];
+      const mapped: Array<BoxDrawerTraceEntry> = rawTraces.map((t) => ({
         ts: String(t.ts || t.created_at || ""),
         kind: String(t.kind || t.event_kind || "event"),
         detail: String(t.detail || t.argv0 || t.path_shape || ""),
@@ -673,6 +716,13 @@ export function renderWaveLabStage<M>(
       return renderCfFsStage(h, st.cffs, {
         onQueryChange: (v) => onField("cffs.query", v),
         onRun: () => onAction("cffs.run"),
+      });
+    case "mariovm":
+      return renderMarioVmStage(h, st.mariovm, {
+        onDslChange: (v) => onField("mariovm.dsl", v),
+        onGasChange: (v) => onField("mariovm.gas", v),
+        onRun: () => onAction("mariovm.run"),
+        onPreset: (id) => onField("mariovm.preset", id),
       });
     case "workflows":
       return renderWorkflowsStage(h, st.workflows, {

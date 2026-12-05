@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, renderHeadMeta } from "../src/seo.mjs";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = join(import.meta.dirname, "..");
 
 test("PWA and OpenGraph image assets exist", () => {
   assert.equal(existsSync(join(root, "src", "assets", "og.png")), true);

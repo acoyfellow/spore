@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { runTestHygieneAudit } from "./check-test-hygiene.mjs";
 
 const VERSION = "v0.1.0";
 const CACHE_DIR = path.resolve(".cache/semguard-local");
@@ -34,6 +35,12 @@ function ensureBin() {
   if (ex.status !== 0) throw new Error(`Failed to extract ${tgz}`);
   fs.chmodSync(LOCAL_BIN, 0o755);
   return LOCAL_BIN;
+}
+
+const hygiene = runTestHygieneAudit();
+if (!hygiene.ok) {
+  for (const msg of hygiene.failures) console.error(`[test-hygiene] ${msg}`);
+  process.exit(1);
 }
 
 const bin = ensureBin();

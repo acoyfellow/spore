@@ -121,7 +121,7 @@ export interface NatsState {
   readonly error: string | null;
   readonly wallMs: number | null;
   readonly streamMessages: number;
-  readonly replayed: readonly string[];
+  readonly replayed: ReadonlyArray<string>;
   readonly snapshot: {
     readonly generation: number | null;
     readonly saveMs: number | null;

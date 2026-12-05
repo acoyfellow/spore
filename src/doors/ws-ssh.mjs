@@ -6,7 +6,7 @@ import { sanitizeBoxName } from "../shell.mjs";
 export function parseWsFrame(raw) {
   const text = typeof raw === "string" ? raw : new TextDecoder().decode(raw);
   const trimmed = text.trim();
-  if (!trimmed) return { kind: "noop" };
+  if (!trimmed) {return { kind: "noop" };}
   if (trimmed.startsWith("{")) {
     try {
       const parsed = JSON.parse(trimmed);
@@ -32,11 +32,11 @@ export function parseWsFrame(raw) {
   if (trimmed === "exit" || trimmed === "logout" || trimmed === ":quit") {
     return { kind: "exit" };
   }
-  if (trimmed === ":bins") return { kind: "op", id: null, op: "bins_status", input: {} };
-  if (trimmed === ":spores") return { kind: "op", id: null, op: "list_spores", input: {} };
-  if (trimmed === ":diff") return { kind: "op", id: null, op: "repo_diff", input: {} };
-  if (trimmed === ":reset") return { kind: "op", id: null, op: "reset", input: { wipe: false } };
-  if (trimmed === ":wipe") return { kind: "op", id: null, op: "reset", input: { wipe: true } };
+  if (trimmed === ":bins") {return { kind: "op", id: null, op: "bins_status", input: {} };}
+  if (trimmed === ":spores") {return { kind: "op", id: null, op: "list_spores", input: {} };}
+  if (trimmed === ":diff") {return { kind: "op", id: null, op: "repo_diff", input: {} };}
+  if (trimmed === ":reset") {return { kind: "op", id: null, op: "reset", input: { wipe: false } };}
+  if (trimmed === ":wipe") {return { kind: "op", id: null, op: "reset", input: { wipe: true } };}
   if (trimmed.startsWith(":mount ")) {
     const parts = trimmed.slice(7).trim().split(/\s+/);
     return {
@@ -51,12 +51,12 @@ export function parseWsFrame(raw) {
 
 function formatRawResult(op, result) {
   const body = result?.body;
-  if (typeof body === "string") return body;
+  if (typeof body === "string") {return body;}
   if (op === "exec" && body && typeof body === "object") {
     const chunks = [];
-    if (body.stdout) chunks.push(String(body.stdout).replace(/\n$/, ""));
-    if (body.stderr) chunks.push(String(body.stderr).replace(/\n$/, ""));
-    if (body.error) chunks.push(`error: ${body.error}`);
+    if (body.stdout) {chunks.push(String(body.stdout).replace(/\n$/, ""));}
+    if (body.stderr) {chunks.push(String(body.stderr).replace(/\n$/, ""));}
+    if (body.error) {chunks.push(`error: ${body.error}`);}
     return chunks.join("\n");
   }
   return JSON.stringify(body, null, 2);
@@ -107,10 +107,10 @@ export function handleWsUpgrade(request, env, url) {
   server.addEventListener("message", (event) => {
     queue = queue.then(async () => {
       const frame = parseWsFrame(event.data);
-      if (frame.kind === "noop") return;
+      if (frame.kind === "noop") {return;}
       if (frame.kind === "exit") {
-        if (format === "raw") server.send("logout\n");
-        else server.send(JSON.stringify({ type: "exit", box }));
+        if (format === "raw") {server.send("logout\n");}
+        else {server.send(JSON.stringify({ type: "exit", box }));}
         server.close(1000, "exit");
         return;
       }
@@ -120,7 +120,7 @@ export function handleWsUpgrade(request, env, url) {
         );
         if (format === "raw") {
           const out = formatRawResult(frame.op, result);
-          if (out) server.send(out + "\n");
+          if (out) {server.send(out + "\n");}
         } else {
           server.send(
             JSON.stringify({
@@ -132,8 +132,8 @@ export function handleWsUpgrade(request, env, url) {
             })
           );
         }
-      } catch (err) {
-        const message = String(err?.message || err);
+      } catch (error) {
+        const message = String(error?.message || error);
         if (format === "raw") {
           server.send(`error: ${message}\n`);
         } else {

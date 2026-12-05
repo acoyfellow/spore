@@ -14,12 +14,12 @@ export interface SporeCatalogEntry {
   readonly surface: SporeSurface;
   readonly featured: boolean;
   readonly verb: string;
-  readonly tools: readonly string[];
+  readonly tools: ReadonlyArray<string>;
   readonly tagline: string;
   readonly ready: boolean;
-  readonly starters: readonly string[];
+  readonly starters: ReadonlyArray<string>;
 }
 
-export declare const SPORE_CATEGORIES: readonly SporeCategoryMeta[];
-export declare const SPORES: readonly SporeCatalogEntry[];
+export declare const SPORE_CATEGORIES: ReadonlyArray<SporeCategoryMeta>;
+export declare const SPORES: ReadonlyArray<SporeCatalogEntry>;
 export declare function getSporeById(id: string): SporeCatalogEntry | null;

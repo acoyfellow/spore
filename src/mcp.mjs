@@ -61,10 +61,10 @@ export async function handleMcpRequest(request, env, url) {
   try {
     msg = await request.json();
   } catch {
-    return jsonRpcErr(null, -32700, "Parse error", 400);
+    return jsonRpcErr(null, -32_700, "Parse error", 400);
   }
   if (!msg || typeof msg !== "object" || typeof msg.method !== "string") {
-    return jsonRpcErr(msg?.id ?? null, -32600, "Invalid Request", 400);
+    return jsonRpcErr(msg?.id ?? null, -32_600, "Invalid Request", 400);
   }
 
   const { id, method, params } = msg;
@@ -130,8 +130,8 @@ export async function handleMcpRequest(request, env, url) {
           structuredContent: body,
           isError: !callRes.ok || body.ok === false,
         });
-      } catch (err) {
-        return jsonRpcErr(id, -32000, String(err?.message || err));
+      } catch (error) {
+        return jsonRpcErr(id, -32000, String(error?.message || error));
       }
     }
     const layer = makeSporeBoxLayer({ env, box });
@@ -148,12 +148,12 @@ export async function handleMcpRequest(request, env, url) {
         structuredContent: typeof result.body === "object" && result.body !== null ? result.body : { text },
         isError,
       });
-    } catch (err) {
-      const code = err?.code === "UNKNOWN_OPERATION" ? -32601 : -32602;
-      if (err?.code === "UNKNOWN_OPERATION") {
-        return jsonRpcErr(id, code, String(err?.message || `Unknown tool: ${toolName}`));
+    } catch (error) {
+      const code = error?.code === "UNKNOWN_OPERATION" ? -32601 : -32602;
+      if (error?.code === "UNKNOWN_OPERATION") {
+        return jsonRpcErr(id, code, String(error?.message || `Unknown tool: ${toolName}`));
       }
-      const message = String(err?.message || err);
+      const message = String(error?.message || error);
       return jsonRpcOk(id, {
         content: [{ type: "text", text: JSON.stringify({ ok: false, error: message }) }],
         isError: true,
@@ -161,5 +161,5 @@ export async function handleMcpRequest(request, env, url) {
     }
   }
 
-  return jsonRpcErr(id, -32601, `Method not found: ${method}`);
+  return jsonRpcErr(id, -32_601, `Method not found: ${method}`);
 }

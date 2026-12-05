@@ -25,7 +25,7 @@ export interface GroundingState {
         readonly grounded: boolean;
         readonly checkedCount: number;
         readonly contradictionCount: number;
-        readonly contradictions: readonly GroundingContradiction[];
+        readonly contradictions: ReadonlyArray<GroundingContradiction>;
       } | null;
     };
     readonly groundedAttempt: {

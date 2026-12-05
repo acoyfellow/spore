@@ -55,8 +55,8 @@ export interface PassportState {
       readonly prodExecutions: number;
       readonly flightEvents: number;
     };
-    readonly steps: readonly PassportStep[];
-    readonly flightRecorder: readonly FlightEvent[];
+    readonly steps: ReadonlyArray<PassportStep>;
+    readonly flightRecorder: ReadonlyArray<FlightEvent>;
     readonly receipt: {
       readonly index: number | null;
       readonly entryHash: string | null;

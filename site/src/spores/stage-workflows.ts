@@ -28,8 +28,8 @@ export interface WorkflowLabState {
   readonly runId: string | null;
   readonly status: string | null;
   readonly task: string;
-  readonly steps: readonly WorkflowStep[];
-  readonly candidates: readonly WorkflowCandidate[];
+  readonly steps: ReadonlyArray<WorkflowStep>;
+  readonly candidates: ReadonlyArray<WorkflowCandidate>;
   readonly winnerId: string | null;
   readonly candidateDiff: string;
   readonly committedPath: string | null;
@@ -62,10 +62,10 @@ function stepAccent(status: string) {
 }
 
 function statusBadge(status: string) {
-  if (status === "completed") return "DONE";
-  if (status === "waiting") return "WAITING_FOR_HUMAN_EVENT";
-  if (status === "rejected") return "REJECTED";
-  if (status === "failed") return "FAILED";
+  if (status === "completed") {return "DONE";}
+  if (status === "waiting") {return "WAITING_FOR_HUMAN_EVENT";}
+  if (status === "rejected") {return "REJECTED";}
+  if (status === "failed") {return "FAILED";}
   return status.toUpperCase();
 }
 

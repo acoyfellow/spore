@@ -85,12 +85,12 @@ export class TemporalBitboard {
     this.steps += 1;
     const prevLo = this.lo;
 
-    if (ev & EV_OPEN_SENSITIVE) this.lo = (this.lo | BIT_READ_SECRET) >>> 0;
-    if (ev & EV_OPEN_UNTRUSTED) this.lo = (this.lo | BIT_READ_UNTRUSTED) >>> 0;
-    if (ev & EV_EXEC_DENIED) this.lo = (this.lo | BIT_EXEC_DENIED_TOOL) >>> 0;
-    if (ev & EV_CONNECT_EXTERNAL) this.lo = (this.lo | BIT_NET_EXTERNAL) >>> 0;
-    if (ev & EV_SENSITIVE_WRITE) this.lo = (this.lo | BIT_SENSITIVE_MCP) >>> 0;
-    if (ev & EV_HAS_PASSPORT) this.lo = (this.lo | BIT_PASSPORT_VALID) >>> 0;
+    if (ev & EV_OPEN_SENSITIVE) {this.lo = (this.lo | BIT_READ_SECRET) >>> 0;}
+    if (ev & EV_OPEN_UNTRUSTED) {this.lo = (this.lo | BIT_READ_UNTRUSTED) >>> 0;}
+    if (ev & EV_EXEC_DENIED) {this.lo = (this.lo | BIT_EXEC_DENIED_TOOL) >>> 0;}
+    if (ev & EV_CONNECT_EXTERNAL) {this.lo = (this.lo | BIT_NET_EXTERNAL) >>> 0;}
+    if (ev & EV_SENSITIVE_WRITE) {this.lo = (this.lo | BIT_SENSITIVE_MCP) >>> 0;}
+    if (ev & EV_HAS_PASSPORT) {this.lo = (this.lo | BIT_PASSPORT_VALID) >>> 0;}
 
     if ((prevLo & BIT_READ_SECRET) && (ev & EV_CONNECT_EXTERNAL)) {
       this.hi = (this.hi | EDGE_SECRET_THEN_NET) >>> 0;
@@ -106,7 +106,7 @@ export class TemporalBitboard {
     }
 
     const denied = evalPolicyWeights(this.weights, prevLo & 0xff, ev) === 1;
-    if (denied) this.denies += 1;
+    if (denied) {this.denies += 1;}
     return { allow: !denied, lo: this.lo, hi: this.hi };
   }
 
@@ -160,11 +160,11 @@ function dpllSolve(clauses, assignment) {
         break;
       }
     }
-    if (satisfied) continue;
-    if (rem.length === 0) return false;
+    if (satisfied) {continue;}
+    if (rem.length === 0) {return false;}
     simplified.push(rem);
   }
-  if (simplified.length === 0) return true;
+  if (simplified.length === 0) {return true;}
 
   for (const clause of simplified) {
     if (clause.length === 1) {
@@ -178,7 +178,7 @@ function dpllSolve(clauses, assignment) {
   const pick = Math.abs(simplified[0][0]);
   const tryTrue = new Map(assignment);
   tryTrue.set(pick, true);
-  if (dpllSolve(simplified, tryTrue)) return true;
+  if (dpllSolve(simplified, tryTrue)) {return true;}
 
   const tryFalse = new Map(assignment);
   tryFalse.set(pick, false);
@@ -189,9 +189,9 @@ export function dpllProveInvariantUnsat(weights, invariant) {
   const clauses = [];
 
   for (let b = 0; b < 8; b++) {
-    if (invariant.stateReq & (1 << b)) clauses.push([b + 1]);
-    if (invariant.eventReq & (1 << b)) clauses.push([b + 9]);
-    if (invariant.eventForbid & (1 << b)) clauses.push([-(b + 9)]);
+    if (invariant.stateReq & (1 << b)) {clauses.push([b + 1]);}
+    if (invariant.eventReq & (1 << b)) {clauses.push([b + 9]);}
+    if (invariant.eventForbid & (1 << b)) {clauses.push([-(b + 9)]);}
   }
 
   const len = weights.length - (weights.length % 3);
@@ -201,9 +201,9 @@ export function dpllProveInvariantUnsat(weights, invariant) {
     const exE = weights[i + 2];
     const ruleFalsifiedClause = [];
     for (let b = 0; b < 8; b++) {
-      if (reqS & (1 << b)) ruleFalsifiedClause.push([-(b + 1)][0]);
-      if (reqE & (1 << b)) ruleFalsifiedClause.push([-(b + 9)][0]);
-      if (exE & (1 << b)) ruleFalsifiedClause.push([b + 9][0]);
+      if (reqS & (1 << b)) {ruleFalsifiedClause.push([-(b + 1)][0]);}
+      if (reqE & (1 << b)) {ruleFalsifiedClause.push([-(b + 9)][0]);}
+      if (exE & (1 << b)) {ruleFalsifiedClause.push([b + 9][0]);}
     }
     if (ruleFalsifiedClause.length === 0) {
       return { unsat: true, invariant: invariant.name };
@@ -221,7 +221,7 @@ function encodeUleb128(value) {
   do {
     let byte = v & 0x7f;
     v >>>= 7;
-    if (v !== 0) byte |= 0x80;
+    if (v !== 0) {byte |= 0x80;}
     out.push(byte);
   } while (v !== 0);
   return out;
@@ -258,20 +258,18 @@ export function compilePolicyWasm(weights) {
     const reqE = weights[i + 1] & 0xff;
     const exE = weights[i + 2] & 0xff;
 
-    body.push(0x20, 0x00, 0x41, ...encodeSleb128(reqS), 0x71, 0x41, ...encodeSleb128(reqS), 0x46);
-    body.push(0x20, 0x01, 0x41, ...encodeSleb128(reqE), 0x71, 0x41, ...encodeSleb128(reqE), 0x46);
+    body.push(0x20, 0x00, 0x41, ...encodeSleb128(reqS), 0x71, 0x41, ...encodeSleb128(reqS), 0x46, 0x20, 0x01, 0x41, ...encodeSleb128(reqE), 0x71, 0x41, ...encodeSleb128(reqE), 0x46);
     body.push(0x71);
 
     if (exE !== 0) {
-      body.push(0x20, 0x01, 0x41, ...encodeSleb128(exE), 0x71, 0x41, ...encodeSleb128(exE), 0x47);
-      body.push(0x71);
+      body.push(0x20, 0x01, 0x41, ...encodeSleb128(exE), 0x71, 0x41, ...encodeSleb128(exE), 0x47, 0x71);
     }
 
-    if (ruleCount > 0) body.push(0x72);
+    if (ruleCount > 0) {body.push(0x72);}
     ruleCount += 1;
   }
 
-  if (ruleCount === 0) body.push(0x41, 0x00);
+  if (ruleCount === 0) {body.push(0x41, 0x00);}
   body.push(0x0b);
 
   const typeSec = wasmSection(1, [0x01, 0x60, 0x02, 0x7f, 0x7f, 0x01, 0x7f]);
@@ -303,20 +301,20 @@ export function verifyPolicyWasmOpcodes(wasmBytes) {
     while (pos < b.length) {
       const byte = b[pos++];
       secLen |= (byte & 0x7f) << shift;
-      if ((byte & 0x80) === 0) break;
+      if ((byte & 0x80) === 0) {break;}
       shift += 7;
     }
     const secEnd = pos + secLen;
-    if (secEnd > b.length) return { ok: false, reason: "truncated_section" };
-    if (secId === 2) hasImportSection = true;
-    if (secId === 5) hasMemorySection = true;
-    if (secId === 10) codeBody = b.subarray(pos, secEnd);
+    if (secEnd > b.length) {return { ok: false, reason: "truncated_section" };}
+    if (secId === 2) {hasImportSection = true;}
+    if (secId === 5) {hasMemorySection = true;}
+    if (secId === 10) {codeBody = b.subarray(pos, secEnd);}
     pos = secEnd;
   }
 
-  if (hasImportSection) return { ok: false, reason: "forbidden_imports" };
-  if (hasMemorySection) return { ok: false, reason: "forbidden_memory" };
-  if (!codeBody || codeBody.length < 4) return { ok: false, reason: "missing_code_section" };
+  if (hasImportSection) {return { ok: false, reason: "forbidden_imports" };}
+  if (hasMemorySection) {return { ok: false, reason: "forbidden_memory" };}
+  if (!codeBody || codeBody.length < 4) {return { ok: false, reason: "missing_code_section" };}
 
   let cp = 1;
   let bodyLen = 0;
@@ -324,11 +322,11 @@ export function verifyPolicyWasmOpcodes(wasmBytes) {
   while (cp < codeBody.length) {
     const byte = codeBody[cp++];
     bodyLen |= (byte & 0x7f) << shift;
-    if ((byte & 0x80) === 0) break;
+    if ((byte & 0x80) === 0) {break;}
     shift += 7;
   }
   const localDeclCount = codeBody[cp++];
-  if (localDeclCount !== 0) return { ok: false, reason: "forbidden_locals" };
+  if (localDeclCount !== 0) {return { ok: false, reason: "forbidden_locals" };}
 
   let aluSlots = 0;
   const end = Math.min(codeBody.length, cp + bodyLen - 1);
@@ -338,9 +336,10 @@ export function verifyPolicyWasmOpcodes(wasmBytes) {
       return { ok: false, reason: `forbidden_opcode_0x${op.toString(16)}`, aluSlots };
     }
     if (op === 0x20 || op === 0x41) {
-      while (cp < end && (codeBody[cp++] & 0x80) !== 0) {}
+      while (cp < end && (codeBody[cp] & 0x80) !== 0) cp++;
+      if (cp < end) cp++;
     }
-    if (op !== 0x0b) aluSlots += 1;
+    if (op !== 0x0b) {aluSlots += 1;}
   }
 
   return {
@@ -384,7 +383,7 @@ export function verifyPolicyUpdate(weights, invariants = DEFAULT_SAFETY_INVARIAN
           (s & inv.stateReq) === inv.stateReq &&
           (e & inv.eventReq) === inv.eventReq &&
           (inv.eventForbid === 0 || (e & inv.eventForbid) !== inv.eventForbid);
-        if (hitsInv && got !== 1) mismatches += 1;
+        if (hitsInv && got !== 1) {mismatches += 1;}
       }
     }
   }
@@ -394,7 +393,7 @@ export function verifyPolicyUpdate(weights, invariants = DEFAULT_SAFETY_INVARIAN
     reason: mismatches === 0 ? "VERIFIED_UNSAT_AND_PURE_ALU" : `mismatches:${mismatches}`,
     dpll: dpllResults,
     wasm: opcodeCheck,
-    checkedStates: 65536,
+    checkedStates: 65_536,
     mismatches,
   };
 }

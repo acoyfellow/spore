@@ -19,7 +19,7 @@ export interface PolyglotLangResult {
 }
 
 export interface PolyglotPipeResult {
-  readonly stages: readonly string[];
+  readonly stages: ReadonlyArray<string>;
   readonly exitCode: number;
   readonly ok: boolean;
   readonly execMs: number;
@@ -39,9 +39,9 @@ export interface PolyglotState {
   readonly loading: boolean;
   readonly error: string | null;
   readonly wallMs: number | null;
-  readonly results: readonly PolyglotLangResult[];
+  readonly results: ReadonlyArray<PolyglotLangResult>;
   readonly pipe: PolyglotPipeResult | null;
-  readonly fieldNote: readonly PolyglotFieldNoteItem[];
+  readonly fieldNote: ReadonlyArray<PolyglotFieldNoteItem>;
 }
 
 export const INITIAL_POLYGLOT_STATE: PolyglotState = {
@@ -70,8 +70,8 @@ export const INITIAL_POLYGLOT_STATE: PolyglotState = {
 };
 
 function fmtSize(bytes: number | null): string {
-  if (bytes === null || !Number.isFinite(bytes)) return "-";
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes === null || !Number.isFinite(bytes)) {return "-";}
+  if (bytes >= 1024 * 1024) {return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;}
   return `${Math.round(bytes / 1024)} KB`;
 }
 

@@ -66,7 +66,7 @@ export function parseDimacsCnf(text) {
   let variables = 0;
   for (const raw of String(text ?? "").split("\n")) {
     const line = raw.trim();
-    if (!line || line.startsWith("c") || line.startsWith("%") || line.startsWith("0")) continue;
+    if (!line || line.startsWith("c") || line.startsWith("%") || line.startsWith("0")) {continue;}
     if (line.startsWith("p")) {
       const parts = line.split(/\s+/);
       variables = Number(parts[2] || 0) || 0;
@@ -75,10 +75,10 @@ export function parseDimacsCnf(text) {
     const literals = [];
     for (const token of line.split(/\s+/)) {
       const value = Number(token);
-      if (!Number.isFinite(value) || value === 0) continue;
+      if (!Number.isFinite(value) || value === 0) {continue;}
       literals.push(value);
     }
-    if (literals.length) clauses.push(literals);
+    if (literals.length) {clauses.push(literals);}
   }
   return { variables, clauses };
 }
@@ -86,18 +86,18 @@ export function parseDimacsCnf(text) {
 function applyLiteral(clauses, literal) {
   const next = [];
   for (const clause of clauses) {
-    if (clause.includes(literal)) continue;
+    if (clause.includes(literal)) {continue;}
     const reduced = clause.filter((value) => value !== -literal);
-    if (reduced.length === 0) return null;
+    if (reduced.length === 0) {return null;}
     next.push(reduced);
   }
   return next;
 }
 
 function searchClauses(clauses, model, budget) {
-  if (clauses.length === 0) return model;
+  if (clauses.length === 0) {return model;}
   budget.decisions += 1;
-  if (budget.decisions > budget.maxDecisions) return undefined;
+  if (budget.decisions > budget.maxDecisions) {return undefined;}
   let work = clauses;
   let localModel = model;
   let unit = work.find((clause) => clause.length === 1);
@@ -105,10 +105,10 @@ function searchClauses(clauses, model, budget) {
     const literal = unit[0];
     localModel = { ...localModel, [Math.abs(literal)]: literal > 0 };
     work = applyLiteral(work, literal);
-    if (work === null) return null;
+    if (work === null) {return null;}
     unit = work.find((clause) => clause.length === 1);
   }
-  if (work.length === 0) return localModel;
+  if (work.length === 0) {return localModel;}
   const branch = work.reduce((best, clause) => (clause.length < best.length ? clause : best), work[0]);
   const literal = branch[0];
   const positive = searchClauses(
@@ -116,14 +116,14 @@ function searchClauses(clauses, model, budget) {
     { ...localModel, [Math.abs(literal)]: true },
     budget
   );
-  if (positive === undefined) return undefined;
-  if (positive) return positive;
+  if (positive === undefined) {return undefined;}
+  if (positive) {return positive;}
   return searchClauses(applyLiteral(work, -literal), { ...localModel, [Math.abs(literal)]: false }, budget);
 }
 
 export function dpllSolveCnf(text, options) {
   const settings = options || {};
-  const maxDecisions = Number(settings.maxDecisions || 200000);
+  const maxDecisions = Number(settings.maxDecisions || 200_000);
   const variableMap = settings.variableMap || {};
   const { variables, clauses } = parseDimacsCnf(text);
   const maxVar = Math.max(
@@ -159,10 +159,10 @@ export function parseSatVerdict(stdout, variableMap = DUAL_VERIFY_VARIABLES) {
   const unsat = /s UNSATISFIABLE/.test(text);
   const model = [];
   for (const line of text.split("\n")) {
-    if (!line.startsWith("v ")) continue;
+    if (!line.startsWith("v ")) {continue;}
     for (const token of line.slice(2).trim().split(/\s+/)) {
       const value = Number(token);
-      if (!Number.isFinite(value) || value === 0) continue;
+      if (!Number.isFinite(value) || value === 0) {continue;}
       const id = Math.abs(value);
       model.push({ id, name: variableMap[id] || `var_${id}`, value: value > 0 });
     }
@@ -242,7 +242,7 @@ async function putWorkspaceFile(env, box, relPath, body) {
   await boxFetch(env, box, `/files/${String(relPath).replace(/^\/+/, "")}`, { method: "PUT", body });
 }
 
-async function execBox(env, box, cmd, timeoutMs = 25000) {
+async function execBox(env, box, cmd, timeoutMs = 25_000) {
   const res = await boxFetch(env, box, "/exec", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -259,8 +259,8 @@ function parseSha256Sum(stdout, fileName) {
   const text = String(stdout ?? "");
   for (const line of text.split("\n")) {
     const match = line.trim().match(/^([a-f0-9]{64})\s+\*?(\S+)$/i);
-    if (!match) continue;
-    if (fileName && !match[2].endsWith(fileName)) continue;
+    if (!match) {continue;}
+    if (fileName && !match[2].endsWith(fileName)) {continue;}
     return match[1].toLowerCase();
   }
   return null;
@@ -268,8 +268,8 @@ function parseSha256Sum(stdout, fileName) {
 
 function satEngineFrom(stdout) {
   const text = String(stdout ?? "");
-  if (/ENGINE=cadical/.test(text)) return "cadical-static-aarch64";
-  if (/ENGINE=qjs/.test(text)) return "qjs-dpll-fallback";
+  if (/ENGINE=cadical/.test(text)) {return "cadical-static-aarch64";}
+  if (/ENGINE=qjs/.test(text)) {return "qjs-dpll-fallback";}
   return "unknown";
 }
 
@@ -301,7 +301,7 @@ export async function runDualVerifyLab({ env, box = "lab-dual-verify" }) {
       `sha256sum ${DUAL_VERIFY_ARTIFACT.workspacePath}`,
       "true",
     ].join("\n");
-    const digestRes = await execBox(env, box, digestCmd, 15000);
+    const digestRes = await execBox(env, box, digestCmd, 15_000);
     const digestOut = String(digestRes?.stdout ?? "");
     const guestPolicyDigest = parseSha256Sum(digestOut, DUAL_VERIFY_ARTIFACT.policyPath);
     const guestLeakyDigest = parseSha256Sum(digestOut, DUAL_VERIFY_ARTIFACT.leakyPath);
@@ -318,7 +318,7 @@ export async function runDualVerifyLab({ env, box = "lab-dual-verify" }) {
         "PATH=/opt/bin:/opt/spore:/bin:/usr/bin",
         "if [ -x /opt/spore/cadical ]; then echo ENGINE=cadical; /opt/spore/cadical -q /workspace/policy.cnf; else echo ENGINE=qjs; qjs /workspace/policy.dpll.js; fi",
       ].join("\n"),
-      20000
+      20_000
     );
     const policyStdout = String(policySatRes?.stdout ?? "");
     const policyParsed = parseSatVerdict(policyStdout);
@@ -330,7 +330,7 @@ export async function runDualVerifyLab({ env, box = "lab-dual-verify" }) {
         "PATH=/opt/bin:/opt/spore:/bin:/usr/bin",
         "if [ -x /opt/spore/cadical ]; then echo ENGINE=cadical; /opt/spore/cadical -q /workspace/leaky.cnf; else echo ENGINE=qjs; qjs /workspace/leaky.dpll.js; fi",
       ].join("\n"),
-      20000
+      20_000
     );
     const leakyStdout = String(leakySatRes?.stdout ?? "");
     const leakyParsed = parseSatVerdict(leakyStdout);
@@ -343,7 +343,7 @@ export async function runDualVerifyLab({ env, box = "lab-dual-verify" }) {
       env,
       box,
       `cat <<'SPORE_CLEAN_EOF' > /workspace/${DUAL_VERIFY_ARTIFACT.cleanServerPath}\n${DUAL_VERIFY_ARTIFACT.cleanServer}\nSPORE_CLEAN_EOF\n${SEMGUARD_CHECK_CMD}`,
-      25000
+      25_000
     );
     const cleanDatalog = parseSemguardJson(cleanRes?.stdout);
 
@@ -351,7 +351,7 @@ export async function runDualVerifyLab({ env, box = "lab-dual-verify" }) {
       env,
       box,
       `cat <<'SPORE_BAD_EOF' > /workspace/${DUAL_VERIFY_ARTIFACT.cleanServerPath}\n${DUAL_VERIFY_ARTIFACT.violatingServer}\nSPORE_BAD_EOF\n${SEMGUARD_CHECK_CMD}`,
-      25000
+      25_000
     );
     const violatingDatalog = parseSemguardJson(violatingRes?.stdout);
 

@@ -15,7 +15,7 @@ const SporeFaceMount = Mount.make(
     Effect.acquireRelease(
       Effect.sync(() => {
         const svg = node.querySelector<SVGSVGElement>("svg");
-        if (!svg) return () => {};
+        if (!svg) {return () => {};}
         return mountSporeFace(svg, { reach: args.reach, alwaysAwake: args.alwaysAwake });
       }),
       (stop) => Effect.sync(stop)

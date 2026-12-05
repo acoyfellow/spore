@@ -63,9 +63,9 @@ export async function saveProofBundle(env, bundle) {
 }
 
 export async function loadProofBundle(env, hash) {
-  const clean = String(hash || "").replace(/[^a-f0-9]/gi, "").slice(0, 64);
-  if (!clean) return null;
-  if (memoryProofStore.has(clean)) return memoryProofStore.get(clean);
+  const clean = String(hash || "").replaceAll(/[^a-f0-9]/gi, "").slice(0, 64);
+  if (!clean) {return null;}
+  if (memoryProofStore.has(clean)) {return memoryProofStore.get(clean);}
   if (env?.SPORE_BINS && typeof env.SPORE_BINS.get === "function") {
     try {
       const obj = await env.SPORE_BINS.get(`proofs/${clean}.json`);

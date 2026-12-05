@@ -33,8 +33,8 @@ const EVICT_KEY = "evictions";
 
 export class AmberSporeBridge {
   constructor({ wasm, storage = null, doStorage = null, programId = "amber-spore", execSpore }) {
-    if (!wasm) throw new TypeError("AmberSporeBridge requires dq.wasm WebAssembly.Module");
-    if (typeof execSpore !== "function") throw new TypeError("AmberSporeBridge requires execSpore(cmd, opts)");
+    if (!wasm) {throw new TypeError("AmberSporeBridge requires dq.wasm WebAssembly.Module");}
+    if (typeof execSpore !== "function") {throw new TypeError("AmberSporeBridge requires execSpore(cmd, opts)");}
     this.wasm = wasm;
     this.programId = programId;
     this.execSpore = execSpore;
@@ -44,7 +44,7 @@ export class AmberSporeBridge {
   }
 
   ensureScript() {
-    if (this.script) return this.script;
+    if (this.script) {return this.script;}
     this.script = new DurableScript({
       programId: this.programId,
       storage: this.storage,
@@ -67,7 +67,7 @@ export class AmberSporeBridge {
         ),
       },
       gate: async (plan) => {
-        if (plan.tool !== "spore_exec") return { allow: true };
+        if (plan.tool !== "spore_exec") {return { allow: true };}
         const { cmd } = plan.args;
         const probe = await this.execSpore(cmd, { shadow: true });
         if (probe.ok && !probe.blocked) {
@@ -96,7 +96,7 @@ export class AmberSporeBridge {
 
   async readHoldProof() {
     const raw = await this.storage.get(HOLD_KEY);
-    if (typeof raw !== "string") return null;
+    if (typeof raw !== "string") {return null;}
     try {
       return JSON.parse(raw);
     } catch {
@@ -173,9 +173,9 @@ export class AmberSporeBridge {
   async reset() {
     this.script = null;
     this.lastOutcome = null;
-    const keys = await this.storage.keys("");
+    const keys = this.storage.keys("");
     if (keys.length) {
-      await this.storage.commit({ delete: keys });
+      this.storage.commit({ delete: keys });
     }
     return { ok: true, reset: true };
   }

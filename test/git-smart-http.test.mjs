@@ -29,7 +29,7 @@ const ZERO_OID = "0".repeat(40);
 
 function concatBytes(parts) {
   let total = 0;
-  for (const part of parts) total += part.length;
+  for (const part of parts) {total += part.length;}
   const out = new Uint8Array(total);
   let offset = 0;
   for (const part of parts) {
@@ -48,7 +48,7 @@ function parseTreeEntries(content) {
   let offset = 0;
   while (offset < content.length) {
     let end = offset;
-    while (end < content.length && content[end] !== 0) end += 1;
+    while (end < content.length && content[end] !== 0) {end += 1;}
     const header = decoder.decode(content.subarray(offset, end));
     const separator = header.indexOf(" ");
     entries.push({
@@ -126,7 +126,7 @@ test("zlibDeflate emits a zlib stream that git can inflate", async () => {
 });
 
 test("buildWorkspaceGitObjects builds blobs, nested trees, and a commit", async () => {
-  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1700000000 });
+  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1_700_000_000 });
   assert.match(snapshot.headOid, /^[0-9a-f]{40}$/);
   assert.equal(snapshot.headOid, snapshot.commitOid);
   assert.match(snapshot.treeOid, /^[0-9a-f]{40}$/);
@@ -159,7 +159,7 @@ test("buildWorkspaceGitObjects builds blobs, nested trees, and a commit", async 
 test("buildWorkspaceGitObjects sorts directories with a trailing slash", async () => {
   const snapshot = await buildWorkspaceGitObjects(
     { "a.txt": "file\n", "a/b.txt": "nested\n", "a-c.txt": "dash\n", "a0.txt": "zero\n" },
-    { timestamp: 1700000000 },
+    { timestamp: 1_700_000_000 },
   );
   const root = snapshot.objects.find((object) => object.type === "tree" && object.hash === snapshot.treeOid);
   assert.deepEqual(
@@ -169,18 +169,18 @@ test("buildWorkspaceGitObjects sorts directories with a trailing slash", async (
 });
 
 test("buildWorkspaceGitObjects is deterministic and accepts Maps", async () => {
-  const first = await buildWorkspaceGitObjects(workspace, { timestamp: 1700000000 });
-  const second = await buildWorkspaceGitObjects(workspace, { timestamp: 1700000000 });
+  const first = await buildWorkspaceGitObjects(workspace, { timestamp: 1_700_000_000 });
+  const second = await buildWorkspaceGitObjects(workspace, { timestamp: 1_700_000_000 });
   assert.equal(first.headOid, second.headOid);
-  const mapped = await buildWorkspaceGitObjects(new Map(Object.entries(workspace)), { timestamp: 1700000000 });
+  const mapped = await buildWorkspaceGitObjects(new Map(Object.entries(workspace)), { timestamp: 1_700_000_000 });
   assert.equal(mapped.headOid, first.headOid);
-  const empty = await buildWorkspaceGitObjects(new Map(), { timestamp: 1700000000 });
+  const empty = await buildWorkspaceGitObjects(new Map(), { timestamp: 1_700_000_000 });
   assert.match(empty.headOid, /^[0-9a-f]{40}$/);
   assert.equal(empty.objects.filter((object) => object.type === "tree").length, 1);
 });
 
 test("buildPackfile writes PACK v2, object count, and a 20-byte SHA-1 trailer", async () => {
-  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1700000000 });
+  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1_700_000_000 });
   const pack = await buildPackfile(snapshot.objects);
   assert.equal(decoder.decode(pack.subarray(0, 4)), "PACK");
   assert.equal(readUint32(pack, 4), 2);
@@ -196,9 +196,9 @@ test("buildPackfile rejects unknown object types", async () => {
 });
 
 test("handleGitInfoRefs advertises upload-pack and receive-pack refs", async () => {
-  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1700000000 });
+  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1_700_000_000 });
   for (const service of ["git-upload-pack", "git-receive-pack"]) {
-    const response = await handleGitInfoRefs({ service, fileMap: workspace, boxName: "box-a", timestamp: 1700000000 });
+    const response = await handleGitInfoRefs({ service, fileMap: workspace, boxName: "box-a", timestamp: 1_700_000_000 });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("content-type"), `application/x-${service}-advertisement`);
     const text = await response.text();
@@ -240,8 +240,8 @@ test("handleGitInfoRefs advertises a zero oid for an empty workspace", async () 
 });
 
 test("handleGitUploadPack returns 0008NAK followed by a raw packfile", async () => {
-  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1700000000 });
-  const response = await handleGitUploadPack({ fileMap: workspace, boxName: "box-a", timestamp: 1700000000 });
+  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1_700_000_000 });
+  const response = await handleGitUploadPack({ fileMap: workspace, boxName: "box-a", timestamp: 1_700_000_000 });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type"), "application/x-git-upload-pack-result");
   const bytes = new Uint8Array(await response.arrayBuffer());
@@ -275,7 +275,7 @@ test("parsePktLines stops on truncated or malformed input", () => {
 });
 
 test("handleGitReceivePack parses ref updates and validates the packfile", async () => {
-  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1700000000 });
+  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1_700_000_000 });
   const pack = await buildPackfile(snapshot.objects);
   const command = `${ZERO_OID} ${snapshot.headOid} refs/heads/main\u0000 report-status side-band-64k agent=spore-git/1.0\n`;
   const commandBytes = encoder.encode(pktLine(command));
@@ -302,7 +302,7 @@ test("handleGitReceivePack parses ref updates and validates the packfile", async
 });
 
 test("handleGitReceivePack rejects a corrupt pack signature", async () => {
-  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1700000000 });
+  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1_700_000_000 });
   const pack = await buildPackfile(snapshot.objects);
   const corrupt = pack.slice();
   corrupt[0] = 0x42;
@@ -334,7 +334,7 @@ test("handleGitReceivePack reports failure for an empty request body", async () 
 });
 
 test("git accepts the generated packfile and tree objects", { skip: !gitAvailable() }, async () => {
-  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1700000000 });
+  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1_700_000_000 });
   const pack = await buildPackfile(snapshot.objects);
   const dir = mkdtempSync(join(tmpdir(), "spore-git-"));
   try {
@@ -366,7 +366,7 @@ test("git accepts the generated packfile and tree objects", { skip: !gitAvailabl
 });
 
 test("unpackPackfile and extractFilesFromCommit round-trip buildPackfile and git pack-objects", { skip: !gitAvailable() }, async () => {
-  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1700000000 });
+  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1_700_000_000 });
   const built = await buildPackfile(snapshot.objects);
   const dir = mkdtempSync(join(tmpdir(), "spore-git-"));
   try {
@@ -392,7 +392,7 @@ test("unpackPackfile and extractFilesFromCommit round-trip buildPackfile and git
 });
 
 test("handleGitReceivePack returns pushedFiles from the pushed commit", async () => {
-  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1700000000 });
+  const snapshot = await buildWorkspaceGitObjects(workspace, { timestamp: 1_700_000_000 });
   const pack = await buildPackfile(snapshot.objects);
   const command = pktLine(`${ZERO_OID} ${snapshot.headOid} refs/heads/main\0report-status\n`);
   const body = concatBytes([encoder.encode(command + PKT_FLUSH), pack]);

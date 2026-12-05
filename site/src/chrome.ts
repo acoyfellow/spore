@@ -8,7 +8,7 @@ export interface AuthUser {
   readonly role: "admin" | "user";
   readonly isAdmin: boolean;
   readonly provider: string;
-  readonly scopes?: readonly string[];
+  readonly scopes?: ReadonlyArray<string>;
 }
 
 export interface AuthState {
@@ -39,7 +39,7 @@ export interface SavedBox {
   readonly canManage?: boolean;
   readonly accessRole?: string;
   readonly ownerEmail?: string;
-  readonly sharedWith?: readonly string[];
+  readonly sharedWith?: ReadonlyArray<string>;
   readonly createdAt: string;
 }
 
@@ -92,7 +92,7 @@ export interface TopBarProps<M> {
   readonly activeBox: string | null;
   readonly statusMeta?: string | null;
   readonly auth: AuthState;
-  readonly boxes: readonly SavedBox[];
+  readonly boxes: ReadonlyArray<SavedBox>;
   readonly switcherOpen: boolean;
   readonly switcherQuery: string;
   readonly activeNav: "home" | "box" | "new" | "labs" | "docs" | "explore" | "profile" | "cell" | "offline";
@@ -134,7 +134,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
             .on(
               "click",
               (ev) => {
-                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
                 return p.onHome();
               },
               { preventDefault: true }
@@ -274,7 +274,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                               ? h.button
                                   .attr("type", "button")
                                   .class("truncate hover:text-[#15803d] dark:hover:text-[#84ff4e] cursor-pointer text-left")
-                                  .on("click", p.onProfile(p.auth.user.email.split("@")[0].toLowerCase().replace(/[^a-z0-9-]+/g, "-")))
+                                  .on("click", p.onProfile(p.auth.user.email.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-")))
                                   .children(p.auth.user.email)
                               : h.span.class("truncate").children(p.auth.user?.email || "Signed in"),
                             h.span.class("shrink-0 uppercase").children(p.auth.user?.isAdmin ? "admin" : "private")
@@ -343,7 +343,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                 .on(
                   "click",
                   (ev) => {
-                    if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                    if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
                     return p.onExplore!();
                   },
                   { preventDefault: true }
@@ -361,7 +361,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                 .on(
                   "click",
                   (ev) => {
-                    if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                    if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
                     return p.onCell!();
                   },
                   { preventDefault: true }
@@ -378,7 +378,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
             .on(
               "click",
               (ev) => {
-                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
                 return p.onDocs();
               },
               { preventDefault: true }
@@ -407,7 +407,7 @@ export const siteHeader = <M>(h: Html.H<M>, p: HeaderProps<M>) =>
         .on(
           "click",
           (ev) => {
-            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
             return p.onHome();
           },
           { preventDefault: true }
@@ -422,7 +422,7 @@ export const siteHeader = <M>(h: Html.H<M>, p: HeaderProps<M>) =>
             .on(
               "click",
               (ev) => {
-                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
                 return p.onHome();
               },
               { preventDefault: true }
@@ -434,7 +434,7 @@ export const siteHeader = <M>(h: Html.H<M>, p: HeaderProps<M>) =>
             .on(
               "click",
               (ev) => {
-                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
                 return p.onNewBox();
               },
               { preventDefault: true }
@@ -450,7 +450,7 @@ export const siteHeader = <M>(h: Html.H<M>, p: HeaderProps<M>) =>
             .on(
               "click",
               (ev) => {
-                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
                 return p.onDocs();
               },
               { preventDefault: true }

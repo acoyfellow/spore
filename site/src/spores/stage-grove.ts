@@ -13,9 +13,9 @@ export interface GroveBranchView {
 export interface GroveDiffView {
   readonly base: string;
   readonly head: string;
-  readonly added: readonly string[];
-  readonly modified: readonly string[];
-  readonly removed: readonly string[];
+  readonly added: ReadonlyArray<string>;
+  readonly modified: ReadonlyArray<string>;
+  readonly removed: ReadonlyArray<string>;
 }
 
 export interface GroveDedupeView {
@@ -31,7 +31,7 @@ export interface GroveRunView {
   readonly graftedCommit: string;
   readonly diff: GroveDiffView;
   readonly dedupeStats: GroveDedupeView;
-  readonly branches: readonly GroveBranchView[];
+  readonly branches: ReadonlyArray<GroveBranchView>;
   readonly zeroContainers: boolean;
 }
 
@@ -103,7 +103,7 @@ export const INITIAL_GROVE_STATE: GroveLabState = {
 };
 
 function shortHash(value: string | null | undefined) {
-  if (!value) return "(none)";
+  if (!value) {return "(none)";}
   return value.length > 16 ? `${value.slice(0, 16)}…` : value;
 }
 

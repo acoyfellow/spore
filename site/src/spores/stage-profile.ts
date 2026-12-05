@@ -8,7 +8,7 @@ export interface PublicProfileData {
   readonly website: string;
   readonly cellUrl: string;
   readonly isOwnProfile: boolean;
-  readonly boxes: readonly FeedBoxItem[];
+  readonly boxes: ReadonlyArray<FeedBoxItem>;
 }
 
 export interface ProfilePageState {

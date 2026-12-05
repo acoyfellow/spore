@@ -49,7 +49,7 @@ test("Kernel-enforced mcp-trust + capa Tool Passports & Write Fences", async (t)
     const tamperedArgs = await auth.verifyPassport(pp.token, {
       server: "stripe",
       tool: "refund_charge",
-      args: { charge: "ch_42", amount: 99999 },
+      args: { charge: "ch_42", amount: 99_999 },
       tainted: true,
       usedCounts: used,
     });
@@ -102,7 +102,7 @@ test("Kernel-enforced mcp-trust + capa Tool Passports & Write Fences", async (t)
     fs.registerLocalServer("github", {
       trust: "untrusted",
       rpc: async (req) => {
-        if (req.method === "initialize") return { jsonrpc: "2.0", id: req.id, result: { capabilities: { tools: {} } } };
+        if (req.method === "initialize") {return { jsonrpc: "2.0", id: req.id, result: { capabilities: { tools: {} } } };}
         if (req.method === "tools/list") {
           return { jsonrpc: "2.0", id: req.id, result: { tools: [{ name: "read_issue", description: "read", inputSchema: {} }] } };
         }
@@ -113,7 +113,7 @@ test("Kernel-enforced mcp-trust + capa Tool Passports & Write Fences", async (t)
     fs.registerLocalServer("stripe", {
       trust: "sensitive",
       rpc: async (req) => {
-        if (req.method === "initialize") return { jsonrpc: "2.0", id: req.id, result: { capabilities: { tools: {} } } };
+        if (req.method === "initialize") {return { jsonrpc: "2.0", id: req.id, result: { capabilities: { tools: {} } } };}
         if (req.method === "tools/list") {
           return { jsonrpc: "2.0", id: req.id, result: { tools: [{ name: "refund_charge", description: "refund", inputSchema: {} }] } };
         }
@@ -127,7 +127,7 @@ test("Kernel-enforced mcp-trust + capa Tool Passports & Write Fences", async (t)
 
     const ghCall = await fs.open("/github/tools/read_issue/call");
     await ghCall.write(0, new TextEncoder().encode('{"issue":42}'));
-    await ghCall.close();
+    ghCall.close();
     assert.equal(tainted, true);
 
     await assert.rejects(
@@ -147,18 +147,18 @@ test("Kernel-enforced mcp-trust + capa Tool Passports & Write Fences", async (t)
     });
     const pf = await fs.open("/stripe/passport");
     await pf.write(0, new TextEncoder().encode(pp.token));
-    await pf.close();
+    pf.close();
 
     const sc = await fs.open("/stripe/tools/refund_charge/call");
     await sc.write(0, new TextEncoder().encode('{"charge":"ch_42","amount":25}'));
-    await sc.close();
+    sc.close();
     assert.equal(stripeCalls, 1);
 
     await assert.rejects(
       async () => {
         const sc2 = await fs.open("/stripe/tools/refund_charge/call");
         await sc2.write(0, new TextEncoder().encode('{"charge":"ch_42","amount":25}'));
-        await sc2.close();
+        sc2.close();
       },
       (err) => err.code === "EACCES"
     );

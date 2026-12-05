@@ -8,7 +8,7 @@ export interface SaveTreeNode {
   readonly alive: number;
   readonly forkWallMs?: number;
   readonly generation?: number;
-  readonly grid: readonly string[];
+  readonly grid: ReadonlyArray<string>;
 }
 
 export interface SaveTreeLabState {
@@ -16,7 +16,7 @@ export interface SaveTreeLabState {
   readonly error: string | null;
   readonly wallMs: number | null;
   readonly root: SaveTreeNode | null;
-  readonly branches: readonly SaveTreeNode[];
+  readonly branches: ReadonlyArray<SaveTreeNode>;
 }
 
 export const INITIAL_SAVETREE_STATE: SaveTreeLabState = {
@@ -27,7 +27,7 @@ export const INITIAL_SAVETREE_STATE: SaveTreeLabState = {
   branches: [],
 };
 
-function renderAsciiThumb<M>(h: Html.H<M>, grid: readonly string[], accentClass: string) {
+function renderAsciiThumb<M>(h: Html.H<M>, grid: ReadonlyArray<string>, accentClass: string) {
   return h.pre
     .class(`p-2 bg-[#070b08] border border-[#1e3024] text-[7px] leading-[7px] tracking-[1px] font-mono overflow-hidden select-none m-0 ${accentClass}`)
     .children(grid.length ? grid.join("\n") : "(empty)");

@@ -3,22 +3,22 @@ const ENC = new TextEncoder();
 function toBase64Url(bytes) {
   let bin = "";
   const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  for (let i = 0; i < arr.length; i += 1) bin += String.fromCharCode(arr[i]);
+  for (let i = 0; i < arr.length; i += 1) {bin += String.fromCharCode(arr[i]);}
   return btoa(bin).split("+").join("-").split("/").join("_").replace(/=+$/, "");
 }
 
 function fromBase64Url(str) {
-  const clean = String(str || "").replace(/-/g, "+").replace(/_/g, "/");
+  const clean = String(str || "").replaceAll('-', "+").replaceAll('_', "/");
   const pad = clean.length % 4 === 0 ? "" : "=".repeat(4 - (clean.length % 4));
   const bin = atob(clean + pad);
   const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  for (let i = 0; i < bin.length; i += 1) {out[i] = bin.charCodeAt(i);}
   return out;
 }
 
 export function canonicalizeValue(val) {
-  if (val === null || typeof val !== "object") return val;
-  if (Array.isArray(val)) return val.map(canonicalizeValue);
+  if (val === null || typeof val !== "object") {return val;}
+  if (Array.isArray(val)) {return val.map(canonicalizeValue);}
   const out = {};
   for (const key of Object.keys(val).sort()) {
     out[key] = canonicalizeValue(val[key]);
@@ -119,9 +119,7 @@ export async function createPassportAuthority() {
       let sigValid = false;
       try {
         sigValid = await crypto.subtle.verify("Ed25519", keyPair.publicKey, sigBytes, ENC.encode(payloadB64));
-      } catch {
-        sigValid = false;
-      }
+      } catch {}
       if (!sigValid) {
         return {
           ok: false,

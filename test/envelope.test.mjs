@@ -16,7 +16,7 @@ function durableSqlAdapter(db) {
   return {
     exec(query, ...bindings) {
       const statement = db.prepare(query);
-      if (/^\s*select/i.test(query)) return statement.all(...bindings)[Symbol.iterator]();
+      if (/^\s*select/i.test(query)) {return statement.all(...bindings)[Symbol.iterator]();}
       statement.run(...bindings);
       return [][Symbol.iterator]();
     },

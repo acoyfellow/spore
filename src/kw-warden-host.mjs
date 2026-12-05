@@ -21,7 +21,7 @@ const MAX_PAYLOAD_BYTES = 4096;
 export const DEFAULT_SENSITIVE_PATHS = [
   /(^|\/)\.dev\.vars$/,
   /(^|\/)\.env(\.|$)/,
-  new RegExp("(^|/)\\.ssh/"),
+  new RegExp(String.raw`(^|/)\.ssh/`),
   /(^|\/)\.aws\/credentials$/,
   /(^|\/)\.npmrc$/,
   /(^|\/)\.netrc$/,
@@ -44,7 +44,7 @@ export function readGuestBytes(memory, ptr, len) {
   const offset = toIndex(ptr);
   const length = Math.min(toIndex(len), MAX_PAYLOAD_BYTES);
   const buffer = memory.buffer;
-  if (offset + length > buffer.byteLength) throw new RangeError("kw_warden: payload outside linear memory");
+  if (offset + length > buffer.byteLength) {throw new RangeError("kw_warden: payload outside linear memory");}
   return new Uint8Array(buffer, offset, length);
 }
 
@@ -60,7 +60,7 @@ function hex16(view, offset) {
 }
 
 export function decodeSockaddr(bytes) {
-  if (bytes.byteLength < 2) return "unknown:";
+  if (bytes.byteLength < 2) {return "unknown:";}
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const family = view.getUint16(0, true);
   if (family === AF_INET && bytes.byteLength >= 8) {
@@ -70,7 +70,7 @@ export function decodeSockaddr(bytes) {
   if (family === AF_INET6 && bytes.byteLength >= 24) {
     const port = view.getUint16(2, false);
     const groups = [];
-    for (let i = 0; i < 8; i++) groups.push(hex16(view, 8 + i * 2));
+    for (let i = 0; i < 8; i++) {groups.push(hex16(view, 8 + i * 2));}
     const address = groups.join(":") === "0:0:0:0:0:0:0:1" ? "::1" : groups.join(":");
     return `[${address}]:${port}`;
   }
@@ -122,7 +122,7 @@ export class SporeWarden {
 
 export class KwWardenHost {
   constructor({ warden, memory = null, policy = {}, onDecision = null } = {}) {
-    if (!warden) throw new TypeError("KwWardenHost requires a SporeWarden");
+    if (!warden) {throw new TypeError("KwWardenHost requires a SporeWarden");}
     this.warden = warden;
     this.memory = memory;
     this.onDecision = onDecision;
@@ -137,7 +137,7 @@ export class KwWardenHost {
     this.armedCell = null;
     this.bitboard = new TemporalBitboard();
     this.metrics = newMetrics();
-    this.kw_host_allow = this.kw_host_allow.bind(this);
+    this.kwHostAllow = this.kw_host_allow.bind(this);
   }
 
   attach(instance) {
@@ -152,12 +152,12 @@ export class KwWardenHost {
   }
 
   imports() {
-    return { kw_host_allow: this.kw_host_allow };
+    return { kw_host_allow: this.kwHostAllow };
   }
 
   arm(on = true) {
     this.armed = Boolean(on);
-    if (this.armedCell) this.armedCell.setUint32(0, this.armed ? 1 : 0, true);
+    if (this.armedCell) {this.armedCell.setUint32(0, this.armed ? 1 : 0, true);}
     return this.armed;
   }
 
@@ -176,7 +176,7 @@ export class KwWardenHost {
     this.lastTaintReason = null;
     this.metrics = newMetrics();
     this.bitboard.reset();
-    if (typeof this.warden?.reset === "function") this.warden.reset();
+    if (typeof this.warden?.reset === "function") {this.warden.reset();}
     return this;
   }
 
@@ -201,8 +201,8 @@ export class KwWardenHost {
       const deniedTool = matchesAny(this.deniedExecs, subject);
       const bb = this.bitboard.step(deniedTool ? EV_EXEC_DENIED : 0);
       const verdict = this.warden.step("exec", subject);
-      if (deniedTool || !bb.allow) return { allow: false, reason: "policy:exec", verdict };
-      if (verdict.blocked) return { allow: false, reason: "warden", verdict };
+      if (deniedTool || !bb.allow) {return { allow: false, reason: "policy:exec", verdict };}
+      if (verdict.blocked) {return { allow: false, reason: "warden", verdict };}
       return { allow: true, reason: "ok", verdict };
     }
     if (op === KW_WARDEN_OP_CONNECT) {
@@ -212,14 +212,14 @@ export class KwWardenHost {
       if (!local && ((!bb.allow || this.tainted) && this.denyEgressWhenTainted)) {
         return { allow: false, reason: "policy:tainted-egress", verdict };
       }
-      if (!local && verdict.blocked) return { allow: false, reason: "warden", verdict };
+      if (!local && verdict.blocked) {return { allow: false, reason: "warden", verdict };}
       return { allow: true, reason: local ? "local" : "ok", verdict };
     }
     return { allow: !this.failClosed, reason: "unknown-op", verdict: null };
   }
 
   subjectOf(op, ptr, len) {
-    if (op === KW_WARDEN_OP_CONNECT) return decodeSockaddr(readGuestBytes(this.memory, ptr, len));
+    if (op === KW_WARDEN_OP_CONNECT) {return decodeSockaddr(readGuestBytes(this.memory, ptr, len));}
     return readGuestString(this.memory, ptr, len);
   }
 
@@ -239,14 +239,14 @@ export class KwWardenHost {
       metrics.errors++;
       decision = { allow: !this.failClosed, reason: `error:${error.message}`, verdict: null };
     }
-    if (decision.allow) metrics.allows++;
+    if (decision.allow) {metrics.allows++;}
     else {
       metrics.denies++;
-      if (decision.reason.startsWith("policy")) metrics.policyDenies++;
-      if (decision.reason === "warden") metrics.wardenDenies++;
+      if (decision.reason.startsWith("policy")) {metrics.policyDenies++;}
+      if (decision.reason === "warden") {metrics.wardenDenies++;}
     }
     metrics.lastDecisionNs = Math.round((performance.now() - started) * 1e6);
-    if (this.onDecision) this.onDecision({ op: OP_NAMES[op] ?? "unknown", ...decision });
+    if (this.onDecision) {this.onDecision({ op: OP_NAMES[op] ?? "unknown", ...decision });}
     return decision.allow ? KW_WARDEN_ALLOW : KW_WARDEN_DENY;
   }
 

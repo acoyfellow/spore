@@ -12,7 +12,7 @@ export interface SemguardViolation {
 export interface SemguardCheckResult {
   readonly ok: boolean;
   readonly passed: boolean;
-  readonly violations: readonly SemguardViolation[];
+  readonly violations: ReadonlyArray<SemguardViolation>;
   readonly counts: { readonly errors: number; readonly warnings: number; readonly baselined: number };
   readonly symbols: number;
   readonly facts: number;
@@ -51,14 +51,14 @@ export interface SemguardState {
     };
     readonly tournament: {
       readonly winner: string | null;
-      readonly candidates: readonly {
+      readonly candidates: ReadonlyArray<{
         readonly id: string;
         readonly disqualified: boolean;
         readonly reasons: readonly string[];
         readonly semguardViolations: number;
         readonly syscalls: number;
         readonly datalogMs: number;
-      }[];
+      }>;
     };
   } | null;
 }

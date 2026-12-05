@@ -12,8 +12,7 @@ test("GitLazyFs lists 2,500 files with zero blob fetches and fetches only opened
       bytes: 20_000,
     });
   }
-  entries.push({ path: "README.md", oid: "oid-readme", bytes: 42 });
-  entries.push({ path: "README-copy.md", oid: "oid-readme", bytes: 42 });
+  entries.push({ path: "README.md", oid: "oid-readme", bytes: 42 }, { path: "README-copy.md", oid: "oid-readme", bytes: 42 });
 
   let fetchCalls = 0;
   const fs = new GitLazyFs({
@@ -22,7 +21,7 @@ test("GitLazyFs lists 2,500 files with zero blob fetches and fetches only opened
     entries: parseImprintManifest({ files: entries }),
     fetchBlob: async (oid) => {
       fetchCalls += 1;
-      if (oid === "oid-readme") return new TextEncoder().encode("# lazy mounted via 9p\n");
+      if (oid === "oid-readme") {return new TextEncoder().encode("# lazy mounted via 9p\n");}
       return new TextEncoder().encode(`content:${oid}`);
     },
   });
@@ -61,10 +60,10 @@ test("GitLazyFs copy-on-write edits, creates, and deletes stay isolated in overl
 
   const fh = await fs.open("/src/index.ts", { read: true, write: true, truncate: false, append: false });
   const patch = new TextEncoder().encode("export const x=2;\n");
-  await fh.write(0, patch);
+  fh.write(0, patch);
 
   const created = fs.create("/src/new.ts", 0o644);
-  await created.write(0, new TextEncoder().encode("export const y=3;\n"));
+  created.write(0, new TextEncoder().encode("export const y=3;\n"));
 
   fs.remove("/old.txt", false);
 

@@ -65,30 +65,30 @@ print("ANSWER=" + h.toString(16).padStart(8, "0"));
 
 export function workflowAnswer(task) {
   const bytes = new TextEncoder().encode(String(task || ""));
-  let h = 2166136261;
+  let h = 2_166_136_261;
   for (const byte of bytes) {
     h ^= byte;
-    h = Math.imul(h, 16777619) >>> 0;
+    h = Math.imul(h, 16_777_619) >>> 0;
   }
   return h.toString(16).padStart(8, "0");
 }
 
 function normalizeTask(task) {
   const raw = String(task || "").trim() || DEFAULT_WORKFLOW_TASK;
-  return raw.slice(0, 400).replace(/[^\x20-\x7e]/g, "?");
+  return raw.slice(0, 400).replaceAll(/[^\u0020-\u007e]/g, "?");
 }
 
 function newRunId() {
   const uuid =
     globalThis.crypto && typeof globalThis.crypto.randomUUID === "function"
-      ? globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 10)
+      ? globalThis.crypto.randomUUID().replaceAll('-', "").slice(0, 10)
       : Math.random().toString(36).slice(2, 12);
   return `run-${Date.now().toString(36)}-${uuid}`;
 }
 
 function cleanRunId(runId) {
   return String(runId || "")
-    .replace(/[^a-z0-9-]/gi, "")
+    .replaceAll(/[^a-z0-9-]/gi, "")
     .slice(0, 96);
 }
 
@@ -127,8 +127,8 @@ async function execIn(stub, box, cmd) {
       stdout: String(res?.stdout || ""),
       stderr: String(res?.stderr || ""),
     };
-  } catch (err) {
-    return { exitCode: -1, stdout: "", stderr: String(err) };
+  } catch (error) {
+    return { exitCode: -1, stdout: "", stderr: String(error) };
   }
 }
 
@@ -145,8 +145,8 @@ async function persistRun(env, run) {
 
 async function loadRun(env, runId) {
   const clean = cleanRunId(runId);
-  if (!clean) return null;
-  if (workflowRuns.has(clean)) return workflowRuns.get(clean);
+  if (!clean) {return null;}
+  if (workflowRuns.has(clean)) {return workflowRuns.get(clean);}
   if (env?.SPORE_BINS && typeof env.SPORE_BINS.get === "function") {
     try {
       const obj = await env.SPORE_BINS.get(`workflows/${clean}.json`);
@@ -162,7 +162,7 @@ async function loadRun(env, runId) {
 
 function latestRunId() {
   let latest = "";
-  for (const runId of workflowRuns.keys()) latest = runId;
+  for (const runId of workflowRuns.keys()) {latest = runId;}
   return latest;
 }
 
@@ -172,7 +172,7 @@ export function waitForWorkflowEvent(runId, { timeoutMs = 0 } = {}) {
   if (existing && existing.status !== "waiting_for_event") {
     const events = existing.events || [];
     return Promise.resolve(
-      events[events.length - 1] || {
+      events.at(-1) || {
         type: existing.status,
         gate: WORKFLOW_GATE,
         at: existing.resolvedAt || null,
@@ -181,7 +181,7 @@ export function waitForWorkflowEvent(runId, { timeoutMs = 0 } = {}) {
   }
   return new Promise((resolve) => {
     const entry = { resolve };
-    if (!workflowWaiters.has(clean)) workflowWaiters.set(clean, []);
+    if (!workflowWaiters.has(clean)) {workflowWaiters.set(clean, []);}
     workflowWaiters.get(clean).push(entry);
     if (timeoutMs > 0) {
       const timer = setTimeout(() => {
@@ -192,7 +192,7 @@ export function waitForWorkflowEvent(runId, { timeoutMs = 0 } = {}) {
         );
         resolve({ type: "timeout", gate: WORKFLOW_GATE, at: new Date().toISOString() });
       }, timeoutMs);
-      if (typeof timer.unref === "function") timer.unref();
+      if (typeof timer.unref === "function") {timer.unref();}
     }
   });
 }
@@ -200,7 +200,7 @@ export function waitForWorkflowEvent(runId, { timeoutMs = 0 } = {}) {
 function resolveWaiters(runId, event) {
   const list = workflowWaiters.get(runId) || [];
   workflowWaiters.delete(runId);
-  for (const waiter of list) waiter.resolve(event);
+  for (const waiter of list) {waiter.resolve(event);}
 }
 
 function step(id, label, status, extra = {}) {
@@ -367,16 +367,12 @@ async function startWorkflow({ env, task, t0 }) {
       })),
       wallMs: Date.now() - gradeStart,
     })
-  );
-
-  run.steps.push(
-    step("human_gate", "Step 4 · waitForEvent Human Approval", "waiting", {
+  , step("human_gate", "Step 4 · waitForEvent Human Approval", "waiting", {
       gate: WORKFLOW_GATE,
       event: "human_approval",
       approved: false,
       autoMerge: false,
-    })
-  );
+    }));
 
   await persistRun(env, run);
 
@@ -515,12 +511,12 @@ export async function runWorkflowLab({ env, action = "start", runId = "", task =
   const t0 = Date.now();
   const mode = String(action || "start").toLowerCase();
   try {
-    if (mode === "start") return await startWorkflow({ env, task, t0 });
+    if (mode === "start") {return await startWorkflow({ env, task, t0 });}
     if (mode === "approve" || mode === "reject") {
       return await resolveWorkflow({ env, runId, mode, t0 });
     }
     return { ok: false, error: `Unknown workflow action ${action}.`, zeroContainers: true };
-  } catch (err) {
-    return { ok: false, error: String(err), zeroContainers: true };
+  } catch (error) {
+    return { ok: false, error: String(error), zeroContainers: true };
   }
 }

@@ -25,10 +25,10 @@ export function isSensitivePath(path) {
 
 export function normalizeFilePath(path) {
   const raw = String(path || "");
-  if (!raw) return null;
-  if (isSensitivePath(raw)) return raw;
+  if (!raw) {return null;}
+  if (isSensitivePath(raw)) {return raw;}
   for (const root of EPHEMERAL_ROOTS) {
-    if (raw.startsWith(root) && raw.length > root.length) return `${root}*`;
+    if (raw.startsWith(root) && raw.length > root.length) {return `${root}*`;}
   }
   const segments = raw.split("/").map((segment) =>
     UUID_RE.test(segment) || DYNAMIC_SEGMENT_RE.test(segment) ? "*" : segment,
@@ -41,26 +41,26 @@ export function execIdentity(exec) {
 }
 
 export function networkIdentity(attempt) {
-  if (attempt?.target) return String(attempt.target);
+  if (attempt?.target) {return String(attempt.target);}
   return `${attempt?.family || "AF_UNKNOWN"}:*`;
 }
 
 function patternToRegExp(pattern) {
-  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = pattern.replaceAll(/[.+?^${}()|[\]\\]/g, String.raw`\$&`);
   if (EPHEMERAL_ROOTS.some((root) => pattern === `${root}*`)) {
     return new RegExp(`^${escaped.replace(/\*$/, ".+")}$`);
   }
-  return new RegExp(`^${escaped.replace(/\*/g, "[^/]+")}$`);
+  return new RegExp(`^${escaped.replaceAll('*', "[^/]+")}$`);
 }
 
 export function fileMatchesAllowlist(path, patterns) {
   const raw = String(path || "");
-  if (isSensitivePath(raw)) return patterns.includes(raw);
+  if (isSensitivePath(raw)) {return patterns.includes(raw);}
   return patterns.some((pattern) => pattern === raw || (pattern.includes("*") && patternToRegExp(pattern).test(raw)));
 }
 
 function mergeSorted(existing, additions) {
-  return [...new Set([...existing, ...additions.filter(Boolean)])].sort();
+  return [...new Set([...existing, ...additions.filter(Boolean)])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 function receiptExecs(receipt) {
@@ -77,7 +77,7 @@ function receiptNetwork(receipt) {
 
 export function observeKernelReceipt(envelope, receipt) {
   const base = envelope || createEnvelope();
-  if (base.mode === "enforced") return { ...base };
+  if (base.mode === "enforced") {return { ...base };}
   return {
     ...base,
     sampleCount: base.sampleCount + 1,
@@ -91,9 +91,9 @@ function canonicalPolicy(envelope) {
   return JSON.stringify({
     version: envelope.version,
     name: envelope.name,
-    execs: [...envelope.execs].sort(),
-    files: [...envelope.files].sort(),
-    network: [...envelope.network].sort(),
+    execs: [...envelope.execs].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    files: [...envelope.files].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    network: [...envelope.network].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
   });
 }
 
@@ -188,9 +188,9 @@ export function deserializeEnvelope(text) {
     ...createEnvelope(data.name),
     mode: data.mode,
     sampleCount: Number(data.sampleCount) || 0,
-    execs: [...(data.execs || [])].sort(),
-    files: [...(data.files || [])].sort(),
-    network: [...(data.network || [])].sort(),
+    execs: [...(data.execs || [])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    files: [...(data.files || [])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    network: [...(data.network || [])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
     fingerprint: data.fingerprint ?? null,
     lockedAt: data.lockedAt ?? null,
   };
@@ -231,7 +231,7 @@ export class EnvelopeStore {
   }
 
   list() {
-    if (!this.sql) return [...this.memory.keys()].sort();
+    if (!this.sql) {return [...this.memory.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));}
     return [...this.sql.exec("SELECT name FROM syscall_envelopes ORDER BY name ASC")].map((row) => row.name);
   }
 

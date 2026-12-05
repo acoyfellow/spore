@@ -48,9 +48,9 @@ export class BinLazyFs {
 
   setEntries(entries) {
     for (const item of entries) {
-      if (!item || typeof item.name !== "string") continue;
+      if (!item || typeof item.name !== "string") {continue;}
       const name = item.name.replace(/^\/+/, "");
-      if (!name) continue;
+      if (!name) {continue;}
       this.entries.set(name, {
         name,
         size: Number(item.size || 0),
@@ -63,9 +63,9 @@ export class BinLazyFs {
 
   getattr(rawPath) {
     const clean = String(rawPath || "/").replace(/^\/+/, "");
-    if (!clean) return { type: "dir", mode: 0o755, size: 0, mtimeMs: Date.now() };
+    if (!clean) {return { type: "dir", mode: 0o755, size: 0, mtimeMs: Date.now() };}
     const meta = this.entries.get(clean);
-    if (!meta) throw fsErr("ENOENT", clean);
+    if (!meta) {throw fsErr("ENOENT", clean);}
     const cached = this.cache.get(clean);
     return {
       type: "file",
@@ -77,9 +77,9 @@ export class BinLazyFs {
 
   readdir(rawPath) {
     const clean = String(rawPath || "/").replace(/^\/+/, "");
-    if (clean) throw fsErr("ENOTDIR", clean);
+    if (clean) {throw fsErr("ENOTDIR", clean);}
     return [...this.entries.keys()]
-      .sort()
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
       .map((name) => ({ name, type: "file" }));
   }
 
@@ -111,11 +111,11 @@ export class BinLazyFs {
   async open(rawPath) {
     const clean = String(rawPath || "/").replace(/^\/+/, "");
     const meta = this.entries.get(clean);
-    if (!meta) throw fsErr("ENOENT", clean);
+    if (!meta) {throw fsErr("ENOENT", clean);}
     const bytes = await this.loadBytes(clean, meta);
     return {
       read: (offset, length) => {
-        if (offset >= bytes.byteLength) return new Uint8Array(0);
+        if (offset >= bytes.byteLength) {return new Uint8Array(0);}
         return bytes.slice(offset, Math.min(bytes.byteLength, offset + length));
       },
       getattr: () => ({ type: "file", mode: meta.mode, size: bytes.byteLength, mtimeMs: Date.now() }),
@@ -135,17 +135,17 @@ export class BinLazyFs {
     await Promise.all(
       target.map(async (clean) => {
         const meta = this.entries.get(clean);
-        if (!meta) return;
+        if (!meta) {return;}
         const had = this.cache.has(clean);
         const bytes = await this.loadBytes(clean, meta);
         bytesLoaded += bytes.byteLength;
-        if (had) alreadyCached.push(clean);
-        else warmed.push(clean);
+        if (had) {alreadyCached.push(clean);}
+        else {warmed.push(clean);}
       })
     );
     return {
-      warmed: warmed.sort(),
-      alreadyCached: alreadyCached.sort(),
+      warmed: warmed.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+      alreadyCached: alreadyCached.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
       bytesLoaded,
       warmMs: Date.now() - t0,
       stats: this.stats(),
@@ -155,7 +155,7 @@ export class BinLazyFs {
   stats() {
     return {
       totalBins: this.entries.size,
-      available: [...this.entries.keys()].sort(),
+      available: [...this.entries.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
       fetched: this.statsData.fetched,
       bytesFetched: this.statsData.bytesFetched,
       cacheHits: this.statsData.cacheHits,
@@ -216,7 +216,7 @@ export function createSporeBinsFs({
         const res = await fetchImpl(url, {
           headers: { "user-agent": "spore-bin-lazy-fs/1.0" },
         });
-        if (!res.ok) throw fsErr("ENOENT", `bin fetch failed (${res.status}): ${key}`);
+        if (!res.ok) {throw fsErr("ENOENT", `bin fetch failed (${res.status}): ${key}`);}
         return new Uint8Array(await res.arrayBuffer());
       }
       throw fsErr("ENOENT", `bin unavailable: ${key}`);

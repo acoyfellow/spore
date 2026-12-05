@@ -303,7 +303,7 @@ export function makeSporeBoxLayer({ env, box }) {
           const result = await runSwarm({
             parentBox: safeBox,
             workers: input.workers,
-            timeoutMs: input.timeoutMs || 15000,
+            timeoutMs: input.timeoutMs || 15_000,
             forkFn: async (srcBox, forkBox) => {
               await Effect.runPromise(forkWorkspaceEffect(env, srcBox, [{ box: forkBox }]));
             },

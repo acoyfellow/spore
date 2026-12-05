@@ -4,8 +4,8 @@ export function sanitizeToolName(raw) {
   return String(raw || "")
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "_")
-    .replace(/^_+|_+$/g, "")
+    .replaceAll(/[^a-z0-9_-]+/g, "_")
+    .replaceAll(/^_+|_+$/g, "")
     .slice(0, 48);
 }
 
@@ -17,17 +17,17 @@ export function parseToolHeader(source, fallbackName = "tool") {
   for (const line of lines) {
     const trimmed = line.trim();
     const descMatch = trimmed.match(/^#\s*description:\s*(.+)$/i);
-    if (descMatch) description = descMatch[1].trim();
+    if (descMatch) {description = descMatch[1].trim();}
     const inMatch = trimmed.match(/^#\s*inputs?:\s*(.+)$/i);
     if (inMatch) {
       const parsed = inMatch[1]
         .split(",")
         .map((s) => s.trim())
         .filter((s) => /^[a-zA-Z0-9_]+$/.test(s));
-      if (parsed.length) inputs = parsed;
+      if (parsed.length) {inputs = parsed;}
     }
     const sampleMatch = trimmed.match(/^#\s*sample:\s*(.+)$/i);
-    if (sampleMatch) sampleInput = sampleMatch[1].trim();
+    if (sampleMatch) {sampleInput = sampleMatch[1].trim();}
   }
   const properties = {};
   for (const field of inputs) {
@@ -45,20 +45,20 @@ export function parseToolHeader(source, fallbackName = "tool") {
 }
 
 export function buildToolExecCommand(toolPath, args = {}) {
-  const safePath = String(toolPath || "").replace(/[^a-zA-Z0-9/_.-]/g, "");
+  const safePath = String(toolPath || "").replaceAll(/[^a-zA-Z0-9/_.-]/g, "");
   const envPairs = [];
   let stdinVal = "";
   if (args && typeof args === "object") {
     for (const [k, v] of Object.entries(args)) {
-      if (!/^[a-zA-Z0-9_]+$/.test(k)) continue;
+      if (!/^[a-zA-Z0-9_]+$/.test(k)) {continue;}
       const str = String(v ?? "");
-      if (k === "input" && !stdinVal) stdinVal = str;
-      const escaped = str.replace(/'/g, "'\\''");
+      if (k === "input" && !stdinVal) {stdinVal = str;}
+      const escaped = str.replaceAll('\'', String.raw`'\''`);
       envPairs.push(`TOOL_${k.toUpperCase()}='${escaped}'`);
     }
     if (!stdinVal) {
       const firstVal = Object.values(args)[0];
-      if (firstVal !== undefined) stdinVal = String(firstVal);
+      if (firstVal !== undefined) {stdinVal = String(firstVal);}
     }
   }
   const prefix = envPairs.length ? envPairs.join(" ") + " " : "";
@@ -89,16 +89,16 @@ export class ToolShedStore {
   }
 
   listWorkspaceTools() {
-    if (!this.workspaceStore) return [];
+    if (!this.workspaceStore) {return [];}
     const files = this.workspaceStore.listFiles();
     const certs = this.getCertMap();
     const out = [];
     for (const f of files) {
-      if (!f.path.startsWith("/tools/")) continue;
+      if (!f.path.startsWith("/tools/")) {continue;}
       const rel = f.path.slice("/tools/".length);
-      if (!rel || rel.includes("/")) continue;
+      if (!rel || rel.includes("/")) {continue;}
       const name = sanitizeToolName(rel.replace(/\.sh$/, ""));
-      if (!name) continue;
+      if (!name) {continue;}
       const bytes = this.workspaceStore.readFile(f.path);
       const source = bytes ? DEC.decode(bytes) : "";
       const meta = parseToolHeader(source, name);
@@ -121,7 +121,7 @@ export class ToolShedStore {
   }
 
   getCertMap() {
-    if (!this.sql) return new Map(this.memCerts);
+    if (!this.sql) {return new Map(this.memCerts);}
     const map = new Map();
     const rows = this.sql
       .exec(

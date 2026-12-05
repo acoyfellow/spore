@@ -1,4 +1,5 @@
-import { mount, type Terminal } from "cloudterm";
+import { mount } from 'cloudterm';
+import type { Terminal } from 'cloudterm';
 
 export type TermEvent =
   | { readonly kind: "exit" }
@@ -18,10 +19,10 @@ const activeControllers = new Map<string, SporeTermController>();
 const TERM_FONT_KEY = "spore-term-font";
 
 function defaultTermFontSize(): number {
-  if (typeof window === "undefined") return 13;
+  if (typeof window === "undefined") {return 13;}
   try {
     const saved = Number(localStorage.getItem(TERM_FONT_KEY));
-    if (Number.isFinite(saved) && saved >= 9 && saved <= 18) return saved;
+    if (Number.isFinite(saved) && saved >= 9 && saved <= 18) {return saved;}
   } catch {}
   return window.innerWidth < 640 ? 11 : 13;
 }
@@ -41,7 +42,7 @@ export function syncCloudtermTheme(): void {
 
 let themeObserverStarted = false;
 function ensureThemeObserver(): void {
-  if (themeObserverStarted || typeof MutationObserver === "undefined") return;
+  if (themeObserverStarted || typeof MutationObserver === "undefined") {return;}
   themeObserverStarted = true;
   const obs = new MutationObserver(() => syncCloudtermTheme());
   obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme"] });
@@ -73,13 +74,13 @@ export function announceSporeNotice(key: string, msg: string): void {
 const decoder = new TextDecoder();
 
 const ANSI = {
-  reset: "\x1b[0m",
-  dim: "\x1b[2m",
-  bold: "\x1b[1m",
-  green: "\x1b[32m",
-  cyan: "\x1b[36m",
-  yellow: "\x1b[33m",
-  red: "\x1b[31m",
+  reset: "\u001b[0m",
+  dim: "\u001b[2m",
+  bold: "\u001b[1m",
+  green: "\u001b[32m",
+  cyan: "\u001b[36m",
+  yellow: "\u001b[33m",
+  red: "\u001b[31m",
 };
 
 const SPORE_COMPLETIONS = [
@@ -99,15 +100,16 @@ const SPORE_COMPLETIONS = [
 ];
 
 function toCrlf(text: string): string {
-  return text.replace(/\r?\n/g, "\r\n");
+  return text.replaceAll(/\r?\n/g, "\r\n");
 }
 
 async function apiJson(path: string, method: "GET" | "POST" = "GET", body?: unknown) {
-  const res = await fetch(path, {
-    method,
-    headers: body !== undefined ? { "content-type": "application/json" } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  const init: RequestInit = { method };
+  if (method !== "GET" && body !== undefined) {
+    init.headers = { "content-type": "application/json" };
+    init.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, init);
   const text = await res.text();
   let data: Record<string, unknown> | string = text;
   try {
@@ -140,7 +142,7 @@ export function attachSporeTerminal(
   let fontSize = defaultTermFontSize();
   let termCols = typeof window !== "undefined" && window.innerWidth < 640 ? 54 : 80;
   let termRows = 24;
-  const history: string[] = [];
+  const history: Array<string> = [];
   let historyIdx = -1;
 
   const isCompact = () => termCols < 60;
@@ -166,7 +168,7 @@ export function attachSporeTerminal(
   };
 
   const replaceLine = (next: string) => {
-    if (!term) return;
+    if (!term) {return;}
     if (line.length > 0) {
       term.write("\b".repeat(line.length) + " ".repeat(line.length) + "\b".repeat(line.length));
     }
@@ -251,7 +253,7 @@ export function attachSporeTerminal(
     if (sub === "bins") {
       const r = await apiJson("/api/bins/status" + q);
       const d = r.data as Record<string, unknown>;
-      const avail = (d.available as string[]) || [];
+      const avail = (d.available as Array<string>) || [];
       writeLine(
         `${ANSI.green}/opt/spore${ANSI.reset} ${ANSI.dim}source=${String(d.source || "r2")} · available=${avail.length} · fetched=${String(d.fetched ?? 0)} · bytes=${Number(d.bytesFetched || 0).toLocaleString()} B · cacheHits=${String(d.cacheHits ?? 0)}${ANSI.reset}`
       );
@@ -272,7 +274,7 @@ export function attachSporeTerminal(
         return;
       }
       writeLine(
-        `${ANSI.green}warmed${ANSI.reset} [${((d.warmed as string[]) || []).join(", ")}] · cached [${((d.alreadyCached as string[]) || []).join(", ")}] · ${Number(d.bytesLoaded || 0).toLocaleString()} B in ${String(d.warmMs)} ms`
+        `${ANSI.green}warmed${ANSI.reset} [${((d.warmed as Array<string>) || []).join(", ")}] · cached [${((d.alreadyCached as Array<string>) || []).join(", ")}] · ${Number(d.bytesLoaded || 0).toLocaleString()} B in ${String(d.warmMs)} ms`
       );
       return;
     }
@@ -529,7 +531,7 @@ export function attachSporeTerminal(
       const r = await apiJson("/api/receipts" + q);
       const v = await apiJson("/api/receipts/verify" + q, "POST", {});
       const rd = r.data as Record<string, unknown>;
-      const list = (rd.receipts as unknown[]) || [];
+      const list = (rd.receipts as Array<unknown>) || [];
       writeLine(
         JSON.stringify(
           {
@@ -667,13 +669,13 @@ export function attachSporeTerminal(
       await runSporeBuiltin("spore mount " + target);
       return;
     }
-    if (!trimmed) return;
+    if (!trimmed) {return;}
     if (trimmed === "exit" || trimmed === "logout" || trimmed === "quit") {
       opts.onEvent({ kind: "exit" });
       return;
     }
     if (trimmed === "clear") {
-      term?.write("\x1b[2J\x1b[H");
+      term?.write("\u001b[2J\u001b[H");
       return;
     }
     history.push(trimmed);
@@ -694,8 +696,8 @@ export function attachSporeTerminal(
     if (d.ok) {
       const stdout = String(d.stdout ?? "");
       const stderr = String(d.stderr ?? "");
-      if (stdout) term?.write(toCrlf(stdout.endsWith("\n") ? stdout : stdout + "\n"));
-      if (stderr) writeLine(`${ANSI.red}${stderr.trimEnd()}${ANSI.reset}`);
+      if (stdout) {term?.write(toCrlf(stdout.endsWith("\n") ? stdout : stdout + "\n"));}
+      if (stderr) {writeLine(`${ANSI.red}${stderr.trimEnd()}${ANSI.reset}`);}
     } else {
       writeLine(`${ANSI.red}${String(d.error || "command failed")}${ANSI.reset}`);
     }
@@ -718,28 +720,28 @@ export function attachSporeTerminal(
       const sys = (kernel.syscalls as Record<string, unknown>)?.total ?? 0;
       parts.push(isCompact() ? `${String(sys)} sys` : `kwtel v${String(kernel.version || 2)}:${String(sys)} sys`);
     }
-    if (kwDenies.length) parts.push(`kw_warden:-EPERM(${kwDenies.map((x) => x.op).join(",")})`);
+    if (kwDenies.length) {parts.push(`kw_warden:-EPERM(${kwDenies.map((x) => x.op).join(",")})`);}
     writeLine(`${ANSI.dim}[${parts.join(" · ")}]${ANSI.reset}`);
   };
 
   const encoder = new TextEncoder();
 
   const sendPtyInput = (data: string) => {
-    if (!ptySocket || ptySocket.readyState !== WebSocket.OPEN || !ptyReady) return;
+    if (!ptySocket || ptySocket.readyState !== WebSocket.OPEN || !ptyReady) {return;}
     try {
       ptySocket.send(JSON.stringify({ type: "input", data }));
     } catch {}
   };
 
   const sendPtyResize = (cols: number, rows: number) => {
-    if (!ptySocket || ptySocket.readyState !== WebSocket.OPEN || !ptyReady) return;
+    if (!ptySocket || ptySocket.readyState !== WebSocket.OPEN || !ptyReady) {return;}
     try {
       ptySocket.send(JSON.stringify({ type: "resize", cols, rows }));
     } catch {}
   };
 
   const connectPty = () => {
-    if (destroyed || typeof WebSocket === "undefined") return;
+    if (destroyed || typeof WebSocket === "undefined") {return;}
     if (ptySocket) {
       try {
         ptySocket.close();
@@ -755,7 +757,7 @@ export function attachSporeTerminal(
     ptySocket = ws;
 
     ws.onmessage = (ev) => {
-      if (destroyed || ptySocket !== ws) return;
+      if (destroyed || ptySocket !== ws) {return;}
       if (typeof ev.data === "string") {
         try {
           const msg = JSON.parse(ev.data) as Record<string, unknown>;
@@ -801,7 +803,7 @@ export function attachSporeTerminal(
           for (let i = 0; i <= bytes.length - 4; i++) {
             if (bytes[i] === 0x1b && bytes[i + 1] === 0x5b && bytes[i + 2] === 0x36 && bytes[i + 3] === 0x6e) {
               const col = isCompact() ? 3 : Math.min(termCols, opts.box.length + 11);
-              sendPtyInput(`\x1b[1;${col}R`);
+              sendPtyInput(`\u001b[1;${col}R`);
               break;
             }
           }
@@ -810,7 +812,7 @@ export function attachSporeTerminal(
     };
 
     ws.onclose = () => {
-      if (destroyed || ptySocket !== ws) return;
+      if (destroyed || ptySocket !== ws) {return;}
       if (!ptyEnded) {
         ptyReady = false;
         ptyEnded = true;
@@ -819,13 +821,13 @@ export function attachSporeTerminal(
     };
 
     ws.onerror = () => {
-      if (destroyed || ptySocket !== ws) return;
+      if (destroyed || ptySocket !== ws) {return;}
       ptyReady = false;
     };
   };
 
   const submitCommand = (cmd: string) => {
-    if (destroyed || !term) return;
+    if (destroyed || !term) {return;}
     const trimmed = cmd.trim();
     if (trimmed === "spore" || trimmed.startsWith("spore ")) {
       term.write("\r\n");
@@ -848,7 +850,7 @@ export function attachSporeTerminal(
       term.focus();
       return;
     }
-    if (busy) return;
+    if (busy) {return;}
     replaceLine(cmd);
     term.write("\r\n");
     const toRun = line;
@@ -864,7 +866,7 @@ export function attachSporeTerminal(
   };
 
   const handleData = (bytes: Uint8Array) => {
-    if (destroyed || !term) return;
+    if (destroyed || !term) {return;}
     if (ptySocket && ptySocket.readyState === WebSocket.OPEN && ptyReady) {
       sendPtyInput(decoder.decode(bytes));
       return;
@@ -876,17 +878,17 @@ export function attachSporeTerminal(
       }
       return;
     }
-    if (busy) return;
+    if (busy) {return;}
     const str = decoder.decode(bytes);
 
-    if (str === "\x1b[A") {
+    if (str === "\u001b[A") {
       if (history.length && historyIdx > 0) {
         historyIdx -= 1;
         replaceLine(history[historyIdx] ?? "");
       }
       return;
     }
-    if (str === "\x1b[B") {
+    if (str === "\u001b[B") {
       if (historyIdx < history.length - 1) {
         historyIdx += 1;
         replaceLine(history[historyIdx] ?? "");
@@ -905,33 +907,33 @@ export function attachSporeTerminal(
         busy = true;
         void execute(toRun).finally(() => {
           busy = false;
-          if (!destroyed) renderPrompt();
+          if (!destroyed) {renderPrompt();}
         });
         return;
       }
-      if (ch === "\x03") {
+      if (ch === "\u0003") {
         pendingMountPrompt = false;
         line = "";
         term.write("^C\r\n");
         renderPrompt();
         return;
       }
-      if (ch === "\x04" && line.length === 0) {
+      if (ch === "\u0004" && line.length === 0) {
         opts.onEvent({ kind: "exit" });
         return;
       }
-      if (ch === "\x0c") {
-        term.write("\x1b[2J\x1b[H");
+      if (ch === "\u000c") {
+        term.write("\u001b[2J\u001b[H");
         renderPrompt();
         term.write(line);
         return;
       }
       if (ch === "\t") {
         const hit = SPORE_COMPLETIONS.find((c) => c.startsWith(line) && c !== line);
-        if (hit) replaceLine(hit);
+        if (hit) {replaceLine(hit);}
         return;
       }
-      if (ch === "\x7f" || ch === "\b") {
+      if (ch === "\u007f" || ch === "\b") {
         if (line.length > 0) {
           line = line.slice(0, -1);
           term.write("\b \b");
@@ -976,12 +978,12 @@ export function attachSporeTerminal(
       activeControllers.set(opts.key, {
         runCommand: submitCommand,
         sendKey: (seq: string) => {
-          if (destroyed || !term) return;
+          if (destroyed || !term) {return;}
           if (seq === "__CLEAR__") {
             if (ptySocket && ptySocket.readyState === WebSocket.OPEN && ptyReady) {
-              sendPtyInput("\x0c");
+              sendPtyInput("\u000c");
             } else {
-              term.write("\x1b[2J\x1b[H");
+              term.write("\u001b[2J\u001b[H");
               line = "";
               renderPrompt();
             }
@@ -992,9 +994,9 @@ export function attachSporeTerminal(
           term.focus();
         },
         adjustFont: (delta: number) => {
-          if (destroyed || !term) return;
+          if (destroyed || !term) {return;}
           const next = Math.max(9, Math.min(18, fontSize + delta));
-          if (next === fontSize) return;
+          if (next === fontSize) {return;}
           try {
             localStorage.setItem(TERM_FONT_KEY, String(next));
           } catch {}
@@ -1007,7 +1009,7 @@ export function attachSporeTerminal(
           mountWithFont(next, snap, false);
         },
         announce: (msg: string) => {
-          if (destroyed || !term) return;
+          if (destroyed || !term) {return;}
           term.write(`\r\n${ANSI.dim}${toCrlf(msg)}${ANSI.reset}\r\n`);
           if (!(ptySocket && ptySocket.readyState === WebSocket.OPEN && ptyReady)) {
             renderPrompt();
@@ -1033,7 +1035,7 @@ export function attachSporeTerminal(
 
   const syncViewport = () => {
     const vv = window.visualViewport;
-    if (!vv) return;
+    if (!vv) {return;}
     document.documentElement.style.setProperty("--spore-vvh", `${Math.round(vv.height)}px`);
     term?.fit();
   };

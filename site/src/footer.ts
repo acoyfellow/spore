@@ -41,8 +41,8 @@ const PeekAstronaut = Mount.make("PeekAstronaut", {}, (node: HTMLElement) =>
       const refresh = () => {
         const amt = peekAmount(node);
         node.style.setProperty("--peek", String(amt));
-        if (amt >= 0.98) node.classList.add("settled");
-        else node.classList.remove("settled");
+        if (amt >= 0.98) {node.classList.add("settled");}
+        else {node.classList.remove("settled");}
       };
       window.addEventListener("scroll", refresh, { passive: true });
       window.addEventListener("resize", refresh);

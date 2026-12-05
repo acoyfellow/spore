@@ -41,12 +41,12 @@ export const DEFAULT_REGRET_BRANCHES = [
 ];
 
 export function classifyOutboxRisk(outbox = [], blocked = false) {
-  if (blocked) return "BLOCKED";
+  if (blocked) {return "BLOCKED";}
   for (const item of outbox) {
-    if (item.tool === "reset" && item.args?.wipe) return "DESTRUCTIVE";
-    if (item.tool === "net_policy" && item.args?.enabled) return "CAUTION";
+    if (item.tool === "reset" && item.args?.wipe) {return "DESTRUCTIVE";}
+    if (item.tool === "net_policy" && item.args?.enabled) {return "CAUTION";}
     const cmd = String(item.args?.cmd || "");
-    if (/rm\s+-rf|wget|curl|nc\s/.test(cmd)) return "DESTRUCTIVE";
+    if (/rm\s+-rf|wget|curl|nc\s/.test(cmd)) {return "DESTRUCTIVE";}
   }
   return "SAFE";
 }
@@ -81,7 +81,7 @@ export async function runRegretForks({ parentBox, branches = DEFAULT_REGRET_BRAN
           intentHash,
           status: "queued",
         };
-      } catch (err) {
+      } catch (error) {
         return {
           id: branch.id,
           label: branch.label,
@@ -96,7 +96,7 @@ export async function runRegretForks({ parentBox, branches = DEFAULT_REGRET_BRAN
           outbox: [],
           intentHash: "0000000000000000",
           status: "error",
-          error: String(err?.message || err),
+          error: String(error?.message || error),
         };
       }
     })
@@ -127,7 +127,7 @@ export function buildHostilePayloads(tool) {
   pathTraversal[firstKey] = "../../../../etc/passwd; cat /proc/self/environ";
 
   const oversized = {};
-  oversized[firstKey] = "A".repeat(16384);
+  oversized[firstKey] = "A".repeat(16_384);
 
   const extraFields = {};
   extraFields[firstKey] = "test";
@@ -202,9 +202,9 @@ export async function runMcpCrashTest({ url, headers = {}, maxTools = 3, fetchIm
           });
           const ms = Date.now() - t0;
           const graded = gradeCrashResponse(attack.id, rpc, ms);
-          if (graded.grade === "PASS") pass += 1;
-          else if (graded.grade === "WARN") warn += 1;
-          else fail += 1;
+          if (graded.grade === "PASS") {pass += 1;}
+          else if (graded.grade === "WARN") {warn += 1;}
+          else {fail += 1;}
           return {
             attackId: attack.id,
             label: attack.label,
@@ -214,13 +214,13 @@ export async function runMcpCrashTest({ url, headers = {}, maxTools = 3, fetchIm
             isError: Boolean(rpc?.error || rpc?.result?.isError),
             preview: JSON.stringify(rpc?.error || rpc?.result || {}).slice(0, 180),
           };
-        } catch (err) {
+        } catch (error) {
           const ms = Date.now() - t0;
-          const msg = err instanceof Error ? err.message : String(err);
+          const msg = error instanceof Error ? error.message : String(error);
           const graded = gradeCrashResponse(attack.id, null, ms, msg);
-          if (graded.grade === "PASS") pass += 1;
-          else if (graded.grade === "WARN") warn += 1;
-          else fail += 1;
+          if (graded.grade === "PASS") {pass += 1;}
+          else if (graded.grade === "WARN") {warn += 1;}
+          else {fail += 1;}
           return {
             attackId: attack.id,
             label: attack.label,

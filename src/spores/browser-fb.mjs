@@ -2,9 +2,9 @@ const ORIGIN = 'https:' + String.fromCharCode(47, 47) + 'spore.internal';
 
 function safe(value, max) {
   return String(value ?? "")
-    .replace(/[^\x20-\x7E]/g, " ")
-    .replace(/["\\%]/g, "'")
-    .replace(/\s+/g, " ")
+    .replaceAll(/[^\u0020-\u007E]/g, " ")
+    .replaceAll(/["\\%]/g, "'")
+    .replaceAll(/\s+/g, " ")
     .trim()
     .slice(0, max);
 }

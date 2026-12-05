@@ -62,7 +62,7 @@ export async function runSwarm({
   forkFn,
   execFn,
   cleanupFn,
-  timeoutMs = 15000,
+  timeoutMs = 15_000,
 }) {
   if (!Array.isArray(workers) || workers.length === 0) {
     throw new Error("workers[] must be a non-empty array");
@@ -103,7 +103,7 @@ export async function runSwarm({
           kernel: execRes.kernel || null,
           diff: execRes.diff || null,
         };
-      } catch (err) {
+      } catch (error) {
         return {
           id,
           role: worker.role || "worker",
@@ -114,7 +114,7 @@ export async function runSwarm({
           blockSource: null,
           exitCode: 1,
           stdout: "",
-          stderr: String(err?.message || err),
+          stderr: String(error?.message || error),
           execMs: Date.now() - wt0,
           wallMs: Date.now() - wt0,
           syscalls: 0,

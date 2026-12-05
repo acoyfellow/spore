@@ -15,7 +15,7 @@ test("Spike 3 & 4: Unified Proof-Carrying Ed25519 Receipt + First-Class Tool Pas
     const pubJwk = await exportPublicKeyJwk(kp);
     const proofs = await summarizeProofBundle({
       grounding: { grounded: true, checkedCount: 4, contradictionCount: 0 },
-      semguard: { passed: true, violations: [], symbols: 1232, facts: 29718 },
+      semguard: { passed: true, violations: [], symbols: 1232, facts: 29_718 },
       mcpFlight: [
         { ts: 1, server: "github", tool: "read_issue", decision: "ALLOW" },
         { ts: 2, server: "stripe", tool: "refund", decision: "DENY" },
@@ -23,7 +23,7 @@ test("Spike 3 & 4: Unified Proof-Carrying Ed25519 Receipt + First-Class Tool Pas
       ],
     });
     assert.equal(proofs.grounding.grounded, true);
-    assert.equal(proofs.semguard.facts, 29718);
+    assert.equal(proofs.semguard.facts, 29_718);
     assert.equal(proofs.mcpFlight.events, 3);
     assert.equal(proofs.mcpFlight.denied, 1);
     assert.equal(proofs.mcpFlight.digest.length, 64);

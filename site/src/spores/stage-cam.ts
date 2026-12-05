@@ -66,7 +66,7 @@ export function renderCamStage<M>(
       ? h.div.class("border border-[#1e3024] bg-[#050907] p-4 flex flex-col gap-2 font-mono").children(
           h.div.class("flex items-center justify-between text-[11px] text-[#84ff4e]").children(
             h.span.children(`/dev/video0 -> tcc C shader (${st.filter}) · frame #${st.frame}`),
-            h.span.children(st.wallMs != null ? `${st.wallMs}ms · 96×64 RGB · 0 containers` : "")
+            h.span.children(st.wallMs !== null ? `${st.wallMs}ms · 96×64 RGB · 0 containers` : "")
           ),
           h.pre
             .class("text-[10px] leading-[10px] text-[#84ff4e] overflow-x-auto m-0 select-all")

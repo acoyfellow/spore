@@ -71,7 +71,7 @@ test("measureDiffSize handles shapes", () => {
 
 function makeHarness(behaviors, { delayMs = 30 } = {}) {
   const log = { forks: [], cleaned: [], applied: [], active: 0, maxActive: 0, execs: [] };
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
   return {
     log,
     forkFn: async (parent, box) => {
@@ -183,14 +183,14 @@ test("runs concurrently on forked boxes and cleans up losing forks", async () =>
   assert.equal(new Set(h.log.forks.map((f) => f.box)).size, 3);
   assert.ok(h.log.forks.every((f) => f.parent === "root" && f.box !== "root"));
   assert.equal(race.winner.id, "c2");
-  assert.deepEqual(h.log.cleaned.sort(), race.results.filter((r) => r.id !== "c2").map((r) => r.box).sort());
+  assert.deepEqual(h.log.cleaned.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), race.results.filter((r) => r.id !== "c2").map((r) => r.box).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
   assert.ok(!h.log.cleaned.includes(race.winner.box));
 });
 
 test("fork failures are captured and cleaned without breaking the race", async () => {
   const h = makeHarness({ good: () => ok() });
   const forkFn = async (parent, box, candidate) => {
-    if (candidate.id === "bad") throw new Error("fork exploded");
+    if (candidate.id === "bad") {throw new Error("fork exploded");}
     return h.forkFn(parent, box);
   };
   const race = await runForkRace({ parentBox: "p", candidates: [{ id: "bad", cmd: "x" }, { id: "good", cmd: "good" }], ...h, forkFn });

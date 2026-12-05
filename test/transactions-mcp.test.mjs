@@ -14,7 +14,7 @@ function createRichFakeSql() {
   return {
     exec(sql, ...params) {
       const q = sql.trim();
-      if (q.startsWith("CREATE TABLE") || q.startsWith("ALTER TABLE")) return [];
+      if (q.startsWith("CREATE TABLE") || q.startsWith("ALTER TABLE")) {return [];}
       if (q.startsWith("SELECT path, kind, mode, data, target FROM workspace_entries")) {
         return [...entries.values()].sort((a, b) => a.path.length - b.path.length || a.path.localeCompare(b.path));
       }
@@ -34,7 +34,7 @@ function createRichFakeSql() {
         const [exact, prefix] = params;
         const starts = prefix.slice(0, -1);
         for (const key of [...entries.keys()]) {
-          if (key === exact || key.startsWith(starts)) entries.delete(key);
+          if (key === exact || key.startsWith(starts)) {entries.delete(key);}
         }
         return [];
       }
@@ -56,7 +56,7 @@ function createRichFakeSql() {
         return [];
       }
       if (q.startsWith("SELECT MAX(step) AS step FROM workspace_steps") || q.startsWith("SELECT COALESCE(MAX(step), 0) AS step FROM workspace_steps")) {
-        return [{ step: steps.length ? steps[steps.length - 1].step : 0 }];
+        return [{ step: steps.length ? steps.at(-1).step : 0 }];
       }
       if (q.startsWith("SELECT step FROM workspace_steps WHERE step = ?")) {
         return steps.filter((s) => s.step === params[0]).map((s) => ({ step: s.step }));
@@ -83,25 +83,25 @@ function createRichFakeSql() {
       }
       if (q.startsWith("DELETE FROM workspace_snapshots WHERE step <= ?")) {
         for (const [k, v] of [...snapshots.entries()]) {
-          if (v.step <= params[0]) snapshots.delete(k);
+          if (v.step <= params[0]) {snapshots.delete(k);}
         }
         return [];
       }
       if (q.startsWith("DELETE FROM workspace_snapshots WHERE step > ?")) {
         for (const [k, v] of [...snapshots.entries()]) {
-          if (v.step > params[0]) snapshots.delete(k);
+          if (v.step > params[0]) {snapshots.delete(k);}
         }
         return [];
       }
       if (q.startsWith("DELETE FROM workspace_steps WHERE step <= ?")) {
         for (let i = steps.length - 1; i >= 0; i--) {
-          if (steps[i].step <= params[0]) steps.splice(i, 1);
+          if (steps[i].step <= params[0]) {steps.splice(i, 1);}
         }
         return [];
       }
       if (q.startsWith("DELETE FROM workspace_steps WHERE step > ?")) {
         for (let i = steps.length - 1; i >= 0; i--) {
-          if (steps[i].step > params[0]) steps.splice(i, 1);
+          if (steps[i].step > params[0]) {steps.splice(i, 1);}
         }
         return [];
       }
@@ -209,10 +209,10 @@ test("handleMcpRequest serves initialize, tools/list, and tools/call cleanly", a
             const u = new URL(req.url);
             const body = req.method === "POST" || req.method === "PUT" ? await req.text() : null;
             calls.push({ id, method: req.method, path: u.pathname, body });
-            if (u.pathname === "/_export") return Response.json({ step: 2, entries: [] });
-            if (u.pathname === "/_import") return Response.json({ ok: true, step: 1, files: 0, bytes: 0 });
-            if (u.pathname === "/exec") return Response.json({ ok: true, stdout: "hi\n", stderr: "", exitCode: 0, shadow: true, committed: false });
-            if (u.pathname === "/history") return Response.json({ ok: true, step: 1, history: [] });
+            if (u.pathname === "/_export") {return Response.json({ step: 2, entries: [] });}
+            if (u.pathname === "/_import") {return Response.json({ ok: true, step: 1, files: 0, bytes: 0 });}
+            if (u.pathname === "/exec") {return Response.json({ ok: true, stdout: "hi\n", stderr: "", exitCode: 0, shadow: true, committed: false });}
+            if (u.pathname === "/history") {return Response.json({ ok: true, step: 1, history: [] });}
             return Response.json({ ok: true });
           },
         };

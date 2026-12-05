@@ -106,8 +106,8 @@ export const docPathFromSlug = (slug: DocSlug): string =>
 
 export const docSlugFromPath = (pathname: string): DocSlug | null => {
   const clean = pathname.replace(/\/+$/, "");
-  if (clean === "/docs") return "install";
-  if (!clean.startsWith("/docs/")) return null;
+  if (clean === "/docs") {return "install";}
+  if (!clean.startsWith("/docs/")) {return null;}
   const sub = clean.slice("/docs/".length);
   const found = DOC_PAGES.find((p) => p.slug === sub);
   return found ? found.slug : null;
@@ -501,7 +501,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
           .on(
             "click",
             (ev) => {
-              if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+              if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
               return p.onLaunchSpore("r2-mount");
             },
             { preventDefault: true }
@@ -546,7 +546,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
           .on(
             "click",
             (ev) => {
-              if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+              if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
               return p.onLaunchSpore("net-proxy", "spore net demo");
             },
             { preventDefault: true }
@@ -573,7 +573,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
           .on(
             "click",
             (ev) => {
-              if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+              if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
               return p.onLaunchSpore("snapshot", "spore snap demo");
             },
             { preventDefault: true }
@@ -804,7 +804,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
         .on(
           "click",
           (ev) => {
-            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
             return p.onLaunchSpore("swarm", "spore swarm");
           },
           { preventDefault: true }
@@ -851,7 +851,7 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
                   .on(
                     "click",
                     (ev) => {
-                      if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                      if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
                       return p.onNavigateDoc(page.slug);
                     },
                     { preventDefault: true }
@@ -888,7 +888,7 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
                     .on(
                       "click",
                       (ev) => {
-                        if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                        if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
                         return p.onNavigateDoc(prev.slug);
                       },
                       { preventDefault: true }
@@ -902,7 +902,7 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
                     .on(
                       "click",
                       (ev) => {
-                        if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                        if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
                         return p.onNavigateDoc(next.slug);
                       },
                       { preventDefault: true }

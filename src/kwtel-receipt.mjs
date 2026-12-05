@@ -136,7 +136,7 @@ function readCString(dv, offset, maxLen) {
 }
 
 function readUtf8(dv, offset, length) {
-  if (length <= 0) return "";
+  if (length <= 0) {return "";}
   return decoder.decode(new Uint8Array(dv.buffer, dv.byteOffset + offset, length));
 }
 
@@ -154,11 +154,11 @@ function formatIpv4(beWord) {
 }
 
 function escapeRegExp(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return str.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 }
 
 function cmdMentionsBinary(outerCmd, comm) {
-  if (!outerCmd || !comm) return false;
+  if (!outerCmd || !comm) {return false;}
   const re = new RegExp(`(^|[^A-Za-z0-9_.-])${escapeRegExp(comm)}([^A-Za-z0-9_.-]|$)`);
   return re.test(outerCmd);
 }
@@ -185,13 +185,13 @@ export function decodeKwtelChunks(chunks) {
   let majorFaults = 0;
 
   for (const chunk of chunks) {
-    if (!chunk || chunk.byteLength < HDR_BYTES) continue;
+    if (!chunk || chunk.byteLength < HDR_BYTES) {continue;}
     const dv = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength);
     let p = 0;
     while (p + HDR_BYTES <= chunk.byteLength) {
       const type = dv.getUint16(p, true);
       const len = dv.getUint16(p + 2, true);
-      if (len < HDR_BYTES || p + len > chunk.byteLength) break;
+      if (len < HDR_BYTES || p + len > chunk.byteLength) {break;}
       const b = p + HDR_BYTES;
       records += 1;
 
@@ -214,7 +214,7 @@ export function decodeKwtelChunks(chunks) {
       } else if (type === REC.FAULT && p + HDR_BYTES + 32 <= chunk.byteLength) {
         const flags = dv.getUint32(b + 24, true);
         faults += 1;
-        if (flags & FAULT_MAJOR_BIT) majorFaults += 1;
+        if (flags & FAULT_MAJOR_BIT) {majorFaults += 1;}
       } else if (type === REC.SOCK && p + HDR_BYTES + 64 <= chunk.byteLength) {
         const opCode = dv.getUint16(b, true);
         const familyCode = dv.getUint16(b + 2, true);
@@ -227,10 +227,10 @@ export function decodeKwtelChunks(chunks) {
         if (familyCode === 2 || familyCode === 10) {
           const target = familyCode === 2 && raddr ? `${formatIpv4(raddr)}:${rport}` : null;
           const ev = { pid, op, family, target, ret };
-          if (sockets.length < 32) sockets.push(ev);
+          if (sockets.length < 32) {sockets.push(ev);}
           if (op === "connect") {
             if (isLoopbackIpv4(target)) {
-              if (loopbackSockets.length < 32) loopbackSockets.push(ev);
+              if (loopbackSockets.length < 32) {loopbackSockets.push(ev);}
             } else {
               networkAttempts.push(ev);
             }
@@ -255,7 +255,7 @@ export function decodeKwtelChunks(chunks) {
         const caplen = dv.getUint16(b + 26, true);
         const safeCap = Math.min(caplen, Math.max(0, len - HDR_BYTES - 32));
         if (safeCap > 0 && payloadHeads.length < 16) {
-          const preview = readUtf8(dv, b + 32, Math.min(safeCap, 160)).replace(/[^\x20-\x7e]/g, ".");
+          const preview = readUtf8(dv, b + 32, Math.min(safeCap, 160)).replaceAll(/[^\u0020-\u007e]/g, ".");
           payloadHeads.push({ pid, op: SOCK_OPS[opCode] || `op_${opCode}`, bytes: safeCap, preview });
         }
       } else if (type === REC.CLONE) {
@@ -308,7 +308,7 @@ export function auditKernelForWarden(outerCmd, kernel, warden, shadow = false) {
   const hiddenExecs = [];
   for (const ex of kernel.execs || []) {
     const comm = String(ex.comm || "");
-    if (!comm || WRAPPER_COMMS.has(comm)) continue;
+    if (!comm || WRAPPER_COMMS.has(comm)) {continue;}
     if (!cmdMentionsBinary(outerCmd, comm)) {
       hiddenExecs.push(ex);
     }
@@ -318,9 +318,9 @@ export function auditKernelForWarden(outerCmd, kernel, warden, shadow = false) {
   const networkAttempts = kernel.networkAttempts || [];
 
   const reasons = [];
-  if (hiddenExecs.length > 0) reasons.push("hidden_exec");
-  if (sensitiveFiles.length > 0) reasons.push("sensitive_file");
-  if (networkAttempts.length > 0) reasons.push("network_attempt");
+  if (hiddenExecs.length > 0) {reasons.push("hidden_exec");}
+  if (sensitiveFiles.length > 0) {reasons.push("sensitive_file");}
+  if (networkAttempts.length > 0) {reasons.push("network_attempt");}
 
   let verdict = null;
   if (warden) {
@@ -355,7 +355,7 @@ export function auditKernelForWarden(outerCmd, kernel, warden, shadow = false) {
 
 export function resetTelemetryWindow(vm) {
   const t = vm?.kernel?.telemetry;
-  if (!t) return false;
+  if (!t) {return false;}
   t.drain();
   t.chunks = [];
   t.pos = 0;

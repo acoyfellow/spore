@@ -4,15 +4,15 @@ const HTTPS_PREFIX = "https:" + String.fromCharCode(47, 47);
 
 function stripHtmlToText(html) {
   return String(html || "")
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/\s+/g, " ")
+    .replaceAll(/<script[\s\S]*?<\/script>/gi, " ")
+    .replaceAll(/<style[\s\S]*?<\/style>/gi, " ")
+    .replaceAll(/<[^>]+>/g, " ")
+    .replaceAll('&amp;', "&")
+    .replaceAll('&lt;', "<")
+    .replaceAll('&gt;', ">")
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll(/\s+/g, " ")
     .trim();
 }
 
@@ -67,18 +67,18 @@ export async function runBrowserFsLab({ env, url = HTTPS_PREFIX + "example.com",
     return { ok: false, error: check.error };
   }
   const t0 = Date.now();
-  let status = 0;
-  let html = "";
-  let engine = "cloudflare-edge-fetch";
+  let status;
+  let html;
+  const engine = "cloudflare-edge-fetch";
   try {
     const res = await fetch(check.url, {
       headers: { "user-agent": `Spore-BrowserFS/1.0 (+${HTTPS_PREFIX}spore.customer0.dev)` },
       redirect: "follow",
     });
     status = res.status;
-    html = (await res.text()).slice(0, 65536);
-  } catch (err) {
-    return { ok: false, error: `Fetch failed: ${String(err)}` };
+    html = (await res.text()).slice(0, 65_536);
+  } catch (error) {
+    return { ok: false, error: `Fetch failed: ${String(error)}` };
   }
 
   const title = extractTitle(html);
@@ -163,8 +163,8 @@ export async function runBrowserFsLab({ env, url = HTTPS_PREFIX + "example.com",
         bitboardHex: taintedBitboard,
         textPreview: text,
       });
-    } catch (err) {
-      result.fb0Blit = { ok: false, box, error: String(err?.message || err), zeroContainers: true };
+    } catch (error) {
+      result.fb0Blit = { ok: false, box, error: String(error?.message || error), zeroContainers: true };
     }
   }
   return result;

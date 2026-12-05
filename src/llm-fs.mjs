@@ -6,7 +6,7 @@ function fsErr(code, message) {
 
 function normalizePath(raw) {
   const parts = String(raw || "/")
-    .replace(/\\/g, "/")
+    .replaceAll('\\', "/")
     .split("/")
     .filter((p) => p && p !== ".");
   return "/" + parts.join("/");
@@ -98,7 +98,7 @@ export class LlmFs {
           max_tokens: 180,
         });
         const text = String(res?.response || res?.result?.response || "").trim();
-        if (text) return `${text}\n`;
+        if (text) {return `${text}\n`;}
       } catch {}
     }
     return defaultResponder(prompt);
@@ -145,7 +145,7 @@ export class LlmFs {
 
   readdir(rawPath) {
     const p = normalizePath(rawPath);
-    if (p !== "/") throw fsErr("ENOTDIR", p);
+    if (p !== "/") {throw fsErr("ENOTDIR", p);}
     return [
       { name: "README", type: "file" },
       { name: "prompt", type: "file" },
@@ -208,7 +208,7 @@ export class LlmFs {
         },
         setattr() {},
         close() {
-          if (!buf.wrote) return;
+          if (!buf.wrote) {return;}
           self.clearanceToken = DECODER.decode(buf.bytes).trim();
         },
       };
@@ -237,9 +237,9 @@ export class LlmFs {
         },
         setattr() {},
         async close() {
-          if (!buf.wrote) return;
+          if (!buf.wrote) {return;}
           const text = DECODER.decode(buf.bytes).trim();
-          if (!text) return;
+          if (!text) {return;}
           self.calls += 1;
           if (typeof self.onTaint === "function") {
             self.onTaint({ source: "llmfs", path: "/mnt/llm/untrusted", reason: "untrusted_llm_hop" });
@@ -303,9 +303,9 @@ export class LlmFs {
         },
         setattr() {},
         async close() {
-          if (!buf.wrote) return;
+          if (!buf.wrote) {return;}
           const text = DECODER.decode(buf.bytes).trim();
-          if (!text) return;
+          if (!text) {return;}
           const usedClearance = hasValidClearance();
           if (usedClearance) {
             self.clearanceToken = null;
@@ -334,7 +334,7 @@ export class LlmFs {
       const self = this;
       return {
         read(offset, length) {
-          if (offset >= buf.bytes.byteLength) return new Uint8Array(0);
+          if (offset >= buf.bytes.byteLength) {return new Uint8Array(0);}
           return buf.bytes.slice(offset, Math.min(buf.bytes.byteLength, offset + length));
         },
         async write(offset, data) {
@@ -365,10 +365,10 @@ export class LlmFs {
           }
         },
         async close() {
-          if (!buf.wrote) return;
+          if (!buf.wrote) {return;}
           const text = DECODER.decode(buf.bytes).trim();
           self.lastPrompt = text;
-          if (!text) return;
+          if (!text) {return;}
           self.calls += 1;
           self.lastReply = await self.invokeModel(text);
         },
@@ -380,7 +380,7 @@ export class LlmFs {
   roHandle(bytes) {
     return {
       read(offset, length) {
-        if (offset >= bytes.byteLength) return new Uint8Array(0);
+        if (offset >= bytes.byteLength) {return new Uint8Array(0);}
         return bytes.slice(offset, Math.min(bytes.byteLength, offset + length));
       },
       getattr() {

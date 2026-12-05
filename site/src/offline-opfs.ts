@@ -32,7 +32,7 @@ export function checkBrowserOfflineCaps(): BrowserOfflineCaps {
 const FALLBACK_KEY = "spore-offline-files";
 
 function normalizePath(path: string): string {
-  return path.replace(/^\/+/, "").replace(/\/+/g, "/");
+  return path.replace(/^\/+/, "").replaceAll(/\/+/g, "/");
 }
 
 function countWords(text: string): number {
@@ -45,7 +45,7 @@ export class OfflineWorkspaceStore {
   private loaded = false;
 
   private async root(): Promise<FileSystemDirectoryHandle | null> {
-    if (!checkBrowserOfflineCaps().opfs) return null;
+    if (!checkBrowserOfflineCaps().opfs) {return null;}
     try {
       return await navigator.storage.getDirectory();
     } catch {
@@ -54,11 +54,11 @@ export class OfflineWorkspaceStore {
   }
 
   private loadFallback(): void {
-    if (this.loaded) return;
+    if (this.loaded) {return;}
     this.loaded = true;
     try {
       const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(FALLBACK_KEY);
-      if (raw) this.memory = new Map(Object.entries(JSON.parse(raw) as Record<string, string>));
+      if (raw) {this.memory = new Map(Object.entries(JSON.parse(raw) as Record<string, string>));}
     } catch {
       this.memory = new Map();
     }
@@ -74,15 +74,15 @@ export class OfflineWorkspaceStore {
     }
   }
 
-  async listFiles(): Promise<string[]> {
+  async listFiles(): Promise<Array<string>> {
     const root = await this.root();
     if (!root) {
       this.loadFallback();
       return [...this.memory.keys()].sort();
     }
-    const names: string[] = [];
+    const names: Array<string> = [];
     const iterable = root as unknown as { keys(): AsyncIterable<string> };
-    for await (const name of iterable.keys()) names.push(name);
+    for await (const name of iterable.keys()) {names.push(name);}
     return names.sort();
   }
 
@@ -149,28 +149,28 @@ export class OfflineWorkspaceStore {
         return { output: (await this.listFiles()).join("\n"), code: 0 };
       case "echo": {
         const redirect = args.indexOf(">");
-        if (redirect === -1) return { output: args.join(" "), code: 0 };
+        if (redirect === -1) {return { output: args.join(" "), code: 0 };}
         const target = args[redirect + 1];
-        if (!target) return { output: "echo: missing target", code: 1 };
+        if (!target) {return { output: "echo: missing target", code: 1 };}
         await this.writeFile(target, args.slice(0, redirect).join(" ") + "\n");
         return { output: "", code: 0 };
       }
       case "cat": {
-        if (!args[0]) return { output: "cat: missing file", code: 1 };
+        if (!args[0]) {return { output: "cat: missing file", code: 1 };}
         const text = await this.readFile(args[0]);
         return text === null
           ? { output: `cat: ${args[0]}: No such file`, code: 1 }
           : { output: text, code: 0 };
       }
       case "wc": {
-        if (!args[0]) return { output: "wc: missing file", code: 1 };
+        if (!args[0]) {return { output: "wc: missing file", code: 1 };}
         const text = await this.readFile(args[0]);
-        if (text === null) return { output: `wc: ${args[0]}: No such file`, code: 1 };
+        if (text === null) {return { output: `wc: ${args[0]}: No such file`, code: 1 };}
         const lines = text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
         return { output: `${lines} ${countWords(text)} ${text.length} ${args[0]}`, code: 0 };
       }
       case "rm": {
-        if (!args[0]) return { output: "rm: missing file", code: 1 };
+        if (!args[0]) {return { output: "rm: missing file", code: 1 };}
         const removed = await this.removeFile(args[0]);
         return removed
           ? { output: "", code: 0 }
@@ -183,10 +183,10 @@ export class OfflineWorkspaceStore {
 
   async buildSyncPayload(): Promise<SyncPayload> {
     const names = await this.listFiles();
-    const files: OfflineFile[] = [];
+    const files: Array<OfflineFile> = [];
     for (const name of names) {
       const content = await this.readFile(name);
-      if (content !== null) files.push({ path: name.replace(/__/g, "/"), content });
+      if (content !== null) {files.push({ path: name.replace(/__/g, "/"), content });}
     }
     return { files };
   }

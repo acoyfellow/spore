@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { evaluateCfConfigTs } from "./helpers/validate-cf-config.mjs";
 import {
   CF_PREVIEW_CMD,
   PREVIEW_COMPATIBILITY_DATE,
@@ -120,24 +121,35 @@ test("detectPreviewEntrypoint falls back to directory mode and accepts byte maps
   assert.deepEqual(detectPreviewEntrypoint(mixed), { mode: "worker-js", entryPath: "worker.js" });
 });
 
-test("buildPreviewCfConfig emits a typed cf/config cloudflare.config.ts", () => {
-  const workerConfig = buildPreviewCfConfig("Demo Box", "worker.js");
-  assert.equal(workerConfig.startsWith('import { defineConfig } from "cf/config";'), true);
-  assert.equal(workerConfig.includes('import * as entrypoint from "./worker.js" with { type: "cf-worker" };'), true);
-  assert.equal(workerConfig.includes("export default defineConfig({"), true);
-  assert.equal(workerConfig.includes("worker: {"), true);
-  assert.equal(workerConfig.includes('name: "spore-preview-demo-box",'), true);
-  assert.equal(workerConfig.includes("entrypoint,"), true);
-  assert.equal(workerConfig.includes(`compatibilityDate: "${PREVIEW_COMPATIBILITY_DATE}",`), true);
-  assert.equal(workerConfig.includes("observability: { enabled: true },"), true);
-  assert.equal(workerConfig.includes(COMMENT_MARKER), false);
+test("buildPreviewCfConfig parses through the real @cloudflare/config schema", async () => {
+  const worker = await evaluateCfConfigTs(buildPreviewCfConfig("Demo Box", "worker.js"));
+  assert.equal(worker.parsed.worker.name, "spore-preview-demo-box");
+  assert.equal(worker.parsed.worker.compatibilityDate, PREVIEW_COMPATIBILITY_DATE);
+  assert.equal(worker.parsed.worker.workersDev, true);
+  assert.deepEqual(worker.parsed.worker.observability, { enabled: true });
+  assert.deepEqual(worker.entrypoints, [{ ident: "entrypoint", spec: "./worker.js" }]);
+  assert.deepEqual(worker.parsed.containers, []);
+  assert.equal(worker.parsed.worker.containers, undefined);
 
-  const staticConfig = buildPreviewCfConfig("demo box", "index.html");
-  assert.equal(staticConfig.includes('import * as entrypoint from "./worker.js" with { type: "cf-worker" };'), true);
-  assert.equal(staticConfig.includes('name: "spore-preview-demo-box",'), true);
+  const staticConfig = await evaluateCfConfigTs(buildPreviewCfConfig("demo box", "index.html"));
+  assert.deepEqual(staticConfig.entrypoints, [{ ident: "entrypoint", spec: "./worker.js" }]);
+  assert.equal(staticConfig.parsed.worker.name, "spore-preview-demo-box");
 
-  const nestedConfig = buildPreviewCfConfig("Demo Box", "src/worker.js");
-  assert.equal(nestedConfig.includes('import * as entrypoint from "./src/worker.js" with { type: "cf-worker" };'), true);
+  const nested = await evaluateCfConfigTs(buildPreviewCfConfig("Demo Box", "src/worker.js"));
+  assert.deepEqual(nested.entrypoints, [{ ident: "entrypoint", spec: "./src/worker.js" }]);
+
+  const traversal = await evaluateCfConfigTs(buildPreviewCfConfig("x", "../../etc/evil.js"));
+  assert.deepEqual(traversal.entrypoints, [{ ident: "entrypoint", spec: "./etc/evil.js" }]);
+
+  const hostile = await evaluateCfConfigTs(buildPreviewCfConfig('"; evil(); "', "worker.js"));
+  assert.equal(hostile.parsed.worker.name, "spore-preview-evil");
+  assert.equal(hostile.parsed.worker.name.length <= 63, true);
+
+  const long = await evaluateCfConfigTs(buildPreviewCfConfig("a".repeat(200), "worker.js"));
+  assert.equal(long.parsed.worker.name, "spore-preview-" + "a".repeat(48));
+
+  const empty = await evaluateCfConfigTs(buildPreviewCfConfig("", "worker.js"));
+  assert.equal(empty.parsed.worker.name, "spore-preview-box");
 });
 
 test("serveBoxLivePreview runs a box worker.js inside a zero-egress loader isolate", async () => {
@@ -322,7 +334,7 @@ test("static preview serves the same bytes through the generated deployable work
     mode: "static-html",
     entryPath: "index.html",
   });
-  assert.equal(source.includes(COMMENT_MARKER), false);
+  assert.doesNotMatch(source, new RegExp(String.fromCharCode(47, 47)));
 
   const module = await importModuleSource(source);
   const response = await module.default.fetch(new Request("https:" + COMMENT_MARKER + "preview.spore.internal/"));
@@ -377,14 +389,14 @@ test("serveBoxLivePreview renders a clean directory listing with clone and deplo
 
   const html = await response.text();
   assert.equal(html.startsWith("<!doctype html>"), true);
-  assert.equal(html.includes("mode: directory"), true);
-  assert.equal(html.includes("zero containers"), true);
-  assert.equal(html.includes("README.md"), true);
-  assert.equal(html.includes("src/main.rs"), true);
-  assert.equal(html.includes("git clone " + ORIGIN + "/git/bare-box.git"), true);
-  assert.equal(html.includes("npx cf@1.0.0-beta.20 previews deploy"), true);
-  assert.equal(html.includes(ORIGIN + "/preview/bare-box/"), true);
-  assert.equal(html.includes("<script"), false);
+  assert.match(html, /<span class="badge">mode: directory<\/span>/);
+  assert.match(html, /<span class="badge">zero containers<\/span>/);
+  assert.match(html, /<td><code>README\.md<\/code><\/td><td class="n">\d+ B<\/td><td class="n">text\/markdown; charset=utf-8<\/td>/);
+  assert.match(html, /<code>src\/main\.rs<\/code>/);
+  assert.match(html, /<pre>git clone https:\/\/spore\.customer0\.dev\/git\/bare-box\.git<\/pre>/);
+  assert.match(html, /<pre>npx cf@1\.0\.0-beta\.20 previews deploy<\/pre>/);
+  assert.match(html, /<pre>https:\/\/spore\.customer0\.dev\/preview\/bare-box\/<\/pre>/);
+  assert.doesNotMatch(html, /<script/i);
 
   const file = await serveBoxLivePreview({
     env: {},
@@ -398,7 +410,7 @@ test("serveBoxLivePreview renders a clean directory listing with clone and deplo
   assert.equal(await file.text(), DIRECTORY_BOX["README.md"]);
 });
 
-test("buildBoxPreviewManifest reports mode, urls, cf config and the zero-container contract", () => {
+test("buildBoxPreviewManifest reports mode, urls, cf config and the zero-container contract", async () => {
   const manifest = buildBoxPreviewManifest({ boxName: "demo", fileMap: STATIC_BOX, origin: ORIGIN });
   assert.deepEqual(Object.keys(manifest).sort(), [
     "box",
@@ -419,7 +431,9 @@ test("buildBoxPreviewManifest reports mode, urls, cf config and the zero-contain
   assert.equal(manifest.gitCloneUrl, `${ORIGIN}/git/demo.git`);
   assert.equal(manifest.cfPreviewCmd, CF_PREVIEW_CMD);
   assert.equal(manifest.zeroContainers, true);
-  assert.equal(manifest.cfConfigTs.includes('from "cf/config"'), true);
+  const evaluated = await evaluateCfConfigTs(manifest.cfConfigTs);
+  assert.equal(evaluated.parsed.worker.name, "spore-preview-demo");
+  assert.equal(evaluated.parsed.worker.compatibilityDate, PREVIEW_COMPATIBILITY_DATE);
 
   const directory = buildBoxPreviewManifest({ boxName: "bare", fileMap: DIRECTORY_BOX });
   assert.equal(directory.mode, "directory");
@@ -429,18 +443,119 @@ test("buildBoxPreviewManifest reports mode, urls, cf config and the zero-contain
 
 test("box-preview source stays comment free and container free", async () => {
   const source = await readFile(SOURCE_URL, "utf8");
-  assert.equal(source.includes(COMMENT_MARKER), false);
-  assert.equal(source.includes(String.fromCharCode(47) + "*"), false);
-  assert.equal(source.includes("*" + String.fromCharCode(47)), false);
-  assert.equal(source.includes("@cloudflare/containers"), false);
-  assert.equal(source.includes("@cloudflare/sandbox"), false);
-  assert.equal(source.includes("cloudflare:sockets"), false);
-  assert.equal(source.includes('from "node:'), false);
-  assert.equal(source.includes("require("), false);
-  assert.equal(source.includes("new Container"), false);
-  assert.equal(source.includes('"containers"'), false);
-  assert.equal(buildPreviewCfConfig("demo", "worker.js").includes("containers"), false);
-  assert.equal(source.includes("globalOutbound: null"), true);
-  assert.equal(source.includes("String.fromCharCode(47)"), true);
-  assert.equal(source.includes("compatibilityDate: PREVIEW_COMPATIBILITY_DATE"), true);
+  assert.doesNotMatch(source, new RegExp(`${String.fromCharCode(47, 47)}|${String.fromCharCode(47)}\\*|\\*${String.fromCharCode(47)}`));
+  assert.doesNotMatch(source, /@cloudflare\/(containers|sandbox)|cloudflare:sockets|from "node:|require\(|new Container|"containers"/);
+  assert.match(source, /globalOutbound: null/);
+  assert.match(source, /compatibilityDate: PREVIEW_COMPATIBILITY_DATE/);
+  const config = await evaluateCfConfigTs(buildPreviewCfConfig("demo", "worker.js"));
+  assert.deepEqual(config.parsed.containers, []);
+  assert.equal(JSON.stringify(config.parsed.worker).match(/container/i), null);
+});
+
+const TRAVERSAL_BOX = { "index.html": "<h1>hi</h1>", "secret": "top", "a/b/c.txt": "deep", "app.js": "1", "s.css": "b{}", "d.json": "{}", "i.svg": "<svg/>", "p.png": "x", "t.txt": "t", "x.bin": "b" };
+
+async function preview(subpath, method = "GET", fileMap = TRAVERSAL_BOX) {
+  return serveBoxLivePreview({
+    env: {},
+    boxName: "tb",
+    fileMap,
+    subpath,
+    request: new Request(PREVIEW_ORIGIN + "/tb/", { method: method === "HEAD" || method === "GET" ? method : method, body: method === "POST" ? "x" : undefined }),
+  });
+}
+
+test("serveBoxLivePreview picks exact MIME types per extension", async () => {
+  const expected = {
+    "/app.js": "text/javascript; charset=utf-8",
+    "/s.css": "text/css; charset=utf-8",
+    "/d.json": "application/json; charset=utf-8",
+    "/i.svg": "image/svg+xml",
+    "/p.png": "image/png",
+    "/t.txt": "text/plain; charset=utf-8",
+    "/index.html": "text/html; charset=utf-8",
+    "/x.bin": "application/octet-stream",
+  };
+  for (const [path, type] of Object.entries(expected)) {
+    const response = await preview(path);
+    assert.equal(response.status, 200, path);
+    assert.equal(response.headers.get("content-type"), type, path);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+});
+
+test("serveBoxLivePreview normalizes slashes and never escapes the workspace", async () => {
+  for (const path of ["a/b/c.txt", "/a/b/c.txt", "/a/b/c.txt/", SLASH.repeat(2) + "a" + SLASH.repeat(3) + "b/c.txt", "/./a/b/c.txt"]) {
+    const response = await preview(path);
+    assert.equal(response.status, 200, path);
+    assert.equal(await response.text(), "deep");
+  }
+  for (const path of ["../secret.env", "/%2e%2e/secret.env", "/../../etc/passwd", "/missing"]) {
+    const response = await preview(path);
+    assert.equal(response.status, 404, path);
+    assert.equal(response.headers.get("content-type"), "application/json; charset=utf-8");
+    const body = JSON.parse(await response.text());
+    assert.equal(body.ok, false);
+    assert.equal(body.zeroContainers, true);
+    assert.equal(body.error, "Not found in box preview.");
+  }
+  const dotted = JSON.parse(await (await preview("/../missing")).text());
+  assert.equal(dotted.path, "/missing");
+  const encoded = JSON.parse(await (await preview("/%2e%2e/secret")).text());
+  assert.equal(encoded.path, "/%2e%2e/secret");
+});
+
+test("serveBoxLivePreview answers HEAD without a body and GET with the bytes", async () => {
+  const head = await preview("/a/b/c.txt", "HEAD");
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get("content-length"), "4");
+  assert.equal(await head.text(), "");
+  const get = await preview("/a/b/c.txt", "GET");
+  assert.equal(await get.text(), "deep");
+  const post = await preview("/a/b/c.txt", "POST");
+  assert.equal(post.status, 200);
+  assert.equal(await post.text(), "deep");
+});
+
+test("serveBoxLivePreview handles nested static entrypoints and empty workspaces", async () => {
+  const nested = { "public/index.html": "<p>pub</p>", "public/app.js": "1" };
+  const root = await preview("/", "GET", nested);
+  assert.equal(root.headers.get("x-spore-preview-mode"), "static-html");
+  assert.equal(await root.text(), "<p>pub</p>");
+  const relative = await preview("/app.js", "GET", nested);
+  assert.equal(await relative.text(), "1");
+  const full = await preview("/public/app.js", "GET", nested);
+  assert.equal(await full.text(), "1");
+  const meta = await preview("/__spore/preview.json", "GET", nested);
+  const info = JSON.parse(await meta.text());
+  assert.deepEqual(info.files, ["public/app.js", "public/index.html"]);
+  assert.equal(info.mode, "static-html");
+
+  const empty = await preview("/", "GET", {});
+  assert.equal(empty.status, 200);
+  const html = await empty.text();
+  assert.match(html, /This box workspace is empty\./);
+  assert.match(html, /<span class="badge">0 files<\/span>/);
+  const one = await preview("/", "GET", { "x.txt": "1" });
+  assert.match(await one.text(), /<span class="badge">1 file<\/span>/);
+});
+
+test("serveBoxLivePreview escapes hostile file names in the directory listing", async () => {
+  const response = await preview("/", "GET", { "<img src=x onerror=1>.txt": "1", "q\"'&.txt": "2" });
+  const html = await response.text();
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /&lt;img src=x onerror=1&gt;\.txt/);
+  assert.match(html, /q&quot;&#39;&amp;\.txt/);
+});
+
+test("buildPreviewWorkerSource falls back for worker-js and executes route workers", async () => {
+  const worker = buildPreviewWorkerSource({ boxName: "w", fileMap: { "worker.js": "export default 1;" } });
+  assert.equal(worker, "export default 1;");
+  const source = buildPreviewWorkerSource({ boxName: "d", fileMap: TRAVERSAL_BOX });
+  const module = await importModuleSource(source);
+  const ok = await module.default.fetch(new Request("https:" + COMMENT_MARKER + "h/a/b/c.txt", { method: "HEAD" }));
+  assert.equal(ok.headers.get("content-length"), "4");
+  assert.equal(ok.status, 200);
+  const missing = await module.default.fetch(new Request("https:" + COMMENT_MARKER + "h/nope"));
+  assert.equal(missing.status, 404);
+  assert.equal(JSON.parse(await missing.text()).path, "/nope");
 });

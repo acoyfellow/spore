@@ -15,7 +15,7 @@ test("Spore #1 (synth): sanitizes C DSP expressions and builds WAV C source", ()
   assert.equal(sanitizeSynthExpr(SYNTH_PRESETS.bytebeat.expr).ok, true);
   assert.equal(sanitizeSynthExpr("system(\"id\")").ok, false);
   assert.equal(sanitizeSynthExpr("1; return 0;").ok, false);
-  const src = buildSynthCSource({ expr: SYNTH_PRESETS.acid.expr, sampleRate: 22050, durationSec: 2 });
+  const src = buildSynthCSource({ expr: SYNTH_PRESETS.acid.expr, sampleRate: 22_050, durationSec: 2 });
   assert.match(src, /RIFF/);
   assert.match(src, /\/workspace\/synth\.wav/);
   assert.match(src, /PEAKS:/);

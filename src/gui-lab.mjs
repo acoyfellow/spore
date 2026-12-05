@@ -856,9 +856,9 @@ int main(void) {
 export const SPORE_GUI_C_SOURCE = buildHudAppC("spore");
 
 export function getPresetAppC(appId, theme = "spore", extra = {}) {
-  if (appId === "invaders") return buildInvadersAppC({ theme, ...extra });
-  if (appId === "calc") return buildCalcAppC(theme);
-  if (appId === "paint") return buildPaintAppC(theme);
+  if (appId === "invaders") {return buildInvadersAppC({ theme, ...extra });}
+  if (appId === "calc") {return buildCalcAppC(theme);}
+  if (appId === "paint") {return buildPaintAppC(theme);}
   return buildHudAppC(theme);
 }
 
@@ -877,9 +877,9 @@ export async function generateEvolvedGuiC({ prompt, currentApp = "hud", currentT
   }
 
   let nextTheme = currentTheme;
-  if (lower.includes("cyber") || lower.includes("neon") || lower.includes("synth")) nextTheme = "cyberpunk";
-  else if (lower.includes("amber") || lower.includes("retro") || lower.includes("orange")) nextTheme = "amber";
-  else if (lower.includes("emerald") || lower.includes("green") || lower.includes("spore")) nextTheme = "spore";
+  if (lower.includes("cyber") || lower.includes("neon") || lower.includes("synth")) {nextTheme = "cyberpunk";}
+  else if (lower.includes("amber") || lower.includes("retro") || lower.includes("orange")) {nextTheme = "amber";}
+  else if (lower.includes("emerald") || lower.includes("green") || lower.includes("spore")) {nextTheme = "spore";}
 
   if (lower.includes("invader") || lower.includes("space") || lower.includes("alien") || lower.includes("game") || lower.includes("recolor") || lower.includes("gold") || lower.includes("turbo")) {
     const isGold = lower.includes("gold") || lower.includes("yellow");
@@ -978,27 +978,27 @@ export async function generateEvolvedGuiC({ prompt, currentApp = "hud", currentT
 }
 
 export function parseDisplayControlMessage(raw) {
-  if (typeof raw !== "string") return null;
+  if (typeof raw !== "string") {return null;}
   try {
     const msg = JSON.parse(raw);
-    if (!msg || typeof msg !== "object") return null;
+    if (!msg || typeof msg !== "object") {return null;}
     if (msg.type === "move") {
       const x = Number(msg.x);
       const y = Number(msg.y);
-      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {return null;}
       return { type: "move", x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) };
     }
     if (msg.type === "button") {
-      const code = Number(msg.code || 0x110);
-      if (!Number.isFinite(code)) return null;
+      const code = Number(msg.code || 0x1_10);
+      if (!Number.isFinite(code)) {return null;}
       return { type: "button", code: Math.round(code), down: Boolean(msg.down) };
     }
     if (msg.type === "key") {
       const code = Number(msg.code);
-      if (!Number.isFinite(code) || code <= 0 || code > 255) return null;
+      if (!Number.isFinite(code) || code <= 0 || code > 255) {return null;}
       return { type: "key", code: Math.round(code), down: Boolean(msg.down) };
     }
-    if (msg.type === "ping") return { type: "ping" };
+    if (msg.type === "ping") {return { type: "ping" };}
     return null;
   } catch {
     return null;

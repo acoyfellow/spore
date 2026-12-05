@@ -26,7 +26,7 @@ test("shared customer0.dev OAuth broker redirect and c0_session cross-subdomain 
   assert.equal(loc.searchParams.get("scope"), "user-details.read workers-r2.write");
 
   const token = await signTokenPayload(
-    { sub: "u-9", email: "owner@example.test", name: "owner", provider: "cloudflare-oauth", exp: Date.now() + 60000 },
+    { sub: "u-9", email: "owner@example.test", name: "owner", provider: "cloudflare-oauth", exp: Date.now() + 60_000 },
     env.C0_SESSION_SECRET
   );
   const id = await resolveIdentity(

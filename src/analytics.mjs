@@ -62,10 +62,10 @@ export function recordSporeEvent(env, evt = {}) {
     bytes,
     count,
   });
-  if (recentEvents.length > RECENT_MAX) recentEvents.shift();
+  if (recentEvents.length > RECENT_MAX) {recentEvents.shift();}
 
   const binding = env?.ANALYTICS;
-  if (!binding || typeof binding.writeDataPoint !== "function") return false;
+  if (!binding || typeof binding.writeDataPoint !== "function") {return false;}
   try {
     binding.writeDataPoint({
       indexes: [event.slice(0, 64)],

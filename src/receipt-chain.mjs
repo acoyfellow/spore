@@ -25,17 +25,17 @@ function toHex(buffer) {
 }
 
 function fromHex(hex) {
-  if (typeof hex !== "string" || hex.length % 2 !== 0 || /[^0-9a-f]/i.test(hex)) return null;
+  if (typeof hex !== "string" || hex.length % 2 !== 0 || /[^0-9a-f]/i.test(hex)) {return null;}
   const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  for (let i = 0; i < out.length; i++) {out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);}
   return out;
 }
 
 function toBytes(raw) {
-  if (raw instanceof Uint8Array) return raw;
-  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
-  if (ArrayBuffer.isView(raw)) return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
-  if (typeof raw === "string") return encoder.encode(raw);
+  if (raw instanceof Uint8Array) {return raw;}
+  if (raw instanceof ArrayBuffer) {return new Uint8Array(raw);}
+  if (ArrayBuffer.isView(raw)) {return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);}
+  if (typeof raw === "string") {return encoder.encode(raw);}
   return new Uint8Array(0);
 }
 
@@ -81,7 +81,7 @@ export async function importPublicKeyJwk(jwk) {
 }
 
 export async function importSigningKeyPair(privateJwk) {
-  if (!privateJwk?.d) throw new Error("private JWK with 'd' is required");
+  if (!privateJwk?.d) {throw new Error("private JWK with 'd' is required");}
   const privateKey = await subtle.importKey("jwk", privateJwk, ED25519, true, ["sign"]);
   const publicKey = await importPublicKeyJwk(privateJwk);
   return { privateKey, publicKey };
@@ -100,18 +100,18 @@ export async function hashWorkspaceEntries(entries) {
 }
 
 function canonicalValue(value) {
-  if (value === null || value === undefined) return null;
-  if (Array.isArray(value)) return value.map((item) => (item === undefined ? null : canonicalValue(item)));
-  if (value instanceof Uint8Array) return toHex(value);
-  if (typeof value === "bigint") return value.toString();
+  if (value === null || value === undefined) {return null;}
+  if (Array.isArray(value)) {return value.map((item) => (item === undefined ? null : canonicalValue(item)));}
+  if (value instanceof Uint8Array) {return toHex(value);}
+  if (typeof value === "bigint") {return value.toString();}
   if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new Error("non-finite number in receipt payload");
+    if (!Number.isFinite(value)) {throw new Error("non-finite number in receipt payload");}
     return value;
   }
   if (typeof value === "object") {
     const out = {};
     for (const key of Object.keys(value).sort()) {
-      if (value[key] !== undefined) out[key] = canonicalValue(value[key]);
+      if (value[key] !== undefined) {out[key] = canonicalValue(value[key]);}
     }
     return out;
   }
@@ -175,7 +175,7 @@ export async function computeEntryHash(receipt) {
 }
 
 export function summarizeKernelReceipt(kernel) {
-  if (!kernel) return null;
+  if (!kernel) {return null;}
   return canonicalValue({
     armed: Boolean(kernel.armed),
     version: Number(kernel.version ?? 0),
@@ -197,12 +197,12 @@ export function summarizeKernelReceipt(kernel) {
 }
 
 async function resolveTreeHash(hash, entries) {
-  if (typeof hash === "string") return hash;
+  if (typeof hash === "string") {return hash;}
   return hashWorkspaceEntries(entries ?? []);
 }
 
 export async function appendSignedReceipt(chain, entry, privateKey) {
-  const previous = chain.length ? chain[chain.length - 1] : null;
+  const previous = chain.length ? chain.at(-1) : null;
   const receipt = {
     version: RECEIPT_VERSION,
     index: previous ? previous.index + 1 : 0,
@@ -226,7 +226,7 @@ function broken(verifiedCount, reason) {
 }
 
 export async function verifyReceiptChain(receipts, publicKeyJwk) {
-  if (!Array.isArray(receipts)) return broken(0, "receipts must be an array");
+  if (!Array.isArray(receipts)) {return broken(0, "receipts must be an array");}
   let publicKey;
   try {
     publicKey = await importPublicKeyJwk(publicKeyJwk);
@@ -236,15 +236,15 @@ export async function verifyReceiptChain(receipts, publicKeyJwk) {
   let prevHash = GENESIS_HASH;
   for (let i = 0; i < receipts.length; i++) {
     const receipt = receipts[i];
-    if (!receipt || typeof receipt !== "object") return broken(i, "receipt is not an object");
-    if (receipt.index !== i) return broken(i, `index mismatch: expected ${i}, got ${receipt.index}`);
-    if (receipt.prevHash !== prevHash) return broken(i, "prevHash does not match previous entryHash");
+    if (!receipt || typeof receipt !== "object") {return broken(i, "receipt is not an object");}
+    if (receipt.index !== i) {return broken(i, `index mismatch: expected ${i}, got ${receipt.index}`);}
+    if (receipt.prevHash !== prevHash) {return broken(i, "prevHash does not match previous entryHash");}
     const recomputed = await computeEntryHash(receipt);
-    if (recomputed !== receipt.entryHash) return broken(i, "entryHash does not match receipt contents");
+    if (recomputed !== receipt.entryHash) {return broken(i, "entryHash does not match receipt contents");}
     const signature = fromHex(receipt.signature);
-    if (!signature) return broken(i, "signature is not valid hex");
+    if (!signature) {return broken(i, "signature is not valid hex");}
     const valid = await subtle.verify(ED25519, publicKey, signature, encoder.encode(receipt.entryHash));
-    if (!valid) return broken(i, "Ed25519 signature verification failed");
+    if (!valid) {return broken(i, "Ed25519 signature verification failed");}
     prevHash = receipt.entryHash;
   }
   return { ok: true, verifiedCount: receipts.length, brokenAt: null, reason: null };
@@ -255,11 +255,11 @@ export class ReceiptChainStore {
     this.sql = sql;
     this.keyPair = null;
     this.publicKeyJwk = null;
-    for (const stmt of SCHEMA_SQL) this.sql.exec(stmt);
+    for (const stmt of SCHEMA_SQL) {this.sql.exec(stmt);}
   }
 
   async ensureKeys() {
-    if (this.keyPair) return this.keyPair;
+    if (this.keyPair) {return this.keyPair;}
     const row = [...this.sql.exec("SELECT public_jwk, private_jwk FROM receipt_keys WHERE id = 1")][0];
     if (row) {
       this.keyPair = await importSigningKeyPair(JSON.parse(String(row.private_jwk)));
@@ -316,7 +316,7 @@ export class ReceiptChainStore {
       algorithm: "Ed25519",
       hash: "SHA-256",
       publicKey,
-      headHash: receipts.length ? receipts[receipts.length - 1].entryHash : GENESIS_HASH,
+      headHash: receipts.length ? receipts.at(-1).entryHash : GENESIS_HASH,
       receipts,
     };
   }

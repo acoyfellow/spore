@@ -21,7 +21,7 @@ export function attachStickyScroll(el: HTMLElement, thresholdPx = NEAR_BOTTOM_PX
   };
 
   const onWheel = (ev: WheelEvent) => {
-    if (ev.deltaY < 0) releasePin();
+    if (ev.deltaY < 0) {releasePin();}
   };
 
   const onTouchStart = () => {
@@ -29,13 +29,13 @@ export function attachStickyScroll(el: HTMLElement, thresholdPx = NEAR_BOTTOM_PX
   };
 
   const onTouchEnd = () => {
-    if (!isNearBottom()) return;
+    if (!isNearBottom()) {return;}
     pinned = true;
     jumpToBottom();
   };
 
   const observer = new MutationObserver(() => {
-    if (pinned) jumpToBottom();
+    if (pinned) {jumpToBottom();}
   });
 
   el.setAttribute("role", "log");

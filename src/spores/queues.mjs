@@ -21,7 +21,7 @@ async function callBox(stub, path, box, body) {
 }
 
 function execJob(stub, box, cmd) {
-  return callBox(stub, "/exec", box, { cmd, timeoutMs: 15000 });
+  return callBox(stub, "/exec", box, { cmd, timeoutMs: 15_000 });
 }
 
 async function runDemo(stub, box) {
@@ -59,11 +59,11 @@ async function runDemo(stub, box) {
 
 async function runReplay(stub, box) {
   const entry = (dlqStore.get(box) || []).find((e) => !e.replayed);
-  if (!entry) return { ok: false, error: "dlq empty", replayed: false };
+  if (!entry) {return { ok: false, error: "dlq empty", replayed: false };}
   const restored = await callBox(stub, "/snapshot/restore", box, { generation: entry.snapshotGeneration });
   const res = await execJob(stub, box, entry.patch);
   const exitCode = res.data?.exitCode ?? 1;
-  if (exitCode === 0) entry.replayed = true;
+  if (exitCode === 0) {entry.replayed = true;}
   return {
     ok: exitCode === 0 && restored.ok,
     replayed: entry.replayed,

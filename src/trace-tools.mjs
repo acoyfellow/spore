@@ -1,7 +1,7 @@
 export function analyzeHotSequences(traces) {
   const map = new Map();
   for (const t of traces || []) {
-    if (!t.seq3_hmac) continue;
+    if (!t.seq3_hmac) {continue;}
     const cur = map.get(t.seq3_hmac) || {
       seq3Hmac: t.seq3_hmac,
       label: t.seq3_label || t.argv0 || "sequence",
@@ -203,7 +203,7 @@ int main(void) {
           .then((r) => r.json());
         const wallMs = Date.now() - t1;
         const ok = String(res?.stdout || "").trim() === "5050" && Number(res?.exitCode ?? res?.code ?? 1) === 0;
-        const loss = ok ? wallMs : 99999;
+        const loss = ok ? wallMs : 99_999;
         return {
           id: c.id,
           skill: c.skill,

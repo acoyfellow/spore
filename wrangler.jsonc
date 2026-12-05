@@ -37,6 +37,9 @@
       "binding": "LOADER"
     }
   ],
+  "browser": {
+    "binding": "BROWSER"
+  },
   "migrations": [
     {
       "tag": "v1",

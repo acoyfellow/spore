@@ -30,22 +30,22 @@ CREATE TABLE IF NOT EXISTS workspace_snapshots (
 )`;
 
 function toBytes(raw) {
-  if (raw instanceof Uint8Array) return new Uint8Array(raw);
-  if (raw instanceof ArrayBuffer) return new Uint8Array(raw.slice(0));
+  if (raw instanceof Uint8Array) {return new Uint8Array(raw);}
+  if (raw instanceof ArrayBuffer) {return new Uint8Array(raw.slice(0));}
   return new Uint8Array(0);
 }
 
 function bytesEqual(a, b) {
-  if (a.byteLength !== b.byteLength) return false;
+  if (a.byteLength !== b.byteLength) {return false;}
   for (let i = 0; i < a.byteLength; i++) {
-    if (a[i] !== b[i]) return false;
+    if (a[i] !== b[i]) {return false;}
   }
   return true;
 }
 
 function encodeBase64(bytes) {
   let binary = "";
-  const chunk = 0x8000;
+  const chunk = 0x80_00;
   for (let i = 0; i < bytes.length; i += chunk) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
@@ -53,10 +53,10 @@ function encodeBase64(bytes) {
 }
 
 function decodeBase64(b64) {
-  if (!b64) return new Uint8Array(0);
+  if (!b64) {return new Uint8Array(0);}
   const binary = atob(b64);
   const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  for (let i = 0; i < binary.length; i++) {out[i] = binary.charCodeAt(i);}
   return out;
 }
 
@@ -105,7 +105,7 @@ export class WorkspaceStore {
         kind: String(row.kind),
         mode: Number(row.mode ?? 0o644),
         data: row.kind === "file" ? toBytes(row.data) : null,
-        target: row.target == null ? null : String(row.target),
+        target: row.target === null || row.target === undefined ? null : String(row.target),
       });
     }
     return map;
@@ -122,7 +122,7 @@ export class WorkspaceStore {
       const before = beforeMap.get(path);
       if (!before) {
         added.push(path);
-        if (after.data) bytesDelta += after.data.byteLength;
+        if (after.data) {bytesDelta += after.data.byteLength;}
         continue;
       }
       const sameKind = before.kind === after.kind;
@@ -142,13 +142,13 @@ export class WorkspaceStore {
     for (const [path, before] of beforeMap) {
       if (!afterMap.has(path)) {
         deleted.push(path);
-        if (before.data) bytesDelta -= before.data.byteLength;
+        if (before.data) {bytesDelta -= before.data.byteLength;}
       }
     }
 
-    added.sort();
-    modified.sort();
-    deleted.sort();
+    added.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    modified.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    deleted.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     return { added, modified, deleted, unchanged, bytesDelta };
   }
 
@@ -279,7 +279,7 @@ export class WorkspaceStore {
         kind: String(row.kind),
         mode: Number(row.mode ?? 0o644),
         data: row.kind === "file" ? toBytes(row.data) : null,
-        target: row.target == null ? null : String(row.target),
+        target: row.target === null || row.target === undefined ? null : String(row.target),
       });
     }
     this.restoreMap(map);
@@ -305,13 +305,13 @@ export class WorkspaceStore {
     const map = new Map();
     for (const item of entries) {
       const path = normalizeWorkspacePath(item.path);
-      if (path === "/") continue;
+      if (path === "/") {continue;}
       map.set(path, {
         path,
         kind: String(item.kind || "file"),
         mode: Number(item.mode ?? 0o644),
         data: item.kind === "file" ? decodeBase64(item.dataBase64) : null,
-        target: item.target == null ? null : String(item.target),
+        target: item.target === null || item.target === undefined ? null : String(item.target),
       });
     }
     const before = new Map();
@@ -324,7 +324,7 @@ export class WorkspaceStore {
 
   syncEntryFromFs(rawPath) {
     const path = normalizeWorkspacePath(rawPath);
-    if (path === "/") return;
+    if (path === "/") {return;}
     const attr = this.fs.stat(path);
     if (!attr) {
       this.deleteTreeFromSql(path);
@@ -364,7 +364,7 @@ export class WorkspaceStore {
 
   syncTreeFromFs(rawPath) {
     const path = normalizeWorkspacePath(rawPath);
-    if (path === "/") return;
+    if (path === "/") {return;}
     const attr = this.fs.stat(path);
     if (!attr) {
       this.deleteTreeFromSql(path);
@@ -387,7 +387,7 @@ export class WorkspaceStore {
   }
 
   applyFsChange(change) {
-    if (this.suspendSync || !change || !change.path) return;
+    if (this.suspendSync || !change || !change.path) {return;}
     const path = normalizeWorkspacePath(change.path);
     if (change.type === "remove") {
       this.deleteTreeFromSql(path);
@@ -395,7 +395,7 @@ export class WorkspaceStore {
     }
     if (change.type === "rename") {
       this.deleteTreeFromSql(path);
-      if (change.to) this.syncTreeFromFs(change.to);
+      if (change.to) {this.syncTreeFromFs(change.to);}
       return;
     }
     this.syncEntryFromFs(path);
@@ -403,7 +403,7 @@ export class WorkspaceStore {
 
   putFile(rawPath, bytes, mode = 0o644) {
     const path = normalizeWorkspacePath(rawPath);
-    if (path === "/") throw new Error("Cannot write to workspace root");
+    if (path === "/") {throw new Error("Cannot write to workspace root");}
     const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     const parts = path.split("/").filter(Boolean);
     let prefix = "";
@@ -421,17 +421,17 @@ export class WorkspaceStore {
 
   readFile(rawPath) {
     const path = normalizeWorkspacePath(rawPath);
-    if (path === "/") return null;
+    if (path === "/") {return null;}
     const attr = this.fs.stat(path);
-    if (!attr || attr.type !== "file") return null;
+    if (!attr || attr.type !== "file") {return null;}
     return this.fs.readFile(path);
   }
 
   deletePath(rawPath) {
     const path = normalizeWorkspacePath(rawPath);
-    if (path === "/") throw new Error("Cannot delete workspace root");
+    if (path === "/") {throw new Error("Cannot delete workspace root");}
     const existed = this.fs.exists(path);
-    if (existed) this.fs.rm(path, { recursive: true, force: true });
+    if (existed) {this.fs.rm(path, { recursive: true, force: true });}
     this.deleteTreeFromSql(path);
     return existed;
   }

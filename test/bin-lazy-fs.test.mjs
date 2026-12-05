@@ -7,8 +7,8 @@ describe("BinLazyFs", () => {
     const calls = [];
     const fs = new BinLazyFs({
       entries: [
-        { name: "micropython", size: 650000 },
-        { name: "tcc", size: 420000 },
+        { name: "micropython", size: 650_000 },
+        { name: "tcc", size: 420_000 },
       ],
       fetchBinary: async (name) => {
         calls.push(name);
@@ -18,7 +18,7 @@ describe("BinLazyFs", () => {
 
     const list = fs.readdir("/");
     assert.deepEqual(list.map((e) => e.name), ["micropython", "tcc"]);
-    assert.equal(fs.getattr("/micropython").size, 650000);
+    assert.equal(fs.getattr("/micropython").size, 650_000);
     assert.equal(calls.length, 0);
 
     const h1 = await fs.open("/micropython");
@@ -38,7 +38,7 @@ describe("BinLazyFs", () => {
       entries: [{ name: "rg", size: 4 }],
       fetchBinary: async () => {
         calls += 1;
-        await new Promise((r) => setTimeout(r, 15));
+        await new Promise((r) => { setTimeout(r, 15); });
         return new Uint8Array([1, 2, 3, 4]);
       },
     });
@@ -53,7 +53,7 @@ describe("BinLazyFs", () => {
     const bucket = {
       get: async (key) => {
         const hit = r2Map.get(key);
-        if (!hit) return null;
+        if (!hit) {return null;}
         return { arrayBuffer: async () => hit.buffer };
       },
     };
@@ -84,9 +84,9 @@ describe("BinLazyFs", () => {
   it("loads manifest entries from R2 when available", async () => {
     const bucket = {
       get: async (key) => {
-        if (key !== "manifest.json") return null;
+        if (key !== "manifest.json") {return null;}
         return {
-          json: async () => ({ entries: [{ name: "cadical", size: 700000, mode: 0o755 }] }),
+          json: async () => ({ entries: [{ name: "cadical", size: 700_000, mode: 0o755 }] }),
         };
       },
     };

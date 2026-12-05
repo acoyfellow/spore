@@ -20,7 +20,7 @@ export interface FaultDiskState {
   readonly journalOps: number;
   readonly pragma: string;
   readonly summary: { total: number; intact: number; partial: number; corrupt: number } | null;
-  readonly cuts: readonly FaultCut[];
+  readonly cuts: ReadonlyArray<FaultCut>;
 }
 
 export const INITIAL_FAULT_STATE: FaultDiskState = {
@@ -54,7 +54,7 @@ export interface ValkeyStageState {
     readonly dirtyPages: number | null;
     readonly verified: boolean;
   } | null;
-  readonly keys: readonly ValkeyKeyRow[];
+  readonly keys: ReadonlyArray<ValkeyKeyRow>;
 }
 
 export const INITIAL_VALKEY_STATE: ValkeyStageState = {
@@ -85,7 +85,7 @@ export interface HeisenbugState {
   readonly passedCount: number;
   readonly failedCount: number;
   readonly divergence: string | null;
-  readonly runs: readonly HeisenRun[];
+  readonly runs: ReadonlyArray<HeisenRun>;
 }
 
 export const INITIAL_HEISEN_STATE: HeisenbugState = {
@@ -129,7 +129,7 @@ export interface SplitBrainState {
   readonly wallMs: number | null;
   readonly splitDetected: boolean;
   readonly conflictSummary: string;
-  readonly nodes: readonly SplitNode[];
+  readonly nodes: ReadonlyArray<SplitNode>;
 }
 
 export const INITIAL_SPLIT_STATE: SplitBrainState = {
@@ -157,7 +157,7 @@ export interface DetonateState {
   readonly typstError: string | null;
   readonly rego: string;
   readonly stdout: string;
-  readonly blockedReasons: readonly string[];
+  readonly blockedReasons: ReadonlyArray<string>;
 }
 
 export const INITIAL_DETONATE_STATE: DetonateState = {
@@ -297,7 +297,7 @@ export const renderValkeyStage = <M>(h: Html.H<M>, st: ValkeyStageState, a: Unhi
     { sec: 60, label: "+1 min" },
     { sec: 360, label: "+6 min" },
     { sec: 7200, label: "+2 hours" },
-    { sec: 86400, label: "+24 hours" },
+    { sec: 86_400, label: "+24 hours" },
   ];
 
   return h.section

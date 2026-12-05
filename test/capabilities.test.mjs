@@ -80,7 +80,7 @@ describe("R2WritableFs & BinLazyFs.warm", () => {
     const fakeBucket = {
       async get(key) {
         const val = objects.get(key);
-        if (!val) return null;
+        if (!val) {return null;}
         return { arrayBuffer: async () => val.slice().buffer };
       },
       async put(key, val) {

@@ -19,7 +19,7 @@ export interface TimeTravelState {
   readonly takingOver: boolean;
   readonly error: string | null;
   readonly totalMs: number | null;
-  readonly frames: readonly TimeTravelFrame[];
+  readonly frames: ReadonlyArray<TimeTravelFrame>;
   readonly selectedStep: number;
   readonly forkedBox: string | null;
   readonly forkedStep: number | null;
@@ -127,7 +127,7 @@ export const INITIAL_SKIN_STATE: SkinState = {
 
 type PtySlot<M> = (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
 
-const stripAnsiText = (raw: string) => raw.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "");
+const stripAnsiText = (raw: string) => raw.replaceAll(/\u001b\[[0-9;]*[a-zA-Z]/g, "");
 
 export const renderTimeTravelStage = <M>(
   h: Html.H<M>,

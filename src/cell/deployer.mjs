@@ -224,20 +224,20 @@ export function sanitizeWorkerName(raw) {
   const cleaned = String(raw || "")
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replaceAll(/[^a-z0-9-]+/g, "-")
+    .replaceAll(/-+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
     .slice(0, 54);
   return cleaned;
 }
 
 export function normalizeBindingIds(ids) {
-  if (!Array.isArray(ids)) return [];
+  if (!Array.isArray(ids)) {return [];}
   const out = [];
   const seen = new Set();
   for (const raw of ids) {
     const id = String(raw || "").trim().toLowerCase();
-    if (!id || seen.has(id) || !CATALOG_BY_ID.has(id)) continue;
+    if (!id || seen.has(id) || !CATALOG_BY_ID.has(id)) {continue;}
     seen.add(id);
     out.push(id);
   }
@@ -253,12 +253,12 @@ export function buildProgressiveScopeString(enabledBindingIds) {
   const seen = new Set();
   const push = (value) => {
     const scope = String(value || "").trim();
-    if (!scope || seen.has(scope)) return;
+    if (!scope || seen.has(scope)) {return;}
     seen.add(scope);
     scopes.push(scope);
   };
-  for (const scope of BASE_SCOPES) push(scope);
-  for (const id of normalizeBindingIds(enabledBindingIds)) push(CATALOG_BY_ID.get(id).scope);
+  for (const scope of BASE_SCOPES) {push(scope);}
+  for (const id of normalizeBindingIds(enabledBindingIds)) {push(CATALOG_BY_ID.get(id).scope);}
   return scopes.join(" ");
 }
 
@@ -324,7 +324,7 @@ export function buildCellWranglerConfig({ workerName, bindings } = {}) {
     migrations: [{ tag: "v1", new_sqlite_classes: ["LinuxBox"] }],
     vars: { SPORE_ENABLED_BINDINGS: enabled.join(",") },
   };
-  for (const id of enabled) applyBinding(config, id, name);
+  for (const id of enabled) {applyBinding(config, id, name);}
   return config;
 }
 
@@ -332,45 +332,42 @@ function buildCfBindingPairs(enabled, workerName) {
   const pairs = [];
   const seen = new Set();
   const push = (key, expression) => {
-    if (seen.has(key)) return;
+    if (seen.has(key)) {return;}
     seen.add(key);
     pairs.push([key, expression]);
   };
   for (const id of enabled) {
     switch (id) {
       case "r2":
-        push("SPORE_R2", `bindings.r2({ bucket: "${workerName}-r2" })`);
+        push("SPORE_R2", `bindings.r2({ name: "${workerName}-r2" })`);
         break;
       case "analytics_engine":
-        push("SPORE_ANALYTICS", `bindings.analyticsEngineDataset({ dataset: "${workerName}_events" })`);
+        push("SPORE_ANALYTICS", `bindings.analyticsEngineDataset({ name: "${workerName}_events" })`);
         break;
       case "ai":
       case "ai_gateway":
-        push(
-          "SPORE_AI",
-          enabled.includes("ai_gateway") ? `bindings.ai({ gateway: "${workerName}-gateway" })` : "bindings.ai()",
-        );
+        push("SPORE_AI", "bindings.ai()");
         break;
       case "worker_loaders":
         push("SPORE_LOADER", "bindings.workerLoader()");
         break;
       case "vectorize":
-        push("SPORE_VECTORIZE", `bindings.vectorize({ index: "${workerName}-vectors" })`);
+        push("SPORE_VECTORIZE", `bindings.vectorize({ name: "${workerName}-vectors" })`);
         break;
       case "browser_rendering":
         push("SPORE_BROWSER", "bindings.browser()");
         break;
       case "email_routing":
-        push("SPORE_EMAIL", `bindings.sendEmail({ name: "${workerName}-email" })`);
+        push("SPORE_EMAIL", "bindings.sendEmail()");
         break;
       case "kv":
-        push("SPORE_KV", `bindings.kv({ title: "${workerName}-kv" })`);
+        push("SPORE_KV", "bindings.kv()");
         break;
       case "agent_memory":
-        push("AGENT_MEMORY", `bindings.agentMemory({ name: "${workerName}-memory" })`);
+        push("AGENT_MEMORY", `bindings.agentMemory({ namespace: "${workerName}-memory" })`);
         break;
       case "artifacts":
-        push("ARTIFACTS", `bindings.artifacts({ name: "${workerName}-artifacts" })`);
+        push("ARTIFACTS", `bindings.artifacts({ namespace: "${workerName}-artifacts" })`);
         break;
       case "analytics_sql":
         push("ANALYTICS_SQL", "bindings.analytics()");
@@ -392,12 +389,14 @@ export function buildCellCfConfigTs({ workerName, bindings } = {}) {
   const name = sanitizeWorkerName(workerName) || CELL_WORKER_PREFIX;
   const enabled = normalizeBindingIds(bindings);
   const pairs = buildCfBindingPairs(enabled, name);
+  const hasQueues = enabled.includes("queues");
+  const importNames = hasQueues ? "bindings, defineConfig, exports, triggers" : "bindings, defineConfig, exports";
   const exportLines = ['      LinuxBox: exports.durableObject({ storage: "sqlite" }),'];
   if (enabled.includes("workflows")) {
     exportLines.push(`      SporeWorkflow: exports.workflow({ name: "${name}-workflow" }),`);
   }
   const lines = [
-    'import { bindings, defineConfig, exports } from "cf/config";',
+    `import { ${importNames} } from "cf/config";`,
     'import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };',
     "",
     "export default defineConfig({",
@@ -410,16 +409,13 @@ export function buildCellCfConfigTs({ workerName, bindings } = {}) {
     "    observability: { enabled: true },",
     "    env: {",
   ];
-  for (const [key, expression] of pairs) lines.push(`      ${key}: ${expression},`);
-  lines.push("    },");
-  lines.push("    exports: {", ...exportLines, "    },");
-  if (enabled.includes("queues")) {
+  for (const [key, expression] of pairs) {lines.push(`      ${key}: ${expression},`);}
+  lines.push("    },", "    exports: {", ...exportLines, "    },");
+  if (hasQueues) {
     lines.push(
-      "    triggers: {",
-      "      queue: {",
-      `        consumers: [{ queue: "${name}-queue" }],`,
-      "      },",
-      "    },",
+      "    triggers: [",
+      `      triggers.queue({ name: "${name}-queue", deadLetterQueue: "${name}-dlq" }),`,
+      "    ],",
     );
   }
   lines.push("  },", "});", "");
@@ -440,7 +436,7 @@ export function buildCfDeployCommands(workerName) {
 
 function trimTrailingSlashes(value) {
   let out = String(value || "").trim();
-  while (out.endsWith("/")) out = out.slice(0, -1);
+  while (out.endsWith("/")) {out = out.slice(0, -1);}
   return out;
 }
 
@@ -470,7 +466,7 @@ export function buildCellManifest({ user, cellRecord, origin, enabledBindingIds 
 
 function buildCellUrl(workerName, accountSubdomain) {
   const subdomain = sanitizeWorkerName(accountSubdomain);
-  if (subdomain) return `${HTTPS}${workerName}.${subdomain}.workers.dev`;
+  if (subdomain) {return `${HTTPS}${workerName}.${subdomain}.workers.dev`;}
   return `${HTTPS}${workerName}.workers.dev`;
 }
 
@@ -502,8 +498,8 @@ function describeApiError(response, payload) {
     .map((entry) => String(entry?.message || entry?.code || "").trim())
     .filter(Boolean)
     .join("; ");
-  if (detail) return detail;
-  if (payload?.success === false) return "cloudflare api rejected the upload";
+  if (detail) {return detail;}
+  if (payload?.success === false) {return "cloudflare api rejected the upload";}
   return `cloudflare api responded with status ${response?.status ?? 0}`;
 }
 
@@ -535,9 +531,9 @@ export async function deployUserSporeCell(options = {}) {
     cfCommands,
     error: null,
   };
-  if (!account) return { ...base, error: "accountId is required" };
-  if (!token) return { ...base, error: "apiToken is required" };
-  if (!name) return { ...base, error: "workerName is required" };
+  if (!account) {return { ...base, error: "accountId is required" };}
+  if (!token) {return { ...base, error: "apiToken is required" };}
+  if (!name) {return { ...base, error: "workerName is required" };}
 
   const cellUrl = buildCellUrl(name, accountSubdomain);
   const metadata = buildScriptMetadata({ workerName: name, bindings: enabled });
@@ -601,12 +597,12 @@ const DELETE_CELL = "DELETE FROM spore_cells WHERE email = ?";
 
 function normalizeEmail(raw) {
   const email = String(raw || "").trim().toLowerCase();
-  if (!email || !email.includes("@")) return "";
+  if (!email || !email.includes("@")) {return "";}
   return email;
 }
 
 function parseBindings(raw) {
-  if (Array.isArray(raw)) return raw.filter((item) => typeof item === "string");
+  if (Array.isArray(raw)) {return raw.filter((item) => typeof item === "string");}
   try {
     const parsed = JSON.parse(String(raw || "[]"));
     return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
@@ -616,7 +612,7 @@ function parseBindings(raw) {
 }
 
 function rowToCell(row) {
-  if (!row) return null;
+  if (!row) {return null;}
   return {
     email: String(row.email),
     accountId: String(row.account_id),
@@ -629,7 +625,7 @@ function rowToCell(row) {
 
 export class CellRegistryStore {
   constructor(sql, options = {}) {
-    if (!sql || typeof sql.exec !== "function") throw new TypeError("CellRegistryStore needs ctx.storage.sql");
+    if (!sql || typeof sql.exec !== "function") {throw new TypeError("CellRegistryStore needs ctx.storage.sql");}
     this.sql = sql;
     this.now = options.now ?? (() => new Date().toISOString());
     this.sql.exec(CELL_SCHEMA);
@@ -637,14 +633,14 @@ export class CellRegistryStore {
 
   getCell(email) {
     const key = normalizeEmail(email);
-    if (!key) return null;
+    if (!key) {return null;}
     const rows = [...this.sql.exec(SELECT_CELL, key)];
     return rowToCell(rows[0]);
   }
 
   saveCell(email, record = {}) {
     const key = normalizeEmail(email);
-    if (!key) throw new TypeError("saveCell needs an email");
+    if (!key) {throw new TypeError("saveCell needs an email");}
     const accountId = String(record.accountId ?? record.account_id ?? "").trim();
     const workerName = sanitizeWorkerName(record.workerName ?? record.worker_name);
     const cellUrl = String(record.cellUrl ?? record.cell_url ?? "").trim();
@@ -656,7 +652,7 @@ export class CellRegistryStore {
 
   deleteCell(email) {
     const key = normalizeEmail(email);
-    if (!key) return false;
+    if (!key) {return false;}
     this.sql.exec(DELETE_CELL, key);
     return true;
   }

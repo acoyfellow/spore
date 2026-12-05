@@ -59,7 +59,7 @@ export function renderOscilloscopeStage<M>(
         h.span.class("text-[11px] font-mono text-[#677b6e]").children(
           st.running
             ? "Updating /dev/fb0 oscilloscope…"
-            : st.compileMs != null
+            : st.compileMs !== null
               ? `Live /dev/fb0 · ${st.label} (${st.compileMs}ms)`
               : "Click any mode to boot live /dev/fb0 oscilloscope"
         )

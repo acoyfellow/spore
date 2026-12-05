@@ -47,7 +47,7 @@ describe("bitproof handoff: 8-byte temporal bitboard + DPLL UNSAT + pure-ALU WAS
   it("gates policy weight hot-swaps with DPLL UNSAT + pure-ALU WASM verification (0/65536 mismatches)", async () => {
     const proof = verifyPolicyUpdate(DEFAULT_POLICY_WEIGHTS, DEFAULT_SAFETY_INVARIANTS);
     assert.equal(proof.ok, true);
-    assert.equal(proof.checkedStates, 65536);
+    assert.equal(proof.checkedStates, 65_536);
     assert.equal(proof.mismatches, 0);
     assert.equal(proof.wasm.loops, 0);
     assert.equal(proof.wasm.memoryOps, 0);

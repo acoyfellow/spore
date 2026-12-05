@@ -68,7 +68,7 @@ export function attachDisplayCanvas(
   canvas.style.imageRendering = "pixelated";
   canvas.style.cursor = "crosshair";
   canvas.style.touchAction = "none";
-  host.appendChild(canvas);
+  host.append(canvas);
 
   const ctx = canvas.getContext("2d");
 
@@ -86,7 +86,7 @@ export function attachDisplayCanvas(
   };
 
   const sendEv = (payload: Record<string, unknown>) => {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {return;}
     try {
       ws.send(JSON.stringify(payload));
       evSent += 1;
@@ -95,7 +95,7 @@ export function attachDisplayCanvas(
 
   const normCoords = (ev: PointerEvent) => {
     const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return { x: 0.5, y: 0.5 };
+    if (!rect.width || !rect.height) {return { x: 0.5, y: 0.5 };}
     const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
     const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
     return { x, y };
@@ -107,7 +107,7 @@ export function attachDisplayCanvas(
   };
 
   const onPointerDown = (ev: PointerEvent) => {
-    if (ev.button !== 0 && ev.pointerType === "mouse") return;
+    if (ev.button !== 0 && ev.pointerType === "mouse") {return;}
     down = true;
     canvas.focus({ preventScroll: true });
     try {
@@ -115,30 +115,30 @@ export function attachDisplayCanvas(
     } catch {}
     const { x, y } = normCoords(ev);
     sendEv({ type: "move", x, y });
-    sendEv({ type: "button", code: 0x110, down: true });
+    sendEv({ type: "button", code: 0x1_10, down: true });
   };
 
   const onPointerUp = (ev: PointerEvent) => {
-    if (!down) return;
+    if (!down) {return;}
     down = false;
     try {
       canvas.releasePointerCapture(ev.pointerId);
     } catch {}
     const { x, y } = normCoords(ev);
     sendEv({ type: "move", x, y });
-    sendEv({ type: "button", code: 0x110, down: false });
+    sendEv({ type: "button", code: 0x1_10, down: false });
   };
 
   const onKeyDown = (ev: KeyboardEvent) => {
     const code = DOM_TO_LINUX_KEY[ev.code];
-    if (!code) return;
+    if (!code) {return;}
     ev.preventDefault();
-    if (!ev.repeat) sendEv({ type: "key", code, down: true });
+    if (!ev.repeat) {sendEv({ type: "key", code, down: true });}
   };
 
   const onKeyUp = (ev: KeyboardEvent) => {
     const code = DOM_TO_LINUX_KEY[ev.code];
-    if (!code) return;
+    if (!code) {return;}
     ev.preventDefault();
     sendEv({ type: "key", code, down: false });
   };
@@ -169,7 +169,7 @@ export function attachDisplayCanvas(
   }, 500);
 
   const connect = () => {
-    if (destroyed || typeof WebSocket === "undefined") return;
+    if (destroyed || typeof WebSocket === "undefined") {return;}
     const prefix = location.protocol === "https:" ? WS_PROTO_SECURE : WS_PROTO_PLAIN;
     const auto = opts.autolaunch ? "&autolaunch=1" : "";
     const url = `${prefix}${location.host}/ws/display?box=${encodeURIComponent(opts.box)}${auto}`;
@@ -177,14 +177,14 @@ export function attachDisplayCanvas(
     ws.binaryType = "arraybuffer";
 
     ws.addEventListener("open", () => {
-      if (destroyed) return;
+      if (destroyed) {return;}
       connected = true;
       lastError = null;
       emitStats(0);
     });
 
     ws.addEventListener("message", (ev) => {
-      if (destroyed) return;
+      if (destroyed) {return;}
       if (typeof ev.data === "string") {
         try {
           const msg = JSON.parse(ev.data);
@@ -203,12 +203,12 @@ export function attachDisplayCanvas(
         } catch {}
         return;
       }
-      if (!ctx || !(ev.data instanceof ArrayBuffer) || ev.data.byteLength < 8) return;
+      if (!ctx || !(ev.data instanceof ArrayBuffer) || ev.data.byteLength < 8) {return;}
       const dv = new DataView(ev.data);
       const fw = dv.getUint16(0, true);
       const fh = dv.getUint16(2, true);
       const expected = fw * fh * 4;
-      if (ev.data.byteLength < 8 + expected) return;
+      if (ev.data.byteLength < 8 + expected) {return;}
       if (canvas.width !== fw || canvas.height !== fh || !imgData) {
         width = fw;
         height = fh;
@@ -223,13 +223,13 @@ export function attachDisplayCanvas(
     });
 
     ws.addEventListener("close", () => {
-      if (destroyed) return;
+      if (destroyed) {return;}
       connected = false;
       emitStats(0);
     });
 
     ws.addEventListener("error", () => {
-      if (destroyed) return;
+      if (destroyed) {return;}
       connected = false;
       lastError = "WebSocket connection failed";
       emitStats(0);

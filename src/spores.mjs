@@ -115,7 +115,7 @@ export const SPORES = [
     tagline: "Compile & execute real aarch64 C programs in milliseconds",
     ready: true,
     starters: [
-      "([ -s /tmp/tcc/lib/libc.a ] || (rm -rf /tmp/tcc && mkdir -p /tmp/tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /tmp/tcc lib include/stdio.h include/stdlib.h include/string.h include/features.h include/bits)) && ln -sfn /tmp/tcc /opt/tcc && printf '#include <stdio.h>\\nint main(){printf(\"hello from tcc in linux 7.3\\\\n\");return 0;}\\n' > /tmp/hi.c && /opt/spore/tcc -static /tmp/hi.c -o /tmp/hi && /tmp/hi",
+      String.raw`([ -s /tmp/tcc/lib/libc.a ] || (rm -rf /tmp/tcc && mkdir -p /tmp/tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /tmp/tcc lib include/stdio.h include/stdlib.h include/string.h include/features.h include/bits)) && ln -sfn /tmp/tcc /opt/tcc && printf '#include <stdio.h>\nint main(){printf("hello from tcc in linux 7.3\\n");return 0;}\n' > /tmp/hi.c && /opt/spore/tcc -static /tmp/hi.c -o /tmp/hi && /tmp/hi`,
       "ls -lh /opt/spore",
       "uname -a",
     ],
@@ -132,7 +132,7 @@ export const SPORES = [
     tagline: "Direct read/write R2 9p mount plus eager pre-warming of /opt/spore binaries",
     ready: true,
     starters: [
-      "printf 'persisted in R2\\n' > /mnt/r2/note.txt && cat /mnt/r2/note.txt && ls -lh /mnt/r2",
+      String.raw`printf 'persisted in R2\n' > /mnt/r2/note.txt && cat /mnt/r2/note.txt && ls -lh /mnt/r2`,
       "spore warm micropython rg",
       "spore r2",
     ],
@@ -163,7 +163,7 @@ export const SPORES = [
     ready: true,
     starters: [
       "micropython -c \"import sys; print('MicroPython', sys.version); print(sum(x*x for x in range(100)))\"",
-      "printf 'for i in range(1,6):\\n  print(i, i*i)\\n' > sq.py && micropython sq.py",
+      String.raw`printf 'for i in range(1,6):\n  print(i, i*i)\n' > sq.py && micropython sq.py`,
       "spore bins",
     ],
   },
@@ -179,7 +179,7 @@ export const SPORES = [
     tagline: "Bundle & minify TypeScript/JSX with esbuild, execute with QuickJS",
     ready: true,
     starters: [
-      "printf 'const add = (a: number, b: number) => a + b; console.log(add(20, 22));\\n' > app.ts && esbuild app.ts --bundle --minify --outfile=app.js && qjs app.js",
+      String.raw`printf 'const add = (a: number, b: number) => a + b; console.log(add(20, 22));\n' > app.ts && esbuild app.ts --bundle --minify --outfile=app.js && qjs app.js`,
       "esbuild --version",
       "spore bins",
     ],
@@ -196,7 +196,7 @@ export const SPORES = [
     tagline: "CSV/JSON/TSV wrangling with Miller + full SQLite",
     ready: true,
     starters: [
-      "printf 'team,score\\nalpha,42\\nbeta,99\\nalpha,58\\n' > data.csv && mlr --icsv --opprint stats1 -a sum,mean -f score -g team data.csv",
+      String.raw`printf 'team,score\nalpha,42\nbeta,99\nalpha,58\n' > data.csv && mlr --icsv --opprint stats1 -a sum,mean -f score -g team data.csv`,
       "sqlite3 :memory: 'create table t(k,v); insert into t values (\"spore\",7.3); select * from t;'",
       "mlr --version",
     ],
@@ -247,7 +247,7 @@ export const SPORES = [
     tagline: "Compile Typst documents to real PDFs on the edge",
     ready: true,
     starters: [
-      "printf '= Spore Report\\nCompiled inside *Linux 7.3* in a Durable Object.\\n' > doc.typ && typst compile doc.typ doc.pdf && ls -lh doc.pdf",
+      String.raw`printf '= Spore Report\nCompiled inside *Linux 7.3* in a Durable Object.\n' > doc.typ && typst compile doc.typ doc.pdf && ls -lh doc.pdf`,
       "typst --version",
     ],
   },
@@ -263,7 +263,7 @@ export const SPORES = [
     tagline: "Industrial-strength CaDiCaL SAT solver on DIMACS CNF",
     ready: true,
     starters: [
-      "printf 'p cnf 3 3\\n1 2 0\\n-1 3 0\\n-2 -3 0\\n' > prob.cnf && cadical -q prob.cnf",
+      String.raw`printf 'p cnf 3 3\n1 2 0\n-1 3 0\n-2 -3 0\n' > prob.cnf && cadical -q prob.cnf`,
       "cadical --version",
     ],
   },
@@ -279,7 +279,7 @@ export const SPORES = [
     tagline: "Evaluate real Rego policies against JSON inputs",
     ready: true,
     starters: [
-      "printf 'package authz\\ndefault allow := false\\nallow if { input.role == \"admin\" }\\n' > p.rego && echo '{\"role\":\"admin\"}' | opa eval -d p.rego -I 'data.authz.allow' --format raw",
+      String.raw`printf 'package authz\ndefault allow := false\nallow if { input.role == "admin" }\n' > p.rego && echo '{"role":"admin"}' | opa eval -d p.rego -I 'data.authz.allow' --format raw`,
       "opa version",
     ],
   },

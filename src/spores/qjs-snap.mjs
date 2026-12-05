@@ -4,7 +4,7 @@ const ENC = new TextEncoder();
 
 export const QJS_STATE_PATH = "/workspace/qjs_state.json";
 export const QJS_SCRIPT_PATH = "/workspace/qjs_reducer.js";
-export const QJS_LINUX_RAM_BYTES = 67108864;
+export const QJS_LINUX_RAM_BYTES = 67_108_864;
 export const QJS_CHECKPOINT_STEP = 3;
 export const QJS_FINAL_STEP = 6;
 
@@ -92,7 +92,7 @@ async function putFile(stub, box, path, body) {
 
 async function getFileText(stub, box, path) {
   const res = await stub.fetch(new Request(internalUrl(box, `/files/${path}`))).catch(() => null);
-  if (!res || !res.ok) return "";
+  if (!res || !res.ok) {return "";}
   return res.text();
 }
 
@@ -107,7 +107,7 @@ async function execIn(stub, box, cmd) {
       })
     )
     .then((r) => r.json())
-    .catch((err) => ({ exitCode: -1, stdout: "", stderr: String(err) }));
+    .catch((error) => ({ exitCode: -1, stdout: "", stderr: String(error) }));
   return {
     box,
     code: Number(res?.exitCode ?? res?.code ?? -1),
@@ -149,7 +149,7 @@ function parseState(text) {
     .map((row) => row.trim())
     .filter((row) => row.startsWith("{") && row.endsWith("}"))
     .pop();
-  if (!line) return null;
+  if (!line) {return null;}
   try {
     return JSON.parse(line);
   } catch {

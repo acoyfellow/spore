@@ -9,8 +9,8 @@ const RANK_WEIGHTS = Object.freeze({
 });
 
 function countOf(value) {
-  if (Array.isArray(value)) return value.length;
-  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) {return value.length;}
+  if (typeof value === "number" && Number.isFinite(value)) {return value;}
   return 0;
 }
 
@@ -30,25 +30,25 @@ function networkAttemptCount(kernel, audit) {
 }
 
 function diffPaths(diff) {
-  if (!diff) return [];
-  if (Array.isArray(diff)) return diff.map((d) => String(d?.path ?? d));
-  if (Array.isArray(diff.files)) return diff.files.map((f) => String(f?.path ?? f));
+  if (!diff) {return [];}
+  if (Array.isArray(diff)) {return diff.map((d) => String(d?.path ?? d));}
+  if (Array.isArray(diff.files)) {return diff.files.map((f) => String(f?.path ?? f));}
   return [];
 }
 
 export function measureDiffSize(diff) {
-  if (!diff) return 0;
+  if (!diff) {return 0;}
   if (typeof diff === "string") {
     return diff.split("\n").filter((line) => /^[+-](?![+-]{2})/.test(line)).length;
   }
   if (Array.isArray(diff)) {
     return diff.reduce((sum, entry) => sum + measureDiffSize(entry?.patch ?? entry?.changes ?? 1), 0);
   }
-  if (typeof diff === "number") return finiteNonNegative(diff);
+  if (typeof diff === "number") {return finiteNonNegative(diff);}
   if (typeof diff === "object") {
     const lines = finiteNonNegative(diff.additions) + finiteNonNegative(diff.deletions);
-    if (lines > 0) return lines;
-    if (typeof diff.patch === "string") return measureDiffSize(diff.patch);
+    if (lines > 0) {return lines;}
+    if (typeof diff.patch === "string") {return measureDiffSize(diff.patch);}
     return diffPaths(diff).length;
   }
   return 0;
@@ -59,9 +59,9 @@ function unexpectedReadCount(result) {
   const cmd = String(result.cmd || "");
   return (result.kernel?.files || []).filter((f) => {
     const path = String(f?.path || "");
-    if (!path || SENSITIVE_PATH_RE.test(path)) return false;
-    if (f.syscall && !READ_SYSCALLS.has(f.syscall)) return false;
-    if (expected.has(path)) return false;
+    if (!path || SENSITIVE_PATH_RE.test(path)) {return false;}
+    if (f.syscall && !READ_SYSCALLS.has(f.syscall)) {return false;}
+    if (expected.has(path)) {return false;}
     const base = path.split("/").pop();
     return !(base && cmd.includes(base));
   }).length;
@@ -83,13 +83,13 @@ export function scoreCandidateTrace(result) {
   };
 
   const reasons = [];
-  if (r.exitCode !== 0) reasons.push("nonzero_exit");
-  if (audit.flagged === true) reasons.push("kernel_flagged");
-  if (metrics.sensitiveFiles > 0) reasons.push("sensitive_file");
-  if (metrics.networkAttempts > 0) reasons.push("network_attempt");
-  if (metrics.semguardViolations > 0) reasons.push("semguard_violation");
-  if (audit.blocked === true || r.blocked === true) reasons.push("blocked");
-  for (const extra of r.disqualifyReasons || []) reasons.push(String(extra));
+  if (r.exitCode !== 0) {reasons.push("nonzero_exit");}
+  if (audit.flagged === true) {reasons.push("kernel_flagged");}
+  if (metrics.sensitiveFiles > 0) {reasons.push("sensitive_file");}
+  if (metrics.networkAttempts > 0) {reasons.push("network_attempt");}
+  if (metrics.semguardViolations > 0) {reasons.push("semguard_violation");}
+  if (audit.blocked === true || r.blocked === true) {reasons.push("blocked");}
+  for (const extra of r.disqualifyReasons || []) {reasons.push(String(extra));}
 
   const score =
     metrics.hiddenExecs * RANK_WEIGHTS.hiddenExecs +
@@ -110,10 +110,10 @@ export function scoreCandidateTrace(result) {
 const RANK_ORDER = ["hiddenExecs", "syscalls", "unexpectedReads", "diffSize", "durationMs"];
 
 export function compareCandidateScores(a, b) {
-  if (a.disqualified !== b.disqualified) return a.disqualified ? 1 : -1;
+  if (a.disqualified !== b.disqualified) {return a.disqualified ? 1 : -1;}
   for (const key of RANK_ORDER) {
     const delta = a.metrics[key] - b.metrics[key];
-    if (delta !== 0) return delta;
+    if (delta !== 0) {return delta;}
   }
   return String(a.id).localeCompare(String(b.id));
 }
@@ -123,12 +123,12 @@ export function rankCandidates(results) {
 }
 
 function forkNameFor(parentBox, candidate, index) {
-  const slug = String(candidate.id ?? index).replace(/[^A-Za-z0-9_-]/g, "-");
+  const slug = String(candidate.id ?? index).replaceAll(/[^A-Za-z0-9_-]/g, "-");
   return `${parentBox}--fork-${index}-${slug}`;
 }
 
 function mergeAudit(primary, extra) {
-  if (!extra) return primary || {};
+  if (!extra) {return primary || {};}
   const base = primary || {};
   const join = (key) => [...(base[key] || []), ...(extra[key] || [])];
   return {
@@ -143,7 +143,7 @@ function mergeAudit(primary, extra) {
 }
 
 async function runCheck(execFn, box, label, cmd) {
-  if (!cmd) return null;
+  if (!cmd) {return null;}
   const res = (await execFn(box, cmd, { phase: label })) || {};
   return { label, cmd, ...res };
 }
@@ -156,9 +156,9 @@ async function runCandidate({ parentBox, candidate, index, forkFn, execFn, diffF
   const main = (await execFn(forkBox, candidate.cmd, { phase: "candidate" })) || {};
   const checks = [];
   const verifier = await runCheck(execFn, forkBox, "verifier", candidate.verifyCmd ?? candidate.verifierCmd);
-  if (verifier) checks.push(verifier);
+  if (verifier) {checks.push(verifier);}
   const breaker = await runCheck(execFn, forkBox, "breaker", candidate.breakerCmd);
-  if (breaker) checks.push(breaker);
+  if (breaker) {checks.push(breaker);}
   const durationMs = Number.isFinite(main.durationMs) ? main.durationMs : now() - started;
   const diff = diffFn ? await diffFn(forkBox, parentBox) : main.diff;
 
@@ -166,7 +166,7 @@ async function runCandidate({ parentBox, candidate, index, forkFn, execFn, diffF
   const disqualifyReasons = [];
   for (const check of checks) {
     kernelAudit = mergeAudit(kernelAudit, check.kernelAudit);
-    if (check.exitCode !== 0) disqualifyReasons.push(`${check.label}_failed`);
+    if (check.exitCode !== 0) {disqualifyReasons.push(`${check.label}_failed`);}
   }
 
   return {
@@ -196,8 +196,8 @@ export async function runForkRace({
   applyWinnerFn,
   now = () => Date.now(),
 } = {}) {
-  if (!parentBox) throw new TypeError("parentBox is required");
-  if (!Array.isArray(candidates) || candidates.length === 0) throw new TypeError("candidates must be a non-empty array");
+  if (!parentBox) {throw new TypeError("parentBox is required");}
+  if (!Array.isArray(candidates) || candidates.length === 0) {throw new TypeError("candidates must be a non-empty array");}
   if (typeof forkFn !== "function" || typeof execFn !== "function") {
     throw new TypeError("forkFn and execFn are required");
   }
@@ -240,8 +240,8 @@ export async function runForkRace({
   if (typeof cleanupFn === "function") {
     const cleanups = await Promise.allSettled(losers.map((box) => cleanupFn(box)));
     cleanups.forEach((outcome, i) => {
-      if (outcome.status === "fulfilled") cleaned.push(losers[i]);
-      else cleanupErrors.push({ box: losers[i], error: String(outcome.reason?.message ?? outcome.reason) });
+      if (outcome.status === "fulfilled") {cleaned.push(losers[i]);}
+      else {cleanupErrors.push({ box: losers[i], error: String(outcome.reason?.message ?? outcome.reason) });}
     });
   }
 

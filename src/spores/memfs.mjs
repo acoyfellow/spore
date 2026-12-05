@@ -35,8 +35,8 @@ const memoryIndex = new Map();
 function slugify(value) {
   const slug = String(value || "")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
     .slice(0, 64);
   return slug || "memory";
 }
@@ -73,24 +73,24 @@ async function execIn(stub, box, cmd) {
       stdout: String(res?.stdout || ""),
       stderr: String(res?.stderr || ""),
     };
-  } catch (err) {
-    return { exitCode: -1, stdout: "", stderr: String(err) };
+  } catch (error) {
+    return { exitCode: -1, stdout: "", stderr: String(error) };
   }
 }
 
 function fnv1a(text) {
-  let h = 2166136261;
+  let h = 2_166_136_261;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
+    h = Math.imul(h, 16_777_619) >>> 0;
   }
   return h >>> 0;
 }
 
 export function cosineSimilarity(a, b) {
-  if (!Array.isArray(a) || !Array.isArray(b)) return 0;
+  if (!Array.isArray(a) || !Array.isArray(b)) {return 0;}
   const n = Math.min(a.length, b.length);
-  if (!n) return 0;
+  if (!n) {return 0;}
   let dot = 0;
   let normA = 0;
   let normB = 0;
@@ -101,7 +101,7 @@ export function cosineSimilarity(a, b) {
     normA += x * x;
     normB += y * y;
   }
-  if (normA === 0 || normB === 0) return 0;
+  if (normA === 0 || normB === 0) {return 0;}
   return dot / (Math.sqrt(normA) * Math.sqrt(normB));
 }
 
@@ -109,11 +109,11 @@ export function fallbackEmbedding(text) {
   const vector = new Array(MEMFS_EMBED_DIM).fill(0);
   const normalized = String(text || "")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
+    .replaceAll(/[^a-z0-9]+/g, " ")
     .trim();
-  if (!normalized) return vector;
+  if (!normalized) {return vector;}
   for (const token of normalized.split(" ")) {
-    if (!token) continue;
+    if (!token) {continue;}
     const padded = `^${token}$`;
     for (let i = 0; i + 3 <= padded.length; i++) {
       const trigram = padded.slice(i, i + 3);
@@ -122,9 +122,9 @@ export function fallbackEmbedding(text) {
     }
   }
   let norm = 0;
-  for (const value of vector) norm += value * value;
+  for (const value of vector) {norm += value * value;}
   norm = Math.sqrt(norm);
-  if (!norm) return vector;
+  if (!norm) {return vector;}
   return vector.map((value) => value / norm);
 }
 
@@ -135,27 +135,27 @@ export async function embedText(env, text) {
       const res = await env.AI.run(MEMFS_ENGINE_AI, { text: [input] });
       const first = Array.isArray(res?.data) ? res.data[0] : null;
       const vector = Array.isArray(first) ? first.map(Number) : null;
-      if (vector && vector.length) return { vector, engine: MEMFS_ENGINE_AI };
+      if (vector && vector.length) {return { vector, engine: MEMFS_ENGINE_AI };}
     } catch {}
   }
   return { vector: fallbackEmbedding(input), engine: MEMFS_ENGINE_LOCAL };
 }
 
 function docsFor(box) {
-  if (!memoryIndex.has(box)) memoryIndex.set(box, new Map());
+  if (!memoryIndex.has(box)) {memoryIndex.set(box, new Map());}
   return memoryIndex.get(box);
 }
 
 async function loadIndex(env, box) {
   const docs = docsFor(box);
-  if (docs.size) return docs;
+  if (docs.size) {return docs;}
   if (env?.SPORE_BINS && typeof env.SPORE_BINS.get === "function") {
     try {
       const obj = await env.SPORE_BINS.get(`memfs/${box}/index.json`);
       if (obj) {
         const parsed = await obj.json();
         for (const doc of parsed?.docs || []) {
-          if (doc?.slug) docs.set(doc.slug, doc);
+          if (doc?.slug) {docs.set(doc.slug, doc);}
         }
       }
     } catch {}
@@ -177,7 +177,7 @@ async function persistIndex(env, box) {
 }
 
 function snippetOf(body) {
-  return String(body || "").replace(/\s+/g, " ").trim().slice(0, 180);
+  return String(body || "").replaceAll(/\s+/g, " ").trim().slice(0, 180);
 }
 
 function rankMatches(vector, docs) {
@@ -262,7 +262,7 @@ export async function runMemFsLab({
   };
 
   if (mode === "demo" || mode === "seed") {
-    for (const doc of MEMFS_DEMO_DOCS) await indexDoc(doc.title, doc.body);
+    for (const doc of MEMFS_DEMO_DOCS) {await indexDoc(doc.title, doc.body);}
   } else {
     await indexDoc(String(docTitle).trim(), String(docBody).trim());
   }

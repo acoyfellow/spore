@@ -87,7 +87,7 @@ export function renderTracesStage<M>(
           )
         ),
         h.span.class("text-[11px] font-mono text-[#677b6e]").children(
-          st.wallMs != null ? `spore_events v2 · ${st.wallMs}ms · 0 PII` : "Analytics Engine Schema v2 (19 blobs · 16 doubles · box_id index)"
+          st.wallMs !== null ? `spore_events v2 · ${st.wallMs}ms · 0 PII` : "Analytics Engine Schema v2 (19 blobs · 16 doubles · box_id index)"
         )
       ),
 

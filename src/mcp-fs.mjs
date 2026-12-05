@@ -14,7 +14,7 @@ function normalizeRel(rawPath) {
     .split("/")
     .filter((p) => p && p !== ".");
   for (const p of parts) {
-    if (p === "..") throw fsErr("EACCES", "path traversal blocked");
+    if (p === "..") {throw fsErr("EACCES", "path traversal blocked");}
   }
   return parts;
 }
@@ -23,17 +23,17 @@ function sanitizeServerName(raw) {
   const clean = String(raw || "")
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replaceAll(/[^a-z0-9._-]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
     .slice(0, 40);
-  if (!clean || clean === "readme" || clean === "servers.json") return "";
+  if (!clean || clean === "readme" || clean === "servers.json") {return "";}
   return clean;
 }
 
 function sanitizeToolSegment(name) {
   return String(name || "")
     .trim()
-    .replace(/[^a-zA-Z0-9._-]+/g, "_")
+    .replaceAll(/[^a-zA-Z0-9._-]+/g, "_")
     .slice(0, 80);
 }
 
@@ -43,20 +43,20 @@ function parseJsonRpcPayload(contentType, rawText) {
     const lines = rawText.split(/\r?\n/);
     let lastJson = null;
     for (const line of lines) {
-      if (!line.startsWith("data:")) continue;
+      if (!line.startsWith("data:")) {continue;}
       const chunk = line.slice(5).trim();
-      if (!chunk || chunk === "[DONE]") continue;
+      if (!chunk || chunk === "[DONE]") {continue;}
       try {
         lastJson = JSON.parse(chunk);
       } catch {}
     }
-    if (lastJson) return lastJson;
+    if (lastJson) {return lastJson;}
   }
   return JSON.parse(rawText);
 }
 
 function extractTextFromResult(result) {
-  if (!result || typeof result !== "object") return "";
+  if (!result || typeof result !== "object") {return "";}
   if (Array.isArray(result.content)) {
     const parts = [];
     for (const item of result.content) {
@@ -64,7 +64,7 @@ function extractTextFromResult(result) {
         parts.push(item.text);
       }
     }
-    if (parts.length > 0) return parts.join("\n") + (parts[parts.length - 1].endsWith("\n") ? "" : "\n");
+    if (parts.length > 0) {return parts.join("\n") + (parts[parts.length - 1].endsWith("\n") ? "" : "\n");}
   }
   if (result.structuredContent !== undefined) {
     return JSON.stringify(result.structuredContent, null, 2) + "\n";
@@ -76,7 +76,7 @@ function makeReadOnlyHandle(bytes) {
   const buf = bytes instanceof Uint8Array ? bytes : ENC.encode(String(bytes || ""));
   return {
     read: (offset, length) => {
-      if (offset >= buf.byteLength) return new Uint8Array(0);
+      if (offset >= buf.byteLength) {return new Uint8Array(0);}
       return buf.slice(offset, Math.min(buf.byteLength, offset + length));
     },
     write: () => {
@@ -160,14 +160,14 @@ export class McpFs {
             callMs: last.callMs || 0,
             outputPreview: DEC.decode(tool.lastTxt).trim().slice(0, 200),
           });
-        } catch (err) {
+        } catch (error) {
           settled.push({
             id: item.id,
             server: item.server,
             tool: item.tool,
             args: item.args,
             settled: false,
-            error: err instanceof Error ? err.message : String(err),
+            error: error instanceof Error ? error.message : String(error),
           });
         }
       }
@@ -184,7 +184,7 @@ export class McpFs {
   recordFlight(event) {
     const entry = { seq: this.flightRecorder.length + 1, at: new Date().toISOString(), ...event };
     this.flightRecorder.push(entry);
-    if (this.flightRecorder.length > 256) this.flightRecorder.shift();
+    if (this.flightRecorder.length > 256) {this.flightRecorder.shift();}
     return entry;
   }
 
@@ -195,7 +195,7 @@ export class McpFs {
   presentPassport(serverName, token) {
     const clean = sanitizeServerName(serverName);
     const server = this.servers.get(clean);
-    if (!server) return { ok: false, error: `server "${clean}" not mounted` };
+    if (!server) {return { ok: false, error: `server "${clean}" not mounted` };}
     server.passportToken = String(token || "").trim();
     this.recordFlight({
       event: "PASSPORT_PRESENTED",
@@ -239,12 +239,12 @@ export class McpFs {
   }
 
   loadPersistedServers() {
-    if (this.loadedSql || !this.sql) return;
+    if (this.loadedSql || !this.sql) {return;}
     this.loadedSql = true;
     const rows = this.sql.exec("SELECT name, url, headers_json, mounted_at FROM mcpfs_servers ORDER BY name").toArray();
     for (const row of rows) {
       const name = sanitizeServerName(row.name);
-      if (!name || this.servers.has(name)) continue;
+      if (!name || this.servers.has(name)) {continue;}
       let headers = {};
       try {
         headers = JSON.parse(row.headers_json || "{}");
@@ -271,7 +271,7 @@ export class McpFs {
   async sendRpc(server, method, params = {}) {
     if (server.transport === "local-do") {
       const entry = this.localCallers[server.name];
-      if (!entry) throw new Error(`local MCP caller missing for ${server.name}`);
+      if (!entry) {throw new Error(`local MCP caller missing for ${server.name}`);}
       return await entry.rpc({
         jsonrpc: "2.0",
         id: Date.now() + Math.floor(Math.random() * 1000),
@@ -302,7 +302,7 @@ export class McpFs {
       headers.set("mcp-session-id", server.sessionId);
     }
     for (const [k, v] of Object.entries(server.headers || {})) {
-      if (k && typeof v === "string") headers.set(k, v);
+      if (k && typeof v === "string") {headers.set(k, v);}
     }
 
     const doFetch = this.fetchImpl || ((input, init) => fetch(input, init));
@@ -317,7 +317,7 @@ export class McpFs {
       }),
     });
     const sid = res.headers?.get?.("mcp-session-id");
-    if (sid) server.sessionId = sid;
+    if (sid) {server.sessionId = sid;}
     const rawText = await res.text();
     if (!res.ok) {
       throw new Error(`MCP HTTP ${res.status}: ${rawText.slice(0, 240)}`);
@@ -326,7 +326,7 @@ export class McpFs {
   }
 
   async ensureDiscovered(server) {
-    if (server.toolsLoaded) return;
+    if (server.toolsLoaded) {return;}
     try {
       if (!server.initialized) {
         await this.sendRpc(server, "initialize", {
@@ -341,7 +341,7 @@ export class McpFs {
       server.tools.clear();
       for (const tool of tools) {
         const seg = sanitizeToolSegment(tool?.name);
-        if (!seg) continue;
+        if (!seg) {continue;}
         server.tools.set(seg, {
           segment: seg,
           name: String(tool.name),
@@ -355,8 +355,8 @@ export class McpFs {
       }
       server.toolsLoaded = true;
       server.lastError = null;
-    } catch (err) {
-      server.lastError = err instanceof Error ? err.message : String(err);
+    } catch (error) {
+      server.lastError = error instanceof Error ? error.message : String(error);
     }
 
     if (!server.resourcesLoaded) {
@@ -367,7 +367,7 @@ export class McpFs {
         server.resources.clear();
         for (const r of resources) {
           const seg = sanitizeToolSegment(r?.name || r?.uri);
-          if (!seg || !r?.uri) continue;
+          if (!seg || !r?.uri) {continue;}
           server.resources.set(seg, {
             segment: seg,
             uri: String(r.uri),
@@ -524,12 +524,12 @@ export class McpFs {
         } else {
           throw new Error("MCP tool arguments must be a JSON object");
         }
-      } catch (err) {
+      } catch (error) {
         const badPayload = {
           ok: false,
           code: "INVALID_JSON_ARGS",
           tool: tool.name,
-          error: err instanceof Error ? err.message : String(err),
+          error: error instanceof Error ? error.message : String(error),
         };
         tool.lastJson = ENC.encode(JSON.stringify(badPayload, null, 2) + "\n");
         tool.lastTxt = ENC.encode(`[ERROR] ${badPayload.error}\n`);
@@ -695,11 +695,11 @@ export class McpFs {
       tool.lastJson = ENC.encode(JSON.stringify(record, null, 2) + "\n");
       tool.lastTxt = ENC.encode(extractTextFromResult(result));
       server.calls.push({ at, tool: tool.name, ok: !result.isError, ms: callMs });
-      if (server.calls.length > 64) server.calls.shift();
-    } catch (err) {
+      if (server.calls.length > 64) {server.calls.shift();}
+    } catch (error) {
       const callMs = Date.now() - started;
       const at = new Date().toISOString();
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = error instanceof Error ? error.message : String(error);
       const errPayload = { ok: false, server: server.name, tool: tool.name, callMs, at, error: msg };
       tool.lastJson = ENC.encode(JSON.stringify(errPayload, null, 2) + "\n");
       tool.lastTxt = ENC.encode(`[MCP ERROR] ${msg}\n`);
@@ -771,7 +771,7 @@ export class McpFs {
   async resolveNode(rawPath) {
     this.loadPersistedServers();
     const parts = normalizeRel(rawPath);
-    if (parts.length === 0) return { kind: "root" };
+    if (parts.length === 0) {return { kind: "root" };}
     if (parts.length === 1 && parts[0] === "README") {
       return { kind: "file", bytes: this.readmeBytes(), mode: 0o444 };
     }
@@ -791,8 +791,8 @@ export class McpFs {
     }
 
     const server = this.servers.get(parts[0]);
-    if (!server) throw fsErr("ENOENT", rawPath);
-    if (parts.length === 1) return { kind: "server-dir", server };
+    if (!server) {throw fsErr("ENOENT", rawPath);}
+    if (parts.length === 1) {return { kind: "server-dir", server };}
 
     await this.ensureDiscovered(server);
 
@@ -805,19 +805,19 @@ export class McpFs {
       }
       if (parts[1] === "calls.jsonl") {
         for (const t of server.tools.values()) {
-          if (t.pendingCall) await t.pendingCall.catch(() => {});
+          if (t.pendingCall) {await t.pendingCall.catch(() => {});}
         }
         return { kind: "file", bytes: this.serverCallsBytes(server), mode: 0o444 };
       }
-      if (parts[1] === "tools") return { kind: "tools-dir", server };
-      if (parts[1] === "resources") return { kind: "resources-dir", server };
+      if (parts[1] === "tools") {return { kind: "tools-dir", server };}
+      if (parts[1] === "resources") {return { kind: "resources-dir", server };}
       throw fsErr("ENOENT", rawPath);
     }
 
     if (parts[1] === "tools") {
       const tool = server.tools.get(parts[2]);
-      if (!tool) throw fsErr("ENOENT", rawPath);
-      if (parts.length === 3) return { kind: "tool-dir", server, tool };
+      if (!tool) {throw fsErr("ENOENT", rawPath);}
+      if (parts.length === 3) {return { kind: "tool-dir", server, tool };}
       if (parts.length === 4) {
         if (parts[3] === "description.txt") {
           return { kind: "file", bytes: ENC.encode((tool.description || "") + "\n"), mode: 0o444 };
@@ -826,11 +826,11 @@ export class McpFs {
           return { kind: "file", bytes: ENC.encode(JSON.stringify(tool.inputSchema, null, 2) + "\n"), mode: 0o444 };
         }
         if (parts[3] === "last.json" || /^last\.[^/]+\.json$/.test(parts[3])) {
-          if (tool.pendingCall) await tool.pendingCall.catch(() => {});
+          if (tool.pendingCall) {await tool.pendingCall.catch(() => {});}
           return { kind: "file", bytes: tool.lastJson, mode: 0o444 };
         }
         if (parts[3] === "last.txt" || /^last\.[^/]+\.txt$/.test(parts[3])) {
-          if (tool.pendingCall) await tool.pendingCall.catch(() => {});
+          if (tool.pendingCall) {await tool.pendingCall.catch(() => {});}
           return { kind: "file", bytes: tool.lastTxt, mode: 0o444 };
         }
         if (parts[3] === "call") {
@@ -842,7 +842,7 @@ export class McpFs {
 
     if (parts[1] === "resources" && parts.length === 3) {
       const resource = server.resources.get(parts[2]);
-      if (!resource) throw fsErr("ENOENT", rawPath);
+      if (!resource) {throw fsErr("ENOENT", rawPath);}
       return { kind: "resource-file", server, resource };
     }
 
@@ -850,13 +850,13 @@ export class McpFs {
   }
 
   async readResourceBytes(server, resource) {
-    if (resource.cachedBytes) return resource.cachedBytes;
+    if (resource.cachedBytes) {return resource.cachedBytes;}
     const rpc = await this.sendRpc(server, "resources/read", { uri: resource.uri });
     const contents = Array.isArray(rpc?.result?.contents) ? rpc.result.contents : [];
     const first = contents[0];
     let text = "";
-    if (first && typeof first.text === "string") text = first.text;
-    else if (first && typeof first.blob === "string") text = first.blob;
+    if (first && typeof first.text === "string") {text = first.text;}
+    else if (first && typeof first.blob === "string") {text = first.blob;}
     resource.cachedBytes = ENC.encode(text);
     return resource.cachedBytes;
   }
@@ -892,7 +892,7 @@ export class McpFs {
         { name: "outbox.json", type: "file" },
         { name: "servers.json", type: "file" },
       ];
-      for (const name of [...this.servers.keys()].sort()) {
+      for (const name of [...this.servers.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
         out.push({ name, type: "dir" });
       }
       return out;
@@ -907,10 +907,10 @@ export class McpFs {
       ];
     }
     if (node.kind === "tools-dir") {
-      return [...node.server.tools.keys()].sort().map((name) => ({ name, type: "dir" }));
+      return [...node.server.tools.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).map((name) => ({ name, type: "dir" }));
     }
     if (node.kind === "resources-dir") {
-      return [...node.server.resources.keys()].sort().map((name) => ({ name, type: "file" }));
+      return [...node.server.resources.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).map((name) => ({ name, type: "file" }));
     }
     if (node.kind === "tool-dir") {
       return [
@@ -936,7 +936,7 @@ export class McpFs {
     if (node.kind === "passport-file") {
       const state = { buf: new Uint8Array(0), dirty: false };
       const commitPassport = () => {
-        if (!state.dirty) return;
+        if (!state.dirty) {return;}
         state.dirty = false;
         this.presentPassport(node.server.name, DEC.decode(state.buf));
       };
@@ -983,7 +983,7 @@ export class McpFs {
       }
       const state = { buf: new Uint8Array(0), dirty: false, invoked: false };
       const executeIfDirty = async () => {
-        if (!state.dirty || state.invoked) return;
+        if (!state.dirty || state.invoked) {return;}
         state.invoked = true;
         state.dirty = false;
         const text = DEC.decode(state.buf);
@@ -992,7 +992,7 @@ export class McpFs {
         try {
           await run;
         } finally {
-          if (node.tool.pendingCall === run) node.tool.pendingCall = null;
+          if (node.tool.pendingCall === run) {node.tool.pendingCall = null;}
         }
       };
       return {

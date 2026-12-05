@@ -1,7 +1,7 @@
 export function stripAnsi(s) {
   return String(s ?? "")
-    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
-    .replace(/\r/g, "");
+    .replaceAll(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    .replaceAll('\r', "");
 }
 
 export function sanitizeBoxName(raw) {
@@ -10,10 +10,10 @@ export function sanitizeBoxName(raw) {
 }
 
 export function normalizeWorkspacePath(raw) {
-  const input = String(raw ?? "").replace(/\\/g, "/");
+  const input = String(raw ?? "").replaceAll('\\', "/");
   const segments = [];
   for (const part of input.split("/")) {
-    if (!part || part === ".") continue;
+    if (!part || part === ".") {continue;}
     if (part === "..") {
       throw new Error("Path traversal is not allowed");
     }
@@ -22,9 +22,9 @@ export function normalizeWorkspacePath(raw) {
   return segments.length ? `/${segments.join("/")}` : "/";
 }
 
-export function clampTimeoutMs(raw, fallbackMs, maxMs = 30000) {
+export function clampTimeoutMs(raw, fallbackMs, maxMs = 30_000) {
   const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return fallbackMs;
+  if (!Number.isFinite(n) || n <= 0) {return fallbackMs;}
   return Math.min(Math.max(100, Math.floor(n)), maxMs);
 }
 

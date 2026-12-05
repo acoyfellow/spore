@@ -32,7 +32,7 @@ function memoryOf(pages) {
 
 function fillPage(memory, index, seed) {
   const page = memory.subarray(index * PAGE_BYTES, (index + 1) * PAGE_BYTES);
-  for (let i = 0; i < page.length; i++) page[i] = (seed + i * 31) & 0xff;
+  for (let i = 0; i < page.length; i++) {page[i] = (seed + i * 31) & 0xff;}
 }
 
 function randomPage(memory, index) {
@@ -78,7 +78,7 @@ test("compression can be turned off", async () => {
 
 test("multi-generation deltas carry only dirty pages and restore byte-exact", async () => {
   const memory = memoryOf(128);
-  for (let i = 0; i < 128; i += 4) randomPage(memory, i);
+  for (let i = 0; i < 128; i += 4) {randomPage(memory, i);}
   const g0 = await capturePageDelta(null, memory, { generation: 0 });
   assert.equal(g0.pages.length, 32);
 
@@ -163,7 +163,7 @@ test("DO SQLite store packs pages into chunks and restores every generation", as
   const sql = doSqlStorage();
   const store = new HibernateSnapshotStore(sql, { chunkBytes: 16 * 1024, now: () => 42 });
   const memory = memoryOf(256);
-  for (let i = 0; i < 256; i += 3) randomPage(memory, i);
+  for (let i = 0; i < 256; i += 3) {randomPage(memory, i);}
   const history = [];
 
   const g0 = await store.captureNext(memory, { meta: { reason: "boot" } });
@@ -188,7 +188,7 @@ test("DO SQLite store packs pages into chunks and restores every generation", as
   assert.ok(gens[0].chunkCount > 1);
 
   const chunkRows = [...sql.exec("SELECT LENGTH(data) AS n FROM hibernate_chunks")];
-  for (const row of chunkRows) assert.ok(row.n <= 16 * 1024);
+  for (const row of chunkRows) {assert.ok(row.n <= 16 * 1024);}
   assert.equal(store.storedBytes(), chunkRows.reduce((s, r) => s + r.n, 0));
 
   for (let g = 0; g < 3; g++) {

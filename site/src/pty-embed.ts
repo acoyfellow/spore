@@ -1,4 +1,5 @@
-import { mount, type Terminal } from "cloudterm";
+import { mount } from 'cloudterm';
+import type { Terminal } from 'cloudterm';
 import { syncCloudtermTheme } from "./term";
 
 export interface EmbeddedPtyEvent {
@@ -57,35 +58,35 @@ export function attachEmbeddedPty(
   const decoder = new TextDecoder();
 
   const sendInput = (data: string) => {
-    if (!ws || ws.readyState !== WebSocket.OPEN || !ready) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN || !ready) {return;}
     try {
       ws.send(JSON.stringify({ type: "input", data }));
     } catch {}
   };
 
   const sendResize = (c: number, r: number) => {
-    if (!ws || ws.readyState !== WebSocket.OPEN || !ready) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN || !ready) {return;}
     try {
       ws.send(JSON.stringify({ type: "resize", cols: c, rows: r }));
     } catch {}
   };
 
   const connect = () => {
-    if (destroyed || typeof WebSocket === "undefined") return;
+    if (destroyed || typeof WebSocket === "undefined") {return;}
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const params = new URLSearchParams({
       box: opts.box,
       cols: String(cols),
       rows: String(rows),
     });
-    if (opts.session) params.set("session", opts.session);
+    if (opts.session) {params.set("session", opts.session);}
     const sock = new WebSocket(`${proto}//${location.host}/ws/pty?${params.toString()}`);
     sock.binaryType = "arraybuffer";
     ws = sock;
     ready = false;
 
     sock.onmessage = (ev) => {
-      if (destroyed || ws !== sock) return;
+      if (destroyed || ws !== sock) {return;}
       if (typeof ev.data === "string") {
         try {
           const msg = JSON.parse(ev.data) as Record<string, unknown>;
@@ -107,7 +108,7 @@ export function attachEmbeddedPty(
             opts.onEvent?.({ kind: "peers", peers: Number(msg.count || 1) });
           } else if (msg.type === "deny") {
             term?.write(
-              `\r\n\x1b[33m[kw_warden -EPERM(${String(msg.op || "syscall")}): ${String(msg.reason || "denied")} · ${String(msg.bitboard || "")}]\x1b[0m\r\n`
+              `\r\n\u001b[33m[kw_warden -EPERM(${String(msg.op || "syscall")}): ${String(msg.reason || "denied")} · ${String(msg.bitboard || "")}]\u001b[0m\r\n`
             );
           } else if (msg.type === "exit") {
             ready = false;
@@ -126,7 +127,7 @@ export function attachEmbeddedPty(
           for (let i = 0; i <= bytes.length - 4; i++) {
             if (bytes[i] === 0x1b && bytes[i + 1] === 0x5b && bytes[i + 2] === 0x36 && bytes[i + 3] === 0x6e) {
               const col = cols < 60 ? 3 : Math.min(cols, opts.box.length + 11);
-              sendInput(`\x1b[1;${col}R`);
+              sendInput(`\u001b[1;${col}R`);
               break;
             }
           }
@@ -135,7 +136,7 @@ export function attachEmbeddedPty(
     };
 
     sock.onclose = () => {
-      if (destroyed || ws !== sock) return;
+      if (destroyed || ws !== sock) {return;}
       ready = false;
     };
   };
@@ -144,7 +145,7 @@ export function attachEmbeddedPty(
   const fontSize = typeof window !== "undefined" && window.innerWidth < 640 ? 10 : 12;
   void mount(host, {
     onData: (bytes) => {
-      if (destroyed) return;
+      if (destroyed) {return;}
       sendInput(decoder.decode(bytes));
     },
     onResize: (c, r) => {
@@ -201,7 +202,7 @@ export function attachEmbeddedPty(
           } catch {}
           ws = null;
         }
-        if (notice) mounted.write(`\r\n\x1b[2m${notice}\x1b[0m\r\n`);
+        if (notice) {mounted.write(`\r\n\x1b[2m${notice}\x1b[0m\r\n`);}
       },
       focus: () => mounted.focus(),
       destroy: () => mounted.destroy(),

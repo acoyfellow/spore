@@ -1,88 +1,52 @@
 import type { Html } from "effect/ui/html";
-import { animatedSporeMark, sharedTopBar, type AuthState, type SavedBox } from "./chrome";
-import {
-  renderCrashTestStage,
-  renderRegretStage,
-  renderToolShedStage,
-  type CrashStageState,
-  type RegretStageState,
-  type StageActions,
-  type ToolShedStageState,
-} from "./stages";
-import {
-  renderDetonationStage,
-  renderFaultDiskStage,
-  renderHeisenbugStage,
-  renderSplitBrainStage,
-  renderValkeyStage,
-  type DetonateState,
-  type FaultDiskState,
-  type HeisenbugState,
-  type SplitBrainState,
-  type UnhingedActions,
-  type ValkeyStageState,
-} from "./stages-unhinged";
-import {
-  renderCadicalStage,
-  renderLlmFsStage,
-  renderNatsStage,
-  renderRedTeamCStage,
-  renderSwarmFsStage,
-  renderTccStage,
-  renderXrayStage,
-  type CadicalState,
-  type LlmFsState,
-  type NatsState,
-  type RedTeamCState,
-  type SwarmFsState,
-  type TccRenderState,
-  type Wave2Actions,
-  type XrayState,
-} from "./stages-unhinged2";
-import {
-  renderMultiplayerStage,
-  renderSkinStage,
-  renderTimeTravelStage,
-  renderTuiStage,
-  type MultiplayerState,
-  type SkinState,
-  type TimeTravelState,
-  type TuiState,
-} from "./stages-wave3";
-import { renderPolyglotStage, type PolyglotState } from "./stages-polyglot";
-import { renderAssayStage, type AssayState } from "./stages-assay";
-import { renderPassportStage, type PassportState } from "./stages-passport";
-import { renderSemguardStage, type SemguardState } from "./stages-semguard";
-import { renderGroundingStage, type GroundingState } from "./stages-grounding";
-import { renderThesisStage, type ThesisState } from "./stages-thesis";
-import { renderGuiLabStage, type GuiAppId, type GuiLabState } from "./stages-gui";
-import { renderSynthStage, type SynthLabState } from "./spores/stage-synth";
-import { renderKpatchStage, type KpatchLabState } from "./spores/stage-kpatch";
-import { renderSaveTreeStage, type SaveTreeLabState } from "./spores/stage-savetree";
-import { renderBrowserFsStage, type BrowserFsLabState } from "./spores/stage-browserfs";
-import { renderOscilloscopeStage, type OscilloscopeLabState } from "./spores/stage-oscilloscope";
-import { renderCamStage, type CamLabState } from "./spores/stage-cam";
-import { renderProofStage, type ProofLabState } from "./spores/stage-proof";
-import { renderTracesStage, type TraceToolsState } from "./spores/stage-traces";
-import { renderV8SidecarStage, type V8SidecarState } from "./spores/stage-v8sidecar";
-import {
-  renderWaveLabStage,
-  type BoxDrawerTraceEntry,
-  type WaveHubState,
-} from "./spores/stage-wave-interactive";
-import {
-  renderBoxDrawer,
-  type AllowlistFormState,
-  type BoxDrawerTab,
-  type NetAllowlistRule,
-  type NetLogEntry,
-} from "./box-drawer";
-import {
-  renderLabDetailChrome,
-  renderLabsDirectory,
-  type LabCategoryId,
-  type LabSortId,
-} from "./labs-catalog";
+import { animatedSporeMark, sharedTopBar } from './chrome';
+import type { AuthState, SavedBox } from './chrome';
+import { renderCrashTestStage, renderRegretStage, renderToolShedStage } from './stages';
+import type { CrashStageState, RegretStageState, StageActions, ToolShedStageState } from './stages';
+import { renderDetonationStage, renderFaultDiskStage, renderHeisenbugStage, renderSplitBrainStage, renderValkeyStage } from './stages-unhinged';
+import type { DetonateState, FaultDiskState, HeisenbugState, SplitBrainState, UnhingedActions, ValkeyStageState } from './stages-unhinged';
+import { renderCadicalStage, renderLlmFsStage, renderNatsStage, renderRedTeamCStage, renderSwarmFsStage, renderTccStage, renderXrayStage } from './stages-unhinged2';
+import type { CadicalState, LlmFsState, NatsState, RedTeamCState, SwarmFsState, TccRenderState, Wave2Actions, XrayState } from './stages-unhinged2';
+import { renderMultiplayerStage, renderSkinStage, renderTimeTravelStage, renderTuiStage } from './stages-wave3';
+import type { MultiplayerState, SkinState, TimeTravelState, TuiState } from './stages-wave3';
+import { renderPolyglotStage } from './stages-polyglot';
+import type { PolyglotState } from './stages-polyglot';
+import { renderAssayStage } from './stages-assay';
+import type { AssayState } from './stages-assay';
+import { renderPassportStage } from './stages-passport';
+import type { PassportState } from './stages-passport';
+import { renderSemguardStage } from './stages-semguard';
+import type { SemguardState } from './stages-semguard';
+import { renderGroundingStage } from './stages-grounding';
+import type { GroundingState } from './stages-grounding';
+import { renderThesisStage } from './stages-thesis';
+import type { ThesisState } from './stages-thesis';
+import { renderGuiLabStage } from './stages-gui';
+import type { GuiAppId, GuiLabState } from './stages-gui';
+import { renderSynthStage } from './spores/stage-synth';
+import type { SynthLabState } from './spores/stage-synth';
+import { renderKpatchStage } from './spores/stage-kpatch';
+import type { KpatchLabState } from './spores/stage-kpatch';
+import { renderSaveTreeStage } from './spores/stage-savetree';
+import type { SaveTreeLabState } from './spores/stage-savetree';
+import { renderBrowserFsStage } from './spores/stage-browserfs';
+import type { BrowserFsLabState } from './spores/stage-browserfs';
+import { renderOscilloscopeStage } from './spores/stage-oscilloscope';
+import type { OscilloscopeLabState } from './spores/stage-oscilloscope';
+import { renderCamStage } from './spores/stage-cam';
+import type { CamLabState } from './spores/stage-cam';
+import { renderProofStage } from './spores/stage-proof';
+import type { ProofLabState } from './spores/stage-proof';
+import { renderTracesStage } from './spores/stage-traces';
+import type { TraceToolsState } from './spores/stage-traces';
+import { renderV8SidecarStage } from './spores/stage-v8sidecar';
+import type { V8SidecarState } from './spores/stage-v8sidecar';
+import { renderWaveLabStage } from './spores/stage-wave-interactive';
+import type { BoxDrawerTraceEntry, WaveHubState } from './spores/stage-wave-interactive';
+import { renderBoxDrawer } from './box-drawer';
+import type { AllowlistFormState, BoxDrawerTab, NetAllowlistRule, NetLogEntry } from './box-drawer';
+import { renderLabDetailChrome, renderLabsDirectory } from './labs-catalog';
+import type { LabCategoryId, LabSortId } from './labs-catalog';
 
 export type BoxTab = "console" | "resources" | "settings";
 export type { BoxDrawerTab, NetAllowlistRule, NetLogEntry, AllowlistFormState };
@@ -137,9 +101,11 @@ export type ActiveLabId =
   | "grove"
   | "ifcverify"
   | "offline"
-  | "cffs";
+  | "cffs"
+  | "mariovm";
 
-export const SPEC_ONLY_LABS: readonly ActiveLabId[] = [
+export const SPEC_ONLY_LABS: ReadonlyArray<ActiveLabId> = [
+  "mariovm",
   "cffs",
   "cell",
   "workflows",
@@ -157,11 +123,11 @@ export interface StarterImage {
   readonly id: StarterImageId;
   readonly name: string;
   readonly spec: string;
-  readonly starters: readonly string[];
+  readonly starters: ReadonlyArray<string>;
   readonly bootCmd: string | null;
 }
 
-export const STARTER_IMAGES: readonly StarterImage[] = [
+export const STARTER_IMAGES: ReadonlyArray<StarterImage> = [
   {
     id: "blank",
     name: "Blank Linux",
@@ -227,11 +193,11 @@ export interface BoxStatus {
   readonly wsBytes: number;
   readonly binsFetched: number;
   readonly binsTotal: number;
-  readonly mcpServers: readonly string[];
+  readonly mcpServers: ReadonlyArray<string>;
   readonly r2Files: number;
   readonly repoMounted: string | null;
-  readonly netAllowed: readonly string[];
-  readonly snapshots: readonly SnapshotItem[];
+  readonly netAllowed: ReadonlyArray<string>;
+  readonly snapshots: ReadonlyArray<SnapshotItem>;
   readonly busyAddon: string | null;
   readonly addonNotice: string | null;
 }
@@ -253,7 +219,7 @@ export const INITIAL_BOX_STATUS: BoxStatus = {
 
 export interface SharedNavActions<M> {
   readonly auth: AuthState;
-  readonly boxes: readonly SavedBox[];
+  readonly boxes: ReadonlyArray<SavedBox>;
   readonly switcherOpen: boolean;
   readonly switcherQuery: string;
   readonly onHome: () => M;
@@ -289,14 +255,14 @@ export interface BoxViewProps<M> extends SharedNavActions<M> {
   readonly image: StarterImageId;
   readonly tab: BoxTab;
   readonly drawerTab: BoxDrawerTab | null;
-  readonly consoles: readonly BoxConsoleTab[];
+  readonly consoles: ReadonlyArray<BoxConsoleTab>;
   readonly activeConsoleId: string;
   readonly boxDisplayOpen: boolean;
   readonly boxDisplayBusy: boolean;
   readonly boxDisplayNotice: string | null;
-  readonly netRules: readonly NetAllowlistRule[];
-  readonly netLog: readonly NetLogEntry[];
-  readonly traces?: readonly BoxDrawerTraceEntry[];
+  readonly netRules: ReadonlyArray<NetAllowlistRule>;
+  readonly netLog: ReadonlyArray<NetLogEntry>;
+  readonly traces?: ReadonlyArray<BoxDrawerTraceEntry>;
   readonly tracesLoading?: boolean;
   readonly loopFrozen?: boolean;
   readonly loopReason?: string | null;
@@ -469,46 +435,14 @@ export interface LabsViewProps<M> extends SharedNavActions<M> {
 }
 
 const formatBytes = (n: number): string => {
-  if (n <= 0) return "0 B";
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n <= 0) {return "0 B";}
+  if (n < 1024) {return `${n} B`;}
+  if (n < 1024 * 1024) {return `${(n / 1024).toFixed(1)} KB`;}
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 };
 
 const deployHref =
   "https:" + "//deploy.workers.cloudflare.com/?url=" + encodeURIComponent("https:" + "//github.com/acoyfellow/spore");
-const deploySvg = "https:" + "//deploy.workers.cloudflare.com/button";
-
-function buildBootstrapRecipe(box: string, st: BoxStatus): string {
-  const lines = [
-    "git clone https:" + "//github.com/acoyfellow/spore && cd spore",
-    "npm install && npm run deploy",
-    "npx wrangler secret put SPORE_AUTH_TOKEN",
-  ];
-  const base = "https:" + "//spore.<your-subdomain>.workers.dev";
-  if (st.mcpServers.includes("cfdocs")) {
-    lines.push(
-      `curl -X POST "${base}/api/mcpfs/mount?box=${box}" -H "Authorization: Bearer $SPORE_AUTH_TOKEN" -H 'content-type: application/json' -d '{"name":"cfdocs","url":"https:` +
-        `//docs.mcp.cloudflare.com/mcp"}'`
-    );
-  }
-  if (st.repoMounted) {
-    lines.push(
-      `curl -X POST "${base}/api/mount?box=${box}" -H "Authorization: Bearer $SPORE_AUTH_TOKEN" -H 'content-type: application/json' -d '{"repo":"${st.repoMounted}"}'`
-    );
-  }
-  if (st.binsFetched > 0) {
-    lines.push(
-      `curl -X POST "${base}/api/bins/warm?box=${box}" -H "Authorization: Bearer $SPORE_AUTH_TOKEN" -H 'content-type: application/json' -d '{"names":["micropython","rg"]}'`
-    );
-  }
-  if (st.netAllowed.length > 0) {
-    lines.push(
-      `curl -X POST "${base}/api/net/policy?box=${box}" -H "Authorization: Bearer $SPORE_AUTH_TOKEN" -H 'content-type: application/json' -d '{"allowHosts":${JSON.stringify(st.netAllowed)}}'`
-    );
-  }
-  return lines.join("\n");
-}
 
 export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
   h.div
@@ -657,7 +591,7 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
             .on(
               "click",
               (ev) => {
-                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
                 return p.onLabs();
               },
               { preventDefault: true }
@@ -681,7 +615,7 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
             .on(
               "click",
               (ev) => {
-                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) return undefined;
+                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
                 return p.onDocs();
               },
               { preventDefault: true }
@@ -872,25 +806,6 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
     );
 };
 
-const meterBar = <M>(h: Html.H<M>, label: string, valueText: string, pct: number) =>
-  h.div
-    .class("p-4 border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] flex flex-col gap-2")
-    .children(
-      h.div
-        .class("flex items-baseline justify-between text-xs")
-        .children(
-          h.span.class("text-[#4e6154] dark:text-[#8aa391]").children(label),
-          h.span.class("font-semibold tabular-nums").children(valueText)
-        ),
-      h.div
-        .class("h-1.5 w-full bg-[#e4ece1] dark:bg-[#16241b] overflow-hidden")
-        .children(
-          h.div
-            .attr("style", `width:${Math.max(4, Math.min(100, Math.round(pct)))}%`)
-            .class("h-full bg-[#16a34a] dark:bg-[#84ff4e] transition-all")
-        )
-    );
-
 export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
   const imgMeta = STARTER_IMAGES.find((i) => i.id === p.image) || STARTER_IMAGES[0];
   const st = p.status;
@@ -899,12 +814,15 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
   const extraConsoles = p.consoles.slice(1);
   const primaryId = p.consoles[0]?.id || "c1";
 
-  const drawerButtons: ReadonlyArray<{ id: BoxDrawerTab; label: string; count?: number }> = [
-    { id: "allowlist", label: "Allowlist", count: enabledRulesCount },
-    { id: "mounts", label: "Mounts" },
-    { id: "snapshots", label: "Snapshots", count: st.snapshots.length || undefined },
+  const activeMountCount =
+    (st.r2Files > 0 ? 1 : 0) +
+    (st.repoMounted ? 1 : 0) +
+    st.mcpServers.filter((name) => name !== "peer").length;
+  const controlsBadge = enabledRulesCount + activeMountCount;
+
+  const drawerQuickJumps: ReadonlyArray<{ id: BoxDrawerTab; label: string; count?: number }> = [
     { id: "traces", label: "Traces", count: p.traces?.length || undefined },
-    { id: "settings", label: "Settings" },
+    { id: "snapshots", label: "Snapshots", count: st.snapshots.length || undefined },
   ];
 
   return h.div
@@ -967,62 +885,101 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
         : h.div.class("flex-1 min-h-0 flex flex-col").children(
             h.nav
               .class(
-                "shrink-0 px-2.5 sm:px-4 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white/85 dark:bg-[#0b120d]/90 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2"
+                "shrink-0 pl-2 sm:pl-3 pr-2 py-1 border-b border-[#dce3d8] dark:border-[#1e3024] bg-white/85 dark:bg-[#0b120d]/90 flex items-center justify-between gap-1 sm:gap-2 min-w-0"
               )
               .children(
-                h.div.class("flex items-center gap-1 overflow-x-auto min-w-0").children(
-                  ...p.consoles.map((c, idx) => {
-                    const active = p.activeConsoleId === c.id;
-                    return h.div
-                      .key(`con-tab-${c.id}`)
-                      .class(
-                        active
-                          ? "shrink-0 flex items-center border-b-2 border-[#16a34a] dark:border-[#84ff4e] -mb-px"
-                          : "shrink-0 flex items-center border-b-2 border-transparent -mb-px"
-                      )
+                h.div.class("flex-1 min-w-0 flex items-center gap-1").children(
+                  h.div.class("hidden sm:flex flex-1 min-w-0 items-center gap-1").children(
+                    h.div
+                      .class("flex-1 min-w-0 flex items-center gap-0.5 spore-hscroll spore-tab-fade")
                       .children(
-                        h.button
-                          .attr("type", "button")
-                          .attr("data-console-tab", c.id)
-                          .class(
-                            active
-                              ? "px-2.5 py-2 text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] cursor-pointer flex items-center gap-1.5"
-                              : "px-2.5 py-2 text-xs text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer flex items-center gap-1.5"
-                          )
-                          .on("click", p.onSelectConsole(c.id))
-                          .children(
-                            h.span
-                              .class(
-                                active
-                                  ? "w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#84ff4e]"
-                                  : "w-1.5 h-1.5 rounded-full bg-[#9fb0a4] dark:bg-[#334d3b]"
-                              )
-                              .children(""),
-                            h.span.children(c.label)
-                          ),
-                        idx > 0
-                          ? h.button
-                              .attr("type", "button")
-                              .attr("aria-label", `Close ${c.label}`)
-                              .attr("data-close-console", c.id)
-                              .class(
-                                "pr-2 py-2 text-[11px] text-[#677b6e] hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
-                              )
-                              .on("click", p.onCloseConsole(c.id))
-                              .children("×")
-                          : h.span.class("hidden").children("")
-                      );
-                  }),
-                  p.consoles.length < 6
-                    ? h.button
-                        .id("btn-add-console")
-                        .attr("type", "button")
-                        .attr("title", "Open another independent PTY console in this Linux VM")
-                        .class(
-                          "shrink-0 ml-1 px-2 py-1 text-xs font-mono border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] hover:text-[#15803d] dark:hover:border-[#84ff4e] dark:hover:text-[#84ff4e] cursor-pointer"
+                        ...p.consoles.map((c, idx) => {
+                          const active = p.activeConsoleId === c.id;
+                          return h.div
+                            .key(`con-tab-${c.id}`)
+                            .class(
+                              active
+                                ? "shrink-0 flex items-center border-b-2 border-[#16a34a] dark:border-[#84ff4e]"
+                                : "shrink-0 flex items-center border-b-2 border-transparent"
+                            )
+                            .children(
+                              h.button
+                                .attr("type", "button")
+                                .attr("data-console-tab", c.id)
+                                .attr("title", c.label)
+                                .class(
+                                  active
+                                    ? "px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-[#15803d] dark:text-[#84ff4e] cursor-pointer flex items-center gap-1.5"
+                                    : "px-2.5 py-1.5 text-xs whitespace-nowrap text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer flex items-center gap-1.5"
+                                )
+                                .on("click", p.onSelectConsole(c.id))
+                                .children(
+                                  h.span
+                                    .class(
+                                      active
+                                        ? "w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#84ff4e]"
+                                        : "w-1.5 h-1.5 rounded-full bg-[#9fb0a4] dark:bg-[#334d3b]"
+                                    )
+                                    .children(""),
+                                  h.span.children(c.label)
+                                ),
+                              idx > 0
+                                ? h.button
+                                    .attr("type", "button")
+                                    .attr("aria-label", `Close ${c.label}`)
+                                    .attr("data-close-console", c.id)
+                                    .class(
+                                      "pr-2 py-1.5 text-[11px] text-[#677b6e] hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                                    )
+                                    .on("click", p.onCloseConsole(c.id))
+                                    .children("×")
+                                : h.span.class("hidden").children("")
+                            );
+                        })
+                      )
+                  ),
+                  h.div.class("flex sm:hidden flex-1 min-w-0 items-center gap-1.5").children(
+                    h.select
+                      .attr("aria-label", "Switch console")
+                      .class(
+                        "flex-1 min-w-0 max-w-full px-1.5 py-1 text-xs font-mono border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] text-[#0e1711] dark:text-[#dcfce7] cursor-pointer"
+                      )
+                      .on("change", (ev) => p.onSelectConsole(ev.value))
+                      .children(
+                        ...p.consoles.map((c, idx) =>
+                          h.option
+                            .key(`con-opt-${c.id}`)
+                            .attr("value", c.id)
+                            .attr("selected", p.activeConsoleId === c.id ? "selected" : undefined)
+                            .children(`${c.label} · ${idx + 1}/${p.consoles.length}`)
                         )
-                        .on("click", p.onAddConsole())
-                        .children("+ Console")
+                      )
+                  ),
+                  h.button
+                    .id("btn-add-console")
+                    .attr("type", "button")
+                    .attr("title", "Open another independent PTY console in this Linux VM")
+                    .attr("aria-label", "Add console")
+                    .class(
+                      "shrink-0 w-7 h-7 flex items-center justify-center text-sm leading-none font-mono border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] hover:text-[#15803d] dark:hover:border-[#84ff4e] dark:hover:text-[#84ff4e] cursor-pointer"
+                    )
+                    .on("click", p.onAddConsole())
+                    .children("+")
+                ),
+
+                h.div.class("shrink-0 flex items-center gap-1 sm:gap-1.5 pl-2 border-l border-[#dce3d8] dark:border-[#1e3024]").children(
+                  p.boxMeta
+                    ? h.button
+                        .attr("type", "button")
+                        .id("btn-inline-visibility")
+                        .attr("title", "Box visibility (editable in Settings)")
+                        .class(
+                          p.boxMeta.visibility === "public"
+                            ? "hidden min-[480px]:inline-flex items-center px-2 py-1 text-[10px] font-mono uppercase tracking-wider border border-[#16a34a]/50 bg-[#16a34a]/10 text-[#15803d] dark:text-[#84ff4e] cursor-pointer"
+                            : "hidden min-[480px]:inline-flex items-center px-2 py-1 text-[10px] font-mono uppercase tracking-wider border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] cursor-pointer"
+                        )
+                        .on("click", p.onOpenDrawer("settings"))
+                        .children(p.boxMeta.visibility === "public" ? "Public" : "Private")
                     : h.span.class("hidden").children(""),
                   h.button
                     .id("btn-toggle-display")
@@ -1030,38 +987,30 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                     .attr("title", "Toggle live Linux /dev/fb0 framebuffer display for this box")
                     .class(
                       p.boxDisplayOpen
-                        ? "shrink-0 ml-1 px-2 py-1 text-xs font-mono font-semibold border border-[#16a34a] dark:border-[#84ff4e] bg-[#16a34a]/15 dark:bg-[#84ff4e]/15 text-[#15803d] dark:text-[#84ff4e] cursor-pointer"
-                        : "shrink-0 ml-1 px-2 py-1 text-xs font-mono border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] hover:text-[#15803d] dark:hover:border-[#84ff4e] dark:hover:text-[#84ff4e] cursor-pointer"
+                        ? "shrink-0 px-2 py-1 text-[11px] font-mono font-semibold border border-[#16a34a] dark:border-[#84ff4e] bg-[#16a34a]/15 dark:bg-[#84ff4e]/15 text-[#15803d] dark:text-[#84ff4e] cursor-pointer"
+                        : "shrink-0 px-2 py-1 text-[11px] font-mono border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] hover:text-[#15803d] dark:hover:border-[#84ff4e] dark:hover:text-[#84ff4e] cursor-pointer"
                     )
                     .on("click", p.onToggleBoxDisplay())
-                    .children("Display")
-                ),
-
-                h.div.class("flex items-center gap-1.5 overflow-x-auto shrink-0 py-1 sm:py-1.5 border-t sm:border-t-0 border-[#dce3d8]/70 dark:border-[#1e3024]/70").children(
-                  p.boxMeta
-                    ? h.button
-                        .attr("type", "button")
-                        .id("btn-inline-visibility")
-                        .class(
-                          p.boxMeta.visibility === "public"
-                            ? "px-2 py-1 text-[10px] font-mono uppercase tracking-wider border border-[#16a34a]/50 bg-[#16a34a]/10 text-[#15803d] dark:text-[#84ff4e] cursor-pointer"
-                            : "px-2 py-1 text-[10px] font-mono uppercase tracking-wider border border-[#dce3d8] dark:border-[#1e3024] text-[#4e6154] dark:text-[#8aa391] hover:border-[#16a34a] cursor-pointer"
-                        )
-                        .on("click", p.onOpenDrawer("settings"))
-                        .children(p.boxMeta.visibility === "public" ? "Public" : "Private")
-                    : h.span.class("hidden").children(""),
-                  ...drawerButtons.map((btn) => {
-                    const open = p.drawerTab === btn.id;
-                    return h.button
-                      .key(`open-drawer-${btn.id}`)
+                    .children("Display"),
+                  h.a
+                    .attr("href", `/preview/${encodeURIComponent(p.box)}`)
+                    .attr("target", "_blank")
+                    .attr("rel", "noopener")
+                    .class(
+                      "hidden md:inline-flex shrink-0 items-center px-2 py-1 text-[11px] font-mono border border-[#16a34a]/50 text-[#15803d] dark:text-[#84ff4e] hover:bg-[#16a34a]/10 no-underline"
+                    )
+                    .children("Preview ↗"),
+                  ...drawerQuickJumps.map((btn) =>
+                    h.button
+                      .key(`quick-jump-${btn.id}`)
                       .attr("type", "button")
                       .attr("data-open-drawer", btn.id)
                       .class(
-                        open
-                          ? "px-2.5 py-1 text-xs font-semibold border border-[#16a34a] dark:border-[#84ff4e] bg-[#16a34a]/15 dark:bg-[#84ff4e]/15 text-[#15803d] dark:text-[#84ff4e] cursor-pointer flex items-center gap-1.5"
-                          : "px-2.5 py-1 text-xs border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] text-[#35463b] dark:text-[#a6bca9] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer flex items-center gap-1.5"
+                        p.drawerTab === btn.id
+                          ? "hidden xl:inline-flex shrink-0 items-center gap-1 px-2 py-1 text-[11px] font-semibold border border-[#16a34a] dark:border-[#84ff4e] bg-[#16a34a]/15 dark:bg-[#84ff4e]/15 text-[#15803d] dark:text-[#84ff4e] cursor-pointer"
+                          : "hidden xl:inline-flex shrink-0 items-center gap-1 px-2 py-1 text-[11px] border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] text-[#35463b] dark:text-[#a6bca9] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
                       )
-                      .on("click", p.onOpenDrawer(open ? null : btn.id))
+                      .on("click", p.onOpenDrawer(p.drawerTab === btn.id ? null : btn.id))
                       .children(
                         h.span.children(btn.label),
                         btn.count !== undefined
@@ -1069,8 +1018,27 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                               .class("text-[10px] px-1 bg-[#e4ece1] dark:bg-[#16241b] tabular-nums")
                               .children(String(btn.count))
                           : h.span.children("")
-                      );
-                  })
+                      )
+                  ),
+                  h.button
+                    .id("btn-open-controls")
+                    .attr("type", "button")
+                    .attr("data-open-drawer", "allowlist")
+                    .attr("title", "Workspace controls: allowlist, mounts, snapshots, traces, settings")
+                    .class(
+                      p.drawerTab
+                        ? "shrink-0 flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold border border-[#16a34a] dark:border-[#84ff4e] bg-[#16a34a]/15 dark:bg-[#84ff4e]/15 text-[#15803d] dark:text-[#84ff4e] cursor-pointer"
+                        : "shrink-0 flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] text-[#35463b] dark:text-[#a6bca9] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
+                    )
+                    .on("click", p.onOpenDrawer(p.drawerTab ? null : "allowlist"))
+                    .children(
+                      h.span.children("Controls"),
+                      controlsBadge > 0
+                        ? h.span
+                            .class("text-[10px] px-1 bg-[#e4ece1] dark:bg-[#16241b] tabular-nums")
+                            .children(String(controlsBadge))
+                        : h.span.children("")
+                    )
                 )
               ),
 
@@ -1133,9 +1101,9 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                         ...(
                           [
                             ["Tab", "\t"],
-                            ["↑", "\x1b[A"],
-                            ["↓", "\x1b[B"],
-                            ["^C", "\x03"],
+                            ["↑", "\u001b[A"],
+                            ["↓", "\u001b[B"],
+                            ["^C", "\u0003"],
                             ["Clear", "__CLEAR__"],
                           ] as const
                         ).map(([label, seq]) =>

@@ -24,9 +24,9 @@ try {
   for (let i = 0; i < 60; i++) {
     try {
       const r = await fetch(`${BASE}/api/status?box=e2e-check`);
-      if (r.ok) break;
+      if (r.ok) {break;}
     } catch {}
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => { setTimeout(r, 250); });
   }
 
   await fetch(`${BASE}/api/reset?box=${BOX_BENIGN}&wipe=1`, { method: "POST" });
@@ -136,8 +136,8 @@ try {
     pack_bytes: st.warden.packBytes,
     all_passed: true,
   }, null, 2));
-} catch (err) {
-  console.error("SPORE_E2E_FAILED:", err);
+} catch (error) {
+  console.error("SPORE_E2E_FAILED:", error);
   console.error(logs.slice(-1500));
   process.exitCode = 1;
 } finally {

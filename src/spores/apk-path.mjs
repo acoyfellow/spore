@@ -147,7 +147,7 @@ const manifestCache = new Map();
 const MANIFEST_CACHE_KEY = "spore-bins-manifest";
 
 export async function loadBinsManifest(env) {
-  if (manifestCache.has(MANIFEST_CACHE_KEY)) return manifestCache.get(MANIFEST_CACHE_KEY);
+  if (manifestCache.has(MANIFEST_CACHE_KEY)) {return manifestCache.get(MANIFEST_CACHE_KEY);}
   const bucket = env?.SPORE_BINS;
   const empty = { source: "unavailable", entries: new Map(), fetchedAt: Date.now() };
   if (!bucket || typeof bucket.get !== "function") {
@@ -164,7 +164,7 @@ export async function loadBinsManifest(env) {
     const entries = new Map();
     for (const item of Array.isArray(parsed?.entries) ? parsed.entries : []) {
       const name = String(item?.name || "").replace(/^\/+/, "");
-      if (!name) continue;
+      if (!name) {continue;}
       entries.set(name, {
         name,
         size: Number(item.size || 0),
@@ -249,7 +249,7 @@ export async function runApkPathLab({ env, pkg = "rg", box = "lab-apk" }) {
   const probeRes = await boxFetch(env, box, "/exec", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ cmd: buildProbeScript(entry.name, entry.versionArgs), timeoutMs: 20000 }),
+    body: JSON.stringify({ cmd: buildProbeScript(entry.name, entry.versionArgs), timeoutMs: 20_000 }),
   })
     .then((res) => res.json())
     .catch((error) => ({ stdout: "", stderr: String(error?.message || error) }));

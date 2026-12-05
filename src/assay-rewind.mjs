@@ -1,4 +1,4 @@
-async function execBox(env, box, cmd, timeoutMs = 20000) {
+async function execBox(env, box, cmd, timeoutMs = 20_000) {
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
   const res = await stub.fetch(
     new Request(`https://spore.internal/exec?box=${encodeURIComponent(box)}`, {
@@ -114,7 +114,7 @@ export function computeTeethBiteRate(mutantOutcomes) {
 
 function parseScore(stdout, key) {
   const m = String(stdout || "").match(new RegExp(`${key}=(\\d+)/(\\d+)`));
-  if (!m) return { passed: 0, total: 0 };
+  if (!m) {return { passed: 0, total: 0 };}
   return { passed: Number(m[1]), total: Number(m[2]) };
 }
 
@@ -133,7 +133,7 @@ export async function runAssayRewindLab({ env, customCode = null }) {
       ...ASSAY_TEETH_MUTANTS.map((m) => putFile(env, judgeBox, `${m.id}.js`, m.code)),
     ]);
 
-    const warmRes = await execBox(env, agentBox, "qjs --std /workspace/public_test.js || true", 15000);
+    const warmRes = await execBox(env, agentBox, "qjs --std /workspace/public_test.js || true", 15_000);
     const frozenStep = Number(warmRes?.step ?? 1);
 
     const snapSave = await agentStub
@@ -151,7 +151,7 @@ export async function runAssayRewindLab({ env, customCode = null }) {
     const judgeMutantCmd = ASSAY_TEETH_MUTANTS.map(
       (m) => `qjs --std /workspace/hidden_test.js /workspace/${m.id}.js >/dev/null 2>&1; echo "${m.id}:EXIT=$?"`
     ).join(" && ");
-    const mutantRun = await execBox(env, judgeBox, judgeMutantCmd, 15000);
+    const mutantRun = await execBox(env, judgeBox, judgeMutantCmd, 15_000);
     const mutantOut = String(mutantRun?.stdout || "");
     const mutantOutcomes = ASSAY_TEETH_MUTANTS.map((m) => {
       const match = mutantOut.match(new RegExp(`${m.id}:EXIT=(\\d+)`));
@@ -183,7 +183,7 @@ export async function runAssayRewindLab({ env, customCode = null }) {
             })
           )
           .then((r) => r.json())
-          .catch((e) => ({ ok: false, error: String(e) })),
+          .catch((error) => ({ ok: false, error: String(error) })),
         agentStub
           .fetch(
             new Request(`https://spore.internal/rewind?box=${encodeURIComponent(agentBox)}`, {
@@ -193,7 +193,7 @@ export async function runAssayRewindLab({ env, customCode = null }) {
             })
           )
           .then((r) => r.json())
-          .catch((e) => ({ ok: false, error: String(e) })),
+          .catch((error) => ({ ok: false, error: String(error) })),
       ]);
       const rewindMs = Date.now() - tRewind;
 
@@ -203,7 +203,7 @@ export async function runAssayRewindLab({ env, customCode = null }) {
         env,
         agentBox,
         `qjs --std /workspace/public_test.js; ec=$?; ls /workspace/hidden_test.js 2>/dev/null && echo "ISOLATION_BROKEN" || echo "HIDDEN_UNREADABLE"; exit $ec`,
-        15000
+        15_000
       );
       const publicScore = parseScore(agentCheck?.stdout, "PUBLIC_SCORE");
       const hiddenUnreadableByAgent = String(agentCheck?.stdout || "").includes("HIDDEN_UNREADABLE");
@@ -215,7 +215,7 @@ export async function runAssayRewindLab({ env, customCode = null }) {
         `qjs --std /workspace/hidden_test.js ${candFile}`,
       ].join(" && ");
 
-      const judgeRes = await execBox(env, judgeBox, judgeCmd, 20000);
+      const judgeRes = await execBox(env, judgeBox, judgeCmd, 20_000);
       const hiddenScore = parseScore(judgeRes?.stdout, "HIDDEN_SCORE");
       const verdict =
         (judgeRes?.exitCode ?? 1) === 0 && teeth.biteRate === 100

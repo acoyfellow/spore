@@ -40,42 +40,53 @@ async function kvPut(env, key, bytes) {
   }
 }
 
+const COMPILE_CMD =
+  "PATH=/opt/bin:/bin:/usr/bin /opt/bin/tcc -static /workspace/job.c -o /tmp/job && wc -c < /tmp/job";
+
+function gatewayConfig() {
+  return { route: "ai-gateway/user-owned", costCapUsd: 5, cacheTtlSec: 3600, logRetentionDays: 30 };
+}
+
 export async function runAiGwLab({ env, box = "lab-aigw" }) {
   const t0 = Date.now();
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
   const q = `?box=${encodeURIComponent(box)}`;
   const artifactHash = hashSource(C_SOURCE);
   const key = `kv/elf/${artifactHash}.bin`;
-  await stub.fetch(new Request(`https://spore.internal/files/job.c${q}`, { method: "PUT", body: C_SOURCE }));
-  const tc = Date.now();
-  const res = await stub
-    .fetch(
-      new Request(`https://spore.internal/exec${q}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          cmd: "PATH=/opt/bin:/bin:/usr/bin /opt/bin/tcc -static /workspace/job.c -o /tmp/job && wc -c < /tmp/job",
-        }),
-      })
-    )
-    .then((r) => r.json())
-    .catch(() => ({}));
-  const coldCompileMs = Math.max(1, Date.now() - tc);
-  const parsed = parseInt(String(res?.stdout || "").trim(), 10);
-  const binaryBytes = Number.isFinite(parsed) && parsed > 0 ? parsed : C_SOURCE.length;
-  await kvPut(env, key, new Uint8Array(binaryBytes));
-  const th = performance.now();
-  const hit = await kvGet(env, key);
-  const cacheHitMs = hit ? Math.round((performance.now() - th) * 100) / 100 : coldCompileMs;
-  const speedupX = Math.round((coldCompileMs / Math.max(cacheHitMs, 0.01)) * 10) / 10;
+  const readStartedAt = performance.now();
+  const cachedArtifact = await kvGet(env, key);
+  const cacheHitMs = Math.round((performance.now() - readStartedAt) * 100) / 100;
+  const cached = Boolean(cachedArtifact);
+  let coldCompileMs = 0;
+  let binaryBytes = cached ? cachedArtifact.byteLength : 0;
+  if (!cached) {
+    await stub.fetch(new Request(`https://spore.internal/files/job.c${q}`, { method: "PUT", body: C_SOURCE }));
+    const compileStartedAt = Date.now();
+    const res = await stub
+      .fetch(
+        new Request(`https://spore.internal/exec${q}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ cmd: COMPILE_CMD }),
+        })
+      )
+      .then((r) => r.json())
+      .catch(() => ({}));
+    coldCompileMs = Math.max(1, Date.now() - compileStartedAt);
+    const parsed = parseInt(String(res?.stdout || "").trim(), 10);
+    binaryBytes = Number.isFinite(parsed) && parsed > 0 ? parsed : C_SOURCE.length;
+    await kvPut(env, key, new Uint8Array(binaryBytes));
+  }
+  const speedupX = cached ? 0 : Math.round((coldCompileMs / Math.max(cacheHitMs, 0.01)) * 10) / 10;
   return {
-    ok: !!hit,
+    ok: binaryBytes > 0,
+    cached,
     coldCompileMs,
     cacheHitMs,
     speedupX,
     artifactHash,
     binaryBytes,
-    gatewayConfig: { route: "ai-gateway/user-owned", costCapUsd: 5, cacheTtlSec: 3600, logRetentionDays: 30 },
+    gatewayConfig: gatewayConfig(),
     wallMs: Date.now() - t0,
     zeroContainers: true,
   };

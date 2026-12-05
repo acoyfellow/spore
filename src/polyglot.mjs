@@ -1,4 +1,4 @@
-async function execBox(env, box, cmd, timeoutMs = 25000) {
+async function execBox(env, box, cmd, timeoutMs = 25_000) {
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
   const res = await stub.fetch(
     new Request(`https://spore.internal/exec?box=${encodeURIComponent(box)}`, {
@@ -171,16 +171,16 @@ export async function runPolyglotBenchmark({ env, box = null }) {
     const runOne = async (lang) => {
       const targetBox = box || `polyglot-lang-${lang.id}`;
       const bins = LANG_WARM_BINS[lang.id];
-      if (bins?.length) await warmBinsBox(env, targetBox, bins);
+      if (bins?.length) {await warmBinsBox(env, targetBox, bins);}
       const sizeRes = await execBox(
         env,
         targetBox,
         `stat -c%s '${lang.binPath}' 2>/dev/null || wc -c < '${lang.binPath}'`,
-        15000
+        15_000
       );
       const parsedBytes = Number(String(sizeRes?.stdout || "").trim().split(/\s+/)[0]);
       const binaryBytes = Number.isFinite(parsedBytes) && parsedBytes > 0 ? parsedBytes : null;
-      const res = await execBox(env, targetBox, lang.cmd, 20000);
+      const res = await execBox(env, targetBox, lang.cmd, 20_000);
       const k = res?.kernel || {};
       return {
         id: lang.id,
@@ -204,7 +204,7 @@ export async function runPolyglotBenchmark({ env, box = null }) {
     const runPipe = async () => {
       const pipeBox = box || "polyglot-pipe";
       await warmBinsBox(env, pipeBox, POLYGLOT_PIPE_BINS);
-      return execBox(env, pipeBox, POLYGLOT_PIPE_CMD, 25000);
+      return execBox(env, pipeBox, POLYGLOT_PIPE_CMD, 25_000);
     };
 
     const [results, pipeRes] = await Promise.all([
@@ -230,11 +230,11 @@ export async function runPolyglotBenchmark({ env, box = null }) {
       },
       fieldNote: POLYGLOT_FIELD_NOTE,
     };
-  } catch (err) {
+  } catch (error) {
     return {
       ok: false,
       wallMs: Date.now() - startedAt,
-      error: `Polyglot benchmark failed inside Durable Object: ${String(err?.message || err)}`,
+      error: `Polyglot benchmark failed inside Durable Object: ${String(error?.message || error)}`,
       results: [],
     };
   }

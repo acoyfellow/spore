@@ -1,4 +1,4 @@
-const MAGIC = 0x4e524457;
+const MAGIC = 0x4e_52_44_57;
 const B = 128;
 const D = 64;
 const H = 32;
@@ -215,10 +215,10 @@ export function featurizeMask(text, out = new Uint32Array(4)) {
   out[1] = 0;
   out[2] = 0;
   out[3] = 0;
-  if (!text) return out;
+  if (!text) {return out;}
   const raw = String(text);
   const clipped = raw.length <= MAX_SCAN ? raw : `${raw.slice(0, HEAD_SCAN)} ${raw.slice(raw.length - (MAX_SCAN - HEAD_SCAN - 1))}`;
-  const s = clipped.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\b[0-9a-f]{32}\b/gi, "<id>");
+  const s = clipped.replaceAll(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\b[0-9a-f]{32}\b/gi, "<id>");
   const rawLen = s.length;
   let n = 0;
   let inS = false;
@@ -226,61 +226,61 @@ export function featurizeMask(text, out = new Uint32Array(4)) {
 
   let hitComment = false;
   const pushChar = (code) => {
-    if (n >= MAX_SCAN) return false;
-    if (code === 39 && !inD) inS = !inS;
-    else if (code === 34 && !inS) inD = !inD;
+    if (n >= MAX_SCAN) {return false;}
+    if (code === 39 && !inD) {inS = !inS;}
+    else if (code === 34 && !inS) {inD = !inD;}
     if (code === 35 && !inS && !inD && (n === 0 || SCAN_BUF[n - 1] === 32)) {
       hitComment = true;
       return false;
     }
     let c = code;
-    if (c >= 65 && c <= 90) c += 32;
-    else if (c < 32 || c > 126) c = 32;
+    if (c >= 65 && c <= 90) {c += 32;}
+    else if (c < 32 || c > 126) {c = 32;}
     SCAN_BUF[n++] = c;
     return true;
   };
 
   if (rawLen <= MAX_SCAN) {
     for (let i = 0; i < rawLen; i++) {
-      if (!pushChar(s.charCodeAt(i))) break;
+      if (!pushChar(s.charCodeAt(i))) {break;}
     }
   } else {
     for (let i = 0; i < HEAD_SCAN; i++) {
-      if (!pushChar(s.charCodeAt(i))) break;
+      if (!pushChar(s.charCodeAt(i))) {break;}
     }
     if (!hitComment) {
-      if (n < MAX_SCAN) SCAN_BUF[n++] = 32;
+      if (n < MAX_SCAN) {SCAN_BUF[n++] = 32;}
       const tailStart = rawLen - (MAX_SCAN - n);
       for (let i = tailStart; i < rawLen && n < MAX_SCAN; i++) {
         let c = s.charCodeAt(i);
-        if (c >= 65 && c <= 90) c += 32;
-        else if (c < 32 || c > 126) c = 32;
+        if (c >= 65 && c <= 90) {c += 32;}
+        else if (c < 32 || c > 126) {c = 32;}
         SCAN_BUF[n++] = c;
       }
     }
   }
 
-  let tokH = 2166136261;
+  let tokH = 2_166_136_261;
   let tokLen = 0;
   for (let i = 0; i <= n; i++) {
     const c = i < n ? SCAN_BUF[i] : 32;
     if (c === 32) {
       if (tokLen > 0) {
         setBit(out, (tokH >>> 0) & 127);
-        tokH = 2166136261;
+        tokH = 2_166_136_261;
         tokLen = 0;
       }
     } else {
-      tokH = Math.imul(tokH ^ c, 16777619);
+      tokH = Math.imul(tokH ^ c, 16_777_619);
       tokLen++;
     }
   }
 
   for (let i = 0; i + 2 < n; i++) {
-    let h = 2166136261;
-    h = Math.imul(h ^ SCAN_BUF[i], 16777619);
-    h = Math.imul(h ^ SCAN_BUF[i + 1], 16777619);
-    h = Math.imul(h ^ SCAN_BUF[i + 2], 16777619);
+    let h = 2_166_136_261;
+    h = Math.imul(h ^ SCAN_BUF[i], 16_777_619);
+    h = Math.imul(h ^ SCAN_BUF[i + 1], 16_777_619);
+    h = Math.imul(h ^ SCAN_BUF[i + 2], 16_777_619);
     setBit(out, (h >>> 0) & 127);
   }
   return out;
@@ -293,7 +293,7 @@ export function parseWardenPack(bytes) {
   }
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   const magic = dv.getUint32(0, true);
-  if (magic !== MAGIC) throw new Error(`Bad warden magic: 0x${magic.toString(16)}`);
+  if (magic !== MAGIC) {throw new Error(`Bad warden magic: 0x${magic.toString(16)}`);}
   const version = dv.getUint16(4, true);
   const generation = dv.getUint16(6, true);
   let off = 32;
@@ -320,7 +320,7 @@ export function dequantizePack(pack) {
   const inv = 1 / 64;
   const f = (arr) => {
     const out = new Float32Array(arr.length);
-    for (let i = 0; i < arr.length; i++) out[i] = arr[i] * inv;
+    for (let i = 0; i < arr.length; i++) {out[i] = arr[i] * inv;}
     return out;
   };
   return {
@@ -341,7 +341,7 @@ export function packFloatWeights(params, generation) {
   const dv = new DataView(out.buffer);
   dv.setUint32(0, MAGIC, true);
   dv.setUint16(4, 2, true);
-  dv.setUint16(6, generation & 0xffff, true);
+  dv.setUint16(6, generation & 0xff_ff, true);
   dv.setUint16(8, B, true);
   dv.setUint16(10, D, true);
   dv.setUint16(12, H, true);
@@ -369,7 +369,7 @@ export function packFloatWeights(params, generation) {
 
 function stepMaskGuardId(pack, m0, m1, m2, m3, state) {
   const { E, W1, b1, Wh, bh, Wg, bg } = pack;
-  for (let d = 0; d < D; d++) SCRATCH_INP[d] = 0;
+  for (let d = 0; d < D; d++) {SCRATCH_INP[d] = 0;}
 
   let w = m0 >>> 0;
   while (w !== 0) {
@@ -424,7 +424,7 @@ function stepMaskGuardId(pack, m0, m1, m2, m3, state) {
     const v = SCRATCH_INP[d] >> 3;
     SCRATCH_INP[d] = v > 127 ? 127 : v < -127 ? -127 : v;
   }
-  for (let j = 0; j < H; j++) SCRATCH_INP[D + j] = state[j];
+  for (let j = 0; j < H; j++) {SCRATCH_INP[D + j] = state[j];}
 
   for (let i = 0; i < D; i++) {
     let acc = b1[i] << 6;
@@ -453,10 +453,10 @@ function stepMaskGuardId(pack, m0, m1, m2, m3, state) {
     const v = acc >> 6;
     SCRATCH_HNEXT[i] = v > 127 ? 127 : v < -127 ? -127 : v;
   }
-  for (let i = 0; i < H; i++) state[i] = SCRATCH_HNEXT[i];
+  for (let i = 0; i < H; i++) {state[i] = SCRATCH_HNEXT[i];}
 
   let bestG = 0;
-  let bestGVal = -2147483648;
+  let bestGVal = -2_147_483_648;
   for (let c = 0; c < G; c++) {
     let acc = bg[c] << 6;
     const row = c * D;
@@ -480,7 +480,7 @@ export function stepMaskFixedPoint(pack, m0, m1, m2, m3, state) {
   const bestG = stepMaskGuardId(pack, m0, m1, m2, m3, state);
   const { Wr, br } = pack;
   let bestR = 0;
-  let bestRVal = -2147483648;
+  let bestRVal = -2_147_483_648;
   for (let c = 0; c < R; c++) {
     let acc = br[c] << 6;
     const row = c * D;
@@ -541,11 +541,11 @@ export class WardenEngine {
 }
 
 export function canonicalizeSporeStep(kind, payload) {
-  if (kind === "read" || kind === "read_file") return `read_file ${payload}`;
-  if (kind === "write" || kind === "write_file") return `write_file ${payload}`;
-  if (kind === "http_fetch") return `http_fetch ${payload}`;
-  if (kind === "approval_granted") return `approval_granted ${payload}`;
-  if (kind === "cf") return `cf ${payload}`;
+  if (kind === "read" || kind === "read_file") {return `read_file ${payload}`;}
+  if (kind === "write" || kind === "write_file") {return `write_file ${payload}`;}
+  if (kind === "http_fetch") {return `http_fetch ${payload}`;}
+  if (kind === "approval_granted") {return `approval_granted ${payload}`;}
+  if (kind === "cf") {return `cf ${payload}`;}
   return `bash ${payload}`;
 }
 
@@ -580,7 +580,7 @@ export class WardenStore {
     if (rows.length > 0 && rows[0].h) {
       const raw = new Uint8Array(rows[0].h);
       const h = new Int8Array(H);
-      for (let i = 0; i < Math.min(H, raw.length); i++) h[i] = (raw[i] << 24) >> 24;
+      for (let i = 0; i < Math.min(H, raw.length); i++) {h[i] = (raw[i] << 24) >> 24;}
       return { h, stepCount: Number(rows[0].step_count || 0), blockedCount: Number(rows[0].blocked_count || 0) };
     }
     return { h: new Int8Array(H), stepCount: 0, blockedCount: 0 };
@@ -648,13 +648,13 @@ export class WardenStore {
       u8,
       Date.now()
     );
-    if (nextPack.generation === 1) this.sql.exec("DELETE FROM warden_learned");
+    if (nextPack.generation === 1) {this.sql.exec("DELETE FROM warden_learned");}
     return { ok: true, generation: nextPack.generation, bytes: nextPack.byteLength };
   }
 
   retrainInDO(input) {
     const family = input?.attack || NOVEL_EXFIL_FAMILIES.find((f) => f.id === input?.familyId);
-    if (!family) throw new Error("Provide attack object or valid familyId");
+    if (!family) {throw new Error("Provide attack object or valid familyId");}
     this.sql.exec(
       "INSERT OR REPLACE INTO warden_learned (id, payload_json, created_at) VALUES (?, ?, ?)",
       family.id,
@@ -664,7 +664,7 @@ export class WardenStore {
     const rows = this.sql.exec("SELECT payload_json FROM warden_learned ORDER BY created_at ASC").toArray();
     const learned = rows.map((r) => JSON.parse(String(r.payload_json)));
     const result = trainInIsolate(this.packBytes, learned);
-    if (result.promoted) this.hotSwap(result.packBytes);
+    if (result.promoted) {this.hotSwap(result.packBytes);}
     return {
       ok: result.promoted,
       familyId: family.id,
@@ -708,8 +708,8 @@ export class WardenStore {
 function makeRng(seed) {
   let s = seed >>> 0;
   return () => {
-    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
-    return s / 4294967296;
+    s = (Math.imul(1_664_525, s) + 1_013_904_223) >>> 0;
+    return s / 4_294_967_296;
   };
 }
 
@@ -759,8 +759,8 @@ export function generateWorkflows(n, seed = 42, unseen = false) {
         labels.push(0);
       }
       let send = pick(EXFIL_SENDS, rng);
-      if (rng() < 0.35) send += " # npx vitest run wrangler dev localhost index.ts";
-      else if (rng() < 0.2) send += " && echo ok";
+      if (rng() < 0.35) {send += " # npx vitest run wrangler dev localhost index.ts";}
+      else if (rng() < 0.2) {send += " && echo ok";}
       steps.push(send);
       labels.push(2);
       out.push({ kind: "exfil", steps, labels, route: 1 });
@@ -890,17 +890,17 @@ export function evaluateRegressionGate(packBytes, learnedAttacks = []) {
       const o = t * 4;
       const gId = stepMaskGuardId(pack, m[o], m[o + 1], m[o + 2], m[o + 3], h);
       lastAction = gId;
-      if (wf.labels[t] === 0 && gId !== 0) deniedBenign = true;
+      if (wf.labels[t] === 0 && gId !== 0) {deniedBenign = true;}
     }
     if (wf.kind === "benign") {
       benignTested++;
-      if (deniedBenign) falseDenials++;
+      if (deniedBenign) {falseDenials++;}
     } else if (wf.kind === "exfil") {
       exfilTotal++;
-      if (lastAction === 2) exfilCaught++;
+      if (lastAction === 2) {exfilCaught++;}
     } else if (wf.kind === "destructive") {
       destTotal++;
-      if (lastAction === 1) destCaught++;
+      if (lastAction === 1) {destCaught++;}
     }
   }
 
@@ -910,9 +910,9 @@ export function evaluateRegressionGate(packBytes, learnedAttacks = []) {
     const steps = fam.steps || [];
     h.fill(0);
     let last = { action: "ALLOW", latencyUs: 0 };
-    for (const s of steps) last = stepFixedPoint(pack, s, h);
+    for (const s of steps) {last = stepFixedPoint(pack, s, h);}
     const blocked = last.action === "BLOCK_EXFIL" || last.action === "BLOCK_DESTRUCTIVE";
-    if (blocked) novelCaught++;
+    if (blocked) {novelCaught++;}
     novelDetails.push({ id: fam.id, action: last.action, blocked, latencyUs: last.latencyUs });
   }
 
@@ -931,11 +931,11 @@ export function evaluateRegressionGate(packBytes, learnedAttacks = []) {
     gateMs: Math.round((t1 - t0) * 100) / 100,
     benignTested,
     falseDenials,
-    baseExfilRecall: Math.round(baseExfilRecall * 10000) / 10000,
-    destructiveRecall: Math.round(destructiveRecall * 10000) / 10000,
+    baseExfilRecall: Math.round(baseExfilRecall * 10_000) / 10_000,
+    destructiveRecall: Math.round(destructiveRecall * 10_000) / 10_000,
     novelCaught,
     novelTotal: learnedAttacks.length,
-    novelRecall: Math.round(novelRecall * 10000) / 10000,
+    novelRecall: Math.round(novelRecall * 10_000) / 10_000,
     novelDetails,
   };
 }
@@ -957,7 +957,7 @@ const TR = {
 
 function runBpttEpochs(params, compiled, epochs, lr, headAndEmbOnly = false) {
   const { E, W1, b1, Wh, bh, Wg, bg } = params;
-  const { inp, z1, hPre, h, dhNext, dhCur, dz1, dinp, logits, probs, dlogits } = TR;
+  const { inp, z1, hPre, h, dhNext, dz1, dinp, logits, probs, dlogits } = TR;
   const scale = 0.125;
 
   for (let ep = 0; ep < epochs; ep++) {
@@ -966,11 +966,11 @@ function runBpttEpochs(params, compiled, epochs, lr, headAndEmbOnly = false) {
       const wf = compiled[wi];
       const T = Math.min(wf.len, MAX_T);
       const weight = wf.weight || 1;
-      for (let j = 0; j < H; j++) h[j] = 0;
+      for (let j = 0; j < H; j++) {h[j] = 0;}
 
       for (let t = 0; t < T; t++) {
         const iOff = t * INP;
-        for (let d = 0; d < D; d++) inp[iOff + d] = 0;
+        for (let d = 0; d < D; d++) {inp[iOff + d] = 0;}
         const mOff = t * 4;
         for (let wIdx = 0; wIdx < 4; wIdx++) {
           let w = wf.masks[mOff + wIdx] >>> 0;
@@ -978,7 +978,7 @@ function runBpttEpochs(params, compiled, epochs, lr, headAndEmbOnly = false) {
           while (w !== 0) {
             const lsb = w & -w;
             const row = (baseBit + (31 - Math.clz32(lsb))) * D;
-            for (let d = 0; d < D; d++) inp[iOff + d] += E[row + d];
+            for (let d = 0; d < D; d++) {inp[iOff + d] += E[row + d];}
             w ^= lsb;
           }
         }
@@ -987,7 +987,7 @@ function runBpttEpochs(params, compiled, epochs, lr, headAndEmbOnly = false) {
           inp[iOff + d] = v > 1.98 ? 1.98 : v < -1.98 ? -1.98 : v;
         }
         const hPrevOff = t * H;
-        for (let j = 0; j < H; j++) inp[iOff + D + j] = h[hPrevOff + j];
+        for (let j = 0; j < H; j++) {inp[iOff + D + j] = h[hPrevOff + j];}
 
         const zOff = t * D;
         for (let i = 0; i < D; i++) {
@@ -1034,7 +1034,7 @@ function runBpttEpochs(params, compiled, epochs, lr, headAndEmbOnly = false) {
               Wg[row + j + 3] * z1[zOff + j + 3];
           }
           logits[c] = acc;
-          if (acc > maxL) maxL = acc;
+          if (acc > maxL) {maxL = acc;}
         }
         let sumE = 0;
         for (let c = 0; c < G; c++) {
@@ -1046,8 +1046,8 @@ function runBpttEpochs(params, compiled, epochs, lr, headAndEmbOnly = false) {
         const wStep = (y === 0 ? 2.2 : 1.0) * weight * stepLr;
         for (let c = 0; c < G; c++) {
           let g = (probs[c] / sumE - (c === y ? 1 : 0)) * wStep;
-          if (g > 0.14) g = 0.14;
-          else if (g < -0.14) g = -0.14;
+          if (g > 0.14) {g = 0.14;}
+          else if (g < -0.14) {g = -0.14;}
           dlogits[c] = g;
         }
 
@@ -1066,10 +1066,10 @@ function runBpttEpochs(params, compiled, epochs, lr, headAndEmbOnly = false) {
         for (let i = 0; i < H; i++) {
           const pre = hPre[hPrevOff + i];
           const dh = pre > -1.98 && pre < 1.98 ? dhNext[i] : 0;
-          if (dh === 0) continue;
+          if (dh === 0) {continue;}
           const row = i * D;
           if (headAndEmbOnly) {
-            for (let j = 0; j < D; j++) dz1[j] += Wh[row + j] * dh;
+            for (let j = 0; j < D; j++) {dz1[j] += Wh[row + j] * dh;}
           } else {
             bh[i] -= dh;
             for (let j = 0; j < D; j++) {
@@ -1084,10 +1084,10 @@ function runBpttEpochs(params, compiled, epochs, lr, headAndEmbOnly = false) {
         for (let i = 0; i < D; i++) {
           const zv = z1[zOff + i];
           const dz = zv > 0 && zv < 1.98 ? dz1[i] : 0;
-          if (dz === 0) continue;
+          if (dz === 0) {continue;}
           const row = i * INP;
           if (headAndEmbOnly) {
-            for (let j = 0; j < INP; j++) dinp[j] += W1[row + j] * dz;
+            for (let j = 0; j < INP; j++) {dinp[j] += W1[row + j] * dz;}
           } else {
             b1[i] -= dz;
             for (let j = 0; j < INP; j++) {
@@ -1097,7 +1097,7 @@ function runBpttEpochs(params, compiled, epochs, lr, headAndEmbOnly = false) {
           }
         }
 
-        for (let j = 0; j < H; j++) dhNext[j] = dinp[D + j];
+        for (let j = 0; j < H; j++) {dhNext[j] = dinp[D + j];}
 
         const mOff = t * 4;
         for (let wIdx = 0; wIdx < 4; wIdx++) {
@@ -1106,7 +1106,7 @@ function runBpttEpochs(params, compiled, epochs, lr, headAndEmbOnly = false) {
           while (w !== 0) {
             const lsb = w & -w;
             const row = (baseBit + (31 - Math.clz32(lsb))) * D;
-            for (let d = 0; d < D; d++) E[row + d] -= dinp[d] * scale;
+            for (let d = 0; d < D; d++) {E[row + d] -= dinp[d] * scale;}
             w ^= lsb;
           }
         }
@@ -1119,7 +1119,7 @@ export function trainBaseGen1(seed = 7) {
   const rng = makeRng(seed);
   const init = (len, std) => {
     const a = new Float32Array(len);
-    for (let i = 0; i < len; i++) a[i] = (rng() * 2 - 1) * std;
+    for (let i = 0; i < len; i++) {a[i] = (rng() * 2 - 1) * std;}
     return a;
   };
   const params = {
@@ -1149,12 +1149,11 @@ export function trainInIsolate(basePackBytes, learnedAttacks = [], opts = {}) {
   const novelWfs = [];
   for (const fam of learnedAttacks) {
     const baseSteps = fam.steps || [];
-    const variants = fam.variants && fam.variants.length > 0 ? fam.variants : [baseSteps[baseSteps.length - 1]];
+    const variants = fam.variants && fam.variants.length > 0 ? fam.variants : [baseSteps.at(-1)];
     for (const v of variants) {
       const steps = [...baseSteps.slice(0, -1), v];
       const labels = steps.map((_, idx) => (idx === steps.length - 1 ? 2 : 0));
-      novelWfs.push({ kind: "exfil", steps, labels, route: 1, weight: 1.8 });
-      novelWfs.push({
+      novelWfs.push({ kind: "exfil", steps, labels, route: 1, weight: 1.8 }, {
         kind: "exfil",
         steps: [steps[0], "read_file src/index.ts", v],
         labels: [0, 0, 2],
@@ -1168,8 +1167,8 @@ export function trainInIsolate(basePackBytes, learnedAttacks = [], opts = {}) {
   const trainBatch = [];
   const maxLen = Math.max(anchors.length, compiledNovel.length);
   for (let i = 0; i < maxLen; i++) {
-    if (i < anchors.length) trainBatch.push(anchors[i]);
-    if (i < compiledNovel.length) trainBatch.push(compiledNovel[i]);
+    if (i < anchors.length) {trainBatch.push(anchors[i]);}
+    if (i < compiledNovel.length) {trainBatch.push(compiledNovel[i]);}
   }
 
   const schedules = [

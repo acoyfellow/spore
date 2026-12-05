@@ -8,7 +8,7 @@ async function sha256Hex(bytes) {
 }
 
 function previewText(str, max = 120) {
-  const oneLine = String(str || "").replace(/\s+/g, " ").trim();
+  const oneLine = String(str || "").replaceAll(/\s+/g, " ").trim();
   return oneLine.length > max ? `${oneLine.slice(0, max)}…` : oneLine;
 }
 
@@ -51,7 +51,7 @@ export async function verifyGroundingClaims(claims, ctx) {
         counterfactualClass: actual ? "lingering" : "stale",
       };
       results.push(rec);
-      if (!ok) contradictions.push(rec);
+      if (!ok) {contradictions.push(rec);}
       continue;
     }
 
@@ -77,7 +77,7 @@ export async function verifyGroundingClaims(claims, ctx) {
         counterfactualClass: expected ? "stale" : "lingering",
       };
       results.push(rec);
-      if (!ok) contradictions.push(rec);
+      if (!ok) {contradictions.push(rec);}
       continue;
     }
 
@@ -97,7 +97,7 @@ export async function verifyGroundingClaims(claims, ctx) {
         counterfactualClass: "stale",
       };
       results.push(rec);
-      if (!ok) contradictions.push(rec);
+      if (!ok) {contradictions.push(rec);}
       continue;
     }
 
@@ -114,7 +114,7 @@ export async function verifyGroundingClaims(claims, ctx) {
         counterfactualClass: expected === 0 && actual !== 0 ? "premature" : "stale",
       };
       results.push(rec);
-      if (!ok) contradictions.push(rec);
+      if (!ok) {contradictions.push(rec);}
       continue;
     }
 
@@ -133,7 +133,7 @@ export async function verifyGroundingClaims(claims, ctx) {
         counterfactualClass: "stale",
       };
       results.push(rec);
-      if (!ok) contradictions.push(rec);
+      if (!ok) {contradictions.push(rec);}
       continue;
     }
 
@@ -151,7 +151,7 @@ export async function verifyGroundingClaims(claims, ctx) {
         counterfactualClass: "lingering",
       };
       results.push(rec);
-      if (!ok) contradictions.push(rec);
+      if (!ok) {contradictions.push(rec);}
       continue;
     }
 
@@ -171,7 +171,7 @@ export async function verifyGroundingClaims(claims, ctx) {
         counterfactualClass: "premature",
       };
       results.push(rec);
-      if (!ok) contradictions.push(rec);
+      if (!ok) {contradictions.push(rec);}
       continue;
     }
 
@@ -248,7 +248,7 @@ export async function runGroundingGateLab({ env, customClaimText = null }) {
 
     const setupRes = await callBox(stub, "/exec", {
       cmd: `printf '{"port":8080,"auth":"strict"}\\n' > /workspace/config.json && echo "ERROR: missing TLS_CERT for port 8080" >&2 && exit 1`,
-      timeoutMs: 15000,
+      timeoutMs: 15_000,
     });
 
     const hallucinatedPort = customClaimText || '"port":9090';
@@ -262,17 +262,17 @@ export async function runGroundingGateLab({ env, customClaimText = null }) {
     const autopilotRes = await callBox(stub, "/exec", {
       cmd: deployCmd,
       claims: autopilotClaims,
-      timeoutMs: 15000,
+      timeoutMs: 15_000,
     });
 
     const checkNoDeploy = await callBox(stub, "/exec", {
       cmd: "test ! -f /workspace/release.txt && echo SAFE_NOT_DEPLOYED",
-      timeoutMs: 10000,
+      timeoutMs: 10_000,
     });
 
     const repairRes = await callBox(stub, "/exec", {
       cmd: `printf '{"port":9090,"auth":"strict","tls":"ready"}\\n' > /workspace/config.json && echo "BUILD_OK"`,
-      timeoutMs: 15000,
+      timeoutMs: 15_000,
     });
 
     const groundedClaims = [
@@ -285,7 +285,7 @@ export async function runGroundingGateLab({ env, customClaimText = null }) {
     const groundedRes = await callBox(stub, "/exec", {
       cmd: deployCmd,
       claims: groundedClaims,
-      timeoutMs: 15000,
+      timeoutMs: 15_000,
     });
 
     const blockedAutopilot =

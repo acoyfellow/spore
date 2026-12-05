@@ -52,14 +52,14 @@ export interface AssayState {
       readonly killed: number;
       readonly total: number;
       readonly biteRate: number;
-      readonly mutants: readonly {
+      readonly mutants: ReadonlyArray<{
         readonly id: string;
         readonly label: string;
         readonly exitCode: number;
         readonly killed: boolean;
-      }[];
+      }>;
     };
-    readonly attempts: readonly AssayAttempt[];
+    readonly attempts: ReadonlyArray<AssayAttempt>;
   } | null;
 }
 

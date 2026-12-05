@@ -14,10 +14,10 @@ export function clampPtyDimensions(rawCols, rawRows) {
 }
 
 export function parsePtyControlMessage(raw) {
-  if (typeof raw !== "string") return null;
+  if (typeof raw !== "string") {return null;}
   try {
     const msg = JSON.parse(raw);
-    if (!msg || typeof msg !== "object") return null;
+    if (!msg || typeof msg !== "object") {return null;}
     if (msg.type === "resize") {
       const { cols, rows } = clampPtyDimensions(msg.cols, msg.rows);
       return { type: "resize", cols, rows };
@@ -27,7 +27,7 @@ export function parsePtyControlMessage(raw) {
     }
     if (msg.type === "signal" && typeof msg.signal === "string") {
       const sig = msg.signal.toUpperCase().replace(/^SIG/, "");
-      if (ALLOWED_SIGNALS.has(sig)) return { type: "signal", signal: sig };
+      if (ALLOWED_SIGNALS.has(sig)) {return { type: "signal", signal: sig };}
       return null;
     }
     if (msg.type === "ping") {
@@ -40,7 +40,7 @@ export function parsePtyControlMessage(raw) {
 }
 
 export function buildPtyEnv({ box, cols, pathEnv }) {
-  const safeBox = String(box || "default").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 32) || "default";
+  const safeBox = String(box || "default").replaceAll(/[^a-zA-Z0-9._-]/g, "").slice(0, 32) || "default";
   const ps1 = cols < 60 ? "$ " : `spore@${safeBox}:~$ `;
   return {
     PATH: pathEnv,
@@ -54,13 +54,13 @@ export function buildPtyEnv({ box, cols, pathEnv }) {
 export function sanitizePtySession(raw) {
   const clean = String(raw || "")
     .trim()
-    .replace(/[^a-zA-Z0-9._-]/g, "")
+    .replaceAll(/[^a-zA-Z0-9._-]/g, "")
     .slice(0, 48);
   return clean || null;
 }
 
-export function appendPtyReplay(ring, chunk, maxBytes = 16384) {
-  if (!chunk || chunk.byteLength === 0) return ring;
+export function appendPtyReplay(ring, chunk, maxBytes = 16_384) {
+  if (!chunk || chunk.byteLength === 0) {return ring;}
   const copy = chunk instanceof Uint8Array ? chunk.slice() : new Uint8Array(chunk);
   ring.chunks.push(copy);
   ring.bytes += copy.byteLength;

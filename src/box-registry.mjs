@@ -14,19 +14,19 @@ export function sanitizeRegistryBoxName(raw) {
   const cleaned = String(raw || "")
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replaceAll(/[^a-z0-9._-]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
     .slice(0, 48);
   return cleaned || "";
 }
 
 function normalizeEmailList(list) {
-  if (!Array.isArray(list)) return [];
+  if (!Array.isArray(list)) {return [];}
   const out = [];
   const seen = new Set();
   for (const item of list) {
     const e = String(item || "").trim().toLowerCase();
-    if (!e || !e.includes("@") || seen.has(e)) continue;
+    if (!e || !e.includes("@") || seen.has(e)) {continue;}
     seen.add(e);
     out.push(e);
   }
@@ -34,7 +34,7 @@ function normalizeEmailList(list) {
 }
 
 function parseJsonArray(raw) {
-  if (Array.isArray(raw)) return raw;
+  if (Array.isArray(raw)) {return raw;}
   try {
     const parsed = JSON.parse(String(raw || "[]"));
     return Array.isArray(parsed) ? parsed : [];
@@ -44,7 +44,7 @@ function parseJsonArray(raw) {
 }
 
 function rowToRecord(row) {
-  if (!row) return null;
+  if (!row) {return null;}
   return {
     id: String(row.id),
     name: String(row.name),
@@ -62,25 +62,25 @@ function rowToRecord(row) {
 }
 
 export function isBoxOwner(record, identity) {
-  if (!record || !identity?.authenticated || !identity?.user) return false;
+  if (!record || !identity?.authenticated || !identity?.user) {return false;}
   const u = identity.user;
-  if (u.sub && record.ownerSub && u.sub === record.ownerSub) return true;
-  if (u.email && record.ownerEmail && u.email.toLowerCase() === record.ownerEmail.toLowerCase()) return true;
+  if (u.sub && record.ownerSub && u.sub === record.ownerSub) {return true;}
+  if (u.email && record.ownerEmail && u.email.toLowerCase() === record.ownerEmail.toLowerCase()) {return true;}
   return false;
 }
 
 export function isInvitedViewer(record, identity) {
-  if (!record || !identity?.authenticated || !identity?.user?.email) return false;
+  if (!record || !identity?.authenticated || !identity?.user?.email) {return false;}
   const email = identity.user.email.toLowerCase();
   return Array.isArray(record.sharedWith) && record.sharedWith.includes(email);
 }
 
 export function canReadBox(record, identity) {
-  if (!record) return { allow: false, status: 404, code: "BOX_NOT_FOUND", role: "none" };
-  if (isBoxOwner(record, identity)) return { allow: true, status: 200, code: "OK", role: "owner" };
-  if (identity?.authenticated && identity?.user?.isAdmin) return { allow: true, status: 200, code: "OK", role: "admin" };
-  if (isInvitedViewer(record, identity)) return { allow: true, status: 200, code: "OK", role: "invited" };
-  if (record.visibility === "public") return { allow: true, status: 200, code: "OK", role: "public" };
+  if (!record) {return { allow: false, status: 404, code: "BOX_NOT_FOUND", role: "none" };}
+  if (isBoxOwner(record, identity)) {return { allow: true, status: 200, code: "OK", role: "owner" };}
+  if (identity?.authenticated && identity?.user?.isAdmin) {return { allow: true, status: 200, code: "OK", role: "admin" };}
+  if (isInvitedViewer(record, identity)) {return { allow: true, status: 200, code: "OK", role: "invited" };}
+  if (record.visibility === "public") {return { allow: true, status: 200, code: "OK", role: "public" };}
   if (!identity?.authenticated) {
     return {
       allow: false,
@@ -100,7 +100,7 @@ export function canReadBox(record, identity) {
 }
 
 export function canManageBox(record, identity) {
-  if (!record) return { allow: false, status: 404, code: "BOX_NOT_FOUND" };
+  if (!record) {return { allow: false, status: 404, code: "BOX_NOT_FOUND" };}
   if (!identity?.authenticated || !identity?.user) {
     return { allow: false, status: 401, code: "AUTH_REQUIRED", error: "Sign in to manage boxes." };
   }
@@ -114,7 +114,7 @@ export function canCreateLabListing(identity) {
   if (!identity?.authenticated || !identity?.user) {
     return { allow: false, status: 401, code: "AUTH_REQUIRED", error: "Sign in required." };
   }
-  if (identity.user.isAdmin) return { allow: true, status: 200, code: "OK" };
+  if (identity.user.isAdmin) {return { allow: true, status: 200, code: "OK" };}
   return {
     allow: false,
     status: 403,
@@ -170,17 +170,17 @@ export class BoxRegistryStore {
   }
 
   getById(id) {
-    if (!id) return null;
-    if (!this.sql) return this.mem.get(id) || null;
+    if (!id) {return null;}
+    if (!this.sql) {return this.mem.get(id) || null;}
     const rows = this.sql.exec("SELECT * FROM box_registry WHERE id = ? LIMIT 1", id).toArray();
     return rowToRecord(rows[0] || null);
   }
 
   getByDoName(doName) {
-    if (!doName) return null;
+    if (!doName) {return null;}
     if (!this.sql) {
       for (const r of this.mem.values()) {
-        if (r.doName === doName) return r;
+        if (r.doName === doName) {return r;}
       }
       return null;
     }
@@ -191,10 +191,10 @@ export class BoxRegistryStore {
   findForOwnerAndName(ownerEmail, name) {
     const cleanEmail = String(ownerEmail || "").trim().toLowerCase();
     const cleanName = sanitizeRegistryBoxName(name);
-    if (!cleanEmail || !cleanName) return null;
+    if (!cleanEmail || !cleanName) {return null;}
     if (!this.sql) {
       for (const r of this.mem.values()) {
-        if (r.ownerEmail === cleanEmail && r.name === cleanName) return r;
+        if (r.ownerEmail === cleanEmail && r.name === cleanName) {return r;}
       }
       return null;
     }
@@ -206,19 +206,19 @@ export class BoxRegistryStore {
 
   findPublicOrByIdOrName(nameOrId) {
     const raw = String(nameOrId || "").trim();
-    if (!raw) return null;
+    if (!raw) {return null;}
     const byId = this.getById(raw);
-    if (byId) return byId;
+    if (byId) {return byId;}
     const byDo = this.getByDoName(raw);
-    if (byDo) return byDo;
+    if (byDo) {return byDo;}
     const clean = sanitizeRegistryBoxName(raw);
-    if (!clean) return null;
+    if (!clean) {return null;}
     if (!this.sql) {
       let fallback = null;
       for (const r of this.mem.values()) {
         if (r.name === clean) {
-          if (r.visibility === "public") return r;
-          if (!fallback) fallback = r;
+          if (r.visibility === "public") {return r;}
+          if (!fallback) {fallback = r;}
         }
       }
       return fallback;
@@ -226,7 +226,7 @@ export class BoxRegistryStore {
     const pub = this.sql
       .exec("SELECT * FROM box_registry WHERE name = ? AND visibility = 'public' ORDER BY updated_at DESC LIMIT 1", clean)
       .toArray();
-    if (pub[0]) return rowToRecord(pub[0]);
+    if (pub[0]) {return rowToRecord(pub[0]);}
     const any = this.sql
       .exec("SELECT * FROM box_registry WHERE name = ? ORDER BY updated_at DESC LIMIT 1", clean)
       .toArray();
@@ -234,7 +234,7 @@ export class BoxRegistryStore {
   }
 
   listForUser(identity) {
-    if (!identity?.authenticated || !identity?.user) return [];
+    if (!identity?.authenticated || !identity?.user) {return [];}
     const email = identity.user.email.toLowerCase();
     const sub = identity.user.sub;
     const all = this.sql
@@ -271,7 +271,7 @@ export class BoxRegistryStore {
     }
     if (isLab) {
       const labGate = canCreateLabListing(identity);
-      if (!labGate.allow) return { ok: false, ...labGate };
+      if (!labGate.allow) {return { ok: false, ...labGate };}
     }
     const cleanName = sanitizeRegistryBoxName(name);
     if (!cleanName) {
@@ -333,11 +333,11 @@ export class BoxRegistryStore {
 
   updateBox(record, patch, identity) {
     const gate = canManageBox(record, identity);
-    if (!gate.allow) return { ok: false, ...gate };
+    if (!gate.allow) {return { ok: false, ...gate };}
 
     if (patch.isLab !== undefined && Boolean(patch.isLab) !== record.isLab) {
       const labGate = canCreateLabListing(identity);
-      if (!labGate.allow) return { ok: false, ...labGate };
+      if (!labGate.allow) {return { ok: false, ...labGate };}
     }
 
     const nextVisibility =
@@ -383,7 +383,7 @@ export class BoxRegistryStore {
 
   deleteBox(record, identity) {
     const gate = canManageBox(record, identity);
-    if (!gate.allow) return { ok: false, ...gate };
+    if (!gate.allow) {return { ok: false, ...gate };}
     if (this.sql) {
       this.sql.exec("DELETE FROM box_registry WHERE id = ?", record.id);
     } else {
@@ -417,12 +417,12 @@ async function readRegistryJson(request) {
 
 function normalizeRegistryEmail(raw) {
   const email = String(raw || "").trim().toLowerCase();
-  if (!email || !email.includes("@")) return "";
+  if (!email || !email.includes("@")) {return "";}
   return email;
 }
 
 export function serializePublicBox(record) {
-  if (!record) return null;
+  if (!record) {return null;}
   return {
     id: record.id,
     name: record.name,
@@ -500,7 +500,7 @@ function handleProfileRoute({ request, url, communityStore }) {
         website: body.website,
         cellUrl: body.cellUrl,
       });
-      if (!result.ok) return registryJson(result, result.status || 400);
+      if (!result.ok) {return registryJson(result, result.status || 400);}
       return registryJson({ ok: true, profile: result.profile });
     });
   }
@@ -547,10 +547,10 @@ function handleFeedRoute({ url, boxRegistry, communityStore }) {
 }
 
 export async function handleRegistrySocialRoute({ route, request, url, boxRegistry, cellRegistry, communityStore }) {
-  if (route === "/cell") return handleCellRoute({ request, url, cellRegistry });
-  if (route === "/profile") return handleProfileRoute({ request, url, communityStore });
-  if (route === "/star") return handleStarRoute({ request, communityStore });
-  if (route === "/fork-event") return handleForkEventRoute({ request, communityStore });
+  if (route === "/cell") {return handleCellRoute({ request, url, cellRegistry });}
+  if (route === "/profile") {return handleProfileRoute({ request, url, communityStore });}
+  if (route === "/star") {return handleStarRoute({ request, communityStore });}
+  if (route === "/fork-event") {return handleForkEventRoute({ request, communityStore });}
   if (route === "/feed") {
     if (String(request.method || "GET").toUpperCase() !== "GET") {
       return registryJson({ ok: false, error: "Method not allowed" }, 405);
@@ -573,17 +573,17 @@ export class RegistryServices {
   }
 
   get boxRegistry() {
-    if (!this.boxes) this.boxes = new BoxRegistryStore(this.sql);
+    if (!this.boxes) {this.boxes = new BoxRegistryStore(this.sql);}
     return this.boxes;
   }
 
   get cellRegistry() {
-    if (!this.cells) this.cells = new CellRegistryStore(this.sql);
+    if (!this.cells) {this.cells = new CellRegistryStore(this.sql);}
     return this.cells;
   }
 
   get communityStore() {
-    if (!this.community) this.community = new CommunityStore(this.sql);
+    if (!this.community) {this.community = new CommunityStore(this.sql);}
     return this.community;
   }
 }

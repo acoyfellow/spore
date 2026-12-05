@@ -1,5 +1,5 @@
 export function installPwaViewportHygiene(): () => void {
-  if (typeof window === "undefined" || typeof document === "undefined") return () => {};
+  if (typeof window === "undefined" || typeof document === "undefined") {return () => {};}
 
   const root = document.documentElement;
   const vv = window.visualViewport;

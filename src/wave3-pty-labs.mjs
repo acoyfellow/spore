@@ -2,17 +2,17 @@ export const TIMETRAVEL_STEPS = [
   {
     step: 1,
     label: "Init workspace & counter",
-    cmd: "echo 'v1:booted' > /workspace/timeline.txt && echo 1 > /workspace/counter.txt && printf '\\033[32m[step 1]\\033[0m timeline=v1 counter=1\\n' && ls -la /workspace",
+    cmd: String.raw`echo 'v1:booted' > /workspace/timeline.txt && echo 1 > /workspace/counter.txt && printf '\033[32m[step 1]\033[0m timeline=v1 counter=1\n' && ls -la /workspace`,
   },
   {
     step: 2,
     label: "Build artifact & bump counter",
-    cmd: "echo 'v2:built-artifact' >> /workspace/timeline.txt && echo 2 > /workspace/counter.txt && echo 'BUILD_OK=true' > /workspace/artifact.env && printf '\\033[36m[step 2]\\033[0m timeline=v2 counter=2 artifact ready\\n' && cat /workspace/timeline.txt",
+    cmd: String.raw`echo 'v2:built-artifact' >> /workspace/timeline.txt && echo 2 > /workspace/counter.txt && echo 'BUILD_OK=true' > /workspace/artifact.env && printf '\033[36m[step 2]\033[0m timeline=v2 counter=2 artifact ready\n' && cat /workspace/timeline.txt`,
   },
   {
     step: 3,
     label: "Bad mutation (before rewind)",
-    cmd: "echo 'v3:BROKEN_STATE' >> /workspace/timeline.txt && echo 999 > /workspace/counter.txt && rm -f /workspace/artifact.env && printf '\\033[31m[step 3]\\033[0m timeline=v3 counter=999 artifact deleted\\n' && cat /workspace/timeline.txt",
+    cmd: String.raw`echo 'v3:BROKEN_STATE' >> /workspace/timeline.txt && echo 999 > /workspace/counter.txt && rm -f /workspace/artifact.env && printf '\033[31m[step 3]\033[0m timeline=v3 counter=999 artifact deleted\n' && cat /workspace/timeline.txt`,
   },
 ];
 
@@ -28,16 +28,16 @@ export const TUI_NOTES_SEED = [
 
 export const TUI_DASHBOARD_SCRIPT = [
   "#!/bin/sh",
-  "printf '\\033[2J\\033[H'",
-  "printf '\\033[1;32m+------------------------------------------------+\\033[0m\\n'",
-  "printf '\\033[1;32m|\\033[0m  SPORE LIVE ANSI TUI  ·  /dev/pts/0 in DO     \\033[1;32m|\\033[0m\\n'",
-  "printf '\\033[1;32m+------------------------------------------------+\\033[0m\\n'",
-  "printf '  kernel : %s\\n' \"$(uname -srm)\"",
-  "printf '  tty    : %s  size: %s\\n' \"$(tty 2>/dev/null || echo /dev/pts/0)\" \"$(stty size 2>/dev/null || echo 24x80)\"",
-  "printf '  pid    : %s  files: %s\\n' \"$$\" \"$(ls /workspace | wc -l | tr -d ' ')\"",
-  "printf '\\n  Notes preview (/workspace/notes.txt):\\n'",
+  String.raw`printf '\033[2J\033[H'`,
+  String.raw`printf '\033[1;32m+------------------------------------------------+\033[0m\n'`,
+  String.raw`printf '\033[1;32m|\033[0m  SPORE LIVE ANSI TUI  ·  /dev/pts/0 in DO     \033[1;32m|\033[0m\n'`,
+  String.raw`printf '\033[1;32m+------------------------------------------------+\033[0m\n'`,
+  String.raw`printf '  kernel : %s\n' "$(uname -srm)"`,
+  String.raw`printf '  tty    : %s  size: %s\n' "$(tty 2>/dev/null || echo /dev/pts/0)" "$(stty size 2>/dev/null || echo 24x80)"`,
+  String.raw`printf '  pid    : %s  files: %s\n' "$$" "$(ls /workspace | wc -l | tr -d ' ')"`,
+  String.raw`printf '\n  Notes preview (/workspace/notes.txt):\n'`,
   "sed 's/^/    /' /workspace/notes.txt 2>/dev/null | head -n 5",
-  "printf '\\n\\033[2mTip: edit /workspace/notes.txt with vi or echo, then Hibernate RAM.\\033[0m\\n'",
+  String.raw`printf '\n\033[2mTip: edit /workspace/notes.txt with vi or echo, then Hibernate RAM.\033[0m\n'`,
 ].join("\n") + "\n";
 
 export const DEFAULT_SKIN_HANDLER = [

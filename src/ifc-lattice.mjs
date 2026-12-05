@@ -37,7 +37,7 @@ export function isIfcLabelBit(bit) {
 
 export function ifcLabelNames(mask) {
   const value = Number(mask) || 0;
-  if (value === 0) return ["CLEAN"];
+  if (value === 0) {return ["CLEAN"];}
   const names = IFC_LABEL_ORDER.filter((entry) => (value & entry.bit) !== 0).map((entry) => entry.name);
   return names.length ? names : ["CLEAN"];
 }
@@ -60,10 +60,10 @@ export function ifcSinkMatrix(mask) {
 
 export function ifcTokenFingerprint(token) {
   const text = String(token ?? "");
-  let hash = 0x811c9dc5;
+  let hash = 0x81_1c_9d_c5;
   for (let index = 0; index < text.length; index += 1) {
     hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
+    hash = Math.imul(hash, 0x01_00_01_93) >>> 0;
   }
   return "fnv1a:" + hash.toString(16).padStart(8, "0") + ":" + text.length;
 }
@@ -84,7 +84,7 @@ export class IfcLattice {
     this.clock = Number(clock) || 0;
     this.joins = [];
     this.audit = [];
-    if (Number(label) !== 0) this.join(label, "initial-label");
+    if (Number(label) !== 0) {this.join(label, "initial-label");}
   }
 
   get size() {
@@ -109,7 +109,7 @@ export class IfcLattice {
       mask: this.mask,
       maskHex: ifcMaskHex(this.mask),
     });
-    if (this.joins.length > MAX_JOIN_LOG) this.joins.shift();
+    if (this.joins.length > MAX_JOIN_LOG) {this.joins.shift();}
     return this.mask;
   }
 
@@ -173,7 +173,7 @@ export class IfcLattice {
         at: new Date().toISOString(),
       };
       this.audit.push(entry);
-      if (this.audit.length > MAX_AUDIT_LOG) this.audit.shift();
+      if (this.audit.length > MAX_AUDIT_LOG) {this.audit.shift();}
       const error = new Error(`declassify(${name}) requires a non-empty approval token`);
       error.code = "IFC_DECLASSIFY_DENIED";
       throw error;
@@ -192,7 +192,7 @@ export class IfcLattice {
       at: new Date().toISOString(),
     };
     this.audit.push(entry);
-    if (this.audit.length > MAX_AUDIT_LOG) this.audit.shift();
+    if (this.audit.length > MAX_AUDIT_LOG) {this.audit.shift();}
     return this.mask;
   }
 

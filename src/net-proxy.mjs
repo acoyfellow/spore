@@ -16,17 +16,17 @@ const PRIVATE_HOST_PATTERNS = [
 
 export function isBlockedNetworkHost(hostname) {
   const clean = String(hostname || "").trim().toLowerCase();
-  if (!clean) return true;
+  if (!clean) {return true;}
   return PRIVATE_HOST_PATTERNS.some((rx) => rx.test(clean));
 }
 
 export function hostMatchesAllowlist(hostname, allowlist) {
   const clean = String(hostname || "").trim().toLowerCase();
-  if (!clean || !Array.isArray(allowlist) || allowlist.length === 0) return false;
+  if (!clean || !Array.isArray(allowlist) || allowlist.length === 0) {return false;}
   for (const raw of allowlist) {
     const rule = String(raw || "").trim().toLowerCase();
-    if (!rule) continue;
-    if (rule === clean) return true;
+    if (!rule) {continue;}
+    if (rule === clean) {return true;}
     if (rule.startsWith("*.") && clean.endsWith(rule.slice(1)) && clean.length > rule.length - 1) {
       return true;
     }
@@ -35,25 +35,25 @@ export function hostMatchesAllowlist(hostname, allowlist) {
 }
 
 function stripSchemePrefix(value) {
-  if (value.startsWith("https:")) return value.slice(6).replace(/^\/+/, "");
-  if (value.startsWith("http:")) return value.slice(5).replace(/^\/+/, "");
+  if (value.startsWith("https:")) {return value.slice(6).replace(/^\/+/, "");}
+  if (value.startsWith("http:")) {return value.slice(5).replace(/^\/+/, "");}
   return value;
 }
 
 export function normalizeAllowlist(list) {
-  if (!Array.isArray(list)) return [];
+  if (!Array.isArray(list)) {return [];}
   const out = [];
   for (const raw of list) {
     const item = stripSchemePrefix(String(raw || "").trim().toLowerCase())
       .replace(/\/.*$/, "");
-    if (!item || item === "*" || item === "*.*") continue;
-    if (isBlockedNetworkHost(item.replace(/^\*\./, ""))) continue;
-    if (!out.includes(item)) out.push(item);
+    if (!item || item === "*" || item === "*.*") {continue;}
+    if (isBlockedNetworkHost(item.replace(/^\*\./, ""))) {continue;}
+    if (!out.includes(item)) {out.push(item);}
   }
   return out.slice(0, 32);
 }
 
-const ALLOWED_RULE_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
+const ALLOWED_RULE_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
 const HTTPS_SCHEME_PREFIX = "https:" + String.fromCharCode(47, 47);
 
 export function validateAllowlistRuleInput(input = {}) {
@@ -123,7 +123,7 @@ export function validateAllowlistRuleInput(input = {}) {
   const methods = [];
   for (const m of rawMethods) {
     const upper = String(m || "").trim().toUpperCase();
-    if (ALLOWED_RULE_METHODS.includes(upper) && !methods.includes(upper)) methods.push(upper);
+    if (ALLOWED_RULE_METHODS.has(upper) && !methods.includes(upper)) methods.push(upper);
   }
   if (!methods.length) {
     return { ok: false, code: "METHODS_REQUIRED", error: "Select at least one HTTP method." };
@@ -471,7 +471,7 @@ export class NetProxyStore {
     }
     const host = parsed.hostname.toLowerCase();
     const cleanMethod = String(method || "GET").toUpperCase();
-    if (!ALLOWED_RULE_METHODS.includes(cleanMethod)) {
+    if (!ALLOWED_RULE_METHODS.has(cleanMethod)) {
       return {
         ok: false,
         allowed: false,
@@ -564,7 +564,7 @@ export class NetProxyStore {
     if (headers && typeof headers === "object") {
       for (const [k, v] of Object.entries(headers)) {
         const lower = k.toLowerCase();
-        if (lower === "host" || lower === "authorization" || lower === "cookie") continue;
+        if (lower === "host" || lower === "authorization" || lower === "cookie") {continue;}
         outHeaders.set(k, String(v));
       }
     }
@@ -582,12 +582,12 @@ export class NetProxyStore {
     const res = await fetchImpl(parsed.toString(), {
       method: cleanMethod,
       headers: outHeaders,
-      body: ["POST", "PUT", "PATCH"].includes(cleanMethod) && body != null ? String(body) : undefined,
+      body: ["POST", "PUT", "PATCH"].includes(cleanMethod) && body !== null && body !== undefined ? String(body) : undefined,
       redirect: "manual",
     });
 
     const rawText = await res.text();
-    const trimmed = rawText.length > 65536 ? rawText.slice(0, 65536) : rawText;
+    const trimmed = rawText.length > 65_536 ? rawText.slice(0, 65_536) : rawText;
     const contentType = res.headers.get("content-type") || "text/plain";
     const durationMs = Date.now() - t0;
 

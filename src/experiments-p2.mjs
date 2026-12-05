@@ -1,7 +1,7 @@
 import { replayFaultJournal } from "./fault-disk-fs.mjs";
 import { computeFirstDivergence } from "./swarm.mjs";
 
-async function execBox(env, box, cmd, timeoutMs = 15000) {
+async function execBox(env, box, cmd, timeoutMs = 15_000) {
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
   const res = await stub.fetch(
     new Request(`https://spore.internal/exec?box=${encodeURIComponent(box)}`, {
@@ -41,7 +41,7 @@ export async function runPowerFailureMicroscope({ env, mode = "unsafe", cutCount
 
   try {
     await recStub.fetch(new Request(`https://spore.internal/faultdisk/reset?box=${encodeURIComponent(recBox)}`, { method: "POST" }));
-    const runRes = await execBox(env, recBox, workloadCmd, 15000);
+    const runRes = await execBox(env, recBox, workloadCmd, 15_000);
     const jRes = await recStub.fetch(new Request(`https://spore.internal/faultdisk/journal?box=${encodeURIComponent(recBox)}`));
     const jData = await jRes.json();
     const journal = Array.isArray(jData?.journal) ? jData.journal : [];
@@ -50,7 +50,7 @@ export async function runPowerFailureMicroscope({ env, mode = "unsafe", cutCount
     for (let i = 0; i < journal.length; i++) {
       const e = journal[i];
       if (cleanMode === "unsafe") {
-        if (e.op === "write" && e.path === "/app.db") writeIndices.push(i + 1);
+        if (e.op === "write" && e.path === "/app.db") {writeIndices.push(i + 1);}
       } else if (e.op === "write" || e.op === "rename" || e.op === "truncate") {
         writeIndices.push(i + 1);
       }
@@ -62,7 +62,7 @@ export async function runPowerFailureMicroscope({ env, mode = "unsafe", cutCount
     if (total > 0) {
       for (let k = 0; k < desired; k++) {
         const idx = writeIndices[Math.min(total - 1, Math.floor(((k + 1) * total) / (desired + 1)))];
-        if (!chosen.includes(idx)) chosen.push(idx);
+        if (!chosen.includes(idx)) {chosen.push(idx);}
       }
     }
 
@@ -78,7 +78,7 @@ export async function runPowerFailureMicroscope({ env, mode = "unsafe", cutCount
             const cutLen = raw.byteLength - 2048;
             const tornBytes = raw.slice(0, cutLen);
             let bin = "";
-            for (let k = 0; k < tornBytes.length; k++) bin += String.fromCharCode(tornBytes[k]);
+            for (let k = 0; k < tornBytes.length; k++) {bin += String.fromCharCode(tornBytes[k]);}
             diskImage["/app.db"] = btoa(bin);
           }
         }
@@ -88,7 +88,7 @@ export async function runPowerFailureMicroscope({ env, mode = "unsafe", cutCount
             const clean = relPath.startsWith("/") ? relPath : `/${relPath}`;
             const bin = atob(b64);
             const bytes = new Uint8Array(bin.length);
-            for (let b = 0; b < bin.length; b++) bytes[b] = bin.charCodeAt(b);
+            for (let b = 0; b < bin.length; b++) {bytes[b] = bin.charCodeAt(b);}
             await stub.fetch(
               new Request(`https://spore.internal/files${clean}?box=${encodeURIComponent(probeBox)}`, {
                 method: "PUT",
@@ -101,7 +101,7 @@ export async function runPowerFailureMicroscope({ env, mode = "unsafe", cutCount
             env,
             probeBox,
             `if [ ! -f /workspace/app.db ]; then echo "NO_DB"; else sqlite3 /workspace/app.db "${probePrefix}PRAGMA integrity_check;" 2>&1; echo "---ROWS---"; sqlite3 /workspace/app.db "${probePrefix}SELECT count(*) FROM ledger;" 2>&1; fi`,
-            10000
+            10_000
           );
           const out = String(check?.stdout || "").trim();
           const [checkPart, rowsPart] = out.split("---ROWS---");
@@ -155,7 +155,7 @@ export async function runPowerFailureMicroscope({ env, mode = "unsafe", cutCount
 
 export async function runValkeyTimeTravel({ env, box = "valkey-timetravel", jumpSeconds = 0 }) {
   const startedAt = Date.now();
-  const jump = Math.max(0, Math.min(86400 * 30, Math.floor(Number(jumpSeconds) || 0)));
+  const jump = Math.max(0, Math.min(86_400 * 30, Math.floor(Number(jumpSeconds) || 0)));
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
 
   const keysSpec = [
@@ -176,7 +176,7 @@ export async function runValkeyTimeTravel({ env, box = "valkey-timetravel", jump
     "/opt/spore/valkey-cli -p 6379 INFO server | grep -E 'valkey_version|uptime_in_seconds'",
   ].join(" && ");
 
-  const seedRes = await execBox(env, box, seedCmd, 20000);
+  const seedRes = await execBox(env, box, seedCmd, 20_000);
 
   const snapSaveRes = await stub
     .fetch(
@@ -187,7 +187,7 @@ export async function runValkeyTimeTravel({ env, box = "valkey-timetravel", jump
       })
     )
     .then((r) => r.json())
-    .catch((e) => ({ ok: false, error: String(e) }));
+    .catch((error) => ({ ok: false, error: String(error) }));
 
   const snapRestoreRes =
     typeof snapSaveRes?.generation === "number"
@@ -200,7 +200,7 @@ export async function runValkeyTimeTravel({ env, box = "valkey-timetravel", jump
             })
           )
           .then((r) => r.json())
-          .catch((e) => ({ ok: false, error: String(e) }))
+          .catch((error) => ({ ok: false, error: String(error) }))
       : null;
 
   const warpCmds = [
@@ -224,7 +224,7 @@ export async function runValkeyTimeTravel({ env, box = "valkey-timetravel", jump
     ),
   ].join(" && ");
 
-  const inspectRes = await execBox(env, box, inspectCmd, 15000);
+  const inspectRes = await execBox(env, box, inspectCmd, 15_000);
   const rows = String(inspectRes?.stdout || "")
     .trim()
     .split("\n")
@@ -303,7 +303,7 @@ export async function runHeisenbugRoulette({
           env,
           forkBox,
           `SPORE_SEED=${seed} sh /workspace/test.sh`,
-          12000
+          12_000
         );
         return {
           seed,

@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import {
   KW_WARDEN_ALLOW,
   KW_WARDEN_DENY,
@@ -15,7 +14,7 @@ import {
   readGuestString,
 } from "../src/kw-warden-host.mjs";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = join(import.meta.dirname, "..");
 const packBytes = new Uint8Array(readFileSync(join(root, "src", "warden", "warden_gen1.bin")));
 const encoder = new TextEncoder();
 
@@ -38,7 +37,7 @@ class SimulatedGuest {
     return new DataView(this.memory.buffer).getUint32(this.armedAddress, true);
   }
   hook(op, bytes) {
-    if (this.armedFlag() === 0) return 0;
+    if (this.armedFlag() === 0) {return 0;}
     return this.host.kw_host_allow(op, this.place(bytes), bytes.byteLength) < 0 ? -1 : 0;
   }
   openat(path) {
@@ -54,7 +53,7 @@ class SimulatedGuest {
     view.setUint16(2, port, false);
     addr.set([a, b, c, d], 4);
     const ret = this.hook(KW_WARDEN_OP_CONNECT, addr);
-    if (ret === 0) this.socketConnects.push(`${a}.${b}.${c}.${d}:${port}`);
+    if (ret === 0) {this.socketConnects.push(`${a}.${b}.${c}.${d}:${port}`);}
     return ret;
   }
 }
@@ -118,7 +117,7 @@ test("denied exec policy and out-of-bounds payload fail closed", () => {
   const { host, guest } = makeGuest();
   host.arm();
   assert.equal(guest.execve("/usr/bin/nc"), -1);
-  assert.equal(host.kw_host_allow(KW_WARDEN_OP_OPENAT, 0x7fffffff, 32), KW_WARDEN_DENY);
+  assert.equal(host.kw_host_allow(KW_WARDEN_OP_OPENAT, 0x7f_ff_ff_ff, 32), KW_WARDEN_DENY);
   assert.equal(host.metrics.errors, 1);
   assert.equal(host.kw_host_allow(99, 0, 0), KW_WARDEN_DENY);
 });

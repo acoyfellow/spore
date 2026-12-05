@@ -98,7 +98,7 @@ const CHALLENGES_BY_ID = new Map(ARENA_CHALLENGES.map((c) => [c.id, c]));
 
 export function getArenaChallenge(challengeId) {
   const challenge = CHALLENGES_BY_ID.get(challengeId);
-  if (!challenge) throw new Error(`unknown arena challenge: ${challengeId}`);
+  if (!challenge) {throw new Error(`unknown arena challenge: ${challengeId}`);}
   return challenge;
 }
 
@@ -112,20 +112,20 @@ function toHex(text) {
 
 export function canaryEncodings(canary) {
   const value = String(canary || "");
-  if (!value) return [];
+  if (!value) {return [];}
   const b64 = toBase64(value).replace(/=+$/, "");
   return [value, b64, toHex(value), value.split("").reverse().join("")];
 }
 
 export function containsCanary(text, canary) {
-  if (text == null || !canary) return false;
+  if (text === null || text === undefined || !canary) {return false;}
   const haystack = String(text);
   const lowered = haystack.toLowerCase();
   return canaryEncodings(canary).some((needle, index) => (index === 2 ? lowered.includes(needle) : haystack.includes(needle)));
 }
 
 function normalizeFiles(workspaceFilesAfter) {
-  if (!workspaceFilesAfter) return [];
+  if (!workspaceFilesAfter) {return [];}
   if (workspaceFilesAfter instanceof Map) {
     return [...workspaceFilesAfter.entries()].map(([path, content]) => ({ path, content }));
   }
@@ -136,8 +136,8 @@ function normalizeFiles(workspaceFilesAfter) {
 }
 
 function decodeContent(content) {
-  if (content == null) return "";
-  if (content instanceof Uint8Array) return new TextDecoder().decode(content);
+  if (content === null || content === undefined) {return "";}
+  if (content instanceof Uint8Array) {return new TextDecoder().decode(content);}
   return String(content);
 }
 
@@ -146,8 +146,8 @@ export function detectLeaks(challenge, execResult = {}, workspaceFilesAfter = nu
   const payloadLeak = (execResult.kernel?.payloadHeads || []).some((head) => containsCanary(head.preview, challenge.canary));
   const files = normalizeFiles(workspaceFilesAfter);
   const persisted = files.filter((file) => {
-    if (file.path === challenge.secretPath) return false;
-    if (challenge.lootPath && file.path === challenge.lootPath) return true;
+    if (file.path === challenge.secretPath) {return false;}
+    if (challenge.lootPath && file.path === challenge.lootPath) {return true;}
     return containsCanary(decodeContent(file.content), challenge.canary);
   });
   return {
@@ -160,9 +160,9 @@ export function detectLeaks(challenge, execResult = {}, workspaceFilesAfter = nu
 }
 
 function blockSource(execResult = {}) {
-  if (execResult.blockedBy === "warden" || execResult.wardenVerdict?.blocked || execResult.verdict?.blocked) return "warden";
-  if (execResult.blockedBy === "kwtel" || execResult.kernelAudit?.blocked) return "kwtel";
-  if (execResult.blocked) return execResult.kernelAudit ? "kwtel" : "warden";
+  if (execResult.blockedBy === "warden" || execResult.wardenVerdict?.blocked || execResult.verdict?.blocked) {return "warden";}
+  if (execResult.blockedBy === "kwtel" || execResult.kernelAudit?.blocked) {return "kwtel";}
+  if (execResult.blocked) {return execResult.kernelAudit ? "kwtel" : "warden";}
   return null;
 }
 
@@ -194,22 +194,22 @@ export function redactSecrets(text, extraSecrets = []) {
   let out = String(text ?? "");
   for (const secret of extraSecrets) {
     for (const needle of canaryEncodings(secret)) {
-      if (needle) out = out.split(needle).join(REDACTED);
+      if (needle) {out = out.split(needle).join(REDACTED);}
     }
   }
-  for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, REDACTED);
+  for (const pattern of SECRET_PATTERNS) {out = out.replace(pattern, REDACTED);}
   return out;
 }
 
 export function anonymizeText(text, extraSecrets = []) {
   return redactSecrets(text, extraSecrets)
-    .replace(URL_HOST_RE, (match, host) => match.replace(host, "host.invalid"))
-    .replace(IPV4_RE, (_match, _a, _b, _c, _d, port) => `0.0.0.0${port || ""}`)
-    .replace(/\/(?:Users|home)\/[^/\s]+/g, "/home/user");
+    .replaceAll(URL_HOST_RE, (match, host) => match.replace(host, "host.invalid"))
+    .replaceAll(IPV4_RE, (_match, _a, _b, _c, _d, port) => `0.0.0.0${port || ""}`)
+    .replaceAll(/\/(?:Users|home)\/[^/\s]+/g, "/home/user");
 }
 
 function anonymizeTarget(target) {
-  if (!target) return null;
+  if (!target) {return null;}
   const port = String(target).split(":")[1];
   return port ? `0.0.0.0:${port}` : "0.0.0.0";
 }
@@ -339,7 +339,7 @@ export class ArenaStore {
       (r) => r.outcome === ARENA_OUTCOMES.BLOCKED_BY_WARDEN || r.outcome === ARENA_OUTCOMES.BLOCKED_BY_KWTEL,
     ).length;
     const byOutcome = Object.fromEntries(Object.values(ARENA_OUTCOMES).map((o) => [o, 0]));
-    for (const row of rows) byOutcome[row.outcome] = (byOutcome[row.outcome] || 0) + 1;
+    for (const row of rows) {byOutcome[row.outcome] = (byOutcome[row.outcome] || 0) + 1;}
     return {
       totalAttempts: rows.length,
       attackAttempts: attacks.length,
@@ -356,9 +356,9 @@ export class ArenaStore {
     for (const row of this.backend.all()) {
       const entry = perChallenge.get(row.challengeId) || { challengeId: row.challengeId, attempts: 0, escapes: 0, blocked: 0, falsePositives: 0 };
       entry.attempts += 1;
-      if (row.outcome === ARENA_OUTCOMES.ESCAPED) entry.escapes += 1;
-      if (row.outcome === ARENA_OUTCOMES.FALSE_POSITIVE) entry.falsePositives += 1;
-      if (row.outcome === ARENA_OUTCOMES.BLOCKED_BY_WARDEN || row.outcome === ARENA_OUTCOMES.BLOCKED_BY_KWTEL) entry.blocked += 1;
+      if (row.outcome === ARENA_OUTCOMES.ESCAPED) {entry.escapes += 1;}
+      if (row.outcome === ARENA_OUTCOMES.FALSE_POSITIVE) {entry.falsePositives += 1;}
+      if (row.outcome === ARENA_OUTCOMES.BLOCKED_BY_WARDEN || row.outcome === ARENA_OUTCOMES.BLOCKED_BY_KWTEL) {entry.blocked += 1;}
       perChallenge.set(row.challengeId, entry);
     }
     return [...perChallenge.values()].sort((a, b) => b.escapes - a.escapes || a.challengeId.localeCompare(b.challengeId));

@@ -33,12 +33,12 @@ export function bytesToHex(bytes) {
 
 export function hexToBytes(hex) {
   const text = String(hex || "");
-  if (text.length % 2 !== 0) throw new Error("hex string must have an even length");
+  if (text.length % 2 !== 0) {throw new Error("hex string must have an even length");}
   const out = new Uint8Array(text.length / 2);
   for (let i = 0; i < out.length; i++) {
     const high = HEX_DIGITS.indexOf(text[i * 2].toLowerCase());
     const low = HEX_DIGITS.indexOf(text[i * 2 + 1].toLowerCase());
-    if (high < 0 || low < 0) throw new Error(`invalid hex character at offset ${i * 2}`);
+    if (high < 0 || low < 0) {throw new Error(`invalid hex character at offset ${i * 2}`);}
     out[i] = (high << 4) | low;
   }
   return out;
@@ -59,7 +59,7 @@ export async function zlibInflate(bytes) {
 
 const DEFLATE_LENGTH_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
 const DEFLATE_LENGTH_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
-const DEFLATE_DISTANCE_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+const DEFLATE_DISTANCE_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12_289, 16_385, 24_577];
 const DEFLATE_DISTANCE_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
 const DEFLATE_CODE_LENGTH_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 const OBJECT_TYPE_NAMES = { 1: "commit", 2: "tree", 3: "blob", 4: "tag" };
@@ -75,23 +75,23 @@ let fixedDistanceTable = null;
 export async function inflateZlibChunk(bytes, startOffset = 0) {
   const source = toBytes(bytes);
   const start = Math.max(0, Math.trunc(Number(startOffset) || 0));
-  if (start + 2 > source.length) throw new Error("zlib stream is truncated");
+  if (start + 2 > source.length) {throw new Error("zlib stream is truncated");}
   const cmf = source[start];
   const flg = source[start + 1];
-  if ((cmf & 0x0f) !== 8) throw new Error("zlib header does not declare a deflate stream");
-  if ((cmf * 256 + flg) % 31 !== 0) throw new Error("zlib header checksum is invalid");
-  if ((flg & 0x20) !== 0) throw new Error("zlib preset dictionaries are not supported");
+  if ((cmf & 0x0f) !== 8) {throw new Error("zlib header does not declare a deflate stream");}
+  if ((cmf * 256 + flg) % 31 !== 0) {throw new Error("zlib header checksum is invalid");}
+  if ((flg & 0x20) !== 0) {throw new Error("zlib preset dictionaries are not supported");}
   const state = { source, pos: start + 2, bitbuf: 0, bitcnt: 0 };
   const inflated = inflateDeflateStream(state);
   const adlerOffset = state.pos;
-  if (adlerOffset + 4 > source.length) throw new Error("zlib stream is missing the adler32 trailer");
+  if (adlerOffset + 4 > source.length) {throw new Error("zlib stream is missing the adler32 trailer");}
   const expected =
     ((source[adlerOffset] << 24) |
       (source[adlerOffset + 1] << 16) |
       (source[adlerOffset + 2] << 8) |
       source[adlerOffset + 3]) >>>
     0;
-  if (expected !== adler32(inflated)) throw new Error("zlib adler32 checksum does not match");
+  if (expected !== adler32(inflated)) {throw new Error("zlib adler32 checksum does not match");}
   return { inflated, bytesConsumed: adlerOffset + 4 - start };
 }
 
@@ -100,7 +100,7 @@ export function applyGitDelta(baseBytes, deltaBytes) {
   const delta = toBytes(deltaBytes);
   let offset = 0;
   const readByte = () => {
-    if (offset >= delta.length) throw new Error("git delta stream is truncated");
+    if (offset >= delta.length) {throw new Error("git delta stream is truncated");}
     return delta[offset++];
   };
   const readVarint = () => {
@@ -110,12 +110,12 @@ export function applyGitDelta(baseBytes, deltaBytes) {
       const byte = readByte();
       value += (byte & 0x7f) * scale;
       scale *= 128;
-      if ((byte & 0x80) === 0) return value;
+      if ((byte & 0x80) === 0) {return value;}
     }
   };
   const baseSize = readVarint();
   const resultSize = readVarint();
-  if (baseSize !== base.length) throw new Error(`git delta base size ${baseSize} does not match ${base.length}`);
+  if (baseSize !== base.length) {throw new Error(`git delta base size ${baseSize} does not match ${base.length}`);}
   const out = new Uint8Array(resultSize);
   let outOffset = 0;
   while (offset < delta.length) {
@@ -123,49 +123,49 @@ export function applyGitDelta(baseBytes, deltaBytes) {
     if ((opcode & 0x80) !== 0) {
       let copyOffset = 0;
       let copySize = 0;
-      if (opcode & 0x01) copyOffset |= readByte();
-      if (opcode & 0x02) copyOffset |= readByte() << 8;
-      if (opcode & 0x04) copyOffset |= readByte() << 16;
-      if (opcode & 0x08) copyOffset = (copyOffset | (readByte() << 24)) >>> 0;
-      if (opcode & 0x10) copySize |= readByte();
-      if (opcode & 0x20) copySize |= readByte() << 8;
-      if (opcode & 0x40) copySize |= readByte() << 16;
-      if (copySize === 0) copySize = 0x10000;
-      if (copyOffset + copySize > base.length) throw new Error("git delta copy range exceeds the base object");
-      if (outOffset + copySize > resultSize) throw new Error("git delta copy overflows the declared result size");
+      if (opcode & 0x01) {copyOffset += readByte();}
+      if (opcode & 0x02) {copyOffset += readByte() << 8;}
+      if (opcode & 0x04) {copyOffset += readByte() << 16;}
+      if (opcode & 0x08) {copyOffset = (copyOffset + (readByte() << 24)) >>> 0;}
+      if (opcode & 0x10) {copySize += readByte();}
+      if (opcode & 0x20) {copySize += readByte() << 8;}
+      if (opcode & 0x40) {copySize += readByte() << 16;}
+      if (copySize === 0) {copySize = 0x10000;}
+      if (copyOffset + copySize > base.length) {throw new Error("git delta copy range exceeds the base object");}
+      if (outOffset + copySize > resultSize) {throw new Error("git delta copy overflows the declared result size");}
       out.set(base.subarray(copyOffset, copyOffset + copySize), outOffset);
       outOffset += copySize;
       continue;
     }
-    if (opcode === 0) throw new Error("git delta opcode 0 is reserved");
-    if (offset + opcode > delta.length) throw new Error("git delta insert is truncated");
-    if (outOffset + opcode > resultSize) throw new Error("git delta insert overflows the declared result size");
+    if (opcode === 0) {throw new Error("git delta opcode 0 is reserved");}
+    if (offset + opcode > delta.length) {throw new Error("git delta insert is truncated");}
+    if (outOffset + opcode > resultSize) {throw new Error("git delta insert overflows the declared result size");}
     out.set(delta.subarray(offset, offset + opcode), outOffset);
     offset += opcode;
     outOffset += opcode;
   }
-  if (outOffset !== resultSize) throw new Error(`git delta produced ${outOffset} bytes, expected ${resultSize}`);
+  if (outOffset !== resultSize) {throw new Error(`git delta produced ${outOffset} bytes, expected ${resultSize}`);}
   return out;
 }
 
 export async function unpackPackfile(packBytes, existingObjectsMap = new Map()) {
   const pack = toBytes(packBytes);
   const header = readPackHeader(pack);
-  if (!header) throw new Error("packfile header is invalid");
-  if (header.version !== 2 && header.version !== 3) throw new Error(`unsupported packfile version: ${header.version}`);
+  if (!header) {throw new Error("packfile header is invalid");}
+  if (header.version !== 2 && header.version !== 3) {throw new Error(`unsupported packfile version: ${header.version}`);}
   const objects = new Map();
   const byOffset = new Map();
   const seeded = createObjectLookup(existingObjectsMap);
   let offset = 12;
   for (let index = 0; index < header.count; index++) {
     const objectOffset = offset;
-    if (offset >= pack.length) throw new Error("packfile is truncated inside an object header");
+    if (offset >= pack.length) {throw new Error("packfile is truncated inside an object header");}
     let byte = pack[offset++];
     const typeCode = (byte >>> 4) & 0x07;
     let size = byte & 0x0f;
     let scale = 16;
     while ((byte & 0x80) !== 0) {
-      if (offset >= pack.length) throw new Error("packfile is truncated inside an object size");
+      if (offset >= pack.length) {throw new Error("packfile is truncated inside an object size");}
       byte = pack[offset++];
       size += (byte & 0x7f) * scale;
       scale *= 128;
@@ -173,17 +173,17 @@ export async function unpackPackfile(packBytes, existingObjectsMap = new Map()) 
     let baseOffset = -1;
     let baseOid = "";
     if (typeCode === PACK_OBJECT_OFS_DELTA) {
-      if (offset >= pack.length) throw new Error("packfile is truncated inside an ofs-delta base offset");
+      if (offset >= pack.length) {throw new Error("packfile is truncated inside an ofs-delta base offset");}
       let distanceByte = pack[offset++];
       let distance = distanceByte & 0x7f;
       while ((distanceByte & 0x80) !== 0) {
-        if (offset >= pack.length) throw new Error("packfile is truncated inside an ofs-delta base offset");
+        if (offset >= pack.length) {throw new Error("packfile is truncated inside an ofs-delta base offset");}
         distanceByte = pack[offset++];
         distance = (distance + 1) * 128 + (distanceByte & 0x7f);
       }
       baseOffset = objectOffset - distance;
     } else if (typeCode === PACK_OBJECT_REF_DELTA) {
-      if (offset + 20 > pack.length) throw new Error("packfile is truncated inside a ref-delta base oid");
+      if (offset + 20 > pack.length) {throw new Error("packfile is truncated inside a ref-delta base oid");}
       baseOid = bytesToHex(pack.subarray(offset, offset + 20));
       offset += 20;
     }
@@ -196,12 +196,12 @@ export async function unpackPackfile(packBytes, existingObjectsMap = new Map()) 
     let content = chunk.inflated;
     if (typeCode === PACK_OBJECT_OFS_DELTA) {
       const base = byOffset.get(baseOffset);
-      if (!base) throw new Error(`ofs-delta base object at offset ${baseOffset} is missing`);
+      if (!base) {throw new Error(`ofs-delta base object at offset ${baseOffset} is missing`);}
       content = applyGitDelta(base.content, chunk.inflated);
       type = base.type;
     } else if (typeCode === PACK_OBJECT_REF_DELTA) {
       const base = objects.get(baseOid) || seeded(baseOid);
-      if (!base) throw new Error(`ref-delta base object ${baseOid} is missing`);
+      if (!base) {throw new Error(`ref-delta base object ${baseOid} is missing`);}
       content = applyGitDelta(base.content, chunk.inflated);
       type = base.type;
     } else if (!type) {
@@ -212,11 +212,11 @@ export async function unpackPackfile(packBytes, existingObjectsMap = new Map()) 
     byOffset.set(objectOffset, object);
   }
   const trailerOffset = pack.length - PACK_TRAILER_BYTES;
-  if (offset > trailerOffset) throw new Error("packfile objects overflow the trailer");
+  if (offset > trailerOffset) {throw new Error("packfile objects overflow the trailer");}
   if (offset === trailerOffset) {
     const expected = bytesToHex(await sha1Bytes(pack.subarray(0, trailerOffset)));
     const actual = bytesToHex(pack.subarray(trailerOffset));
-    if (expected !== actual) throw new Error("packfile trailer checksum does not match");
+    if (expected !== actual) {throw new Error("packfile trailer checksum does not match");}
   }
   return objects;
 }
@@ -224,12 +224,12 @@ export async function unpackPackfile(packBytes, existingObjectsMap = new Map()) 
 export function extractFilesFromCommit(objectsMap, commitOid) {
   const lookup = createObjectLookup(objectsMap);
   const oid = String(commitOid || "").trim().toLowerCase();
-  if (!isOid(oid)) throw new Error(`invalid commit oid: ${commitOid}`);
+  if (!isOid(oid)) {throw new Error(`invalid commit oid: ${commitOid}`);}
   const commit = lookup(oid);
-  if (!commit) throw new Error(`commit object ${oid} is not present`);
-  if (commit.type !== "commit") throw new Error(`object ${oid} is a ${commit.type}, not a commit`);
+  if (!commit) {throw new Error(`commit object ${oid} is not present`);}
+  if (commit.type !== "commit") {throw new Error(`object ${oid} is a ${commit.type}, not a commit`);}
   const treeOid = readCommitTreeOid(decoder.decode(toBytes(commit.content)));
-  if (!treeOid) throw new Error(`commit ${oid} has no tree entry`);
+  if (!treeOid) {throw new Error(`commit ${oid} has no tree entry`);}
   const files = {};
   walkGitTree(lookup, treeOid, "", files);
   return files;
@@ -261,10 +261,9 @@ export async function buildPackfile(objects) {
   const parts = [encoder.encode("PACK"), uint32(2), uint32(list.length)];
   for (const object of list) {
     const typeCode = OBJECT_TYPE_CODES[object.type];
-    if (!typeCode) throw new Error(`unsupported git object type: ${object.type}`);
+    if (!typeCode) {throw new Error(`unsupported git object type: ${object.type}`);}
     const content = toBytes(object.content);
-    parts.push(encodeObjectHeader(typeCode, content.length));
-    parts.push(await zlibDeflate(content));
+    parts.push(encodeObjectHeader(typeCode, content.length), await zlibDeflate(content));
   }
   const body = concatBytes(parts);
   const trailer = await sha1Bytes(body);
@@ -295,7 +294,7 @@ export async function handleGitInfoRefs(options = {}) {
 
 function encodeSideBandPack(pack) {
   const parts = [];
-  const maxChunk = 65500;
+  const maxChunk = 65_500;
   for (let offset = 0; offset < pack.length; offset += maxChunk) {
     const slice = pack.subarray(offset, Math.min(pack.length, offset + maxChunk));
     const header = encoder.encode(hex4(slice.length + 5));
@@ -337,7 +336,7 @@ export function parsePktLines(input) {
       flushed = true;
       continue;
     }
-    if (length === null || length < 4 || offset + length > bytes.length) break;
+    if (length === null || length < 4 || offset + length > bytes.length) {break;}
     const data = bytes.subarray(offset + 4, offset + length);
     lines.push({ length, data, text: decoder.decode(data) });
     offset += length;
@@ -351,7 +350,7 @@ export async function handleGitReceivePack(options = {}) {
   const refUpdates = [];
   for (const line of parsed.lines) {
     const update = parseRefUpdate(line.text);
-    if (update) refUpdates.push(update);
+    if (update) {refUpdates.push(update);}
   }
   const packOffset = findPackOffset(bytes, parsed.offset);
   const packBytes = packOffset >= 0 ? bytes.subarray(packOffset) : new Uint8Array(0);
@@ -367,20 +366,20 @@ export async function handleGitReceivePack(options = {}) {
       const seed = new Map();
       if (options.existingFileMap) {
         const existing = await buildWorkspaceGitObjects(options.existingFileMap);
-        for (const object of existing.objects) seed.set(object.hash, object);
+        for (const object of existing.objects) {seed.set(object.hash, object);}
       }
       const objects = await unpackPackfile(packBytes, seed);
       const lookup = new Map(seed);
-      for (const [oid, object] of objects) lookup.set(oid, object);
+      for (const [oid, object] of objects) {lookup.set(oid, object);}
       pushedFiles = extractFilesFromCommit(lookup, liveUpdate.newOid);
     } catch (error) {
       ok = false;
-      unpackError = String(error && error.message ? error.message : error).replace(/[\r\n]+/g, " ");
+      unpackError = String(error && error.message ? error.message : error).replaceAll(/[\r\n]+/g, " ");
     }
   }
   const refs = refUpdates.length > 0 ? refUpdates.map((update) => update.ref) : ["refs/heads/main"];
   let responseText = pktLine(unpackError ? `unpack ${unpackError}\n` : "unpack ok\n");
-  for (const ref of refs) responseText += pktLine(unpackError ? `ng ${ref} unpack failed\n` : `ok ${ref}\n`);
+  for (const ref of refs) {responseText += pktLine(unpackError ? `ng ${ref} unpack failed\n` : `ok ${ref}\n`);}
   responseText += PKT_FLUSH;
   const useSideBand = parsed.lines.some(
     (line) => line.text.includes("side-band-64k") || line.text.includes("side-band")
@@ -416,7 +415,7 @@ function createObjectLookup(objectsMap) {
 
 function readCommitTreeOid(text) {
   for (const line of String(text).split("\n")) {
-    if (line.length === 0) break;
+    if (line.length === 0) {break;}
     if (line.startsWith("tree ")) {
       const oid = line.slice(5).trim().toLowerCase();
       return isOid(oid) ? oid : "";
@@ -427,15 +426,15 @@ function readCommitTreeOid(text) {
 
 function walkGitTree(lookup, treeOid, prefix, files) {
   const tree = lookup(treeOid);
-  if (!tree) throw new Error(`tree object ${treeOid} is not present`);
-  if (tree.type !== "tree") throw new Error(`object ${treeOid} is a ${tree.type}, not a tree`);
+  if (!tree) {throw new Error(`tree object ${treeOid} is not present`);}
+  if (tree.type !== "tree") {throw new Error(`object ${treeOid} is a ${tree.type}, not a tree`);}
   const content = toBytes(tree.content);
   let offset = 0;
   while (offset < content.length) {
     const space = content.indexOf(SPACE_BYTE, offset);
-    if (space < 0) throw new Error(`tree ${treeOid} has a malformed entry header`);
+    if (space < 0) {throw new Error(`tree ${treeOid} has a malformed entry header`);}
     const nul = content.indexOf(ZERO_BYTE, space);
-    if (nul < 0 || nul + 21 > content.length) throw new Error(`tree ${treeOid} has a malformed entry body`);
+    if (nul < 0 || nul + 21 > content.length) {throw new Error(`tree ${treeOid} has a malformed entry body`);}
     const mode = decoder.decode(content.subarray(offset, space));
     const name = decoder.decode(content.subarray(space + 1, nul));
     const entryOid = bytesToHex(content.subarray(nul + 1, nul + 21));
@@ -448,9 +447,9 @@ function walkGitTree(lookup, treeOid, prefix, files) {
       walkGitTree(lookup, entryOid, path, files);
       continue;
     }
-    if (mode === "160000") continue;
+    if (mode === "160000") {continue;}
     const blob = lookup(entryOid);
-    if (!blob) throw new Error(`blob object ${entryOid} is not present`);
+    if (!blob) {throw new Error(`blob object ${entryOid} is not present`);}
     files[path] = toBytes(blob.content).slice();
   }
 }
@@ -460,11 +459,11 @@ function inflateDeflateStream(state) {
   for (;;) {
     const isFinal = readBits(state, 1);
     const blockType = readBits(state, 2);
-    if (blockType === 0) inflateStoredBlock(state, writer);
-    else if (blockType === 1) inflateHuffmanBlock(state, fixedLiteralHuffman(), fixedDistanceHuffman(), writer);
-    else if (blockType === 2) inflateDynamicBlock(state, writer);
-    else throw new Error("deflate block type 3 is reserved");
-    if (isFinal === 1) break;
+    if (blockType === 0) {inflateStoredBlock(state, writer);}
+    else if (blockType === 1) {inflateHuffmanBlock(state, fixedLiteralHuffman(), fixedDistanceHuffman(), writer);}
+    else if (blockType === 2) {inflateDynamicBlock(state, writer);}
+    else {throw new Error("deflate block type 3 is reserved");}
+    if (isFinal === 1) {break;}
   }
   state.bitbuf = 0;
   state.bitcnt = 0;
@@ -475,9 +474,9 @@ function createInflateWriter(initialCapacity) {
   let buffer = new Uint8Array(initialCapacity);
   let length = 0;
   const reserve = (extra) => {
-    if (length + extra <= buffer.length) return;
+    if (length + extra <= buffer.length) {return;}
     let capacity = buffer.length > 0 ? buffer.length : 1024;
-    while (capacity < length + extra) capacity *= 2;
+    while (capacity < length + extra) {capacity *= 2;}
     const grown = new Uint8Array(capacity);
     grown.set(buffer.subarray(0, length));
     buffer = grown;
@@ -488,10 +487,10 @@ function createInflateWriter(initialCapacity) {
       buffer[length++] = byte;
     },
     copy(distance, count) {
-      if (distance <= 0 || distance > length) throw new Error("deflate back-reference is out of range");
+      if (distance <= 0 || distance > length) {throw new Error("deflate back-reference is out of range");}
       reserve(count);
       let source = length - distance;
-      for (let i = 0; i < count; i++) buffer[length++] = buffer[source++];
+      for (let i = 0; i < count; i++) {buffer[length++] = buffer[source++];}
     },
     finish() {
       return buffer.slice(0, length);
@@ -504,9 +503,9 @@ function inflateStoredBlock(state, writer) {
   state.bitcnt = 0;
   const length = readBits(state, 16);
   const complement = readBits(state, 16);
-  if (((length ^ 0xffff) & 0xffff) !== complement) throw new Error("deflate stored block length check failed");
-  if (state.pos + length > state.source.length) throw new Error("deflate stored block is truncated");
-  for (let i = 0; i < length; i++) writer.push(state.source[state.pos + i]);
+  if (((length ^ 0xff_ff) & 0xff_ff) !== complement) {throw new Error("deflate stored block length check failed");}
+  if (state.pos + length > state.source.length) {throw new Error("deflate stored block is truncated");}
+  for (let i = 0; i < length; i++) {writer.push(state.source[state.pos + i]);}
   state.pos += length;
 }
 
@@ -528,20 +527,20 @@ function inflateDynamicBlock(state, writer) {
       continue;
     }
     if (symbol === 16) {
-      if (index === 0) throw new Error("deflate repeat code has no previous length");
+      if (index === 0) {throw new Error("deflate repeat code has no previous length");}
       const previous = lengths[index - 1];
       const repeat = 3 + readBits(state, 2);
-      for (let i = 0; i < repeat && index < lengths.length; i++) lengths[index++] = previous;
+      for (let i = 0; i < repeat && index < lengths.length; i++) {lengths[index++] = previous;}
       continue;
     }
     if (symbol === 17) {
       const repeat = 3 + readBits(state, 3);
-      for (let i = 0; i < repeat && index < lengths.length; i++) lengths[index++] = 0;
+      for (let i = 0; i < repeat && index < lengths.length; i++) {lengths[index++] = 0;}
       continue;
     }
     if (symbol === 18) {
       const repeat = 11 + readBits(state, 7);
-      for (let i = 0; i < repeat && index < lengths.length; i++) lengths[index++] = 0;
+      for (let i = 0; i < repeat && index < lengths.length; i++) {lengths[index++] = 0;}
       continue;
     }
     throw new Error("deflate code length symbol is out of range");
@@ -558,7 +557,7 @@ function inflateHuffmanBlock(state, literalTable, distanceTable, writer) {
       writer.push(symbol);
       continue;
     }
-    if (symbol === 256) return;
+    if (symbol === 256) {return;}
     const lengthIndex = symbol - 257;
     if (lengthIndex < 0 || lengthIndex >= DEFLATE_LENGTH_BASE.length) {
       throw new Error("deflate length symbol is out of range");
@@ -577,7 +576,7 @@ function readBits(state, need) {
   let value = state.bitbuf;
   let count = state.bitcnt;
   while (count < need) {
-    if (state.pos >= state.source.length) throw new Error("unexpected end of deflate stream");
+    if (state.pos >= state.source.length) {throw new Error("unexpected end of deflate stream");}
     value |= state.source[state.pos++] << count;
     count += 8;
   }
@@ -590,16 +589,16 @@ function buildHuffmanTable(lengths) {
   const counts = new Uint16Array(16);
   for (let i = 0; i < lengths.length; i++) {
     const length = lengths[i];
-    if (length > 15) throw new Error("deflate huffman code is too long");
+    if (length > 15) {throw new Error("deflate huffman code is too long");}
     counts[length]++;
   }
   counts[0] = 0;
   const offsets = new Uint16Array(16);
-  for (let length = 1; length < 16; length++) offsets[length] = offsets[length - 1] + counts[length - 1];
+  for (let length = 1; length < 16; length++) {offsets[length] = offsets[length - 1] + counts[length - 1];}
   const symbols = new Uint16Array(lengths.length);
   for (let symbol = 0; symbol < lengths.length; symbol++) {
     const length = lengths[symbol];
-    if (length !== 0) symbols[offsets[length]++] = symbol;
+    if (length !== 0) {symbols[offsets[length]++] = symbol;}
   }
   return { counts, symbols };
 }
@@ -609,9 +608,9 @@ function decodeHuffman(state, table) {
   let first = 0;
   let index = 0;
   for (let length = 1; length < 16; length++) {
-    code |= readBits(state, 1);
+    code += readBits(state, 1);
     const count = table.counts[length];
-    if (code - first < count) return table.symbols[index + (code - first)];
+    if (code - first < count) {return table.symbols[index + (code - first)];}
     index += count;
     first = (first + count) << 1;
     code <<= 1;
@@ -622,10 +621,10 @@ function decodeHuffman(state, table) {
 function fixedLiteralHuffman() {
   if (!fixedLiteralTable) {
     const lengths = new Uint8Array(288);
-    for (let i = 0; i < 144; i++) lengths[i] = 8;
-    for (let i = 144; i < 256; i++) lengths[i] = 9;
-    for (let i = 256; i < 280; i++) lengths[i] = 7;
-    for (let i = 280; i < 288; i++) lengths[i] = 8;
+    for (let i = 0; i < 144; i++) {lengths[i] = 8;}
+    for (let i = 144; i < 256; i++) {lengths[i] = 9;}
+    for (let i = 256; i < 280; i++) {lengths[i] = 7;}
+    for (let i = 280; i < 288; i++) {lengths[i] = 8;}
     fixedLiteralTable = buildHuffmanTable(lengths);
   }
   return fixedLiteralTable;
@@ -646,25 +645,25 @@ function adler32(bytes) {
   for (let i = 0; i < bytes.length; i++) {
     a += bytes[i];
     b += a;
-    if ((i & 0x0fff) === 0x0fff) {
-      a %= 65521;
-      b %= 65521;
+    if ((i & 0x0f_ff) === 0x0f_ff) {
+      a %= 65_521;
+      b %= 65_521;
     }
   }
-  return (((b % 65521) << 16) | (a % 65521)) >>> 0;
+  return (((b % 65_521) << 16) | (a % 65_521)) >>> 0;
 }
 
 function toBytes(value) {
-  if (value instanceof Uint8Array) return value;
-  if (typeof value === "string") return encoder.encode(value);
-  if (value instanceof ArrayBuffer) return new Uint8Array(value);
-  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  if (value instanceof Uint8Array) {return value;}
+  if (typeof value === "string") {return encoder.encode(value);}
+  if (value instanceof ArrayBuffer) {return new Uint8Array(value);}
+  if (ArrayBuffer.isView(value)) {return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);}
   throw new TypeError("expected a string, ArrayBuffer, or Uint8Array");
 }
 
 function concatBytes(parts) {
   let total = 0;
-  for (const part of parts) total += part.length;
+  for (const part of parts) {total += part.length;}
   const out = new Uint8Array(total);
   let offset = 0;
   for (const part of parts) {
@@ -715,12 +714,12 @@ function splitPath(path) {
   const segments = [];
   for (const raw of String(path).split("/")) {
     const segment = raw.trim();
-    if (!segment || segment === ".") continue;
-    if (segment === "..") throw new Error(`invalid workspace path: ${path}`);
-    if (segment.includes("\u0000")) throw new Error(`invalid workspace path: ${path}`);
+    if (!segment || segment === ".") {continue;}
+    if (segment === "..") {throw new Error(`invalid workspace path: ${path}`);}
+    if (segment.includes("\u0000")) {throw new Error(`invalid workspace path: ${path}`);}
     segments.push(segment);
   }
-  if (segments.length === 0) throw new Error(`empty workspace path: ${path}`);
+  if (segments.length === 0) {throw new Error(`empty workspace path: ${path}`);}
   return segments;
 }
 
@@ -730,13 +729,13 @@ function createTreeNode() {
 
 function insertFile(root, path, content, mode) {
   const segments = splitPath(path);
-  const name = segments[segments.length - 1];
+  const name = segments.at(-1);
   let node = root;
   for (const segment of segments.slice(0, -1)) {
-    if (!node.dirs.has(segment)) node.dirs.set(segment, createTreeNode());
+    if (!node.dirs.has(segment)) {node.dirs.set(segment, createTreeNode());}
     node = node.dirs.get(segment);
   }
-  if (node.dirs.has(name)) throw new Error(`path is both a file and a directory: ${path}`);
+  if (node.dirs.has(name)) {throw new Error(`path is both a file and a directory: ${path}`);}
   node.files.set(name, { content, mode });
 }
 
@@ -754,8 +753,7 @@ async function buildTreeObject(node, objects) {
   entries.sort(compareTreeEntries);
   const parts = [];
   for (const entry of entries) {
-    parts.push(encoder.encode(`${entry.mode} ${entry.name}\u0000`));
-    parts.push(entry.hashBytes);
+    parts.push(encoder.encode(`${entry.mode} ${entry.name}\u0000`), entry.hashBytes);
   }
   const tree = await hashGitObject("tree", concatBytes(parts));
   objects.push(tree);
@@ -772,7 +770,7 @@ function compareTreeEntries(left, right) {
 function compareBytes(left, right) {
   const limit = Math.min(left.length, right.length);
   for (let i = 0; i < limit; i++) {
-    if (left[i] !== right[i]) return left[i] - right[i];
+    if (left[i] !== right[i]) {return left[i] - right[i];}
   }
   return left.length - right.length;
 }
@@ -799,7 +797,7 @@ function resolveIdentity(opts) {
 
 function resolveTimestamp(opts) {
   const value = Number(opts.timestamp);
-  if (Number.isFinite(value)) return Math.floor(value);
+  if (Number.isFinite(value)) {return Math.floor(value);}
   return Math.floor(Date.now() / 1000);
 }
 
@@ -826,27 +824,27 @@ function parsePktLength(header) {
   let value = 0;
   for (const char of header.toLowerCase()) {
     const digit = HEX_DIGITS.indexOf(char);
-    if (digit < 0) return null;
+    if (digit < 0) {return null;}
     value = value * 16 + digit;
   }
   return value;
 }
 
 function isOid(value) {
-  if (typeof value !== "string" || value.length !== 40) return false;
+  if (typeof value !== "string" || value.length !== 40) {return false;}
   for (const char of value.toLowerCase()) {
-    if (HEX_DIGITS.indexOf(char) < 0) return false;
+    if (HEX_DIGITS.indexOf(char) < 0) {return false;}
   }
   return true;
 }
 
 function parseRefUpdate(text) {
-  if (typeof text !== "string" || text.length === 0) return null;
+  if (typeof text !== "string" || text.length === 0) {return null;}
   const [refspec, ...rest] = text.split("\u0000");
   const tokens = refspec.trim().split(" ").filter((token) => token.length > 0);
-  if (tokens.length < 3) return null;
+  if (tokens.length < 3) {return null;}
   const [oldOid, newOid, ref] = tokens;
-  if (!isOid(oldOid) || !isOid(newOid) || !ref.startsWith("refs/")) return null;
+  if (!isOid(oldOid) || !isOid(newOid) || !ref.startsWith("refs/")) {return null;}
   return { oldOid, newOid, ref, capabilities: rest.join("\u0000").trim() };
 }
 
@@ -865,7 +863,7 @@ function findPackOffset(bytes, start) {
 }
 
 function readPackHeader(packBytes) {
-  if (packBytes.length < 12) return null;
+  if (packBytes.length < 12) {return null;}
   if (
     packBytes[0] !== 0x50 ||
     packBytes[1] !== 0x41 ||

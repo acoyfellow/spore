@@ -16,7 +16,7 @@ describe("Live DO PTY WebSocket helpers (/ws/pty)", () => {
       cols: 120,
       rows: 40,
     });
-    assert.deepEqual(parsePtyControlMessage('{"type":"input","data":"ls\\r"}'), {
+    assert.deepEqual(parsePtyControlMessage(String.raw`{"type":"input","data":"ls\r"}`), {
       type: "input",
       data: "ls\r",
     });

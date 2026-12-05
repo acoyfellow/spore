@@ -18,7 +18,7 @@ export interface RegretBranchResult {
   readonly syscalls: number;
   readonly execMs: number;
   readonly wallMs: number;
-  readonly outbox: readonly RegretOutboxEntry[];
+  readonly outbox: ReadonlyArray<RegretOutboxEntry>;
   readonly intentHash: string;
   readonly status: string;
 }
@@ -47,7 +47,7 @@ export interface RegretStageState {
   readonly settling: boolean;
   readonly error: string | null;
   readonly wallMs: number | null;
-  readonly branches: readonly RegretBranchResult[];
+  readonly branches: ReadonlyArray<RegretBranchResult>;
   readonly settled: RegretSettledResult | null;
 }
 
@@ -64,7 +64,7 @@ export interface CrashCaseResult {
 export interface CrashToolReport {
   readonly tool: string;
   readonly description: string;
-  readonly cases: readonly CrashCaseResult[];
+  readonly cases: ReadonlyArray<CrashCaseResult>;
 }
 
 export interface CrashStageState {
@@ -81,7 +81,7 @@ export interface CrashStageState {
     readonly score: number;
   } | null;
   readonly reportHash: string | null;
-  readonly tools: readonly CrashToolReport[];
+  readonly tools: ReadonlyArray<CrashToolReport>;
 }
 
 export interface ToolShedStageState {
@@ -136,7 +136,7 @@ export const INITIAL_TOOLSHED_STATE: ToolShedStageState = {
     "# description: Count lines, words, and bytes with uppercase preview",
     "# inputs: input",
     "# sample: spore turns shell pipes into mcp tools",
-    'printf "%s" "$TOOL_INPUT" | awk \'{w+=NF; c+=length($0)} END {printf "words=%d chars=%d\\n", w, c}\'',
+    String.raw`printf "%s" "$TOOL_INPUT" | awk '{w+=NF; c+=length($0)} END {printf "words=%d chars=%d\n", w, c}'`,
   ].join("\n"),
   sampleInput: "spore turns shell pipes into mcp tools",
   publishing: false,
@@ -157,14 +157,14 @@ export interface StageActions<M> {
 }
 
 const riskClass = (risk: string) => {
-  if (risk === "SAFE") return "text-[#15803d] dark:text-[#84ff4e] border-[#16a34a]/40 dark:border-[#84ff4e]/40";
-  if (risk === "CAUTION") return "text-amber-700 dark:text-amber-300 border-amber-500/40";
+  if (risk === "SAFE") {return "text-[#15803d] dark:text-[#84ff4e] border-[#16a34a]/40 dark:border-[#84ff4e]/40";}
+  if (risk === "CAUTION") {return "text-amber-700 dark:text-amber-300 border-amber-500/40";}
   return "text-red-700 dark:text-red-400 border-red-500/40";
 };
 
 const gradeClass = (grade: string) => {
-  if (grade === "PASS") return "text-[#15803d] dark:text-[#84ff4e] bg-[#16a34a]/10 dark:bg-[#84ff4e]/10";
-  if (grade === "WARN") return "text-amber-700 dark:text-amber-300 bg-amber-500/10";
+  if (grade === "PASS") {return "text-[#15803d] dark:text-[#84ff4e] bg-[#16a34a]/10 dark:bg-[#84ff4e]/10";}
+  if (grade === "WARN") {return "text-amber-700 dark:text-amber-300 bg-amber-500/10";}
   return "text-red-700 dark:text-red-400 bg-red-500/10";
 };
 

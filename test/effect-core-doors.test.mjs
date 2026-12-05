@@ -11,7 +11,7 @@ describe("Effect v4 SporeBox core & front doors", () => {
     assert.equal(SPORE_OPERATIONS.length, 27);
     assert.equal(MCP_TOOLS.length, 27);
     const defs = getOperationDefinitions();
-    const names = defs.map((d) => d.name);
+    const names = new Set(defs.map((d) => d.name));
     for (const expected of [
       "exec",
       "eval_js",
@@ -41,7 +41,7 @@ describe("Effect v4 SporeBox core & front doors", () => {
       "semguard_check",
       "mcpfs_mint_passport",
     ]) {
-      assert.ok(names.includes(expected), `missing operation ${expected}`);
+      assert.ok(names.has(expected), `missing operation ${expected}`);
     }
     const execTool = defs.find((d) => d.name === "exec");
     assert.equal(execTool.inputSchema.type, "object");

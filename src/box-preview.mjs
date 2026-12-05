@@ -7,7 +7,7 @@ const DEFAULT_ORIGIN = URL_SCHEME + "spore.customer0.dev";
 const PREVIEW_HOST = "preview.spore.internal";
 const PREVIEW_MAIN_MODULE = "main.js";
 const PREVIEW_META_ROUTE = "/__spore/preview.json";
-const MAX_EMBED_BYTES = 1048576;
+const MAX_EMBED_BYTES = 1_048_576;
 
 const WORKER_ENTRY_CANDIDATES = ["worker.js", "src/worker.js", "src/index.js", "index.js"];
 const STATIC_ENTRY_CANDIDATES = ["index.html", "public/index.html"];
@@ -40,10 +40,10 @@ const CONTENT_TYPES = {
 export function detectPreviewEntrypoint(fileMap) {
   const workspace = normalizeWorkspace(fileMap);
   for (const candidate of WORKER_ENTRY_CANDIDATES) {
-    if (workspace.has(candidate)) return { mode: "worker-js", entryPath: candidate };
+    if (workspace.has(candidate)) {return { mode: "worker-js", entryPath: candidate };}
   }
   for (const candidate of STATIC_ENTRY_CANDIDATES) {
-    if (workspace.has(candidate)) return { mode: "static-html", entryPath: candidate };
+    if (workspace.has(candidate)) {return { mode: "static-html", entryPath: candidate };}
   }
   return { mode: "directory", entryPath: null };
 }
@@ -72,7 +72,7 @@ export function buildPreviewCfConfig(boxName, entryPath) {
 export function buildPreviewWorkerSource({ boxName, fileMap, mode, entryPath, origin = DEFAULT_ORIGIN }) {
   const workspace = normalizeWorkspace(fileMap);
   const detected = mode && entryPath ? { mode, entryPath } : detectPreviewEntrypoint(workspace);
-  if (detected.mode === "worker-js") return toText(workspace.get(detected.entryPath));
+  if (detected.mode === "worker-js") {return toText(workspace.get(detected.entryPath));}
   const routes = buildPreviewRoutes({
     workspace,
     mode: detected.mode,
@@ -142,7 +142,7 @@ export async function serveBoxLivePreview({ env, boxName, fileMap, request, subp
 
 function buildPreviewRoutes({ workspace, mode, entryPath, boxName, origin }) {
   const routes = {};
-  const files = [...workspace.keys()].sort();
+  const files = [...workspace.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const ordered = [entryPath, ...files].filter((path, index, all) => {
     return Boolean(path) && workspace.has(path) && all.indexOf(path) === index;
   });
@@ -159,13 +159,13 @@ function buildPreviewRoutes({ workspace, mode, entryPath, boxName, origin }) {
 
   for (const path of ordered) {
     const bytes = workspace.get(path);
-    if (bytes.length > MAX_EMBED_BYTES) continue;
+    if (bytes.length > MAX_EMBED_BYTES) {continue;}
     const relatives = [path];
-    if (entryDir && path.startsWith(entryDir + "/")) relatives.push(path.slice(entryDir.length + 1));
+    if (entryDir && path.startsWith(entryDir + "/")) {relatives.push(path.slice(entryDir.length + 1));}
     const route = assetRoute(path, bytes);
     for (const relative of relatives) {
       for (const alias of routeAliases(relative)) {
-        if (!(alias in routes)) routes[alias] = route;
+        if (!(alias in routes)) {routes[alias] = route;}
       }
     }
   }
@@ -194,7 +194,7 @@ function serveRoute({ routes, subpath, method, previewHeaders, box, mode }) {
   }
   const bytes = fromBase64(route.b64);
   const headers = new Headers(route.headers);
-  for (const [name, value] of Object.entries(previewHeaders)) headers.set(name, value);
+  for (const [name, value] of Object.entries(previewHeaders)) {headers.set(name, value);}
   if (method === "HEAD") {
     headers.set("content-length", String(bytes.length));
     return new Response(null, { status: route.status, headers });
@@ -232,7 +232,7 @@ async function runWorkerPreviewInLoader({
         headers.set(name, value);
       });
     }
-    for (const [name, value] of Object.entries(previewHeaders)) headers.set(name, value);
+    for (const [name, value] of Object.entries(previewHeaders)) {headers.set(name, value);}
 
     let body;
     if (method !== "GET" && method !== "HEAD" && request && typeof request.arrayBuffer === "function") {
@@ -246,14 +246,14 @@ async function runWorkerPreviewInLoader({
     });
     const response = await entrypoint.fetch(forwarded);
     return mergePreviewHeaders(response, previewHeaders);
-  } catch (err) {
+  } catch (error) {
     return previewJson(previewHeaders, 502, {
       ok: false,
       box,
       mode: "worker-js",
       entryPath,
       isolateId,
-      error: String(err?.message || err),
+      error: String(error?.message || error),
       zeroContainers: true,
     });
   }
@@ -263,7 +263,7 @@ function buildPreviewModules({ workspace, mode, entryPath }) {
   if (mode === "worker-js") {
     const modules = {};
     for (const [path, bytes] of workspace) {
-      if (isModulePath(path)) modules[path] = toText(bytes);
+      if (isModulePath(path)) {modules[path] = toText(bytes);}
     }
     modules[entryPath] = toText(workspace.get(entryPath));
     return { mainModule: entryPath, modules };
@@ -316,7 +316,7 @@ function renderDirectoryPreviewHtml({ boxName, workspace, origin }) {
   const base = trimOrigin(origin);
   const cloneUrl = `${base}/git/${box}.git`;
   const previewUrl = `${base}/preview/${box}/`;
-  const files = [...workspace.keys()].sort();
+  const files = [...workspace.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const rows = files
     .map((path) => {
       const size = workspace.get(path).length;
@@ -399,14 +399,14 @@ function jsonRoute(value) {
 
 function previewJson(previewHeaders, status, value) {
   const headers = new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-  for (const [name, headerValue] of Object.entries(previewHeaders)) headers.set(name, headerValue);
+  for (const [name, headerValue] of Object.entries(previewHeaders)) {headers.set(name, headerValue);}
   return new Response(JSON.stringify(value), { status, headers });
 }
 
 function mergePreviewHeaders(response, previewHeaders) {
   const headers = new Headers(response.headers);
-  for (const [name, value] of Object.entries(previewHeaders)) headers.set(name, value);
-  if (!headers.has("cache-control")) headers.set("cache-control", "no-store");
+  for (const [name, value] of Object.entries(previewHeaders)) {headers.set(name, value);}
+  if (!headers.has("cache-control")) {headers.set("cache-control", "no-store");}
   const status = response.status;
   const hasBody = status !== 204 && status !== 304 && response.body !== null;
   return new Response(hasBody ? response.body : null, { status, statusText: response.statusText, headers });
@@ -419,7 +419,7 @@ function routeAliases(path) {
     aliases.add(dir ? "/" + dir : "/");
     aliases.add(dir ? "/" + dir + "/" : "/");
   }
-  if (path.endsWith(".html")) aliases.add("/" + path.slice(0, -".html".length));
+  if (path.endsWith(".html")) {aliases.add("/" + path.slice(0, -".html".length));}
   return [...aliases];
 }
 
@@ -432,7 +432,7 @@ function normalizePath(path) {
   const segments = [];
   for (const raw of String(path === undefined || path === null ? "" : path).split("/")) {
     const segment = raw.trim();
-    if (!segment || segment === "." || segment === "..") continue;
+    if (!segment || segment === "." || segment === "..") {continue;}
     segments.push(segment);
   }
   return segments.join("/");
@@ -443,25 +443,25 @@ function normalizeWorkspace(fileMap) {
   if (fileMap instanceof Map) {
     for (const [path, content] of fileMap) {
       const key = normalizePath(path);
-      if (key) workspace.set(key, toBytes(content));
+      if (key) {workspace.set(key, toBytes(content));}
     }
     return workspace;
   }
   if (fileMap && typeof fileMap === "object") {
     for (const path of Object.keys(fileMap)) {
       const key = normalizePath(path);
-      if (key) workspace.set(key, toBytes(fileMap[path]));
+      if (key) {workspace.set(key, toBytes(fileMap[path]));}
     }
   }
   return workspace;
 }
 
 function toBytes(value) {
-  if (value instanceof Uint8Array) return value;
-  if (value instanceof ArrayBuffer) return new Uint8Array(value);
-  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-  if (typeof value === "string") return new TextEncoder().encode(value);
-  if (value === undefined || value === null) return new Uint8Array(0);
+  if (value instanceof Uint8Array) {return value;}
+  if (value instanceof ArrayBuffer) {return new Uint8Array(value);}
+  if (ArrayBuffer.isView(value)) {return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);}
+  if (typeof value === "string") {return new TextEncoder().encode(value);}
+  if (value === undefined || value === null) {return new Uint8Array(0);}
   return new TextEncoder().encode(String(value));
 }
 
@@ -471,7 +471,7 @@ function toText(bytes) {
 
 function toBase64(bytes) {
   let binary = "";
-  const chunk = 0x8000;
+  const chunk = 0x80_00;
   for (let offset = 0; offset < bytes.length; offset += chunk) {
     binary += String.fromCharCode.apply(null, bytes.subarray(offset, offset + chunk));
   }
@@ -481,7 +481,7 @@ function toBase64(bytes) {
 function fromBase64(value) {
   const binary = atob(String(value || ""));
   const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  for (let index = 0; index < binary.length; index++) {bytes[index] = binary.charCodeAt(index);}
   return bytes;
 }
 
@@ -499,7 +499,7 @@ function isModulePath(path) {
 
 function trimOrigin(origin) {
   let value = String(origin === undefined || origin === null ? "" : origin).trim();
-  while (value.endsWith(SLASH)) value = value.slice(0, -1);
+  while (value.endsWith(SLASH)) {value = value.slice(0, -1);}
   return value || DEFAULT_ORIGIN;
 }
 
@@ -521,7 +521,7 @@ function slugify(value, max) {
     }
   }
   let slug = out.join("");
-  while (slug.endsWith("-")) slug = slug.slice(0, -1);
+  while (slug.endsWith("-")) {slug = slug.slice(0, -1);}
   return slug.slice(0, max) || "box";
 }
 

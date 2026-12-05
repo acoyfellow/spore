@@ -2,126 +2,75 @@ import "./app.css";
 import { Effect, Layer, Queue, Schema, Stream } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
-import {
-  adjustSporeFontSize,
-  announceSporeNotice,
-  attachSporeTerminal,
-  dispatchSporeCommand,
-  sendSporeKey,
-  syncCloudtermTheme,
-  type TermEvent,
-} from "./term";
-import { DOC_PAGES, docPathFromSlug, docSlugFromPath, renderDocs, type DocSlug } from "./docs";
-import { INITIAL_AUTH_STATE, sharedTopBar, type AuthState, type SavedBox } from "./chrome";
-import {
-  INITIAL_BOX_STATUS,
-  STARTER_IMAGES,
-  renderBoxView,
-  renderCreateBox,
-  renderHomeEmptyState,
-  renderLabsView,
-  type ActiveLabId,
-  type BoxStatus,
-  type BoxTab,
-  type CreateBoxForm,
-  type SnapshotItem,
-  type StarterImageId,
-} from "./droplet";
-import {
-  INITIAL_CRASH_STATE,
-  INITIAL_REGRET_STATE,
-  INITIAL_TOOLSHED_STATE,
-  type CrashStageState,
-  type RegretStageState,
-  type ToolShedStageState,
-} from "./stages";
-import {
-  INITIAL_DETONATE_STATE,
-  INITIAL_FAULT_STATE,
-  INITIAL_HEISEN_STATE,
-  INITIAL_SPLIT_STATE,
-  INITIAL_VALKEY_STATE,
-  type DetonateState,
-  type FaultDiskState,
-  type HeisenbugState,
-  type SplitBrainState,
-  type ValkeyStageState,
-} from "./stages-unhinged";
-import {
-  INITIAL_CADICAL_STATE,
-  INITIAL_LLMFS_STATE,
-  INITIAL_NATS_STATE,
-  INITIAL_REDTEAMC_STATE,
-  INITIAL_SWARMFS_STATE,
-  INITIAL_TCC_STATE,
-  INITIAL_XRAY_STATE,
-  type CadicalState,
-  type LlmFsState,
-  type NatsState,
-  type RedTeamCState,
-  type SwarmFsState,
-  type TccRenderState,
-  type XrayState,
-} from "./stages-unhinged2";
-import { INITIAL_POLYGLOT_STATE, type PolyglotState } from "./stages-polyglot";
-import { INITIAL_ASSAY_STATE, type AssayState } from "./stages-assay";
-import { INITIAL_PASSPORT_STATE, type PassportState } from "./stages-passport";
-import { INITIAL_SEMGUARD_STATE, type SemguardState } from "./stages-semguard";
-import { INITIAL_GROUNDING_STATE, type GroundingState } from "./stages-grounding";
-import { INITIAL_THESIS_STATE, type ThesisState } from "./stages-thesis";
-import { INITIAL_GUI_LAB_STATE, type GuiAppId, type GuiLabState } from "./stages-gui";
-import { INITIAL_SYNTH_STATE, type SynthLabState } from "./spores/stage-synth";
-import { INITIAL_KPATCH_STATE, type KpatchLabState } from "./spores/stage-kpatch";
-import { INITIAL_SAVETREE_STATE, type SaveTreeLabState } from "./spores/stage-savetree";
-import { INITIAL_BROWSERFS_STATE, type BrowserFsLabState } from "./spores/stage-browserfs";
-import { INITIAL_OSCILLOSCOPE_STATE, type OscilloscopeLabState } from "./spores/stage-oscilloscope";
-import { INITIAL_CAM_STATE, type CamLabState } from "./spores/stage-cam";
-import { INITIAL_PROOF_STATE, type ProofBundleView, type ProofLabState } from "./spores/stage-proof";
-import { INITIAL_TRACES_STATE, type TraceToolsState } from "./spores/stage-traces";
-import { INITIAL_V8SIDECAR_STATE, type V8SidecarState } from "./spores/stage-v8sidecar";
-import {
-  INITIAL_WAVE_HUB_STATE,
-  applyWaveActionResult,
-  applyWaveFieldChange,
-  markWaveBusy,
-  renderWaveLabStage,
-  runWaveActionAsync,
-  type WaveHubState,
-} from "./spores/stage-wave-interactive";
+import { adjustSporeFontSize, announceSporeNotice, attachSporeTerminal, dispatchSporeCommand, sendSporeKey, syncCloudtermTheme } from './term';
+import type { TermEvent } from './term';
+import { DOC_PAGES, docPathFromSlug, docSlugFromPath, renderDocs } from './docs';
+import type { DocSlug } from './docs';
+import { INITIAL_AUTH_STATE, sharedTopBar } from './chrome';
+import type { AuthState, SavedBox } from './chrome';
+import { INITIAL_BOX_STATUS, STARTER_IMAGES, renderBoxView, renderCreateBox, renderHomeEmptyState, renderLabsView } from './droplet';
+import type { ActiveLabId, BoxStatus, BoxTab, CreateBoxForm, SnapshotItem, StarterImageId } from './droplet';
+import { INITIAL_CRASH_STATE, INITIAL_REGRET_STATE, INITIAL_TOOLSHED_STATE } from './stages';
+import type { CrashStageState, RegretStageState, ToolShedStageState } from './stages';
+import { INITIAL_DETONATE_STATE, INITIAL_FAULT_STATE, INITIAL_HEISEN_STATE, INITIAL_SPLIT_STATE, INITIAL_VALKEY_STATE } from './stages-unhinged';
+import type { DetonateState, FaultDiskState, HeisenbugState, SplitBrainState, ValkeyStageState } from './stages-unhinged';
+import { INITIAL_CADICAL_STATE, INITIAL_LLMFS_STATE, INITIAL_NATS_STATE, INITIAL_REDTEAMC_STATE, INITIAL_SWARMFS_STATE, INITIAL_TCC_STATE, INITIAL_XRAY_STATE } from './stages-unhinged2';
+import type { CadicalState, LlmFsState, NatsState, RedTeamCState, SwarmFsState, TccRenderState, XrayState } from './stages-unhinged2';
+import { INITIAL_POLYGLOT_STATE } from './stages-polyglot';
+import type { PolyglotState } from './stages-polyglot';
+import { INITIAL_ASSAY_STATE } from './stages-assay';
+import type { AssayState } from './stages-assay';
+import { INITIAL_PASSPORT_STATE } from './stages-passport';
+import type { PassportState } from './stages-passport';
+import { INITIAL_SEMGUARD_STATE } from './stages-semguard';
+import type { SemguardState } from './stages-semguard';
+import { INITIAL_GROUNDING_STATE } from './stages-grounding';
+import type { GroundingState } from './stages-grounding';
+import { INITIAL_THESIS_STATE } from './stages-thesis';
+import type { ThesisState } from './stages-thesis';
+import { INITIAL_GUI_LAB_STATE } from './stages-gui';
+import type { GuiAppId, GuiLabState } from './stages-gui';
+import { INITIAL_SYNTH_STATE } from './spores/stage-synth';
+import type { SynthLabState } from './spores/stage-synth';
+import { INITIAL_KPATCH_STATE } from './spores/stage-kpatch';
+import type { KpatchLabState } from './spores/stage-kpatch';
+import { INITIAL_SAVETREE_STATE } from './spores/stage-savetree';
+import type { SaveTreeLabState } from './spores/stage-savetree';
+import { INITIAL_BROWSERFS_STATE } from './spores/stage-browserfs';
+import type { BrowserFsLabState } from './spores/stage-browserfs';
+import { INITIAL_OSCILLOSCOPE_STATE } from './spores/stage-oscilloscope';
+import type { OscilloscopeLabState } from './spores/stage-oscilloscope';
+import { INITIAL_CAM_STATE } from './spores/stage-cam';
+import type { CamLabState } from './spores/stage-cam';
+import { INITIAL_PROOF_STATE } from './spores/stage-proof';
+import type { ProofBundleView, ProofLabState } from './spores/stage-proof';
+import { INITIAL_TRACES_STATE } from './spores/stage-traces';
+import type { TraceToolsState } from './spores/stage-traces';
+import { INITIAL_V8SIDECAR_STATE } from './spores/stage-v8sidecar';
+import type { V8SidecarState } from './spores/stage-v8sidecar';
+import { INITIAL_WAVE_HUB_STATE, applyWaveActionResult, applyWaveFieldChange, markWaveBusy, renderWaveLabStage, runWaveActionAsync } from './spores/stage-wave-interactive';
+import type { WaveHubState } from './spores/stage-wave-interactive';
 import { renderCommunityFeedView } from "./spores/stage-community";
 import { renderPublicProfileView } from "./spores/stage-profile";
 import { installPwaViewportHygiene } from "./pwa-viewport";
 import { attachDisplayCanvas } from "./display-embed";
-import {
-  INITIAL_ALLOWLIST_FORM,
-  type AllowlistFormState,
-  type BoxDrawerTab,
-  type NetAllowlistRule,
-  type NetLogEntry,
-} from "./box-drawer";
+import { INITIAL_ALLOWLIST_FORM } from './box-drawer';
+import type { AllowlistFormState, NetAllowlistRule, NetLogEntry } from './box-drawer';
 import type { BoxConsoleTab } from "./droplet";
-import {
-  INITIAL_MULTIPLAYER_STATE,
-  INITIAL_SKIN_STATE,
-  INITIAL_TIMETRAVEL_STATE,
-  INITIAL_TUI_STATE,
-  type MultiplayerState,
-  type SkinState,
-  type TimeTravelFrame,
-  type TimeTravelState,
-  type TuiState,
-} from "./stages-wave3";
+import { INITIAL_MULTIPLAYER_STATE, INITIAL_SKIN_STATE, INITIAL_TIMETRAVEL_STATE, INITIAL_TUI_STATE } from './stages-wave3';
+import type { MultiplayerState, SkinState, TimeTravelFrame, TimeTravelState, TuiState } from './stages-wave3';
 import {
   attachEmbeddedPty,
   disconnectEmbeddedPty,
   sendEmbeddedPtyInput,
   serializeEmbeddedPty,
 } from "./pty-embed";
-import { getLabEntry, type LabCategoryId, type LabSortId } from "./labs-catalog";
+import { getLabEntry } from './labs-catalog';
+import type { LabCategoryId, LabSortId } from './labs-catalog';
 
 const randomBoxName = (): string => `spore-${Math.random().toString(36).slice(2, 6)}`;
 
-const upsertBoxInList = (boxes: readonly SavedBox[], box: SavedBox): SavedBox[] => {
+const upsertBoxInList = (boxes: ReadonlyArray<SavedBox>, box: SavedBox): Array<SavedBox> => {
   const idx = boxes.findIndex((b) => (b.id && box.id ? b.id === box.id : b.name === box.name));
   if (idx >= 0) {
     const next = [...boxes];
@@ -131,7 +80,7 @@ const upsertBoxInList = (boxes: readonly SavedBox[], box: SavedBox): SavedBox[] 
   return [box, ...boxes];
 };
 
-const removeBoxFromList = (boxes: readonly SavedBox[], name: string): SavedBox[] =>
+const removeBoxFromList = (boxes: ReadonlyArray<SavedBox>, name: string): Array<SavedBox> =>
   boxes.filter((b) => b.name !== name && b.id !== name);
 
 const Theme = Schema.Literals(["light", "dark"]);
@@ -189,6 +138,7 @@ const ActiveLabSchema = Schema.Literals([
   "ifcverify",
   "offline",
   "cffs",
+  "mariovm",
 ]);
 const LabCategorySchema = Schema.Literals(["all", "latest", "pty", "security", "timetravel", "plan9", "runtimes"]);
 const LabSortSchema = Schema.Literals(["latest", "featured", "az", "fast"]);
@@ -218,7 +168,7 @@ const AppProps = Schema.Struct({
 
 interface ServerBootPayload {
   readonly auth?: AuthState;
-  readonly boxes?: readonly SavedBox[];
+  readonly boxes?: ReadonlyArray<SavedBox>;
   readonly boxMeta?: SavedBox | null;
   readonly boxAccessError?: { readonly status: number; readonly error: string } | null;
 }
@@ -226,7 +176,7 @@ interface ServerBootPayload {
 const readServerBootPayload = (): ServerBootPayload | null => {
   try {
     const el = document.getElementById("spore-boot");
-    if (!el || !el.textContent) return null;
+    if (!el || !el.textContent) {return null;}
     const parsed = JSON.parse(el.textContent) as ServerBootPayload;
     return parsed && typeof parsed === "object" ? parsed : null;
   } catch {
@@ -362,12 +312,12 @@ type AppModel = Omit<
   | "skin"
 > & {
   readonly auth: AuthState;
-  readonly boxes: readonly SavedBox[];
+  readonly boxes: ReadonlyArray<SavedBox>;
   readonly boxMeta: SavedBox | null;
   readonly boxAccessError: { readonly status: number; readonly error: string } | null;
-  readonly consoles: readonly BoxConsoleTab[];
-  readonly netRules: readonly NetAllowlistRule[];
-  readonly netLog: readonly NetLogEntry[];
+  readonly consoles: ReadonlyArray<BoxConsoleTab>;
+  readonly netRules: ReadonlyArray<NetAllowlistRule>;
+  readonly netLog: ReadonlyArray<NetLogEntry>;
   readonly allowlistForm: AllowlistFormState;
   readonly gui: GuiLabState;
   readonly synth: SynthLabState;
@@ -618,8 +568,8 @@ type AppMessage = typeof AppMessage.Type;
 
 const applyThemeDom = (theme: Theme) => {
   const root = document.documentElement;
-  if (theme === "dark") root.classList.add("dark");
-  else root.classList.remove("dark");
+  if (theme === "dark") {root.classList.add("dark");}
+  else {root.classList.remove("dark");}
   syncCloudtermTheme();
   try {
     localStorage.setItem("spore-theme", theme);
@@ -645,12 +595,12 @@ const parseRoute = (
     return { page: "offline", docSlug: "install", box: null, tab: "console", lab: null };
   }
   if (clean.startsWith("/u/")) {
-    const handle = decodeURIComponent(clean.slice("/u/".length)).replace(/[^a-zA-Z0-9._-]/g, "");
-    if (handle) return { page: "profile", docSlug: "install", box: handle, tab: "console", lab: null };
+    const handle = decodeURIComponent(clean.slice("/u/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
+    if (handle) {return { page: "profile", docSlug: "install", box: handle, tab: "console", lab: null };}
   }
   if (clean === "/labs") {
     const qLab = params.get("lab");
-    const validLabs: readonly ActiveLabId[] = [
+    const validLabs: ReadonlyArray<ActiveLabId> = [
       "gui",
       "thesis",
       "timetravel",
@@ -697,6 +647,7 @@ const parseRoute = (
       "ifcverify",
       "offline",
       "cffs",
+      "mariovm",
     ];
     const lab = qLab && validLabs.includes(qLab as ActiveLabId) ? (qLab as ActiveLabId) : null;
     return { page: "labs", docSlug: "install", box: null, tab: "console", lab };
@@ -709,10 +660,10 @@ const parseRoute = (
     return { page: "docs", docSlug: doc, box: null, tab: "console", lab: null };
   }
   if (clean.startsWith("/box/")) {
-    const name = decodeURIComponent(clean.slice("/box/".length)).replace(/[^a-zA-Z0-9._-]/g, "");
+    const name = decodeURIComponent(clean.slice("/box/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
     const qTab = params.get("tab");
     const tab: BoxTab = qTab === "resources" || qTab === "settings" ? qTab : "console";
-    if (name) return { page: "box", docSlug: "install", box: name, tab, lab: null };
+    if (name) {return { page: "box", docSlug: "install", box: name, tab, lab: null };}
   }
   if (clean.startsWith("/spore/")) {
     const slug = decodeURIComponent(clean.slice("/spore/".length));
@@ -780,14 +731,14 @@ const pushRouteUrl = (
 ) => {
   try {
     let target = "/";
-    if (page === "docs") target = docPathFromSlug(docSlug);
-    else if (page === "new") target = "/new";
-    else if (page === "explore") target = "/explore";
-    else if (page === "cell") target = "/cell";
-    else if (page === "offline") target = "/offline";
-    else if (page === "profile" && box) target = `/u/${encodeURIComponent(box)}`;
-    else if (page === "labs") target = lab ? `/labs?lab=${encodeURIComponent(lab)}` : "/labs";
-    else if (page === "box" && box) target = `/box/${encodeURIComponent(box)}`;
+    if (page === "docs") {target = docPathFromSlug(docSlug);}
+    else if (page === "new") {target = "/new";}
+    else if (page === "explore") {target = "/explore";}
+    else if (page === "cell") {target = "/cell";}
+    else if (page === "offline") {target = "/offline";}
+    else if (page === "profile" && box) {target = `/u/${encodeURIComponent(box)}`;}
+    else if (page === "labs") {target = lab ? `/labs?lab=${encodeURIComponent(lab)}` : "/labs";}
+    else if (page === "box" && box) {target = `/box/${encodeURIComponent(box)}`;}
     if (location.pathname + location.search !== target) {
       history.pushState({ page, docSlug, box, lab }, "", target);
     }
@@ -819,17 +770,17 @@ const LoadBoxStatusCmd = Command.make("LoadBoxStatusCmd", { args: { box: Schema.
       : Array.isArray(snapRes?.snapshots)
         ? snapRes.snapshots
         : [];
-    const snaps = rawSnaps as SnapshotItem[];
+    const snaps = rawSnaps as Array<SnapshotItem>;
     const allowed = Array.isArray(netRes?.policy?.allow)
-      ? (netRes.policy.allow as string[])
+      ? (netRes.policy.allow as Array<string>)
       : Array.isArray(netRes?.allowedHosts)
-        ? (netRes.allowedHosts as string[])
+        ? (netRes.allowedHosts as Array<string>)
         : [];
-    const rules = Array.isArray(rulesRes?.rules) ? (rulesRes.rules as NetAllowlistRule[]) : [];
+    const rules = Array.isArray(rulesRes?.rules) ? (rulesRes.rules as Array<NetAllowlistRule>) : [];
     const netLog = Array.isArray(logRes?.entries)
-      ? (logRes.entries as NetLogEntry[])
+      ? (logRes.entries as Array<NetLogEntry>)
       : Array.isArray(logRes?.log)
-        ? (logRes.log as NetLogEntry[])
+        ? (logRes.log as Array<NetLogEntry>)
         : [];
     return AppMessage.BoxStatusLoaded({
       payload: {
@@ -863,8 +814,8 @@ const UpdateBoxSharesCmd = Command.make(
         });
         const payload = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
         return AppMessage.BoxSharesUpdated({ payload });
-      } catch (err) {
-        return AppMessage.BoxSharesUpdated({ payload: { ok: false, error: String(err) } });
+      } catch (error) {
+        return AppMessage.BoxSharesUpdated({ payload: { ok: false, error: String(error) } });
       }
     })
 );
@@ -882,8 +833,8 @@ const LaunchBoxDisplayCmd = Command.make(
         });
         const payload = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
         return AppMessage.BoxDisplayLaunched({ payload });
-      } catch (err) {
-        return AppMessage.BoxDisplayLaunched({ payload: { ok: false, error: String(err) } });
+      } catch (error) {
+        return AppMessage.BoxDisplayLaunched({ payload: { ok: false, error: String(error) } });
       }
     })
 );
@@ -1120,7 +1071,7 @@ const EnableAddonCmd = Command.make(
           const res = await fetch(`/api/exec${q}`, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ cmd: "printf 'persisted in /mnt/r2\\n' > /mnt/r2/hello.txt && ls /mnt/r2" }),
+            body: JSON.stringify({ cmd: String.raw`printf 'persisted in /mnt/r2\n' > /mnt/r2/hello.txt && ls /mnt/r2` }),
           });
           const data = await res.json();
           return AppMessage.AddonActionDone({
@@ -1136,8 +1087,8 @@ const EnableAddonCmd = Command.make(
         return AppMessage.AddonActionDone({
           notice: data?.ok ? "Allowed outbound HTTPS to api.github.com." : "Policy update failed.",
         });
-      } catch (err) {
-        return AppMessage.AddonActionDone({ notice: String(err) });
+      } catch (error) {
+        return AppMessage.AddonActionDone({ notice: String(error) });
       }
     })
 );
@@ -1156,7 +1107,7 @@ const ProvisionNewBoxAddonsCmd = Command.make(
   ({ box, addonR2, addonCfDocs, addonRepo, addonWarm }) =>
     Effect.promise(async () => {
       const q = `?box=${encodeURIComponent(box)}`;
-      const tasks: Promise<unknown>[] = [];
+      const tasks: Array<Promise<unknown>> = [];
       if (addonCfDocs) {
         tasks.push(
           fetch(`/api/mcpfs/mount${q}`, {
@@ -1189,11 +1140,11 @@ const ProvisionNewBoxAddonsCmd = Command.make(
           fetch(`/api/exec${q}`, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ cmd: "printf 'ready\\n' > /mnt/r2/readme.txt" }),
+            body: JSON.stringify({ cmd: String.raw`printf 'ready\n' > /mnt/r2/readme.txt` }),
           }).catch(() => {})
         );
       }
-      if (tasks.length) await Promise.all(tasks);
+      if (tasks.length) {await Promise.all(tasks);}
       return AppMessage.AddonActionDone({ notice: tasks.length ? "Add-ons provisioned." : "" });
     })
 );
@@ -1212,8 +1163,8 @@ const TakeSnapshotCmd = Command.make("TakeSnapshotCmd", { args: { box: Schema.St
           ? `Saved snapshot gen #${data.generation} (${data.dirtyPages || 0} pages, ${data.durationMs || 0}ms).`
           : `Snapshot failed: ${data?.error || res.status}`,
       });
-    } catch (err) {
-      return AppMessage.AddonActionDone({ notice: String(err) });
+    } catch (error) {
+      return AppMessage.AddonActionDone({ notice: String(error) });
     }
   })
 );
@@ -1235,8 +1186,8 @@ const RestoreSnapshotCmd = Command.make(
             ? `Restored snapshot gen #${gen} (${data.durationMs || 0}ms · SHA-256 verified).`
             : `Restore failed: ${data?.error || res.status}`,
         });
-      } catch (err) {
-        return AppMessage.AddonActionDone({ notice: String(err) });
+      } catch (error) {
+        return AppMessage.AddonActionDone({ notice: String(error) });
       }
     })
 );
@@ -1247,12 +1198,12 @@ const LoadAuthAndBoxesCmd = Command.make("LoadAuthAndBoxesCmd", {}, () =>
       const meRes = await fetch("/api/auth/me", { credentials: "same-origin" });
       const me = (await meRes.json().catch(() => ({}))) as Record<string, unknown>;
       const authenticated = Boolean(me.authenticated && me.user);
-      let boxes: SavedBox[] = [];
+      let boxes: Array<SavedBox> = [];
       if (authenticated) {
         const bRes = await fetch("/api/boxes", { credentials: "same-origin" });
         if (bRes.ok) {
-          const bData = (await bRes.json().catch(() => ({}))) as { boxes?: SavedBox[] };
-          if (Array.isArray(bData.boxes)) boxes = bData.boxes;
+          const bData = (await bRes.json().catch(() => ({}))) as { boxes?: Array<SavedBox> };
+          if (Array.isArray(bData.boxes)) {boxes = bData.boxes;}
         }
       }
       return AppMessage.AuthStateLoaded({
@@ -1316,8 +1267,8 @@ const CreateBoxServerCmd = Command.make(
         });
         const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
         return AppMessage.BoxCreatedServer({ payload: { ok: res.ok, status: res.status, ...data } });
-      } catch (err) {
-        return AppMessage.BoxCreatedServer({ payload: { ok: false, error: String(err) } });
+      } catch (error) {
+        return AppMessage.BoxCreatedServer({ payload: { ok: false, error: String(error) } });
       }
     })
 );
@@ -1336,8 +1287,8 @@ const UpdateBoxVisibilityCmd = Command.make(
         });
         const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
         return AppMessage.BoxVisibilityUpdated({ payload: { ok: res.ok, ...data } });
-      } catch (err) {
-        return AppMessage.BoxVisibilityUpdated({ payload: { ok: false, error: String(err) } });
+      } catch (error) {
+        return AppMessage.BoxVisibilityUpdated({ payload: { ok: false, error: String(error) } });
       }
     })
 );
@@ -1371,8 +1322,8 @@ const ForkRegretCmd = Command.make("ForkRegretCmd", { args: { box: Schema.String
         body: JSON.stringify({}),
       });
       return AppMessage.RegretForkDone({ payload: await res.json() });
-    } catch (err) {
-      return AppMessage.RegretForkDone({ payload: { ok: false, error: String(err) } });
+    } catch (error) {
+      return AppMessage.RegretForkDone({ payload: { ok: false, error: String(error) } });
     }
   })
 );
@@ -1400,8 +1351,8 @@ const SettleRegretCmd = Command.make(
           }),
         });
         return AppMessage.RegretSettleDone({ payload: await res.json() });
-      } catch (err) {
-        return AppMessage.RegretSettleDone({ payload: { ok: false, error: String(err) } });
+      } catch (error) {
+        return AppMessage.RegretSettleDone({ payload: { ok: false, error: String(error) } });
       }
     })
 );
@@ -1415,8 +1366,8 @@ const RunCrashTestCmd = Command.make("RunCrashTestCmd", { args: { url: Schema.St
         body: JSON.stringify({ url, maxTools: 3 }),
       });
       return AppMessage.CrashRunDone({ payload: await res.json() });
-    } catch (err) {
-      return AppMessage.CrashRunDone({ payload: { ok: false, error: String(err) } });
+    } catch (error) {
+      return AppMessage.CrashRunDone({ payload: { ok: false, error: String(error) } });
     }
   })
 );
@@ -1433,8 +1384,8 @@ const PublishToolShedCmd = Command.make(
           body: JSON.stringify({ name, source, sampleInput }),
         });
         return AppMessage.ToolShedPublishDone({ payload: await res.json() });
-      } catch (err) {
-        return AppMessage.ToolShedPublishDone({ payload: { ok: false, error: String(err) } });
+      } catch (error) {
+        return AppMessage.ToolShedPublishDone({ payload: { ok: false, error: String(error) } });
       }
     })
 );
@@ -1461,8 +1412,8 @@ const CallToolShedMcpCmd = Command.make(
           ? `MCP tools/call ${mcpName} → exit=${sc.exitCode} · ${sc.execMs}ms · stdout="${String(sc.stdout || "").trim()}"`
           : JSON.stringify(json).slice(0, 260);
         return AppMessage.ToolShedCallDone({ text: preview });
-      } catch (err) {
-        return AppMessage.ToolShedCallDone({ text: `MCP call error: ${String(err)}` });
+      } catch (error) {
+        return AppMessage.ToolShedCallDone({ text: `MCP call error: ${String(error)}` });
       }
     })
 );
@@ -1476,8 +1427,8 @@ const RunFaultDiskCmd = Command.make("RunFaultDiskCmd", { args: { mode: Schema.S
         body: JSON.stringify({ mode, cutCount: 8 }),
       });
       return AppMessage.FaultRunDone({ payload: await res.json() });
-    } catch (err) {
-      return AppMessage.FaultRunDone({ payload: { ok: false, error: String(err) } });
+    } catch (error) {
+      return AppMessage.FaultRunDone({ payload: { ok: false, error: String(error) } });
     }
   })
 );
@@ -1494,8 +1445,8 @@ const RunValkeyTimeTravelCmd = Command.make(
           body: JSON.stringify({ jumpSeconds }),
         });
         return AppMessage.ValkeyRunDone({ payload: await res.json() });
-      } catch (err) {
-        return AppMessage.ValkeyRunDone({ payload: { ok: false, error: String(err) } });
+      } catch (error) {
+        return AppMessage.ValkeyRunDone({ payload: { ok: false, error: String(error) } });
       }
     })
 );
@@ -1512,8 +1463,8 @@ const RunHeisenbugCmd = Command.make(
           body: JSON.stringify({ script, forks: 8, replaySeed }),
         });
         return AppMessage.HeisenRunDone({ payload: await res.json() });
-      } catch (err) {
-        return AppMessage.HeisenRunDone({ payload: { ok: false, error: String(err) } });
+      } catch (error) {
+        return AppMessage.HeisenRunDone({ payload: { ok: false, error: String(error) } });
       }
     })
 );
@@ -1530,8 +1481,8 @@ const RunSplitBrainCmd = Command.make(
           body: JSON.stringify({ clusterId: "theater", action }),
         });
         return AppMessage.SplitActionDone({ payload: await res.json() });
-      } catch (err) {
-        return AppMessage.SplitActionDone({ payload: { ok: false, error: String(err) } });
+      } catch (error) {
+        return AppMessage.SplitActionDone({ payload: { ok: false, error: String(error) } });
       }
     })
 );
@@ -1545,8 +1496,8 @@ const RunDetonateCmd = Command.make("RunDetonateCmd", { args: { payload: Schema.
         body: JSON.stringify({ payload }),
       });
       return AppMessage.DetonateRunDone({ payload: await res.json() });
-    } catch (err) {
-      return AppMessage.DetonateRunDone({ payload: { ok: false, error: String(err) } });
+    } catch (error) {
+      return AppMessage.DetonateRunDone({ payload: { ok: false, error: String(error) } });
     }
   })
 );
@@ -1563,8 +1514,8 @@ const RunSwarmFsCmd = Command.make(
           body: JSON.stringify({ fileA, fileB }),
         });
         return AppMessage.SwarmRunDone({ payload: await res.json() });
-      } catch (err) {
-        return AppMessage.SwarmRunDone({ payload: { ok: false, error: String(err) } });
+      } catch (error) {
+        return AppMessage.SwarmRunDone({ payload: { ok: false, error: String(error) } });
       }
     })
 );
@@ -1578,8 +1529,8 @@ const RunLlmFsCmd = Command.make("RunLlmFsCmd", { args: { prompt: Schema.String 
         body: JSON.stringify({ prompt }),
       });
       return AppMessage.LlmRunDone({ payload: await res.json() });
-    } catch (err) {
-      return AppMessage.LlmRunDone({ payload: { ok: false, error: String(err) } });
+    } catch (error) {
+      return AppMessage.LlmRunDone({ payload: { ok: false, error: String(error) } });
     }
   })
 );
@@ -1593,8 +1544,8 @@ const RunTccCmd = Command.make("RunTccCmd", { args: { source: Schema.String } },
         body: JSON.stringify({ source }),
       });
       return AppMessage.TccRunDone({ payload: await res.json() });
-    } catch (err) {
-      return AppMessage.TccRunDone({ payload: { ok: false, error: String(err) } });
+    } catch (error) {
+      return AppMessage.TccRunDone({ payload: { ok: false, error: String(error) } });
     }
   })
 );
@@ -1608,8 +1559,8 @@ const RunCadicalCmd = Command.make("RunCadicalCmd", { args: { preset: Schema.Str
         body: JSON.stringify({ preset }),
       });
       return AppMessage.CadicalRunDone({ payload: await res.json() });
-    } catch (err) {
-      return AppMessage.CadicalRunDone({ payload: { ok: false, error: String(err) } });
+    } catch (error) {
+      return AppMessage.CadicalRunDone({ payload: { ok: false, error: String(error) } });
     }
   })
 );
@@ -1623,8 +1574,8 @@ const RunNatsCmd = Command.make("RunNatsCmd", { args: { message: Schema.String }
         body: JSON.stringify({ message }),
       });
       return AppMessage.NatsRunDone({ payload: await res.json() });
-    } catch (err) {
-      return AppMessage.NatsRunDone({ payload: { ok: false, error: String(err) } });
+    } catch (error) {
+      return AppMessage.NatsRunDone({ payload: { ok: false, error: String(error) } });
     }
   })
 );
@@ -1638,8 +1589,8 @@ const RunXrayCmd = Command.make("RunXrayCmd", { args: { cmd: Schema.String } }, 
         body: JSON.stringify({ cmd }),
       });
       return AppMessage.XrayRunDone({ payload: await res.json() });
-    } catch (err) {
-      return AppMessage.XrayRunDone({ payload: { ok: false, error: String(err) } });
+    } catch (error) {
+      return AppMessage.XrayRunDone({ payload: { ok: false, error: String(error) } });
     }
   })
 );
@@ -1653,8 +1604,8 @@ const RunRedTeamCmd = Command.make("RunRedTeamCmd", { args: { source: Schema.Str
         body: JSON.stringify({ source }),
       });
       return AppMessage.RedTeamRunDone({ payload: await res.json() });
-    } catch (err) {
-      return AppMessage.RedTeamRunDone({ payload: { ok: false, error: String(err) } });
+    } catch (error) {
+      return AppMessage.RedTeamRunDone({ payload: { ok: false, error: String(error) } });
     }
   })
 );
@@ -1663,7 +1614,7 @@ async function fetchLabJson(
   url: string,
   init: RequestInit,
   label: string,
-  timeoutMs = 45000
+  timeoutMs = 45_000
 ): Promise<Record<string, unknown>> {
   let lastErr = "";
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -1696,13 +1647,13 @@ async function fetchLabJson(
           error: `${label} returned invalid JSON (HTTP ${res.status}). Try running again.`,
         };
       }
-    } catch (err) {
+    } catch (error) {
       clearTimeout(timer);
-      const msg = err instanceof Error ? err.message : String(err);
-      const isAbort = err instanceof Error && err.name === "AbortError";
+      const msg = error instanceof Error ? error.message : String(error);
+      const isAbort = error instanceof Error && error.name === "AbortError";
       const isTransient = /load failed|failed to fetch|networkerror|connection/i.test(msg);
       if (isTransient && attempt === 0) {
-        await new Promise((r) => setTimeout(r, 400));
+        await new Promise((r) => { setTimeout(r, 400); });
         continue;
       }
       lastErr = isAbort
@@ -1726,7 +1677,7 @@ const RunPolyglotCmd = Command.make("RunPolyglotCmd", {}, () =>
         body: JSON.stringify({}),
       },
       "Polyglot benchmark",
-      45000
+      45_000
     );
     return AppMessage.PolyglotRunDone({ payload });
   })
@@ -1744,8 +1695,8 @@ const RunAssayCmd = Command.make(
           body: JSON.stringify(customCode ? { customCode } : {}),
         });
         return AppMessage.AssayRunDone({ payload: await res.json() });
-      } catch (err) {
-        return AppMessage.AssayRunDone({ payload: { ok: false, error: String(err) } });
+      } catch (error) {
+        return AppMessage.AssayRunDone({ payload: { ok: false, error: String(error) } });
       }
     })
 );
@@ -1763,7 +1714,7 @@ const RunThesisCmd = Command.make(
           body: JSON.stringify(customAmount ? { customAmount } : {}),
         },
         "4-in-1 Spore Thesis lab",
-        45000
+        45_000
       );
       return AppMessage.ThesisRunDone({ payload });
     })
@@ -1781,8 +1732,8 @@ const RunPassportCmd = Command.make(
           body: JSON.stringify(customAmount ? { customAmount } : {}),
         });
         return AppMessage.PassportRunDone({ payload: await res.json() });
-      } catch (err) {
-        return AppMessage.PassportRunDone({ payload: { ok: false, error: String(err) } });
+      } catch (error) {
+        return AppMessage.PassportRunDone({ payload: { ok: false, error: String(error) } });
       }
     })
 );
@@ -1799,8 +1750,8 @@ const RunSemguardCmd = Command.make(
           body: JSON.stringify(customRule ? { customRule } : {}),
         });
         return AppMessage.SemguardRunDone({ payload: await res.json() });
-      } catch (err) {
-        return AppMessage.SemguardRunDone({ payload: { ok: false, error: String(err) } });
+      } catch (error) {
+        return AppMessage.SemguardRunDone({ payload: { ok: false, error: String(error) } });
       }
     })
 );
@@ -1817,8 +1768,8 @@ const RunGroundingCmd = Command.make(
           body: JSON.stringify(customClaimText ? { customClaimText } : {}),
         });
         return AppMessage.GroundingRunDone({ payload: await res.json() });
-      } catch (err) {
-        return AppMessage.GroundingRunDone({ payload: { ok: false, error: String(err) } });
+      } catch (error) {
+        return AppMessage.GroundingRunDone({ payload: { ok: false, error: String(error) } });
       }
     })
 );
@@ -2266,7 +2217,7 @@ const SporeApp = Html.component({
     const boot = ($.props.initialBoot as ServerBootPayload | null) || null;
     const hydratedAuth = Boolean(boot?.auth?.loaded);
     const initialAuth: AuthState = hydratedAuth && boot?.auth ? boot.auth : INITIAL_AUTH_STATE;
-    const initialBoxes: readonly SavedBox[] = Array.isArray(boot?.boxes) ? boot.boxes : [];
+    const initialBoxes: ReadonlyArray<SavedBox> = Array.isArray(boot?.boxes) ? boot.boxes : [];
     const initialBoxMeta: SavedBox | null =
       boot?.boxMeta ??
       ($.props.initialBox
@@ -2376,7 +2327,7 @@ const SporeApp = Html.component({
           );
     }
     if ($.props.initialPage === "labs" && $.props.initialLab === "proof" && typeof location !== "undefined" && location.pathname.startsWith("/p/")) {
-      const hash = location.pathname.slice(3).replace(/[^a-f0-9]/gi, "");
+      const hash = location.pathname.slice(3).replaceAll(/[^a-f0-9]/gi, "");
       if (hash) {
         return hydratedAuth
           ? base.run(LoadProofHashCmd.make({ hash }))
@@ -2456,7 +2407,7 @@ const SporeApp = Html.component({
           accessRole: "owner",
           createdAt: new Date().toISOString(),
         };
-        const boxes = upsertBoxInList($.model.boxes as readonly SavedBox[], optimistic);
+        const boxes = upsertBoxInList($.model.boxes as ReadonlyArray<SavedBox>, optimistic);
         return $.set({
           ...$.model,
           page: "box",
@@ -2479,7 +2430,7 @@ const SporeApp = Html.component({
         );
       },
       HistoryPopped: ({ page, docSlug, box, tab, lab }) => {
-        const boxes = $.model.boxes as readonly SavedBox[];
+        const boxes = $.model.boxes as ReadonlyArray<SavedBox>;
         const found = box ? boxes.find((b) => b.name === box || b.id === box) : null;
         const next = $.set({
           ...$.model,
@@ -2537,7 +2488,7 @@ const SporeApp = Html.component({
       ClosedSwitcher: () => $.set({ ...$.model, switcherOpen: false, switcherQuery: "" }),
       SwitcherQueryChanged: ({ query }) => $.set({ ...$.model, switcherQuery: query }),
       SwitchedBox: ({ name }) => {
-        const boxes = $.model.boxes as readonly SavedBox[];
+        const boxes = $.model.boxes as ReadonlyArray<SavedBox>;
         const found = boxes.find((b) => b.name === name) || null;
         return $.set({
           ...$.model,
@@ -2591,7 +2542,7 @@ const SporeApp = Html.component({
           return $;
         }
         const f = $.model.createForm as CreateBoxForm;
-        const cleanName = f.name.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "") || randomBoxName();
+        const cleanName = f.name.trim().toLowerCase().replaceAll(/[^a-z0-9._-]/g, "") || randomBoxName();
         const img = STARTER_IMAGES.find((i) => i.id === f.image) || STARTER_IMAGES[0];
         const optimistic: SavedBox = {
           name: cleanName,
@@ -2601,7 +2552,7 @@ const SporeApp = Html.component({
           accessRole: "owner",
           createdAt: new Date().toISOString(),
         };
-        const boxes = upsertBoxInList($.model.boxes as readonly SavedBox[], optimistic);
+        const boxes = upsertBoxInList($.model.boxes as ReadonlyArray<SavedBox>, optimistic);
         return $.set({
           ...$.model,
           page: "box",
@@ -2629,22 +2580,22 @@ const SporeApp = Html.component({
         );
       },
       RanStarter: ({ cmd }) => {
-        if (!$.model.box) return $;
+        if (!$.model.box) {return $;}
         const key = `box:${$.model.box}:${$.model.sessionEpoch}`;
         return $.run(RunStarterCmd.make({ key, cmd }));
       },
       SentTermKey: ({ seq }) => {
-        if (!$.model.box) return $;
+        if (!$.model.box) {return $;}
         const key = `box:${$.model.box}:${$.model.sessionEpoch}`;
         return $.run(SendTermKeyCmd.make({ key, seq }));
       },
       AdjustedTermFont: ({ delta }) => {
-        if (!$.model.box) return $;
+        if (!$.model.box) {return $;}
         const key = `box:${$.model.box}:${$.model.sessionEpoch}`;
         return $.run(AdjustTermFontCmd.make({ key, delta }));
       },
       RebootedBox: ({ wipe }) => {
-        if (!$.model.box) return $;
+        if (!$.model.box) {return $;}
         const termKey = `box:${$.model.box}:${$.model.sessionEpoch}`;
         return $.set({
           ...$.model,
@@ -2654,9 +2605,9 @@ const SporeApp = Html.component({
         }).run(ResetBoxCmd.make({ box: $.model.box, wipe, termKey }));
       },
       DestroyedBox: () => {
-        if (!$.model.box) return $;
+        if (!$.model.box) {return $;}
         const target = $.model.box;
-        const boxes = removeBoxFromList($.model.boxes as readonly SavedBox[], target);
+        const boxes = removeBoxFromList($.model.boxes as ReadonlyArray<SavedBox>, target);
         return $.set({
           ...$.model,
           page: "home",
@@ -2673,7 +2624,7 @@ const SporeApp = Html.component({
         );
       },
       AuthStateLoaded: ({ payload }) => {
-        const p = payload as { auth?: AuthState; boxes?: SavedBox[] };
+        const p = payload as { auth?: AuthState; boxes?: Array<SavedBox> };
         const nextBoxes = Array.isArray(p.boxes) ? p.boxes : [];
         const currentMeta = $.model.box
           ? nextBoxes.find((b) => b.name === $.model.box || b.id === $.model.box) || ($.model.boxMeta as SavedBox | null)
@@ -2702,8 +2653,8 @@ const SporeApp = Html.component({
         ),
       BoxCreatedServer: ({ payload }) => {
         const p = payload as { ok?: boolean; box?: SavedBox };
-        if (!p.ok || !p.box) return $;
-        const boxes = upsertBoxInList($.model.boxes as readonly SavedBox[], p.box);
+        if (!p.ok || !p.box) {return $;}
+        const boxes = upsertBoxInList($.model.boxes as ReadonlyArray<SavedBox>, p.box);
         return $.set({
           ...$.model,
           boxes,
@@ -2712,7 +2663,7 @@ const SporeApp = Html.component({
       },
       BoxMetaLoaded: ({ payload }) => {
         const p = payload as { box?: string; meta?: SavedBox | null; denied?: { status: number; error: string } | null };
-        if (p.box && $.model.box && p.box !== $.model.box) return $;
+        if (p.box && $.model.box && p.box !== $.model.box) {return $;}
         return $.set({
           ...$.model,
           boxMeta: p.meta ?? $.model.boxMeta,
@@ -2720,7 +2671,7 @@ const SporeApp = Html.component({
         });
       },
       BoxVisibilityClicked: ({ visibility }) => {
-        if (!$.model.box) return $;
+        if (!$.model.box) {return $;}
         return $.set({ ...$.model, visibilitySaving: true }).run(
           UpdateBoxVisibilityCmd.make({ box: $.model.box, visibility })
         );
@@ -2730,7 +2681,7 @@ const SporeApp = Html.component({
         if (!p.ok || !p.box) {
           return $.set({ ...$.model, visibilitySaving: false });
         }
-        const boxes = upsertBoxInList($.model.boxes as readonly SavedBox[], p.box);
+        const boxes = upsertBoxInList($.model.boxes as ReadonlyArray<SavedBox>, p.box);
         return $.set({
           ...$.model,
           visibilitySaving: false,
@@ -2752,15 +2703,15 @@ const SporeApp = Html.component({
       BoxStatusLoaded: ({ payload }) => {
         const cur = $.model.boxStatus as BoxStatus;
         const incoming = payload as Partial<BoxStatus> & {
-          netRules?: NetAllowlistRule[];
-          netLog?: NetLogEntry[];
+          netRules?: Array<NetAllowlistRule>;
+          netLog?: Array<NetLogEntry>;
         };
         const nextRules = Array.isArray(incoming.netRules)
           ? incoming.netRules
-          : ($.model.netRules as NetAllowlistRule[]);
+          : ($.model.netRules as Array<NetAllowlistRule>);
         const nextLog = Array.isArray(incoming.netLog)
           ? incoming.netLog
-          : ($.model.netLog as NetLogEntry[]);
+          : ($.model.netLog as Array<NetLogEntry>);
         return $.set({
           ...$.model,
           netRules: nextRules,
@@ -2774,7 +2725,7 @@ const SporeApp = Html.component({
         });
       },
       AddonEnableClicked: ({ addon }) => {
-        if (!$.model.box) return $;
+        if (!$.model.box) {return $;}
         return $.set({
           ...$.model,
           boxStatus: { ...($.model.boxStatus as BoxStatus), busyAddon: addon, addonNotice: null },
@@ -2792,14 +2743,14 @@ const SporeApp = Html.component({
         return $.model.box ? next.run(LoadBoxStatusCmd.make({ box: $.model.box })) : next;
       },
       SnapshotTakeClicked: () => {
-        if (!$.model.box) return $;
+        if (!$.model.box) {return $;}
         return $.set({
           ...$.model,
           boxStatus: { ...($.model.boxStatus as BoxStatus), busyAddon: "snapshot", addonNotice: null },
         }).run(TakeSnapshotCmd.make({ box: $.model.box }));
       },
       SnapshotRestoreClicked: ({ gen }) => {
-        if (!$.model.box) return $;
+        if (!$.model.box) {return $;}
         return $.set({
           ...$.model,
           boxStatus: { ...($.model.boxStatus as BoxStatus), busyAddon: "snapshot", addonNotice: null },
@@ -2836,7 +2787,7 @@ const SporeApp = Html.component({
         const target = $.model.box || "regret-lab";
         const cur = $.model.regret as RegretStageState;
         const winner = cur.branches.find((b) => b.id === winnerId);
-        if (!winner) return $;
+        if (!winner) {return $;}
         const rejected = cur.branches.filter((b) => b.id !== winnerId).map((b) => b.id);
         return $.set({
           ...$.model,
@@ -2952,7 +2903,7 @@ const SporeApp = Html.component({
       ToolShedCallClicked: () => {
         const target = $.model.box || "tool-shed";
         const ts = $.model.toolshed as ToolShedStageState;
-        if (!ts.published) return $;
+        if (!ts.published) {return $;}
         return $.set({
           ...$.model,
           toolshed: { ...ts, calling: true },
@@ -3111,7 +3062,7 @@ const SporeApp = Html.component({
             typstError: typeof p.typstError === "string" ? p.typstError : null,
             rego: String(pol?.rego || ""),
             stdout: String(p.stdout || ""),
-            blockedReasons: Array.isArray(p.blockedReasons) ? (p.blockedReasons as string[]) : [],
+            blockedReasons: Array.isArray(p.blockedReasons) ? (p.blockedReasons as Array<string>) : [],
           },
         });
       },
@@ -3245,7 +3196,7 @@ const SporeApp = Html.component({
             error: null,
             wallMs: Number(p.wallMs || 0),
             streamMessages: Number(p.streamMessages || 0),
-            replayed: Array.isArray(p.replayed) ? (p.replayed as string[]) : [],
+            replayed: Array.isArray(p.replayed) ? (p.replayed as Array<string>) : [],
             snapshot: (p.snapshot as NatsState["snapshot"]) || null,
           },
         });
@@ -3509,7 +3460,7 @@ const SporeApp = Html.component({
             timetravel: { ...cur, loading: false, error: String(p?.error || "record failed") },
           });
         }
-        const frames = p.frames as readonly TimeTravelFrame[];
+        const frames = p.frames as ReadonlyArray<TimeTravelFrame>;
         return $.set({
           ...$.model,
           timetravel: {
@@ -3724,7 +3675,7 @@ const SporeApp = Html.component({
       GuiEvolveClicked: ({ prompt }) => {
         const cur = $.model.gui as GuiLabState;
         const text = String(prompt ?? cur.prompt).trim();
-        if (!text || cur.busy) return $.set($.model);
+        if (!text || cur.busy) {return $.set($.model);}
         const nextMsgs = [
           ...cur.messages.slice(-24),
           { id: `m_${Date.now()}_u`, role: "user" as const, text },
@@ -3838,8 +3789,8 @@ const SporeApp = Html.component({
       },
       ConsoleSelected: ({ id }) => $.set({ ...$.model, activeConsoleId: id, boxDisplayOpen: false }),
       ConsoleAdded: () => {
-        const cur = $.model.consoles as readonly BoxConsoleTab[];
-        if (cur.length >= 6) return $.set($.model);
+        const cur = $.model.consoles as ReadonlyArray<BoxConsoleTab>;
+        if (cur.length >= 10) {return $.set($.model);}
         const seq = $.model.nextConsoleSeq;
         const id = `c${seq}`;
         return $.set({
@@ -3851,15 +3802,15 @@ const SporeApp = Html.component({
         });
       },
       ConsoleClosed: ({ id }) => {
-        const cur = $.model.consoles as readonly BoxConsoleTab[];
-        if (cur.length <= 1 || cur[0]?.id === id) return $.set($.model);
+        const cur = $.model.consoles as ReadonlyArray<BoxConsoleTab>;
+        if (cur.length <= 1 || cur[0]?.id === id) {return $.set($.model);}
         const next = cur.filter((c) => c.id !== id);
-        const nextActive = $.model.activeConsoleId === id ? next[next.length - 1]?.id || "c1" : $.model.activeConsoleId;
+        const nextActive = $.model.activeConsoleId === id ? next.at(-1)?.id || "c1" : $.model.activeConsoleId;
         return $.set({ ...$.model, consoles: next, activeConsoleId: nextActive });
       },
       DrawerOpened: ({ tab }) => {
         const next = $.set({ ...$.model, drawerTab: tab });
-        if (!tab || !$.model.box) return next;
+        if (!tab || !$.model.box) {return next;}
         if (tab === "traces") {
           return next.run(
             LoadBoxStatusCmd.make({ box: $.model.box }),
@@ -3897,7 +3848,7 @@ const SporeApp = Html.component({
       },
       AllowlistRuleSubmitted: () => {
         const f = $.model.allowlistForm as AllowlistFormState;
-        if (!$.model.box) return $.set($.model);
+        if (!$.model.box) {return $.set($.model);}
         return $.set({ ...$.model, allowlistForm: { ...f, busy: true, error: null } }).run(
           CreateNetRuleCmd.make({
             box: $.model.box,
@@ -3910,11 +3861,11 @@ const SporeApp = Html.component({
         );
       },
       AllowlistRuleToggled: ({ id, enabled }) => {
-        if (!$.model.box) return $.set($.model);
+        if (!$.model.box) {return $.set($.model);}
         return $.set($.model).run(ToggleNetRuleCmd.make({ box: $.model.box, id, enabled }));
       },
       AllowlistRuleDeleted: ({ id }) => {
-        if (!$.model.box) return $.set($.model);
+        if (!$.model.box) {return $.set($.model);}
         return $.set($.model).run(DeleteNetRuleCmd.make({ box: $.model.box, id }));
       },
       NetRulesUpdated: ({ payload }) => {
@@ -3930,8 +3881,8 @@ const SporeApp = Html.component({
             },
           });
         }
-        const policy = (p.policy || {}) as { rules?: NetAllowlistRule[]; allow?: string[] };
-        const rules = Array.isArray(policy.rules) ? policy.rules : ($.model.netRules as NetAllowlistRule[]);
+        const policy = (p.policy || {}) as { rules?: Array<NetAllowlistRule>; allow?: Array<string> };
+        const rules = Array.isArray(policy.rules) ? policy.rules : ($.model.netRules as Array<NetAllowlistRule>);
         const st = $.model.boxStatus as BoxStatus;
         return $.set({
           ...$.model,
@@ -3949,7 +3900,7 @@ const SporeApp = Html.component({
           boxDisplayOpen: !$.model.boxDisplayOpen,
         }),
       BoxDisplayLaunchClicked: ({ appId }) => {
-        if (!$.model.box) return $.set($.model);
+        if (!$.model.box) {return $.set($.model);}
         return $.set({
           ...$.model,
           boxDisplayOpen: true,
@@ -3979,7 +3930,7 @@ const SporeApp = Html.component({
       ShareEmailAdded: () => {
         const meta = $.model.boxMeta as SavedBox | null;
         const email = $.model.shareEmailInput.trim().toLowerCase();
-        if (!$.model.box || !meta) return $.set($.model);
+        if (!$.model.box || !meta) {return $.set($.model);}
         if (!email || !email.includes("@") || !email.includes(".")) {
           return $.set({ ...$.model, shareError: "Enter a valid email address." });
         }
@@ -3994,7 +3945,7 @@ const SporeApp = Html.component({
       },
       ShareEmailRemoved: ({ email }) => {
         const meta = $.model.boxMeta as SavedBox | null;
-        if (!$.model.box || !meta) return $.set($.model);
+        if (!$.model.box || !meta) {return $.set($.model);}
         const cur = Array.isArray(meta.sharedWith) ? meta.sharedWith : [];
         const nextList = cur.filter((e) => e !== email);
         return $.set({ ...$.model, shareBusy: true, shareError: null }).run(
@@ -4011,7 +3962,7 @@ const SporeApp = Html.component({
           });
         }
         const updated = p.box as SavedBox;
-        const nextBoxes = ($.model.boxes as SavedBox[]).map((b) => (b.name === updated.name ? updated : b));
+        const nextBoxes = ($.model.boxes as Array<SavedBox>).map((b) => (b.name === updated.name ? updated : b));
         return $.set({
           ...$.model,
           shareBusy: false,
@@ -4050,9 +4001,9 @@ const SporeApp = Html.component({
             wallMs: Number(p.wallMs || 0),
             binaryBytes: Number(p.binaryBytes || 0),
             wavBytes: Number(p.wavBytes || 0),
-            sampleRate: Number(p.sampleRate || 22050),
+            sampleRate: Number(p.sampleRate || 22_050),
             durationSec: Number(p.durationSec || 3),
-            peaks: Array.isArray(p.peaks) ? (p.peaks as number[]) : [],
+            peaks: Array.isArray(p.peaks) ? (p.peaks as Array<number>) : [],
             wavBase64: String(p.wavBase64 || ""),
             source: String(p.source || ""),
           },
@@ -4422,8 +4373,8 @@ const SporeApp = Html.component({
                 ...sharedNav,
                 activeLab: typed.activeLab,
                 labsQuery: typed.labsQuery,
-                labsCategory: typed.labsCategory as LabCategoryId,
-                labsSort: typed.labsSort as LabSortId,
+                labsCategory: typed.labsCategory,
+                labsSort: typed.labsSort,
                 gui: typed.gui,
                 guiActions: {
                   renderCanvas: (h2) =>
@@ -4629,9 +4580,7 @@ const SporeApp = Html.component({
                         onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
                         onOpenProfile: (handle) => AppMessage.NavigatedProfile({ handle }),
                         onCopyGit: (boxName, cloneUrl) => {
-                          try {
-                            navigator.clipboard?.writeText(`git clone ${cloneUrl}`);
-                          } catch {}
+                          navigator.clipboard?.writeText(`git clone ${cloneUrl}`).catch(() => {});
                           return AppMessage.WaveFieldChanged({ field: "community.copiedBox", value: boxName });
                         },
                       })
@@ -4703,7 +4652,7 @@ const SporeApp = Html.component({
                     box: typed.box,
                     image: typed.image,
                     tab: typed.tab,
-                    drawerTab: typed.drawerTab as BoxDrawerTab | null,
+                    drawerTab: typed.drawerTab,
                     consoles: typed.consoles,
                     activeConsoleId: typed.activeConsoleId,
                     boxDisplayOpen: typed.boxDisplayOpen,
@@ -4789,7 +4738,7 @@ const SporeApp = Html.component({
 const readInitialTheme = (): Theme => {
   try {
     const saved = localStorage.getItem("spore-theme");
-    if (saved === "light" || saved === "dark") return saved;
+    if (saved === "light" || saved === "dark") {return saved;}
   } catch {}
   return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 };

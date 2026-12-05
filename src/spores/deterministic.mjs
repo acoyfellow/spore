@@ -3,7 +3,7 @@ const INTERNAL_ORIGIN = `https:${SLASH}${SLASH}spore.internal`;
 const ENC = new TextEncoder();
 
 export const DET_DEFAULT_SEED = 1337;
-export const DET_DEFAULT_EPOCH = 1700000000;
+export const DET_DEFAULT_EPOCH = 1_700_000_000;
 export const DET_SCRIPT_PATH = "/workspace/det_replay.js";
 export const DET_ROUNDS = 4096;
 export const DET_PATH = "/opt/bin:/opt/spore:/bin:/usr/bin";
@@ -99,7 +99,7 @@ async function execIn(stub, box, cmd, execEnv) {
       })
     )
     .then((r) => r.json())
-    .catch((err) => ({ exitCode: -1, stdout: "", stderr: String(err) }));
+    .catch((error) => ({ exitCode: -1, stdout: "", stderr: String(error) }));
   return {
     box,
     code: Number(res?.exitCode ?? res?.code ?? -1),
@@ -116,7 +116,7 @@ function parseReplay(stdout) {
     .map((row) => row.trim())
     .filter((row) => row.startsWith("{") && row.endsWith("}"))
     .pop();
-  if (!line) return null;
+  if (!line) {return null;}
   try {
     return JSON.parse(line);
   } catch {

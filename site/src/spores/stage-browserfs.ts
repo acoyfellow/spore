@@ -12,7 +12,7 @@ export interface BrowserFsLabState {
     readonly title: string;
     readonly wordCount: number;
     readonly linkCount: number;
-    readonly links: readonly string[];
+    readonly links: ReadonlyArray<string>;
     readonly unixPipeOut: string;
     readonly wallMs: number;
     readonly taint: {

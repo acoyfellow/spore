@@ -17,16 +17,16 @@ function parseArgs(argv) {
   const positional = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--url" && argv[i + 1]) flags.url = argv[++i];
-    else if (a === "--box" && argv[i + 1]) flags.box = argv[++i];
-    else if (a === "--shadow") flags.shadow = true;
-    else if (a === "--semguard-gate") flags.semguardGate = true;
-    else if (a === "--claims" && argv[i + 1]) flags.claims = JSON.parse(argv[++i]);
-    else if (a === "--wipe") flags.wipe = true;
-    else if (a === "--verify") flags.verify = true;
-    else if (a === "--json") flags.json = true;
-    else if (a === "-h" || a === "--help") flags.help = true;
-    else positional.push(a);
+    if (a === "--url" && argv[i + 1]) {flags.url = argv[++i];}
+    else if (a === "--box" && argv[i + 1]) {flags.box = argv[++i];}
+    else if (a === "--shadow") {flags.shadow = true;}
+    else if (a === "--semguard-gate") {flags.semguardGate = true;}
+    else if (a === "--claims" && argv[i + 1]) {flags.claims = JSON.parse(argv[++i]);}
+    else if (a === "--wipe") {flags.wipe = true;}
+    else if (a === "--verify") {flags.verify = true;}
+    else if (a === "--json") {flags.json = true;}
+    else if (a === "-h" || a === "--help") {flags.help = true;}
+    else {positional.push(a);}
   }
   return { flags, positional };
 }
@@ -34,7 +34,7 @@ function parseArgs(argv) {
 async function apiFetch(base, path, opts = {}) {
   const token = process.env.SPORE_AUTH_TOKEN || "";
   const headers = { ...(opts.headers || {}) };
-  if (token) headers.authorization = `Bearer ${token}`;
+  if (token) {headers.authorization = `Bearer ${token}`;}
   const res = await fetch(`${base.replace(/\/+$/, "")}${path}`, { ...opts, headers });
   const text = await res.text();
   let data;
@@ -76,7 +76,7 @@ async function runInteractiveWs(base, box) {
   let nextId = 1;
 
   const prompt = () => {
-    if (rl) rl.prompt();
+    if (rl) {rl.prompt();}
   };
 
   await new Promise((resolve, reject) => {
@@ -103,7 +103,7 @@ async function runInteractiveWs(base, box) {
         ws.send(JSON.stringify({ id: nextId++, op: "exec", input: { cmd: trimmed } }));
       });
       rl.on("close", () => {
-        if (ws.readyState === WebSocket.OPEN) ws.close(1000, "eof");
+        if (ws.readyState === WebSocket.OPEN) {ws.close(1000, "eof");}
         resolve();
       });
     });
@@ -123,7 +123,7 @@ async function runInteractiveWs(base, box) {
         return;
       }
       if (msg.type === "exit") {
-        if (rl) rl.close();
+        if (rl) {rl.close();}
         resolve();
         return;
       }
@@ -135,9 +135,9 @@ async function runInteractiveWs(base, box) {
       if (msg.type === "result") {
         const b = msg.body;
         if (msg.op === "exec" && b && typeof b === "object") {
-          if (b.stdout) process.stdout.write(String(b.stdout).endsWith("\n") ? b.stdout : b.stdout + "\n");
-          if (b.stderr) process.stderr.write(String(b.stderr).endsWith("\n") ? b.stderr : b.stderr + "\n");
-          if (b.error) console.error(b.error);
+          if (b.stdout) {process.stdout.write(String(b.stdout).endsWith("\n") ? b.stdout : b.stdout + "\n");}
+          if (b.stderr) {process.stderr.write(String(b.stderr).endsWith("\n") ? b.stderr : b.stderr + "\n");}
+          if (b.error) {console.error(b.error);}
         } else {
           console.log(typeof b === "string" ? b : JSON.stringify(b, null, 2));
         }
@@ -146,7 +146,7 @@ async function runInteractiveWs(base, box) {
     });
 
     ws.addEventListener("close", () => {
-      if (rl) rl.close();
+      if (rl) {rl.close();}
       resolve();
     });
 
@@ -175,7 +175,7 @@ async function main() {
   let res;
   if (cmd === "exec") {
     const shellCmd = positional.slice(1).join(" ");
-    if (!shellCmd) throw new Error("exec requires a command string");
+    if (!shellCmd) {throw new Error("exec requires a command string");}
     res = await apiFetch(base, `/api/exec${q}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -187,12 +187,12 @@ async function main() {
       }),
     });
     if (!flags.json && res.data && typeof res.data === "object") {
-      if (res.data.stdout) process.stdout.write(res.data.stdout);
-      if (res.data.stderr) process.stderr.write(res.data.stderr);
+      if (res.data.stdout) {process.stdout.write(res.data.stdout);}
+      if (res.data.stderr) {process.stderr.write(res.data.stderr);}
       if (res.data.gateVerdict === "BLOCKED_BY_SEMGUARD") {
         console.error(`semguard gate rolled back /workspace (${res.data.semguard?.violations?.length || 0} violation(s))`);
       }
-      if (res.data.error) console.error(res.data.error);
+      if (res.data.error) {console.error(res.data.error);}
       process.exit(res.ok && res.data.ok !== false && (res.data.exitCode ?? 0) === 0 ? 0 : 1);
     }
   } else if (cmd === "semguard") {
@@ -205,7 +205,7 @@ async function main() {
   } else if (cmd === "passport") {
     const server = positional[1];
     const tool = positional[2];
-    if (!server || !tool) throw new Error("passport requires <server> <tool> [argsJson]");
+    if (!server || !tool) {throw new Error("passport requires <server> <tool> [argsJson]");}
     const args = positional[3] ? JSON.parse(positional[3]) : {};
     res = await apiFetch(base, `/api/mcpfs/passport${q}`, {
       method: "POST",
@@ -214,7 +214,7 @@ async function main() {
     });
   } else if (cmd === "mount") {
     const repo = positional[1];
-    if (!repo) throw new Error("mount requires owner/repo");
+    if (!repo) {throw new Error("mount requires owner/repo");}
     res = await apiFetch(base, `/api/repo/mount${q}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -230,7 +230,7 @@ async function main() {
     res = await apiFetch(base, `/api/history${q}`);
   } else if (cmd === "rewind") {
     const step = Number(positional[1]);
-    if (!Number.isFinite(step)) throw new Error("rewind requires a numeric step");
+    if (!Number.isFinite(step)) {throw new Error("rewind requires a numeric step");}
     res = await apiFetch(base, `/api/rewind${q}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -238,7 +238,7 @@ async function main() {
     });
   } else if (cmd === "fork") {
     const to = positional[1];
-    if (!to) throw new Error("fork requires a target box name");
+    if (!to) {throw new Error("fork requires a target box name");}
     res = await apiFetch(base, `/api/fork${q}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -263,10 +263,10 @@ async function main() {
   }
 
   console.log(typeof res.data === "string" ? res.data : JSON.stringify(res.data, null, 2));
-  if (!res.ok) process.exit(1);
+  if (!res.ok) {process.exit(1);}
 }
 
-main().catch((err) => {
-  console.error(String(err?.message || err));
+main().catch((error) => {
+  console.error(String(error?.message || error));
   process.exit(1);
 });

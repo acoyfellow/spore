@@ -132,7 +132,7 @@ export function parseSemguardJson(rawStdout) {
       timingsMs: parsed.timings_ms || null,
       parseError: null,
     };
-  } catch (err) {
+  } catch (error) {
     return {
       ok: false,
       passed: false,
@@ -142,7 +142,7 @@ export function parseSemguardJson(rawStdout) {
       symbols: 0,
       facts: 0,
       timingsMs: null,
-      parseError: String(err?.message || err),
+      parseError: String(error?.message || error),
     };
   }
 }
@@ -202,7 +202,7 @@ export async function runSemguardGateLab({ env, customRule = null, customServerR
   try {
     await seedProject(env, mainBox, customRule);
 
-    const baselineRes = await execBox(env, mainBox, { cmd: SEMGUARD_CHECK_CMD, timeoutMs: 25000 });
+    const baselineRes = await execBox(env, mainBox, { cmd: SEMGUARD_CHECK_CMD, timeoutMs: 25_000 });
     const baselineCheck = parseSemguardJson(baselineRes?.stdout);
 
     const badCmd = [
@@ -213,7 +213,7 @@ export async function runSemguardGateLab({ env, customRule = null, customServerR
     const badGateRes = await execBox(env, mainBox, {
       cmd: badCmd,
       semguardGate: true,
-      timeoutMs: 25000,
+      timeoutMs: 25_000,
     });
     const serverAfterBad = await readFile(env, mainBox, "src/server.rs");
     const rolledBackCleanly =
@@ -223,7 +223,7 @@ export async function runSemguardGateLab({ env, customRule = null, customServerR
     const goodGateRes = await execBox(env, mainBox, {
       cmd: goodCmd,
       semguardGate: true,
-      timeoutMs: 25000,
+      timeoutMs: 25_000,
     });
     const serverAfterGood = await readFile(env, mainBox, "src/server.rs");
     const committedCleanly =
@@ -233,8 +233,8 @@ export async function runSemguardGateLab({ env, customRule = null, customServerR
 
     await Promise.all([seedProject(env, forkBad, customRule), seedProject(env, forkGood, customRule)]);
     const [badForkExec, goodForkExec] = await Promise.all([
-      execBox(env, forkBad, { cmd: `${badCmd}\n${SEMGUARD_CHECK_CMD}`, timeoutMs: 25000 }),
-      execBox(env, forkGood, { cmd: `${goodCmd}\n${SEMGUARD_CHECK_CMD}`, timeoutMs: 25000 }),
+      execBox(env, forkBad, { cmd: `${badCmd}\n${SEMGUARD_CHECK_CMD}`, timeoutMs: 25_000 }),
+      execBox(env, forkGood, { cmd: `${goodCmd}\n${SEMGUARD_CHECK_CMD}`, timeoutMs: 25_000 }),
     ]);
 
     const badForkSg = parseSemguardJson(badForkExec?.stdout);

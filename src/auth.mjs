@@ -11,7 +11,7 @@ const jwksKeyCache = new Map();
 function timingSafeEqualStr(a, b) {
   const ab = ENC.encode(String(a || ""));
   const bb = ENC.encode(String(b || ""));
-  if (ab.length !== bb.length) return false;
+  if (ab.length !== bb.length) {return false;}
   let diff = 0;
   for (let i = 0; i < ab.length; i += 1) {
     diff |= ab[i] ^ bb[i];
@@ -22,29 +22,29 @@ function timingSafeEqualStr(a, b) {
 function toBase64Url(bytes) {
   const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   let bin = "";
-  for (let i = 0; i < arr.length; i += 1) bin += String.fromCharCode(arr[i]);
+  for (let i = 0; i < arr.length; i += 1) {bin += String.fromCharCode(arr[i]);}
   return btoa(bin).split("+").join("-").split("/").join("_").replace(/=+$/, "");
 }
 
 function fromBase64Url(str) {
-  const clean = String(str || "").replace(/-/g, "+").replace(/_/g, "/");
+  const clean = String(str || "").replaceAll('-', "+").replaceAll('_', "/");
   const pad = clean.length % 4 === 0 ? "" : "=".repeat(4 - (clean.length % 4));
   const bin = atob(clean + pad);
   const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  for (let i = 0; i < bin.length; i += 1) {out[i] = bin.charCodeAt(i);}
   return out;
 }
 
 function parseCookies(cookieHeader) {
   const map = new Map();
   const raw = String(cookieHeader || "");
-  if (!raw) return map;
+  if (!raw) {return map;}
   for (const part of raw.split(";")) {
     const idx = part.indexOf("=");
-    if (idx <= 0) continue;
+    if (idx <= 0) {continue;}
     const k = part.slice(0, idx).trim();
     const v = part.slice(idx + 1).trim();
-    if (k) map.set(k, v);
+    if (k) {map.set(k, v);}
   }
   return map;
 }
@@ -60,15 +60,15 @@ export function isLoopbackRequest(request) {
 
 export function normalizeSafeNext(rawNext) {
   const s = String(rawNext || "/").trim();
-  if (!s.startsWith("/") || s.startsWith("//") || s.includes("\\")) return "/";
+  if (!s.startsWith("/") || s.startsWith("//") || s.includes("\\")) {return "/";}
   return s;
 }
 
 export function isAdminEmail(email, env) {
   const normalized = String(email || "").trim().toLowerCase();
-  if (!normalized) return false;
+  if (!normalized) {return false;}
   const rawList = String(env?.SPORE_ADMIN_EMAILS || "");
-  if (!rawList.trim()) return false;
+  if (!rawList.trim()) {return false;}
   const allowed = rawList
     .split(",")
     .map((s) => s.trim().toLowerCase())
@@ -92,18 +92,18 @@ export function extractAuthToken(request) {
     return auth.slice(7).trim();
   }
   const hdr = request.headers.get("x-spore-token");
-  if (hdr) return hdr.trim();
+  if (hdr) {return hdr.trim();}
   try {
     const u = new URL(request.url);
     const q = u.searchParams.get("token");
-    if (q) return q.trim();
+    if (q) {return q.trim();}
   } catch {}
   return "";
 }
 
 export function checkSporeAuth(request, env) {
   const expected = env && typeof env.SPORE_AUTH_TOKEN === "string" ? env.SPORE_AUTH_TOKEN.trim() : "";
-  if (!expected) return { ok: true, mode: "open" };
+  if (!expected) {return { ok: true, mode: "open" };}
   const provided = extractAuthToken(request);
   if (provided && timingSafeEqualStr(provided, expected)) {
     return { ok: true, mode: "token" };
@@ -113,9 +113,9 @@ export function checkSporeAuth(request, env) {
 
 export async function resolveScopedBoxName(rawBox, request, env) {
   const clean = String(rawBox || "default").trim() || "default";
-  if (env && env.SPORE_ACCESS_SCOPE === "off") return clean;
+  if (env && env.SPORE_ACCESS_SCOPE === "off") {return clean;}
   const email = (request?.headers?.get("cf-access-authenticated-user-email") || "").trim().toLowerCase();
-  if (!email) return clean;
+  if (!email) {return clean;}
   const prefix = await ownerScopeHash(email);
   return `${prefix}--${clean}`;
 }
@@ -127,7 +127,7 @@ export function resolveSessionSecret(env, request = null) {
     String(env?.CF_OAUTH_CLIENT_SECRET || "").trim() ||
     String(env?.CLOUDFLARE_OAUTH_CLIENT_SECRET || "").trim() ||
     String(env?.SPORE_AUTH_TOKEN || "").trim();
-  if (explicit) return explicit;
+  if (explicit) {return explicit;}
   if (request && isLoopbackRequest(request)) {
     return "spore-local-loopback-dev-session-secret";
   }
@@ -142,7 +142,7 @@ async function importHmacKey(secret) {
 }
 
 export async function signTokenPayload(payload, secret) {
-  if (!secret) throw new Error("Session secret is not configured");
+  if (!secret) {throw new Error("Session secret is not configured");}
   const key = await importHmacKey(secret);
   const body = toBase64Url(ENC.encode(JSON.stringify(payload)));
   const sig = await crypto.subtle.sign("HMAC", key, ENC.encode(body));
@@ -150,18 +150,18 @@ export async function signTokenPayload(payload, secret) {
 }
 
 export async function verifyTokenPayload(token, secret, nowMs = Date.now()) {
-  if (!token || !secret) return null;
+  if (!token || !secret) {return null;}
   const parts = String(token).split(".");
-  if (parts.length !== 2) return null;
+  if (parts.length !== 2) {return null;}
   const [body, sigB64] = parts;
-  if (!body || !sigB64) return null;
+  if (!body || !sigB64) {return null;}
   try {
     const key = await importHmacKey(secret);
     const sigBytes = fromBase64Url(sigB64);
     const ok = await crypto.subtle.verify("HMAC", key, sigBytes, ENC.encode(body));
-    if (!ok) return null;
+    if (!ok) {return null;}
     const parsed = JSON.parse(DEC.decode(fromBase64Url(body)));
-    if (parsed && typeof parsed.exp === "number" && parsed.exp < nowMs) return null;
+    if (parsed && typeof parsed.exp === "number" && parsed.exp < nowMs) {return null;}
     return parsed;
   } catch {
     return null;
@@ -174,10 +174,10 @@ export function buildCookieHeader(
   { maxAge, secure, httpOnly = true, sameSite = "Lax", path = "/", domain = "" }
 ) {
   const parts = [`${name}=${value}`, `Path=${path}`, `SameSite=${sameSite}`];
-  if (domain) parts.push(`Domain=${domain}`);
-  if (typeof maxAge === "number") parts.push(`Max-Age=${maxAge}`);
-  if (httpOnly) parts.push("HttpOnly");
-  if (secure) parts.push("Secure");
+  if (domain) {parts.push(`Domain=${domain}`);}
+  if (typeof maxAge === "number") {parts.push(`Max-Age=${maxAge}`);}
+  if (httpOnly) {parts.push("HttpOnly");}
+  if (secure) {parts.push("Secure");}
   return parts.join("; ");
 }
 
@@ -217,9 +217,9 @@ function getOAuthConfig(env) {
 
 async function fetchJwksKeys(iss) {
   const cached = jwksKeyCache.get(iss);
-  if (cached && cached.expiresAt > Date.now()) return cached.keys;
+  if (cached && cached.expiresAt > Date.now()) {return cached.keys;}
   const res = await fetch(`${iss}/cdn-cgi/access/certs`);
-  if (!res.ok) return [];
+  if (!res.ok) {return [];}
   const data = await res.json().catch(() => ({}));
   const keys = Array.isArray(data?.keys) ? data.keys : [];
   jwksKeyCache.set(iss, { keys, expiresAt: Date.now() + 10 * 60 * 1000 });
@@ -228,25 +228,25 @@ async function fetchJwksKeys(iss) {
 
 export async function verifyCloudflareAccessJwt(token, env) {
   const cfg = getOAuthConfig(env);
-  if (!token || !cfg.accessConfigured) return null;
+  if (!token || !cfg.accessConfigured) {return null;}
   const parts = String(token).split(".");
-  if (parts.length !== 3) return null;
+  if (parts.length !== 3) {return null;}
   try {
     const header = JSON.parse(DEC.decode(fromBase64Url(parts[0])));
     const payload = JSON.parse(DEC.decode(fromBase64Url(parts[1])));
     const nowSec = Math.floor(Date.now() / 1000);
-    if (typeof payload.exp === "number" && payload.exp < nowSec) return null;
+    if (typeof payload.exp === "number" && payload.exp < nowSec) {return null;}
     const issList = cfg.accessIss
       .split(",")
       .map((s) => s.trim().replace(/\/+$/, ""))
       .filter(Boolean);
     const tokenIss = String(payload.iss || "").replace(/\/+$/, "");
-    if (!issList.includes(tokenIss)) return null;
+    if (!issList.includes(tokenIss)) {return null;}
     const audList = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-    if (!audList.includes(cfg.accessAud)) return null;
+    if (!audList.includes(cfg.accessAud)) {return null;}
     const jwks = await fetchJwksKeys(tokenIss);
     const jwk = jwks.find((k) => !header.kid || k.kid === header.kid) || jwks[0];
-    if (!jwk) return null;
+    if (!jwk) {return null;}
     const key = await crypto.subtle.importKey(
       "jwk",
       jwk,
@@ -257,10 +257,10 @@ export async function verifyCloudflareAccessJwt(token, env) {
     const data = ENC.encode(`${parts[0]}.${parts[1]}`);
     const sig = fromBase64Url(parts[2]);
     const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, sig, data);
-    if (!valid) return null;
+    if (!valid) {return null;}
     const email = String(payload.email || "").trim().toLowerCase();
     const sub = String(payload.sub || email || "").trim();
-    if (!sub) return null;
+    if (!sub) {return null;}
     return {
       sub,
       email: email || `${sub}@cloudflare.access`,
@@ -277,7 +277,7 @@ function normalizeScopes(raw) {
     return [...new Set(raw.map((s) => String(s || "").trim()).filter(Boolean))];
   }
   const str = String(raw || "").trim();
-  if (!str) return ["user-details.read"];
+  if (!str) {return ["user-details.read"];}
   return [...new Set(str.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))];
 }
 
@@ -390,7 +390,7 @@ async function sha256Base64Url(str) {
 
 function decodeJwtPayloadUnsafe(jwt) {
   const parts = String(jwt || "").split(".");
-  if (parts.length < 2) return null;
+  if (parts.length < 2) {return null;}
   try {
     return JSON.parse(DEC.decode(fromBase64Url(parts[1])));
   } catch {
@@ -512,7 +512,7 @@ p{color:#8aa391;font-size:13px;line-height:1.5}</style>
 <h2 style="margin:0 0 8px">Sign in with Cloudflare (Local Dev)</h2>
 <p>Cloudflare OAuth secrets are not configured on localhost. Enter any email to test private/public box RBAC locally.</p>
 <form method="POST" action="/auth/dev-login">
-<input type="hidden" name="next" value="${next.replace(/"/g, "&quot;")}" />
+<input type="hidden" name="next" value="${next.replaceAll('"', "&quot;")}" />
 <input name="email" type="email" required value="dev@localhost.test" placeholder="you@example.com" />
 <button type="submit">Continue locally →</button>
 </form></div>`,
@@ -628,8 +628,8 @@ export async function handleDevLogin(request, env) {
   if (!isLoopbackRequest(request)) {
     return Response.json({ ok: false, error: "Local dev login is disabled outside localhost." }, { status: 403 });
   }
-  let email = "";
-  let next = "/";
+  let email;
+  let next;
   let isJson = false;
   const ct = request.headers.get("content-type") || "";
   if (ct.includes("application/json")) {
@@ -656,11 +656,11 @@ export async function handleDevLogin(request, env) {
 
 export function injectBootPayloadIntoHtml(html, payload) {
   const safeJson = JSON.stringify(payload)
-    .replace(/</g, "\\u003c")
-    .replace(/>/g, "\\u003e")
-    .replace(/&/g, "\\u0026")
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
+    .replaceAll('<', String.raw`\u003c`)
+    .replaceAll('>', String.raw`\u003e`)
+    .replaceAll('&', String.raw`\u0026`)
+    .replaceAll('\u2028', String.raw`\u2028`)
+    .replaceAll('\u2029', String.raw`\u2029`);
   const tag = `<script id="spore-boot" type="application/json">${safeJson}</script>`;
   const closeHeadIdx = html.indexOf("</head>");
   if (closeHeadIdx >= 0) {

@@ -9,7 +9,7 @@ function normalizeRel(rawPath) {
     .split("/")
     .filter((p) => p && p !== ".");
   for (const p of parts) {
-    if (p === "..") throw fsErr("EACCES", "path traversal blocked");
+    if (p === "..") {throw fsErr("EACCES", "path traversal blocked");}
   }
   return parts.join("/");
 }
@@ -18,7 +18,7 @@ export class R2WritableFs {
   constructor({ bucket = null, prefix = "boxes/default" } = {}) {
     this.bucket =
       bucket && typeof bucket.get === "function" && typeof bucket.put === "function" ? bucket : null;
-    this.prefix = String(prefix || "boxes/default").replace(/^\/+|\/+$/g, "");
+    this.prefix = String(prefix || "boxes/default").replaceAll(/^\/+|\/+$/g, "");
     this.files = new Map();
     this.dirs = new Set([""]);
     this.synced = false;
@@ -46,16 +46,16 @@ export class R2WritableFs {
   }
 
   async syncFromR2() {
-    if (!this.bucket || this.synced) return;
+    if (!this.bucket || this.synced) {return;}
     this.synced = true;
     try {
       const listed = await this.bucket.list({ prefix: `${this.prefix}/`, limit: 256 });
       const objects = Array.isArray(listed?.objects) ? listed.objects : [];
       for (const obj of objects) {
         const key = String(obj.key || "");
-        if (!key.startsWith(`${this.prefix}/`)) continue;
+        if (!key.startsWith(`${this.prefix}/`)) {continue;}
         const rel = key.slice(this.prefix.length + 1);
-        if (!rel || rel.endsWith("/")) continue;
+        if (!rel || rel.endsWith("/")) {continue;}
         this.ensureParents(rel);
         if (!this.files.has(rel)) {
           this.files.set(rel, {
@@ -76,7 +76,7 @@ export class R2WritableFs {
       return { type: "dir", mode: 0o755, size: 0, mtimeMs: Date.now() };
     }
     const entry = this.files.get(rel);
-    if (!entry) throw fsErr("ENOENT", rel);
+    if (!entry) {throw fsErr("ENOENT", rel);}
     return {
       type: "file",
       mode: entry.mode || 0o644,
@@ -88,25 +88,25 @@ export class R2WritableFs {
   async readdir(rawPath) {
     await this.syncFromR2();
     const rel = normalizeRel(rawPath);
-    if (!this.dirs.has(rel)) throw fsErr("ENOENT", rel);
+    if (!this.dirs.has(rel)) {throw fsErr("ENOENT", rel);}
     const seen = new Map();
     const prefix = rel ? `${rel}/` : "";
     for (const dir of this.dirs) {
-      if (!dir || !dir.startsWith(prefix)) continue;
+      if (!dir || !dir.startsWith(prefix)) {continue;}
       const rest = dir.slice(prefix.length);
-      if (!rest) continue;
+      if (!rest) {continue;}
       const child = rest.split("/")[0];
-      if (!seen.has(child)) seen.set(child, { name: child, type: "dir" });
+      if (!seen.has(child)) {seen.set(child, { name: child, type: "dir" });}
     }
     for (const file of this.files.keys()) {
-      if (!file.startsWith(prefix)) continue;
+      if (!file.startsWith(prefix)) {continue;}
       const rest = file.slice(prefix.length);
       const slash = rest.indexOf("/");
       if (slash === -1) {
         seen.set(rest, { name: rest, type: "file" });
       } else {
         const child = rest.slice(0, slash);
-        if (!seen.has(child)) seen.set(child, { name: child, type: "dir" });
+        if (!seen.has(child)) {seen.set(child, { name: child, type: "dir" });}
       }
     }
     return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -115,10 +115,10 @@ export class R2WritableFs {
   async readFile(rel) {
     await this.syncFromR2();
     const entry = this.files.get(rel);
-    if (!entry) throw fsErr("ENOENT", rel);
+    if (!entry) {throw fsErr("ENOENT", rel);}
     if (!entry.bytes && this.bucket) {
       const obj = await this.bucket.get(this.r2Key(rel));
-      if (!obj) throw fsErr("ENOENT", rel);
+      if (!obj) {throw fsErr("ENOENT", rel);}
       entry.bytes = new Uint8Array(await obj.arrayBuffer());
       entry.size = entry.bytes.byteLength;
       this.statsData.r2Hits += 1;
@@ -141,13 +141,13 @@ export class R2WritableFs {
   makeHandle(rel, initialBytes, mode) {
     const state = { bytes: initialBytes.slice(), mode: mode || 0o644, dirty: false };
     const flush = async () => {
-      if (!state.dirty) return;
+      if (!state.dirty) {return;}
       state.dirty = false;
       await this.persistFile(rel, state.bytes, state.mode);
     };
     return {
       read: (offset, length) => {
-        if (offset >= state.bytes.byteLength) return new Uint8Array(0);
+        if (offset >= state.bytes.byteLength) {return new Uint8Array(0);}
         return state.bytes.slice(offset, Math.min(state.bytes.byteLength, offset + length));
       },
       write: async (offset, data) => {
@@ -170,7 +170,7 @@ export class R2WritableFs {
         mtimeMs: Date.now(),
       }),
       setattr: async (attr) => {
-        if (attr.mode !== undefined) state.mode = attr.mode;
+        if (attr.mode !== undefined) {state.mode = attr.mode;}
         if (attr.size !== undefined) {
           const next = new Uint8Array(attr.size);
           next.set(state.bytes.subarray(0, Math.min(attr.size, state.bytes.byteLength)), 0);
@@ -187,9 +187,9 @@ export class R2WritableFs {
   async open(rawPath, flags = { read: true, write: false, truncate: false, append: false }) {
     await this.syncFromR2();
     const rel = normalizeRel(rawPath);
-    if (this.dirs.has(rel)) throw fsErr("EISDIR", rel);
+    if (this.dirs.has(rel)) {throw fsErr("EISDIR", rel);}
     const entry = this.files.get(rel);
-    if (!entry) throw fsErr("ENOENT", rel);
+    if (!entry) {throw fsErr("ENOENT", rel);}
     const bytes = flags.truncate ? new Uint8Array(0) : await this.readFile(rel);
     if (flags.truncate) {
       await this.persistFile(rel, bytes, entry.mode || 0o644);
@@ -214,15 +214,15 @@ export class R2WritableFs {
   async remove(rawPath, isDir) {
     await this.syncFromR2();
     const rel = normalizeRel(rawPath);
-    if (!rel) throw fsErr("EBUSY", rel);
+    if (!rel) {throw fsErr("EBUSY", rel);}
     if (isDir) {
-      if (!this.dirs.has(rel)) throw fsErr("ENOENT", rel);
+      if (!this.dirs.has(rel)) {throw fsErr("ENOENT", rel);}
       const children = await this.readdir(rel);
-      if (children.length > 0) throw fsErr("ENOTEMPTY", rel);
+      if (children.length > 0) {throw fsErr("ENOTEMPTY", rel);}
       this.dirs.delete(rel);
       return;
     }
-    if (!this.files.delete(rel)) throw fsErr("ENOENT", rel);
+    if (!this.files.delete(rel)) {throw fsErr("ENOENT", rel);}
     this.statsData.deletes += 1;
     if (this.bucket && typeof this.bucket.delete === "function") {
       await this.bucket.delete(this.r2Key(rel));
@@ -233,7 +233,7 @@ export class R2WritableFs {
     const from = normalizeRel(rawFrom);
     const to = normalizeRel(rawTo);
     const entry = this.files.get(from);
-    if (!entry) throw fsErr("ENOENT", from);
+    if (!entry) {throw fsErr("ENOENT", from);}
     const bytes = await this.readFile(from);
     await this.persistFile(to, bytes, entry.mode || 0o644);
     await this.remove(from, false);
@@ -243,7 +243,7 @@ export class R2WritableFs {
     await this.syncFromR2();
     const rel = normalizeRel(rawPath);
     const entry = this.files.get(rel);
-    if (!entry) throw fsErr("ENOENT", rel);
+    if (!entry) {throw fsErr("ENOENT", rel);}
     let nextBytes = await this.readFile(rel);
     if (attr.size !== undefined) {
       const resized = new Uint8Array(attr.size);

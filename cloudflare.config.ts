@@ -10,10 +10,11 @@ export default defineConfig({
     workersDev: true,
     observability: { enabled: true },
     env: {
-      SPORE_BINS: bindings.r2({ bucket: "spore-bins" }),
-      ANALYTICS: bindings.analyticsEngineDataset({ dataset: "spore_events" }),
+      SPORE_BINS: bindings.r2({ name: "spore-bins" }),
+      ANALYTICS: bindings.analyticsEngineDataset({ name: "spore_events" }),
       AI: bindings.ai(),
       LOADER: bindings.workerLoader(),
+      BROWSER: bindings.browser(),
       ASSETS: bindings.assets(),
     },
     exports: {

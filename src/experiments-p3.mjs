@@ -1,4 +1,4 @@
-async function execBox(env, box, cmd, timeoutMs = 15000) {
+async function execBox(env, box, cmd, timeoutMs = 15_000) {
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
   const res = await stub.fetch(
     new Request(`https://spore.internal/exec?box=${encodeURIComponent(box)}`, {
@@ -13,7 +13,7 @@ async function execBox(env, box, cmd, timeoutMs = 15000) {
 async function readNodeState(env, box) {
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
   const res = await stub.fetch(new Request(`https://spore.internal/files/cluster-state.json?box=${encodeURIComponent(box)}`));
-  if (!res.ok) return null;
+  if (!res.ok) {return null;}
   try {
     return JSON.parse(await res.text());
   } catch {
@@ -41,7 +41,7 @@ export async function runSplitBrainAction({
   valueBC = "bob-majority",
 }) {
   const startedAt = Date.now();
-  const cleanId = String(clusterId || "demo").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 20) || "demo";
+  const cleanId = String(clusterId || "demo").replaceAll(/[^a-zA-Z0-9_-]/g, "").slice(0, 20) || "demo";
   const nodes = {
     a: `sb-${cleanId}-a`,
     b: `sb-${cleanId}-b`,
@@ -146,12 +146,12 @@ export function synthesizeMinimalPolicy(audit) {
 export function buildDetonationTypstSource(report) {
   const esc = (s) =>
     String(s ?? "")
-      .replace(/\\/g, "\\\\")
-      .replace(/#/g, "\\#")
-      .replace(/\$/g, "\\$")
-      .replace(/\[/g, "\\[")
-      .replace(/\]/g, "\\]")
-      .replace(/"/g, '\\"');
+      .replaceAll('\\', String.raw`\\`)
+      .replaceAll('#', String.raw`\#`)
+      .replaceAll('$', String.raw`\$`)
+      .replaceAll('[', String.raw`\[`)
+      .replaceAll(']', String.raw`\]`)
+      .replaceAll('"', String.raw`\"`);
 
   const execLines = (report.execs || []).slice(0, 12).map((e) => `- \`${esc(e)}\``).join("\n") || "- (none)";
   const blockedLines =
@@ -209,7 +209,7 @@ export async function runDetonationChamber({ env, payload = DEFAULT_DETONATE_PAY
     })
   );
 
-  const execRes = await execBox(env, detBox, "sh /workspace/payload.sh", 15000);
+  const execRes = await execBox(env, detBox, "sh /workspace/payload.sh", 15_000);
   const audit = execRes?.kernelAudit || {};
   const stdout = String(execRes?.stdout || "");
   const stderr = String(execRes?.stderr || "");
@@ -258,7 +258,7 @@ export async function runDetonationChamber({ env, payload = DEFAULT_DETONATE_PAY
     env,
     detBox,
     "/opt/spore/typst compile /workspace/detonation-report.typ /workspace/detonation-report.pdf && ls -l /workspace/detonation-report.pdf",
-    25000
+    25_000
   );
   const pdfReady = (compileRes?.exitCode ?? 1) === 0;
 

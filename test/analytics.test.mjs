@@ -19,7 +19,7 @@ test("recordSporeEvent writes structured Analytics Engine data points and no-ops
     actor: "admin",
     detail: "spore-c-synth",
     durationMs: 63,
-    bytes: 53248,
+    bytes: 53_248,
     count: 2,
   });
   assert.equal(ok, true);
@@ -28,5 +28,5 @@ test("recordSporeEvent writes structured Analytics Engine data points and no-ops
   assert.equal(recorded.length, 1);
   assert.deepEqual(recorded[0].indexes, ["gui_evolve"]);
   assert.deepEqual(recorded[0].blobs, ["gui_evolve", "gui:invaders", "ok", "admin", "spore-c-synth"]);
-  assert.deepEqual(recorded[0].doubles, [63, 53248, 2]);
+  assert.deepEqual(recorded[0].doubles, [63, 53_248, 2]);
 });

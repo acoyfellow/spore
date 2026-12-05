@@ -10,7 +10,7 @@ export interface SynthLabState {
   readonly wavBytes: number;
   readonly sampleRate: number;
   readonly durationSec: number;
-  readonly peaks: readonly number[];
+  readonly peaks: ReadonlyArray<number>;
   readonly wavBase64: string;
   readonly source: string;
 }
@@ -23,7 +23,7 @@ export const INITIAL_SYNTH_STATE: SynthLabState = {
   wallMs: null,
   binaryBytes: 0,
   wavBytes: 0,
-  sampleRate: 22050,
+  sampleRate: 22_050,
   durationSec: 3,
   peaks: [],
   wavBase64: "",
@@ -118,7 +118,7 @@ export function renderSynthStage<M>(
           .children(
             h.div.class("flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#8aa391]").children(
               h.span.children(`NATIVE AARCH64 ELF: ${Math.round(st.binaryBytes / 1024)} KB · WAV: ${Math.round(st.wavBytes / 1024)} KB (${st.sampleRate} Hz)`),
-              h.span.class("text-[#84ff4e]").children(st.wallMs != null ? `${st.wallMs} ms · 0 containers` : "")
+              h.span.class("text-[#84ff4e]").children(st.wallMs !== null ? `${st.wallMs} ms · 0 containers` : "")
             ),
             h.div.class("h-24 flex items-end gap-[2px] px-2 py-2 bg-[#0b120d] border border-[#1e3024]").children(
               ...(st.peaks.length ? st.peaks : [10, 40, 80]).map((pk, idx) =>

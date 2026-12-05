@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { MemoryFs } from "../vendor/web.mjs";
 import {
   buildExecMarkers,
@@ -15,7 +14,7 @@ import {
 } from "../src/shell.mjs";
 import { WorkspaceStore } from "../src/workspace-store.mjs";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = join(import.meta.dirname, "..");
 
 function createFakeSql() {
   const rows = new Map();
@@ -23,7 +22,7 @@ function createFakeSql() {
     rows,
     exec(sql, ...params) {
       const q = sql.trim();
-      if (q.startsWith("CREATE TABLE")) return [];
+      if (q.startsWith("CREATE TABLE")) {return [];}
       if (q.startsWith("SELECT path, kind, mode, data, target")) {
         return [...rows.values()].sort((a, b) => a.path.length - b.path.length || a.path.localeCompare(b.path));
       }
@@ -43,7 +42,7 @@ function createFakeSql() {
         const [exact, prefix] = params;
         const starts = prefix.slice(0, -1);
         for (const key of [...rows.keys()]) {
-          if (key === exact || key.startsWith(starts)) rows.delete(key);
+          if (key === exact || key.startsWith(starts)) {rows.delete(key);}
         }
         return [];
       }
@@ -73,7 +72,7 @@ function createFakeSql() {
 }
 
 test("stripAnsi removes escape codes and carriage returns", () => {
-  assert.equal(stripAnsi("\x1b[32mhello\x1b[0m\r\nworld\r\n"), "hello\nworld\n");
+  assert.equal(stripAnsi("\u001b[32mhello\u001b[0m\r\nworld\r\n"), "hello\nworld\n");
 });
 
 test("sanitizeBoxName trims input and defaults when empty", () => {
@@ -91,11 +90,11 @@ test("normalizeWorkspacePath normalizes slashes and blocks traversal", () => {
 });
 
 test("clampTimeoutMs enforces bounds and fallback", () => {
-  assert.equal(clampTimeoutMs(undefined, 15000), 15000);
-  assert.equal(clampTimeoutMs(-5, 15000), 15000);
-  assert.equal(clampTimeoutMs(10, 15000), 100);
-  assert.equal(clampTimeoutMs(999999, 15000, 30000), 30000);
-  assert.equal(clampTimeoutMs(4500, 15000), 4500);
+  assert.equal(clampTimeoutMs(undefined, 15_000), 15_000);
+  assert.equal(clampTimeoutMs(-5, 15_000), 15_000);
+  assert.equal(clampTimeoutMs(10, 15_000), 100);
+  assert.equal(clampTimeoutMs(999_999, 15_000, 30_000), 30_000);
+  assert.equal(clampTimeoutMs(4500, 15_000), 4500);
 });
 
 test("parseExecOutput extracts clean stdout between start and end markers", () => {

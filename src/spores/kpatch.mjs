@@ -120,7 +120,7 @@ export async function runKpatchLab({ env, box = "lab-kpatch" }) {
     },
     receiptCount: Array.isArray(receiptRes?.receipts) ? receiptRes.receipts.length : 0,
     latestReceiptHash: Array.isArray(receiptRes?.receipts) && receiptRes.receipts.length
-      ? receiptRes.receipts[receiptRes.receipts.length - 1]?.hash || null
+      ? receiptRes.receipts.at(-1)?.hash || null
       : null,
   };
 }
