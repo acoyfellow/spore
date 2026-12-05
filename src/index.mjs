@@ -3475,14 +3475,11 @@ async function loadBoxRailStore(env, box) {
     );
     if (!res.ok) {return store;}
     const saved = await res.json().catch(() => null);
-    if (!saved || !Array.isArray(saved.releases)) {return store;}
-    for (const rel of saved.releases) {
-      if (rel && rel.id) {
-        store.recordRelease(rel);
-      }
-    }
+    if (!saved || !Array.isArray(saved.rows)) {return store;}
+    store.memory.rows = saved.rows;
+    store.memory.nextId = Number(saved.nextId) || saved.rows.length + 1;
     if (saved.liveId) {
-      store.promoteRelease(box, saved.liveId);
+      store.memory.active.set(box, saved.liveId);
     }
   } catch {}
   return store;
@@ -3491,13 +3488,15 @@ async function loadBoxRailStore(env, box) {
 async function persistBoxRailStore(env, box, store) {
   if (!env?.SPORE) {return;}
   try {
-    const releases = store.listReleases(box, 20).reverse();
-    const live = store.getLiveRelease(box);
     const stub = env.SPORE.get(env.SPORE.idFromName(box));
     await stub.fetch(
       new Request(`https:${String.fromCharCode(47, 47)}spore.internal/files/.spore/rail-releases.json?box=${encodeURIComponent(box)}`, {
         method: "PUT",
-        body: JSON.stringify({ liveId: live?.id || null, releases }),
+        body: JSON.stringify({
+          liveId: store.memory.active.get(box) || null,
+          nextId: store.memory.nextId,
+          rows: store.memory.rows.slice(-20),
+        }),
       }),
     );
   } catch {}
