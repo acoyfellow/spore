@@ -1,6 +1,6 @@
-export const SITE_TITLE = "spore — Linux 7.3 inside a Cloudflare Durable Object";
+export const SITE_TITLE = "Spore — Edge computers without containers";
 export const SITE_DESCRIPTION =
-  "Real Linux 7.3 (aarch64 Wasm) booting in ~26 ms inside a Cloudflare Durable Object with 0 containers, async 9p Git mounts, Plan 9 /mnt/mcp, kw_warden, and Ed25519 receipts.";
+  "Persistent Linux 7.3 Durable Objects with live Git repos, MCP, Plan 9 mounts, RAM rewind, atomic live deploys, and kernel-level safety — zero containers.";
 
 export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <rect width="64" height="64" rx="16" fill="#070B08"/>

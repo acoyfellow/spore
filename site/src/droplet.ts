@@ -496,19 +496,21 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
         onToggleTheme: p.onToggleTheme,
       }),
       h.main
-        .class("flex-1 max-w-2xl w-full mx-auto px-5 sm:px-8 py-16 sm:py-24 flex flex-col items-center justify-center gap-14")
+        .class("flex-1 sp-shell py-14 sm:py-20 lg:py-24 flex flex-col items-center justify-center gap-16")
         .children(
           h.div
-            .class("flex flex-col items-center text-center gap-5 max-w-lg")
+            .class("flex flex-col items-center text-center gap-5 max-w-2xl")
             .children(
               animatedSporeMark(h, 76, "home-hero-mark"),
-              h.h1.class("m-0 text-3xl sm:text-4xl font-semibold tracking-tight leading-[1.12] text-[var(--sp-text)]").children("Linux inside a Durable Object"),
+              h.h1
+                .class("m-0 text-3xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-[var(--sp-text)]")
+                .children("Edge computers without containers."),
               h.p
-                .class("m-0 text-[15px] text-[var(--sp-text-subtle)] leading-relaxed")
+                .class("m-0 text-[15px] sm:text-base text-[var(--sp-text-subtle)] leading-relaxed max-w-xl")
                 .children(
                   p.auth.authenticated
-                    ? "Your Linux 7.3 boxes are saved server-side and private by default. Toggle any box public whenever you want to share it."
-                    : "Sign in with Cloudflare to spin up persistent Linux 7.3 boxes saved to your account, or explore public Labs now."
+                    ? "Persistent Linux 7.3 Durable Objects with live Git repos, MCP, Plan 9 mounts, RAM rewind, and atomic live deploys — private by default."
+                    : "Persistent Linux 7.3 Durable Objects with live Git repos, MCP, Plan 9 mounts, RAM rewind, and atomic live deploys. Sign in to save private boxes, or explore public labs now."
                 ),
               h.div
                 .class("flex flex-wrap items-center justify-center gap-3 pt-2")
@@ -546,13 +548,59 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
                           .class("sp-btn sp-btn-secondary")
                           .on("click", p.onLabs())
                           .children("Browse labs"),
+                        p.onExplore
+                          ? h.button
+                              .attr("type", "button")
+                              .class("sp-btn sp-btn-ghost")
+                              .on("click", p.onExplore())
+                              .children("Explore boxes →")
+                          : h.span.class("hidden").children(""),
                       ])
                 )
             ),
 
+          h.section
+            .class("w-full max-w-5xl border-t border-[var(--sp-hairline)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4")
+            .children(
+              ...(
+                [
+                  {
+                    title: "Zero-container compute",
+                    detail: "Linux 7.3 aarch64 in ~26 ms, V8 isolates, Mario VMs, and tethered Darwin XNU on Durable Objects.",
+                  },
+                  {
+                    title: "Five live front doors",
+                    detail: "Browser PTY, MCP, HTTP exec, two-way Git repos, and Plan 9 mounts over one persistent workspace.",
+                  },
+                  {
+                    title: "Instant rewind & fork",
+                    detail: "Snapshot and restore live DO RAM, fork universes, and ship atomic live releases with WebSocket reload.",
+                  },
+                  {
+                    title: "Kernel-level safety",
+                    detail: "kw_warden taint fences, <8 KB verified bitproof guardrails, SHA-256 imprints, and Ed25519 receipts.",
+                  },
+                ] as const
+              ).map((item, idx) =>
+                h.div
+                  .key(`home-pillar-${idx}`)
+                  .class(
+                    idx === 0
+                      ? "py-6 sm:pr-6 lg:pr-7 border-b lg:border-b-0 border-[var(--sp-hairline)] flex flex-col gap-1.5"
+                      : idx % 2 === 1
+                        ? "py-6 sm:pl-6 lg:px-7 border-b lg:border-b-0 sm:border-l border-[var(--sp-hairline)] flex flex-col gap-1.5"
+                        : "py-6 sm:pr-6 lg:px-7 border-b lg:border-b-0 lg:border-l border-[var(--sp-hairline)] flex flex-col gap-1.5"
+                  )
+                  .children(
+                    h.h2.class("m-0 text-sm font-semibold text-[var(--sp-text)]").children(item.title),
+                    h.p.class("m-0 text-[13px] text-[var(--sp-text-subtle)] leading-relaxed").children(item.detail)
+                  )
+              )
+            ),
+
           p.auth.authenticated && p.boxes.length > 0
             ? h.section
-                .class("w-full flex flex-col gap-3")
+                .class("w-full max-w-3xl flex flex-col gap-3")
                 .children(
                   h.div
                     .class("flex items-center justify-between text-xs text-[var(--sp-text-muted)]")
