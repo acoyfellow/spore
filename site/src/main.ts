@@ -9,6 +9,8 @@ import { DOC_PAGES, docPathFromSlug, docSlugFromPath, renderDocs } from './docs'
 import type { DocSlug } from './docs';
 import { INITIAL_ADMIN_STATE, renderAdminPage } from './admin';
 import type { AdminOverviewData, AdminState } from './admin';
+import { DEMO_DEFAULT_TASKS, INITIAL_DEMO_STATE, renderDemoPage } from './demo';
+import type { DemoPageState, VerifiedRunResult } from './demo';
 import { INITIAL_AUTH_STATE, appShell, sharedTopBar } from './chrome';
 import type { AuthState, SavedBox } from './chrome';
 import { INITIAL_BOX_STATUS, STARTER_IMAGES, renderBoxView, renderCreateBox, renderHomeEmptyState, renderLabsView } from './droplet';
@@ -90,7 +92,7 @@ const removeBoxFromList = (boxes: ReadonlyArray<SavedBox>, name: string): Array<
 const Theme = Schema.Literals(["light", "dark"]);
 type Theme = typeof Theme.Type;
 
-const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs", "explore", "profile", "repo", "cell", "offline", "admin"]);
+const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs", "explore", "profile", "repo", "cell", "offline", "admin", "demo"]);
 type PageKind = typeof PageKind.Type;
 
 const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
@@ -279,6 +281,7 @@ const AppModel = Schema.Struct({
   multiplayer: Schema.Unknown,
   skin: Schema.Unknown,
   admin: Schema.Unknown,
+  demo: Schema.Unknown,
 });
 
 type AppModel = Omit<
@@ -330,6 +333,7 @@ type AppModel = Omit<
   | "multiplayer"
   | "skin"
   | "admin"
+  | "demo"
 > & {
   readonly auth: AuthState;
   readonly boxes: ReadonlyArray<SavedBox>;
@@ -378,6 +382,7 @@ type AppModel = Omit<
   readonly multiplayer: MultiplayerState;
   readonly skin: SkinState;
   readonly admin: AdminState;
+  readonly demo: DemoPageState;
 };
 
 const AppMessage = UiSchema.TaggedEnum({
@@ -588,6 +593,12 @@ const AppMessage = UiSchema.TaggedEnum({
   AdminBoxFilterSelected: { filter: Schema.Literals(["all", "user", "lab", "public", "private"]) },
   AdminBoxQueryChanged: { query: Schema.String },
   AdminCopied: { key: Schema.String, text: Schema.String },
+  DemoModeChanged: { mode: Schema.Literals(["normal", "redteam"]) },
+  DemoTaskChanged: { task: Schema.String },
+  DemoRunClicked: {},
+  DemoRunDone: { payload: Schema.Unknown, error: Schema.NullOr(Schema.String) },
+  DemoSnippetLangChanged: { lang: Schema.Literals(["curl", "sdk"]) },
+  DemoCopied: { key: Schema.String, text: Schema.String },
   WaveFieldChanged: { field: Schema.String, value: Schema.String },
   WaveActionTriggered: { action: Schema.String, arg: Schema.String },
   WaveActionDone: { action: Schema.String, arg: Schema.String, payload: Schema.Unknown },
@@ -625,6 +636,9 @@ const parseRoute = (
   }
   if (clean === "/admin") {
     return { page: "admin", docSlug: "install", box: null, tab: "console", lab: null };
+  }
+  if (clean === "/demo") {
+    return { page: "demo", docSlug: "install", box: null, tab: "console", lab: null };
   }
   if (clean.startsWith("/u/")) {
     const handle = decodeURIComponent(clean.slice("/u/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
@@ -762,6 +776,10 @@ const syncDocumentTitle = (
     document.title = "Admin · Usage & Telemetry — spore";
     return;
   }
+  if (page === "demo") {
+    document.title = "Verified Run Demo — spore";
+    return;
+  }
   if (page === "profile" && box) {
     document.title = `@${box} — spore`;
     return;
@@ -795,6 +813,7 @@ const pushRouteUrl = (
     else if (page === "cell") {target = "/cell";}
     else if (page === "offline") {target = "/offline";}
     else if (page === "admin") {target = "/admin";}
+    else if (page === "demo") {target = "/demo";}
     else if (page === "profile" && box) {target = `/u/${encodeURIComponent(box)}`;}
     else if (page === "repo" && box) {target = `/repo/${encodeURIComponent(box)}`;}
     else if (page === "labs") {target = lab ? `/labs/${encodeURIComponent(lab)}` : "/labs";}
@@ -808,6 +827,31 @@ const pushRouteUrl = (
     syncDocumentTitle(page, docSlug, box, lab);
   } catch {}
 };
+
+const RunDemoVerifiedCmd = Command.make(
+  "RunDemoVerifiedCmd",
+  { args: { task: Schema.String, runMode: Schema.Literals(["normal", "redteam"]) } },
+  ({ task, runMode }) =>
+    Effect.promise(async () => {
+      try {
+        const res = await fetch("/api/verified-run", {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ task, mode: runMode }),
+        });
+        const payload = await res.json().catch(() => null);
+        return AppMessage.DemoRunDone({
+          payload,
+          error: res.ok ? null : String((payload as { error?: string } | null)?.error || `HTTP ${res.status}`),
+        });
+      } catch (err) {
+        return AppMessage.DemoRunDone({
+          payload: null,
+          error: String(err instanceof Error ? err.message : err),
+        });
+      }
+    })
+);
 
 const LoadAdminOverviewCmd = Command.make("LoadAdminOverviewCmd", {}, () =>
   Effect.promise(async () => {
@@ -2396,6 +2440,7 @@ const SporeApp = Html.component({
       multiplayer: INITIAL_MULTIPLAYER_STATE,
       skin: INITIAL_SKIN_STATE,
       admin: INITIAL_ADMIN_STATE,
+      demo: INITIAL_DEMO_STATE,
     });
     if ($.props.initialPage === "box" && $.props.initialBox) {
       if (hydratedAuth) {
@@ -2441,6 +2486,12 @@ const SporeApp = Html.component({
       return hydratedAuth
         ? next.run(LoadAdminOverviewCmd.make({}))
         : next.run(LoadAuthAndBoxesCmd.make({}), LoadAdminOverviewCmd.make({}));
+    }
+    if ($.props.initialPage === "demo") {
+      const nextDemo: DemoPageState = { ...INITIAL_DEMO_STATE, running: true, error: null };
+      const next = base.set({ ...base.model, demo: nextDemo });
+      const cmd = RunDemoVerifiedCmd.make({ task: nextDemo.task, runMode: nextDemo.mode });
+      return hydratedAuth ? next.run(cmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd);
     }
     if ($.props.initialPage === "labs" && $.props.initialLab === null) {
       const sporeHub = applyWaveFieldChange(INITIAL_WAVE_HUB_STATE, "community.scope", "spore");
@@ -4453,6 +4504,44 @@ const SporeApp = Html.component({
         const cur = $.model.admin as AdminState;
         return $.set({ ...$.model, admin: { ...cur, copiedKey: key } }).run(CopyTextCmd.make({ text }));
       },
+      DemoModeChanged: ({ mode }) => {
+        const cur = $.model.demo as DemoPageState;
+        const isDefault = cur.task.trim() === "" || cur.task === DEMO_DEFAULT_TASKS.normal || cur.task === DEMO_DEFAULT_TASKS.redteam;
+        const nextTask = isDefault ? DEMO_DEFAULT_TASKS[mode] : cur.task;
+        const nextDemo: DemoPageState = { ...cur, mode, task: nextTask, running: true, error: null, copiedKey: null };
+        return $.set({ ...$.model, demo: nextDemo }).run(RunDemoVerifiedCmd.make({ task: nextTask, runMode: mode }));
+      },
+      DemoTaskChanged: ({ task }) => {
+        const cur = $.model.demo as DemoPageState;
+        return $.set({ ...$.model, demo: { ...cur, task } });
+      },
+      DemoRunClicked: () => {
+        const cur = $.model.demo as DemoPageState;
+        const task = cur.task.trim() || DEMO_DEFAULT_TASKS[cur.mode];
+        return $.set({ ...$.model, demo: { ...cur, task, running: true, error: null, copiedKey: null } }).run(
+          RunDemoVerifiedCmd.make({ task, runMode: cur.mode })
+        );
+      },
+      DemoRunDone: ({ payload, error }) => {
+        const cur = $.model.demo as DemoPageState;
+        return $.set({
+          ...$.model,
+          demo: {
+            ...cur,
+            running: false,
+            error,
+            result: error ? cur.result : ((payload as VerifiedRunResult | null) || cur.result),
+          },
+        });
+      },
+      DemoSnippetLangChanged: ({ lang }) => {
+        const cur = $.model.demo as DemoPageState;
+        return $.set({ ...$.model, demo: { ...cur, snippetLang: lang, copiedKey: null } });
+      },
+      DemoCopied: ({ key, text }) => {
+        const cur = $.model.demo as DemoPageState;
+        return $.set({ ...$.model, demo: { ...cur, copiedKey: key } }).run(CopyTextCmd.make({ text }));
+      },
       WaveFieldChanged: ({ field, value }) => {
         const nextHub = applyWaveFieldChange($.model.waveHub as WaveHubState, field, value);
         if (field === "community.sort") {
@@ -4866,6 +4955,18 @@ const SporeApp = Html.component({
                     (action, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
                     (field, value) => AppMessage.WaveFieldChanged({ field, value })
                   )
+                )
+            : typed.page === "demo"
+              ? appShell(
+                  h,
+                  { nav: { ...sharedNav, activeBox: null, activeNav: "home" }, showFooter: true },
+                  renderDemoPage(h, typed.demo, {
+                    onMode: (mode) => AppMessage.DemoModeChanged({ mode }),
+                    onTask: (task) => AppMessage.DemoTaskChanged({ task }),
+                    onRun: () => AppMessage.DemoRunClicked(),
+                    onSnippetLang: (lang) => AppMessage.DemoSnippetLangChanged({ lang }),
+                    onCopy: (key, text) => AppMessage.DemoCopied({ key, text }),
+                  })
                 )
             : typed.page === "admin"
               ? h.div

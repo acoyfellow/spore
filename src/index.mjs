@@ -57,6 +57,7 @@ import {
 } from "./gui-lab.mjs";
 import { ANALYTICS_SCHEMA, getAnalyticsSummary, recordSporeEvent } from "./analytics.mjs";
 import { buildAdminOverview, checkAdminAccess, readRegistryAdminSnapshot } from "./admin.mjs";
+import { runVerifiedPipeline } from "./verified-run.mjs";
 import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
 import { buildTraceAnalyticsReport, runTraceToolsShowcase } from "./trace-tools.mjs";
 import { evalInV8Loader, runV8SidecarLab } from "./v8-sidecar.mjs";
@@ -4217,6 +4218,8 @@ async function handleSporeWorkerFetch(request, env) {
         url.pathname.startsWith("/u/") ||
         url.pathname === "/explore" ||
         url.pathname === "/explore/" ||
+        url.pathname === "/demo" ||
+        url.pathname === "/demo/" ||
         url.pathname === "/cell" ||
         url.pathname === "/cell/" ||
         url.pathname === "/offline" ||
@@ -4389,6 +4392,38 @@ async function handleSporeWorkerFetch(request, env) {
     }
     if (url.pathname === "/api/analytics/summary" && request.method === "GET") {
       return Response.json(await getAnalyticsSummary(env), {
+        headers: { "cache-control": "no-store" },
+      });
+    }
+    if (url.pathname === "/api/verified-run") {
+      if (request.method !== "POST") {
+        return Response.json(
+          { ok: false, error: 'Use POST /api/verified-run with { task, mode: "normal" | "redteam" }.' },
+          { status: 405, headers: { allow: "POST", "cache-control": "no-store" } }
+        );
+      }
+      const body = await request.json().catch(() => null);
+      if (body === null || typeof body !== "object") {
+        return Response.json(
+          { ok: false, error: "Invalid JSON body." },
+          { status: 400, headers: { "cache-control": "no-store" } }
+        );
+      }
+      const result = await runVerifiedPipeline({
+        env,
+        task: body.task,
+        mode: body.mode ?? "normal",
+      });
+      if (result.ok) {
+        recordSporeEvent(env, {
+          event: "verified_run",
+          target: result.mode,
+          outcome: result.verdict,
+          durationMs: result.totalMs,
+        });
+      }
+      return Response.json(result, {
+        status: result.status || (result.ok ? 200 : 400),
         headers: { "cache-control": "no-store" },
       });
     }
