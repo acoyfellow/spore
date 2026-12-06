@@ -303,9 +303,9 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
             ? h.a
                 .attr("href", "/explore")
                 .class(
-                  p.activeNav === "explore"
-                    ? "hidden sm:inline text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
-                    : "hidden sm:inline text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
+                  p.activeNav === "explore" || p.activeNav === "labs"
+                    ? "text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
+                    : "text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
                 )
                 .on(
                   "click",
@@ -316,24 +316,6 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                   { preventDefault: true }
                 )
                 .children("Explore")
-            : h.span.class("hidden").children(""),
-          p.onLabs
-            ? h.a
-                .attr("href", "/labs")
-                .class(
-                  p.activeNav === "labs"
-                    ? "hidden sm:inline text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
-                    : "hidden sm:inline text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
-                )
-                .on(
-                  "click",
-                  (ev) => {
-                    if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                    return p.onLabs!();
-                  },
-                  { preventDefault: true }
-                )
-                .children("Labs")
             : h.span.class("hidden").children(""),
           h.a
             .attr("href", "/docs")

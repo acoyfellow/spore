@@ -35,7 +35,8 @@ import {
 } from './stage-marionette';
 import type { MarionetteLabId, MarionetteLabState, PolicyProbeState } from './stage-marionette';
 import { INITIAL_COMMUNITY_STATE } from './stage-community';
-import type { CommunityFeedState, CommunitySort, FeedBoxItem } from './stage-community';
+import type { CommunityFeedState, CommunitySort, ExploreScope, FeedBoxItem } from './stage-community';
+import type { LabCategoryId } from '../labs-catalog';
 import { INITIAL_PROFILE_STATE } from './stage-profile';
 import type { ProfilePageState, PublicProfileData } from './stage-profile';
 import { INITIAL_REPO_STATE } from './stage-repo';
@@ -214,8 +215,14 @@ export function applyWaveFieldChange(st: WaveHubState, field: string, value: str
       return { ...st, community: { ...st.community, query: value } };
     case "community.sort":
       return { ...st, community: { ...st.community, sort: value as CommunitySort } };
+    case "community.scope":
+      return { ...st, community: { ...st.community, scope: value as ExploreScope } };
+    case "community.category":
+      return { ...st, community: { ...st.community, category: value as LabCategoryId } };
     case "community.copiedBox":
       return { ...st, community: { ...st.community, copiedBox: value } };
+    case "profile.query":
+      return { ...st, profile: { ...st.profile, query: value } };
     case "profile.bio":
       return { ...st, profile: { ...st.profile, editBio: value } };
     case "profile.displayName":

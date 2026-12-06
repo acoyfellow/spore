@@ -516,7 +516,7 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
                 .children(
                   p.auth.authenticated
                     ? "Persistent Linux 7.3 Durable Objects with live Git repos, MCP, Plan 9 mounts, RAM rewind, and atomic live deploys — private by default."
-                    : "Persistent Linux 7.3 Durable Objects with live Git repos, MCP, Plan 9 mounts, RAM rewind, and atomic live deploys. Sign in to save private boxes, or explore public labs now."
+                    : "Persistent Linux 7.3 Durable Objects with live Git repos, MCP, Plan 9 mounts, RAM rewind, and atomic live deploys. Sign in to save private repos, or explore @spore now."
                 ),
               h.div
                 .class("flex flex-wrap items-center justify-center gap-3 pt-2")
@@ -533,8 +533,8 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
                           .attr("type", "button")
                           .id("btn-empty-browse-labs")
                           .class("sp-btn sp-btn-secondary")
-                          .on("click", p.onLabs())
-                          .children("Browse labs"),
+                          .on("click", p.onExplore ? p.onExplore() : p.onLabs())
+                          .children("Explore repos"),
                         h.button
                           .attr("type", "button")
                           .id("btn-empty-quick-start")
@@ -552,14 +552,14 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
                           .attr("type", "button")
                           .id("btn-empty-browse-labs")
                           .class("sp-btn sp-btn-secondary")
-                          .on("click", p.onLabs())
-                          .children("Browse labs"),
-                        p.onExplore
+                          .on("click", p.onExplore ? p.onExplore() : p.onLabs())
+                          .children("Explore repos"),
+                        p.onProfile
                           ? h.button
                               .attr("type", "button")
-                              .class("sp-btn sp-btn-ghost")
-                              .on("click", p.onExplore())
-                              .children("Explore boxes →")
+                              .class("sp-btn sp-btn-ghost font-mono")
+                              .on("click", p.onProfile("spore"))
+                              .children("@spore →")
                           : h.span.class("hidden").children(""),
                       ])
                 )
@@ -1500,7 +1500,8 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
             : renderLabDetailChrome(h, {
                 activeLab: p.activeLab,
                 stageBody: renderActiveStage(p.activeLab),
-                onBackToCatalog: () => p.onSelectLab(null),
+                onBackToCatalog: () => (p.onExplore ? p.onExplore() : p.onSelectLab(null)),
+                onOpenProfile: p.onProfile,
                 onOpenCategory: (cat) => p.onLabsCategory(cat),
                 onOpenLab: (id) => p.onSelectLab(id),
               })

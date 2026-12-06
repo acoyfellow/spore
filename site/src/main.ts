@@ -2442,6 +2442,13 @@ const SporeApp = Html.component({
         ? next.run(LoadAdminOverviewCmd.make({}))
         : next.run(LoadAuthAndBoxesCmd.make({}), LoadAdminOverviewCmd.make({}));
     }
+    if ($.props.initialPage === "labs" && $.props.initialLab === null) {
+      const sporeHub = applyWaveFieldChange(INITIAL_WAVE_HUB_STATE, "community.scope", "spore");
+      const busyHub = markWaveBusy(sporeHub, "community.load", "");
+      const next = base.set({ ...base.model, page: "explore", activeLab: null, waveHub: busyHub });
+      const cmd = RunWaveActionCmd.make({ action: "community.load", arg: "", waveHub: busyHub, activeBox: null });
+      return hydratedAuth ? next.run(cmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd);
+    }
     if ($.props.initialPage === "explore") {
       const hub = INITIAL_WAVE_HUB_STATE;
       return hydratedAuth
@@ -2498,10 +2505,14 @@ const SporeApp = Html.component({
             addonWarm: false,
           },
         }).run(PushUrl.make({ page: "new", docSlug: "install", box: null })),
-      NavigatedLabs: () =>
-        $.set({ ...$.model, page: "labs", activeLab: null, switcherOpen: false, switcherQuery: "" }).run(
-          PushUrl.make({ page: "labs", docSlug: "install", box: null, lab: null })
-        ),
+      NavigatedLabs: () => {
+        const curHub = applyWaveFieldChange($.model.waveHub as WaveHubState, "community.scope", "spore");
+        const nextHub = markWaveBusy(curHub, "community.load", "");
+        return $.set({ ...$.model, page: "explore", activeLab: null, box: null, switcherOpen: false, switcherQuery: "", waveHub: nextHub }).run(
+          PushUrl.make({ page: "explore", docSlug: "install", box: null, lab: null }),
+          RunWaveActionCmd.make({ action: "community.load", arg: "", waveHub: nextHub, activeBox: null })
+        );
+      },
       NavigatedDoc: ({ slug }) =>
         $.set({ ...$.model, page: "docs", docSlug: slug, switcherOpen: false, switcherQuery: "" }).run(
           PushUrl.make({ page: "docs", docSlug: slug, box: null })
@@ -4772,11 +4783,14 @@ const SporeApp = Html.component({
                       renderCommunityFeedView(h, typed.waveHub.community, {
                         onQuery: (v) => AppMessage.WaveFieldChanged({ field: "community.query", value: v }),
                         onSort: (s) => AppMessage.WaveFieldChanged({ field: "community.sort", value: s }),
+                        onScope: (scope) => AppMessage.WaveFieldChanged({ field: "community.scope", value: scope }),
+                        onCategory: (cat) => AppMessage.WaveFieldChanged({ field: "community.category", value: cat }),
                         onRefresh: () => AppMessage.WaveActionTriggered({ action: "community.load", arg: "" }),
                         onStar: (boxName) => AppMessage.WaveActionTriggered({ action: "community.star", arg: boxName }),
                         onFork: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
                         onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
                         onOpenRepo: (boxName) => AppMessage.NavigatedRepo({ box: boxName }),
+                        onOpenLab: (id) => AppMessage.SelectedLab({ lab: id }),
                         onOpenProfile: (handle) => AppMessage.NavigatedProfile({ handle }),
                         onCopyGit: (boxName, cloneUrl) => {
                           navigator.clipboard?.writeText(`git clone ${cloneUrl}`).catch(() => {});
@@ -4821,11 +4835,14 @@ const SporeApp = Html.component({
                     sharedTopBar(h, { ...sharedNav, activeBox: null, activeNav: "profile" }),
                     h.main.class("flex-1 sp-shell py-8 sm:py-10 lg:py-12").children(
                       renderPublicProfileView(h, typed.waveHub.profile, {
+                        onQueryChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.query", value: v }),
                         onBioChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.bio", value: v }),
                         onDisplayNameChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.displayName", value: v }),
                         onWebsiteChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.website", value: v }),
                         onSaveProfile: () => AppMessage.WaveActionTriggered({ action: "profile.save", arg: "" }),
                         onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
+                        onOpenRepo: (boxName) => AppMessage.NavigatedRepo({ box: boxName }),
+                        onOpenLab: (id) => AppMessage.SelectedLab({ lab: id }),
                         onForkBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
                         onStarBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.star", arg: boxName }),
                         onBackToExplore: () => AppMessage.NavigatedExplore(),

@@ -30,7 +30,7 @@ export const LAB_PRIMITIVE_FILTERS: ReadonlyArray<string> = [
 ];
 
 export const LAB_CATEGORIES: ReadonlyArray<{ readonly id: LabCategoryId; readonly label: string }> = [
-  { id: "all", label: "All Labs" },
+  { id: "all", label: "All" },
   { id: "latest", label: "Latest" },
   { id: "pty", label: "Live PTY" },
   { id: "security", label: "Security & Trust" },
@@ -1077,6 +1077,7 @@ export function renderLabDetailChrome<M>(
       | Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">
       | Html.Element<M, never, Html.EventsOf<"section">, HTMLElement, "section">;
     readonly onBackToCatalog: () => M;
+    readonly onOpenProfile?: (handle: string) => M;
     readonly onOpenCategory: (cat: LabCategoryId) => M;
     readonly onOpenLab: (id: ActiveLabId) => M;
   }
@@ -1097,19 +1098,21 @@ export function renderLabDetailChrome<M>(
             .class("flex flex-wrap items-center gap-2 text-sm text-[var(--sp-text-subtle)] min-w-0")
             .children(
               h.a
-                .attr("href", "/labs")
+                .attr("href", "/explore")
                 .attr("data-labs-back", "1")
                 .class("hover:text-[var(--sp-text)] no-underline font-medium")
                 .on("click", () => p.onBackToCatalog(), { preventDefault: true })
-                .children("← Labs"),
+                .children("← Explore"),
               h.span.class("text-[var(--sp-control)]").children("/"),
-              h.button
-                .attr("type", "button")
-                .class("hover:text-[var(--sp-text)] cursor-pointer")
-                .on("click", p.onOpenCategory(entry.category))
-                .children(getCategoryLabel(entry.category)),
+              p.onOpenProfile
+                ? h.a
+                    .attr("href", "/u/spore")
+                    .class("font-mono hover:text-[var(--sp-text)] no-underline")
+                    .on("click", () => p.onOpenProfile!("spore"), { preventDefault: true })
+                    .children("@spore")
+                : h.span.class("font-mono").children("@spore"),
               h.span.class("text-[var(--sp-control)]").children("/"),
-              h.span.class("font-semibold text-[var(--sp-text)]").children(entry.shortTitle)
+              h.span.class("font-mono font-semibold text-[var(--sp-text)]").children(entry.id)
             ),
           h.div
             .class("flex items-center gap-2")
@@ -1138,12 +1141,12 @@ export function renderLabDetailChrome<M>(
                 .children(
                   h.h2
                     .class("m-0 text-sm font-semibold text-[var(--sp-text)]")
-                    .children(`More in ${getCategoryLabel(entry.category)}`),
+                    .children(`More from @spore · ${getCategoryLabel(entry.category)}`),
                   h.a
-                    .attr("href", "/labs")
-                    .class("text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
-                    .on("click", () => p.onBackToCatalog(), { preventDefault: true })
-                    .children(`All ${LAB_CATALOG.length} labs →`)
+                    .attr("href", "/u/spore")
+                    .class("text-xs font-mono text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
+                    .on("click", () => (p.onOpenProfile ? p.onOpenProfile("spore") : p.onBackToCatalog()), { preventDefault: true })
+                    .children(`All ${LAB_CATALOG.length} @spore repos →`)
                 ),
               h.div
                 .class("grid grid-cols-1 md:grid-cols-3 gap-4")
