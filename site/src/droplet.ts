@@ -1,5 +1,5 @@
 import type { Html } from "effect/ui/html";
-import { animatedSporeMark, sharedTopBar } from './chrome';
+import { animatedSporeMark, appShell, sharedTopBar } from './chrome';
 import type { AuthState, SavedBox } from './chrome';
 import { renderCrashTestStage, renderRegretStage, renderToolShedStage } from './stages';
 import type { CrashStageState, RegretStageState, StageActions, ToolShedStageState } from './stages';
@@ -473,14 +473,11 @@ const formatBytes = (n: number): string => {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 };
 
-const deployHref =
-  "https:" + "//deploy.workers.cloudflare.com/?url=" + encodeURIComponent("https:" + "//github.com/acoyfellow/spore");
-
 export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
-  h.div
-    .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
-    .children(
-      sharedTopBar(h, {
+  appShell(
+    h,
+    {
+      nav: {
         activeBox: null,
         auth: p.auth,
         boxes: p.boxes,
@@ -500,12 +497,12 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
         onCell: p.onCell,
         onProfile: p.onProfile,
         onToggleTheme: p.onToggleTheme,
-      }),
-      h.main
-        .class("flex-1 sp-shell py-14 sm:py-20 lg:py-24 flex flex-col items-center justify-center gap-16")
-        .children(
-          h.div
-            .class("flex flex-col items-center text-center gap-5 max-w-2xl")
+      },
+      mainClass: "flex-1 sp-shell py-14 sm:py-20 lg:py-24 flex flex-col items-center justify-center gap-16",
+      showFooter: true,
+    },
+    h.div
+      .class("flex flex-col items-center text-center gap-5 max-w-2xl")
             .children(
               animatedSporeMark(h, 76, "home-hero-mark"),
               h.h1
@@ -643,51 +640,7 @@ export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
                     )
                 )
             : h.span.children("")
-        ),
-      h.footer
-        .class(
-          "px-6 py-6 border-t border-[var(--sp-hairline)] flex flex-wrap items-center justify-center gap-6 text-xs text-[var(--sp-text-muted)]"
-        )
-        .children(
-          h.a
-            .attr("href", "/labs")
-            .id("link-footer-labs")
-            .class("hover:text-[var(--sp-text)] no-underline transition-colors")
-            .on(
-              "click",
-              (ev) => {
-                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                return p.onLabs();
-              },
-              { preventDefault: true }
-            )
-            .children("Labs"),
-          h.a
-            .attr("href", deployHref)
-            .attr("target", "_blank")
-            .attr("rel", "noopener noreferrer")
-            .class("hover:text-[var(--sp-text)] no-underline transition-colors")
-            .children("Deploy to Cloudflare ↗"),
-          h.a
-            .attr("href", "https:" + "//github.com/acoyfellow/spore")
-            .attr("target", "_blank")
-            .attr("rel", "noopener noreferrer")
-            .class("hover:text-[var(--sp-text)] no-underline transition-colors")
-            .children("GitHub ↗"),
-          h.a
-            .attr("href", "/docs")
-            .class("hover:text-[var(--sp-text)] no-underline transition-colors")
-            .on(
-              "click",
-              (ev) => {
-                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                return p.onDocs();
-              },
-              { preventDefault: true }
-            )
-            .children("Docs")
-        )
-    );
+  );
 
 export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
   const addons: ReadonlyArray<{
@@ -720,6 +673,9 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
         onNewBox: p.onNewBox,
         onLogout: p.onLogout,
         onDocs: p.onDocs,
+        onExplore: p.onExplore,
+        onLabs: p.onLabs,
+        onProfile: p.onProfile,
         onToggleTheme: p.onToggleTheme,
       }),
 
@@ -932,6 +888,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
         switcherOpen: p.switcherOpen,
         switcherQuery: p.switcherQuery,
         activeNav: "box",
+        fullBleed: true,
         onHome: p.onHome,
         onToggleSwitcher: p.onToggleSwitcher,
         onCloseSwitcher: p.onCloseSwitcher,
@@ -1458,10 +1415,10 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
       : h.div.class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d]").children(inner);
   };
 
-  return h.div
-    .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
-    .children(
-      sharedTopBar(h, {
+  return appShell(
+    h,
+    {
+      nav: {
         activeBox: null,
         auth: p.auth,
         boxes: p.boxes,
@@ -1481,30 +1438,29 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
         onCell: p.onCell,
         onProfile: p.onProfile,
         onToggleTheme: p.onToggleTheme,
-      }),
-      h.main
-        .class("flex-1 sp-shell py-8 sm:py-10 lg:py-12 flex flex-col gap-8")
-        .children(
-          p.activeLab === null
-            ? renderLabsDirectory(h, {
-                query: p.labsQuery,
-                category: p.labsCategory,
-                sort: p.labsSort,
-                onQuery: p.onLabsQuery,
-                onSelectPrimitive: p.onLabsSelectPrimitive,
-                onCategory: p.onLabsCategory,
-                onSort: p.onLabsSort,
-                onOpenLab: (id) => p.onSelectLab(id),
-                onClearFilters: p.onLabsClearFilters,
-              })
-            : renderLabDetailChrome(h, {
-                activeLab: p.activeLab,
-                stageBody: renderActiveStage(p.activeLab),
-                onBackToCatalog: () => (p.onExplore ? p.onExplore() : p.onSelectLab(null)),
-                onOpenProfile: p.onProfile,
-                onOpenCategory: (cat) => p.onLabsCategory(cat),
-                onOpenLab: (id) => p.onSelectLab(id),
-              })
-        )
-    );
+      },
+      mainClass: "flex-1 sp-shell py-8 sm:py-10 lg:py-12 flex flex-col gap-8",
+      showFooter: true,
+    },
+    p.activeLab === null
+      ? renderLabsDirectory(h, {
+          query: p.labsQuery,
+          category: p.labsCategory,
+          sort: p.labsSort,
+          onQuery: p.onLabsQuery,
+          onSelectPrimitive: p.onLabsSelectPrimitive,
+          onCategory: p.onLabsCategory,
+          onSort: p.onLabsSort,
+          onOpenLab: (id) => p.onSelectLab(id),
+          onClearFilters: p.onLabsClearFilters,
+        })
+      : renderLabDetailChrome(h, {
+          activeLab: p.activeLab,
+          stageBody: renderActiveStage(p.activeLab),
+          onBackToCatalog: () => (p.onExplore ? p.onExplore() : p.onSelectLab(null)),
+          onOpenProfile: p.onProfile,
+          onOpenCategory: (cat) => p.onLabsCategory(cat),
+          onOpenLab: (id) => p.onSelectLab(id),
+        })
+  );
 };

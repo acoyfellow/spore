@@ -9,7 +9,7 @@ import { DOC_PAGES, docPathFromSlug, docSlugFromPath, renderDocs } from './docs'
 import type { DocSlug } from './docs';
 import { INITIAL_ADMIN_STATE, renderAdminPage } from './admin';
 import type { AdminOverviewData, AdminState } from './admin';
-import { INITIAL_AUTH_STATE, sharedTopBar } from './chrome';
+import { INITIAL_AUTH_STATE, appShell, sharedTopBar } from './chrome';
 import type { AuthState, SavedBox } from './chrome';
 import { INITIAL_BOX_STATUS, STARTER_IMAGES, renderBoxView, renderCreateBox, renderHomeEmptyState, renderLabsView } from './droplet';
 import type { ActiveLabId, BoxStatus, BoxTab, CreateBoxForm, SnapshotItem, StarterImageId } from './droplet';
@@ -4775,110 +4775,98 @@ const SporeApp = Html.component({
                 onWaveField: (field: string, value: string) => AppMessage.WaveFieldChanged({ field, value }),
               })
             : typed.page === "explore"
-              ? h.div
-                  .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
-                  .children(
-                    sharedTopBar(h, { ...sharedNav, activeBox: null, activeNav: "explore" }),
-                    h.main.class("flex-1 sp-shell py-8 sm:py-10 lg:py-12").children(
-                      renderCommunityFeedView(h, typed.waveHub.community, {
-                        onQuery: (v) => AppMessage.WaveFieldChanged({ field: "community.query", value: v }),
-                        onSort: (s) => AppMessage.WaveFieldChanged({ field: "community.sort", value: s }),
-                        onScope: (scope) => AppMessage.WaveFieldChanged({ field: "community.scope", value: scope }),
-                        onCategory: (cat) => AppMessage.WaveFieldChanged({ field: "community.category", value: cat }),
-                        onRefresh: () => AppMessage.WaveActionTriggered({ action: "community.load", arg: "" }),
-                        onStar: (boxName) => AppMessage.WaveActionTriggered({ action: "community.star", arg: boxName }),
-                        onFork: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
-                        onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
-                        onOpenRepo: (boxName) => AppMessage.NavigatedRepo({ box: boxName }),
-                        onOpenLab: (id) => AppMessage.SelectedLab({ lab: id }),
-                        onOpenProfile: (handle) => AppMessage.NavigatedProfile({ handle }),
-                        onCopyGit: (boxName, cloneUrl) => {
-                          navigator.clipboard?.writeText(`git clone ${cloneUrl}`).catch(() => {});
-                          return AppMessage.WaveFieldChanged({ field: "community.copiedBox", value: boxName });
-                        },
-                      })
-                    )
-                  )
+              ? appShell(
+                  h,
+                  { nav: { ...sharedNav, activeBox: null, activeNav: "explore" }, showFooter: true },
+                  renderCommunityFeedView(h, typed.waveHub.community, {
+                    onQuery: (v) => AppMessage.WaveFieldChanged({ field: "community.query", value: v }),
+                    onSort: (s) => AppMessage.WaveFieldChanged({ field: "community.sort", value: s }),
+                    onScope: (scope) => AppMessage.WaveFieldChanged({ field: "community.scope", value: scope }),
+                    onCategory: (cat) => AppMessage.WaveFieldChanged({ field: "community.category", value: cat }),
+                    onRefresh: () => AppMessage.WaveActionTriggered({ action: "community.load", arg: "" }),
+                    onStar: (boxName) => AppMessage.WaveActionTriggered({ action: "community.star", arg: boxName }),
+                    onFork: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
+                    onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
+                    onOpenRepo: (boxName) => AppMessage.NavigatedRepo({ box: boxName }),
+                    onOpenLab: (id) => AppMessage.SelectedLab({ lab: id }),
+                    onOpenProfile: (handle) => AppMessage.NavigatedProfile({ handle }),
+                    onCopyGit: (boxName, cloneUrl) => {
+                      navigator.clipboard?.writeText(`git clone ${cloneUrl}`).catch(() => {});
+                      return AppMessage.WaveFieldChanged({ field: "community.copiedBox", value: boxName });
+                    },
+                  })
+                )
             : typed.page === "repo"
-              ? h.div
-                  .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
-                  .children(
-                    sharedTopBar(h, { ...sharedNav, activeBox: typed.box, activeNav: "explore" }),
-                    h.main.class("flex-1 sp-shell py-8 sm:py-10 lg:py-12").children(
-                      renderRepoBrowserView(h, typed.waveHub.repo, {
-                        onBackExplore: () => AppMessage.NavigatedExplore(),
-                        onOpenTerminal: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
-                        onForkBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
-                        onRefresh: (boxName) => AppMessage.WaveActionTriggered({ action: "repo.load", arg: boxName }),
-                        onSelectTab: (tab) => AppMessage.WaveFieldChanged({ field: "repo.tab", value: tab }),
-                        onSelectFile: (path) => AppMessage.WaveActionTriggered({ action: "repo.open", arg: path }),
-                        onToggleEdit: () => AppMessage.WaveFieldChanged({ field: "repo.toggleEdit", value: "1" }),
-                        onDraftChange: (v) => AppMessage.WaveFieldChanged({ field: "repo.draft", value: v }),
-                        onSaveFile: () => AppMessage.WaveActionTriggered({ action: "repo.save", arg: "" }),
-                        onNewFilePath: (v) => AppMessage.WaveFieldChanged({ field: "repo.newFilePath", value: v }),
-                        onCreateFile: () => AppMessage.WaveActionTriggered({ action: "repo.create", arg: "" }),
-                        onRewindStep: (step) => AppMessage.WaveActionTriggered({ action: "repo.rewind", arg: String(step) }),
-                        onSealRepo: () => AppMessage.WaveActionTriggered({ action: "repo.seal", arg: "" }),
-                        onAskQuestionChange: (v) => AppMessage.WaveFieldChanged({ field: "repo.askQuestion", value: v }),
-                        onAskSubmit: () => AppMessage.WaveActionTriggered({ action: "repo.ask", arg: "" }),
-                        onCopyClone: (url) => {
-                          navigator.clipboard?.writeText(`git clone ${url}`).catch(() => {});
-                          return AppMessage.WaveFieldChanged({ field: "repo.copiedClone", value: "1" });
-                        },
-                      })
-                    )
-                  )
+              ? appShell(
+                  h,
+                  { nav: { ...sharedNav, activeBox: typed.box, activeNav: "explore" }, showFooter: true },
+                  renderRepoBrowserView(h, typed.waveHub.repo, {
+                    onBackExplore: () => AppMessage.NavigatedExplore(),
+                    onOpenTerminal: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
+                    onForkBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
+                    onRefresh: (boxName) => AppMessage.WaveActionTriggered({ action: "repo.load", arg: boxName }),
+                    onSelectTab: (tab) => AppMessage.WaveFieldChanged({ field: "repo.tab", value: tab }),
+                    onSelectFile: (path) => AppMessage.WaveActionTriggered({ action: "repo.open", arg: path }),
+                    onToggleEdit: () => AppMessage.WaveFieldChanged({ field: "repo.toggleEdit", value: "1" }),
+                    onDraftChange: (v) => AppMessage.WaveFieldChanged({ field: "repo.draft", value: v }),
+                    onSaveFile: () => AppMessage.WaveActionTriggered({ action: "repo.save", arg: "" }),
+                    onNewFilePath: (v) => AppMessage.WaveFieldChanged({ field: "repo.newFilePath", value: v }),
+                    onCreateFile: () => AppMessage.WaveActionTriggered({ action: "repo.create", arg: "" }),
+                    onRewindStep: (step) => AppMessage.WaveActionTriggered({ action: "repo.rewind", arg: String(step) }),
+                    onSealRepo: () => AppMessage.WaveActionTriggered({ action: "repo.seal", arg: "" }),
+                    onAskQuestionChange: (v) => AppMessage.WaveFieldChanged({ field: "repo.askQuestion", value: v }),
+                    onAskSubmit: () => AppMessage.WaveActionTriggered({ action: "repo.ask", arg: "" }),
+                    onCopyClone: (url) => {
+                      navigator.clipboard?.writeText(`git clone ${url}`).catch(() => {});
+                      return AppMessage.WaveFieldChanged({ field: "repo.copiedClone", value: "1" });
+                    },
+                  })
+                )
             : typed.page === "profile"
-              ? h.div
-                  .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
-                  .children(
-                    sharedTopBar(h, { ...sharedNav, activeBox: null, activeNav: "profile" }),
-                    h.main.class("flex-1 sp-shell py-8 sm:py-10 lg:py-12").children(
-                      renderPublicProfileView(h, typed.waveHub.profile, {
-                        onQueryChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.query", value: v }),
-                        onBioChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.bio", value: v }),
-                        onDisplayNameChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.displayName", value: v }),
-                        onWebsiteChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.website", value: v }),
-                        onSaveProfile: () => AppMessage.WaveActionTriggered({ action: "profile.save", arg: "" }),
-                        onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
-                        onOpenRepo: (boxName) => AppMessage.NavigatedRepo({ box: boxName }),
-                        onOpenLab: (id) => AppMessage.SelectedLab({ lab: id }),
-                        onForkBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
-                        onStarBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.star", arg: boxName }),
-                        onBackToExplore: () => AppMessage.NavigatedExplore(),
-                      })
-                    )
-                  )
+              ? appShell(
+                  h,
+                  { nav: { ...sharedNav, activeBox: null, activeNav: "profile" }, showFooter: true },
+                  renderPublicProfileView(h, typed.waveHub.profile, {
+                    onTabChange: (tab) => AppMessage.WaveFieldChanged({ field: "profile.tab", value: tab }),
+                    onCategoryChange: (cat) => AppMessage.WaveFieldChanged({ field: "profile.category", value: cat }),
+                    onQueryChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.query", value: v }),
+                    onToggleEdit: (editing) => AppMessage.WaveFieldChanged({ field: "profile.editing", value: editing ? "1" : "0" }),
+                    onBioChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.bio", value: v }),
+                    onDisplayNameChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.displayName", value: v }),
+                    onWebsiteChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.website", value: v }),
+                    onSaveProfile: () => AppMessage.WaveActionTriggered({ action: "profile.save", arg: "" }),
+                    onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
+                    onOpenRepo: (boxName) => AppMessage.NavigatedRepo({ box: boxName }),
+                    onOpenLab: (id) => AppMessage.SelectedLab({ lab: id }),
+                    onForkBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
+                    onStarBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.star", arg: boxName }),
+                    onBackToExplore: () => AppMessage.NavigatedExplore(),
+                  })
+                )
             : typed.page === "cell"
-              ? h.div
-                  .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
-                  .children(
-                    sharedTopBar(h, { ...sharedNav, activeBox: null, activeNav: "cell" }),
-                    h.main.class("flex-1 sp-shell py-8 sm:py-10 lg:py-12").children(
-                      renderWaveLabStage(
-                        h,
-                        "cell",
-                        typed.waveHub,
-                        (action, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
-                        (field, value) => AppMessage.WaveFieldChanged({ field, value })
-                      )
-                    )
+              ? appShell(
+                  h,
+                  { nav: { ...sharedNav, activeBox: null, activeNav: "cell" }, showFooter: true },
+                  renderWaveLabStage(
+                    h,
+                    "cell",
+                    typed.waveHub,
+                    (action, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
+                    (field, value) => AppMessage.WaveFieldChanged({ field, value })
                   )
+                )
             : typed.page === "offline"
-              ? h.div
-                  .class("min-h-screen flex flex-col bg-[#f5f7f3] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]")
-                  .children(
-                    sharedTopBar(h, { ...sharedNav, activeBox: null, activeNav: "offline" }),
-                    h.main.class("flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6").children(
-                      renderWaveLabStage(
-                        h,
-                        "offline",
-                        typed.waveHub,
-                        (action, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
-                        (field, value) => AppMessage.WaveFieldChanged({ field, value })
-                      )
-                    )
+              ? appShell(
+                  h,
+                  { nav: { ...sharedNav, activeBox: null, activeNav: "offline" }, showFooter: true },
+                  renderWaveLabStage(
+                    h,
+                    "offline",
+                    typed.waveHub,
+                    (action, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
+                    (field, value) => AppMessage.WaveFieldChanged({ field, value })
                   )
+                )
             : typed.page === "admin"
               ? h.div
                   .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
@@ -4895,17 +4883,18 @@ const SporeApp = Html.component({
                     })
                   )
             : typed.page === "docs"
-              ? renderDocs(h, {
-                  slug: typed.docSlug,
-                  copiedKey: typed.copiedDocKey,
-                  onHome: () => AppMessage.NavigatedHome(),
-                  onNewBox: () => AppMessage.NavigatedNew(),
-                  onNavigateDoc: (slug: DocSlug) => AppMessage.NavigatedDoc({ slug }),
-                  onToggleTheme: () => AppMessage.ToggledTheme(),
-                  onCopyText: (key: string, text: string) => AppMessage.CopiedDocBlock({ key, text }),
-                  onLaunchSpore: (id: string, cmd?: string) =>
-                    AppMessage.LaunchedFromDocs({ id, cmd: cmd ?? null }),
-                })
+              ? appShell(
+                  h,
+                  { nav: { ...sharedNav, activeBox: null, activeNav: "docs" }, showFooter: true },
+                  renderDocs(h, {
+                    slug: typed.docSlug,
+                    copiedKey: typed.copiedDocKey,
+                    onNavigateDoc: (slug: DocSlug) => AppMessage.NavigatedDoc({ slug }),
+                    onCopyText: (key: string, text: string) => AppMessage.CopiedDocBlock({ key, text }),
+                    onLaunchSpore: (id: string, cmd?: string) =>
+                      AppMessage.LaunchedFromDocs({ id, cmd: cmd ?? null }),
+                  })
+                )
               : typed.page === "box" && typed.box
                 ? renderBoxView(h, {
                     ...sharedNav,

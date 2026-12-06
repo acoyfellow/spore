@@ -1,5 +1,7 @@
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { sporeFace } from "./spore-face";
+import { siteFooter } from "./footer";
 
 export interface AuthUser {
   readonly sub: string;
@@ -109,6 +111,7 @@ export interface TopBarProps<M> {
   readonly onCell?: () => M;
   readonly onProfile?: (handle: string) => M;
   readonly onToggleTheme: () => M;
+  readonly fullBleed?: boolean;
 }
 
 export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
@@ -117,11 +120,18 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
 
   return h.header
     .class(
-      "sticky top-0 z-30 shrink-0 h-14 px-4 sm:px-6 lg:px-8 border-b border-[var(--sp-hairline)] bg-[var(--sp-canvas)]/95 backdrop-blur-md flex items-center justify-between gap-3"
+      "sticky top-0 z-30 shrink-0 h-14 border-b border-[var(--sp-hairline)] bg-[var(--sp-canvas)]/95 backdrop-blur-md"
     )
     .children(
       h.div
-        .class("flex items-center gap-2 sm:gap-3 min-w-0 relative z-40")
+        .class(
+          p.fullBleed
+            ? "w-full h-full px-4 sm:px-6 flex items-center justify-between gap-3"
+            : "sp-shell h-full flex items-center justify-between gap-3"
+        )
+        .children(
+          h.div
+            .class("flex items-center gap-2 sm:gap-3 min-w-0 relative z-40")
         .children(
           p.switcherOpen
             ? h.div
@@ -349,82 +359,32 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                 .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(location.pathname + location.search)}`)
                 .id("btn-header-signin")
                 .class("sp-btn sp-btn-primary sp-btn-sm no-underline")
-                .children(
-                  h.span.class("sm:hidden").children("Sign in"),
-                  h.span.class("hidden sm:inline").children("Sign in")
-                ),
+                .children("Sign in"),
           themeIconButton(h, p.onToggleTheme())
         )
+      )
     );
 };
 
-export interface HeaderProps<M> {
-  readonly active: "home" | "docs";
-  readonly onHome: () => M;
-  readonly onNewBox: () => M;
-  readonly onDocs: () => M;
-  readonly onToggleTheme: () => M;
+export interface AppShellOptions<M> {
+  readonly nav: TopBarProps<M>;
+  readonly mainClass?: string;
+  readonly showFooter?: boolean;
 }
 
-export const siteHeader = <M>(h: Html.H<M>, p: HeaderProps<M>) =>
-  h.header
-    .class("flex items-center justify-between py-6 border-b border-[var(--sp-hairline)]")
+export const appShell = <M, const C extends ReadonlyArray<View.Input<M, unknown>>>(
+  h: Html.H<M>,
+  opts: AppShellOptions<M>,
+  ...content: C
+) =>
+  h.div
+    .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
     .children(
-      h.a
-        .attr("href", "/")
-        .class("flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-[var(--sp-text)] no-underline")
-        .on(
-          "click",
-          (ev) => {
-            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-            return p.onHome();
-          },
-          { preventDefault: true }
-        )
-        .children(animatedSporeMark(h, 24, "docs-mark"), h.span.children("Spore")),
-      h.nav
-        .class("flex items-center gap-5 text-[13.5px] text-[var(--sp-text-subtle)]")
-        .children(
-          h.a
-            .attr("href", "/")
-            .class("hover:text-[var(--sp-text)] no-underline transition-colors")
-            .on(
-              "click",
-              (ev) => {
-                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                return p.onHome();
-              },
-              { preventDefault: true }
-            )
-            .children("Boxes"),
-          h.a
-            .attr("href", "/new")
-            .class("hover:text-[var(--sp-text)] no-underline transition-colors")
-            .on(
-              "click",
-              (ev) => {
-                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                return p.onNewBox();
-              },
-              { preventDefault: true }
-            )
-            .children("New box"),
-          h.a
-            .attr("href", "/docs")
-            .class(
-              p.active === "docs"
-                ? "text-[var(--sp-text)] font-medium no-underline"
-                : "hover:text-[var(--sp-text)] no-underline transition-colors"
-            )
-            .on(
-              "click",
-              (ev) => {
-                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                return p.onDocs();
-              },
-              { preventDefault: true }
-            )
-            .children("Docs"),
-          themeIconButton(h, p.onToggleTheme())
-        )
+      sharedTopBar(h, opts.nav),
+      h.main
+        .class(opts.mainClass ?? "flex-1 sp-shell py-8 sm:py-10 lg:py-12")
+        .children(...content),
+      opts.showFooter
+        ? h.div.class("sp-shell").children(siteFooter(h))
+        : h.span.class("hidden").children("")
     );

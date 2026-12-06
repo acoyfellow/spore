@@ -134,7 +134,7 @@ const dragon = <M>(h: Html.H<M>) =>
 
 export const siteFooter = <M>(h: Html.H<M>) =>
   h.footer
-    .class("relative mt-44 sm:mt-52 pt-10 pb-12 border-t border-[#dce3d8] dark:border-[#1e3024]")
+    .class("relative mt-24 sm:mt-32 pt-8 pb-10 border-t border-[var(--sp-hairline)]")
     .children(
       h.div
         .attr("aria-hidden", "true")
@@ -152,7 +152,7 @@ export const siteFooter = <M>(h: Html.H<M>) =>
             .class("astronaut")
         ),
       h.div
-        .class("flex flex-col gap-6")
+        .class("flex flex-col gap-5")
         .children(
           h.div
             .class("flex flex-wrap items-center justify-between gap-4")
@@ -162,42 +162,46 @@ export const siteFooter = <M>(h: Html.H<M>) =>
                 .children(
                   cloudflareLogo(h),
                   h.p
-                    .class("m-0 text-xs text-[#4e6154] dark:text-[#8aa391] leading-relaxed")
+                    .class("m-0 text-xs text-[var(--sp-text-subtle)] leading-relaxed")
                     .children(
                       warningIcon(h),
                       h.strong
-                        .class("font-semibold text-[#0e1711] dark:text-[#ecfdf2]")
+                        .class("font-semibold text-[var(--sp-text)]")
                         .children("OSS experiment, not officially endorsed by Cloudflare."),
                       " Here be dragons.",
                       dragon(h)
                     )
                 ),
               h.div
-                .class("flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] text-[#4e6154] dark:text-[#8aa391]")
+                .class("flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--sp-text-subtle)]")
                 .children(
                   h.a
+                    .attr("href", "/explore")
+                    .class("hover:text-[var(--sp-text)] no-underline transition-colors")
+                    .children("Explore"),
+                  h.a
+                    .attr("href", "/u/spore")
+                    .class("hover:text-[var(--sp-text)] no-underline transition-colors")
+                    .children("@spore"),
+                  h.a
                     .attr("href", "/docs")
-                    .class("underline underline-offset-2 hover:text-[#0e1711] dark:hover:text-[#84ff4e]")
+                    .class("hover:text-[var(--sp-text)] no-underline transition-colors")
                     .children("Docs"),
                   h.a
-                    .attr("href", "/brand/")
-                    .class("underline underline-offset-2 hover:text-[#0e1711] dark:hover:text-[#84ff4e]")
-                    .children("Brand"),
-                  h.a
                     .attr("href", "/openapi.json")
-                    .class("underline underline-offset-2 hover:text-[#0e1711] dark:hover:text-[#84ff4e]")
+                    .class("hover:text-[var(--sp-text)] no-underline transition-colors")
                     .children("OpenAPI"),
                   h.a
                     .attr("href", "https://github.com/acoyfellow/spore")
                     .attr("target", "_blank")
                     .attr("rel", "noopener noreferrer")
-                    .class("underline underline-offset-2 hover:text-[#0e1711] dark:hover:text-[#84ff4e]")
+                    .class("hover:text-[var(--sp-text)] no-underline transition-colors")
                     .children("GitHub")
                 )
             ),
           h.div
             .class(
-              "flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#687a6e] dark:text-[#6f8978]"
+              "flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--sp-text-muted)]"
             )
             .children(
               h.span.children("Public demo · fork & self-host on Cloudflare Workers"),

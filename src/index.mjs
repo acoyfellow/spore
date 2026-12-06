@@ -56,7 +56,7 @@ import {
   SPORE_GUI_C_SOURCE,
 } from "./gui-lab.mjs";
 import { ANALYTICS_SCHEMA, getAnalyticsSummary, recordSporeEvent } from "./analytics.mjs";
-import { buildAdminOverview, readRegistryAdminSnapshot } from "./admin.mjs";
+import { buildAdminOverview, checkAdminAccess, readRegistryAdminSnapshot } from "./admin.mjs";
 import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
 import { buildTraceAnalyticsReport, runTraceToolsShowcase } from "./trace-tools.mjs";
 import { evalInV8Loader, runV8SidecarLab } from "./v8-sidecar.mjs";
@@ -3545,23 +3545,43 @@ async function handleCommunityRoutes(request, env, url) {
   const profileMatch = url.pathname.match(/^\/api\/profiles\/([^/]+)$/);
   if (profileMatch && request.method === "GET") {
     const handle = decodeURIComponent(profileMatch[1]);
-    const reg = await callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(handle)}`);
+    const [reg, identity] = await Promise.all([
+      callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(handle)}`),
+      resolveIdentity(request, env),
+    ]);
+    const viewerEmail = identity?.user?.email || "";
+    const adminGate = checkAdminAccess({ request, identity, env });
     const profile = reg.data?.profile || null;
+    const isOwnProfile = Boolean(
+      profile &&
+        ((viewerEmail && profile.email && viewerEmail.toLowerCase() === String(profile.email).toLowerCase()) ||
+          (String(profile.handle || "").toLowerCase() === "spore" && adminGate.allow))
+    );
     let boxes = [];
     if (profile?.handle) {
-      const params = new URLSearchParams({ q: "", sort: "trending", viewer: "", origin: url.origin });
+      const params = new URLSearchParams({ q: "", sort: "trending", viewer: viewerEmail, origin: url.origin });
       const feed = await callBoxRegistryRoute(env, "GET", `/feed?${params.toString()}`);
       const items = Array.isArray(feed.data?.items) ? feed.data.items : Array.isArray(feed.data?.boxes) ? feed.data.boxes : [];
       boxes = items.filter((item) => String(item.ownerHandle || "").toLowerCase() === String(profile.handle || "").toLowerCase());
     }
-    return Response.json({ ...reg.data, boxes }, { status: reg.status, headers: { "cache-control": "no-store" } });
+    return Response.json(
+      { ...reg.data, profile: profile ? { ...profile, isOwnProfile } : null, boxes },
+      { status: reg.status, headers: { "cache-control": "no-store" } }
+    );
   }
   if (url.pathname === "/api/profile" && request.method === "PUT") {
-    const email = await resolveSignedInEmail(request, env);
-    if (!email) {return unauthorizedJson();}
+    const identity = await resolveIdentity(request, env);
+    const adminGate = checkAdminAccess({ request, identity, env });
     const body = await request.json().catch(() => ({}));
-    const reg = await callBoxRegistryRoute(env, "PUT", "/profile", { ...body, email });
-    return Response.json(reg.data, { status: reg.status });
+    const targetHandle = String(body?.handle || "").trim().toLowerCase();
+    const effectiveEmail = targetHandle === "spore" && adminGate.allow ? "spore@customer0.dev" : identity?.user?.email || "";
+    if (!effectiveEmail) {return unauthorizedJson();}
+    const reg = await callBoxRegistryRoute(env, "PUT", "/profile", { ...body, email: effectiveEmail });
+    const savedProfile = reg.data?.profile ? { ...reg.data.profile, isOwnProfile: true } : null;
+    return Response.json(
+      savedProfile ? { ...reg.data, profile: savedProfile } : reg.data,
+      { status: reg.status }
+    );
   }
   return null;
 }

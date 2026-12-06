@@ -1,6 +1,4 @@
 import type { Html } from "effect/ui/html";
-import { siteHeader } from "./chrome";
-import { siteFooter } from "./footer";
 
 export type DocSlug =
   | "install"
@@ -217,10 +215,7 @@ const REST_ROUTES = [
 export interface DocsProps<M> {
   readonly slug: DocSlug;
   readonly copiedKey: string | null;
-  readonly onHome: () => M;
-  readonly onNewBox: () => M;
   readonly onNavigateDoc: (slug: DocSlug) => M;
-  readonly onToggleTheme: () => M;
   readonly onCopyText: (key: string, text: string) => M;
   readonly onLaunchSpore: (id: string, cmd?: string) => M;
 }
@@ -232,26 +227,26 @@ const codeBlock = <M>(
 ) => {
   const isCopied = p.copiedKey === opts.key;
   return h.div
-    .class("flex flex-col gap-2")
+    .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] overflow-hidden")
     .children(
       h.div
-        .class("flex items-center justify-between gap-4 text-xs")
+        .class("flex items-center justify-between gap-4 px-4 py-2.5 border-b border-[var(--sp-hairline)] bg-[var(--sp-subtle)]/50 text-xs")
         .children(
-          h.span.class("font-semibold text-[#0e1711] dark:text-[#ecfdf2]").children(opts.label),
+          h.span.class("font-medium text-[var(--sp-text)]").children(opts.label),
           h.button
             .attr("type", "button")
             .attr("data-copy-doc", opts.key)
             .class(
               isCopied
-                ? "text-[11px] text-[#15803d] dark:text-[#84ff4e] cursor-pointer"
-                : "text-[11px] text-[#4e6154] dark:text-[#8aa391] hover:text-[#0e1711] dark:hover:text-[#ecfdf2] cursor-pointer"
+                ? "sp-btn sp-btn-ghost sp-btn-xs text-[var(--sp-accent)]"
+                : "sp-btn sp-btn-ghost sp-btn-xs"
             )
             .on("click", p.onCopyText(opts.key, opts.code))
-            .children(isCopied ? "copied ✓" : "copy")
+            .children(isCopied ? "Copied ✓" : "Copy")
         ),
       h.pre
         .class(
-          "border-l-2 border-[#16a34a] dark:border-[#84ff4e] pl-4 py-2 text-xs leading-relaxed text-[#0e1711] dark:text-[#dcfce7] whitespace-pre-wrap break-words overflow-hidden bg-[#f5f7f3]/75 dark:bg-[#0b120d]/85"
+          "m-0 px-4 py-3.5 text-xs font-mono leading-relaxed text-[var(--sp-text)] whitespace-pre-wrap break-words overflow-x-auto bg-[var(--sp-surface)]"
         )
         .children(opts.code)
     );
@@ -260,36 +255,36 @@ const codeBlock = <M>(
 const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
   if (p.slug === "install") {
     return h.div
-      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
         h.p
-          .class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0")
+          .class("text-[var(--sp-text-subtle)] m-0")
           .children(
-            "Spore is an open-source, zero-container Durable Object compute platform and a decentralized GitHub alternative. It is built in pure Effect (effect/ui). It shows what one Durable Object can do at the kernel layer: Linux 7.3 aarch64 Wasm guest, DO SQLite, Alarms, V8 Dynamic Worker Loaders (env.LOADER), parallel DO forking, Plan 9 projections of every non-Container binding, native git clone and git push on live boxes, public /u/:handle profiles, an /explore feed, and 1-click user-owned spore-cell deployment."
+            "Spore is an open-source, zero-container Durable Object compute platform and a decentralized GitHub alternative built in pure Effect (effect/ui). Every repo is a live Linux 7.3 aarch64 Durable Object with SQLite persistence, Alarms, V8 Dynamic Worker Loaders (env.LOADER), parallel DO forking, Plan 9 projections of every non-Container binding, native git clone and git push, public /u/:handle profiles, /explore, and 1-click user-owned spore-cell deployment."
           ),
         h.p
-          .class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0")
+          .class("text-[var(--sp-text-subtle)] m-0")
           .children(
-            "Deploy it straight to your own Cloudflare account. One click auto-provisions the SQLite Durable Object and R2 bucket (requires Cloudflare Workers Paid for the 8 MB Wasm bundle + SQLite DOs)."
+            "Deploy straight to your own Cloudflare account. One click auto-provisions the SQLite Durable Object and R2 bucket (requires Cloudflare Workers Paid for the 8 MB Wasm bundle + SQLite DOs)."
           ),
         h.div
-          .class("flex items-center gap-4 flex-wrap")
+          .class("flex items-center gap-4 flex-wrap p-4 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)]")
           .children(
             h.a
-              .attr("href", "https:" + "//deploy.workers.cloudflare.com/?url=https:" + "//github.com/acoyfellow/spore")
+              .attr("href", "https:" + String.fromCharCode(47, 47) + "deploy.workers.cloudflare.com/?url=https:" + String.fromCharCode(47, 47) + "github.com/acoyfellow/spore")
               .attr("target", "_blank")
               .attr("rel", "noopener noreferrer")
               .class("inline-flex items-center hover:opacity-90 transition-opacity")
               .children(
                 h.img.attrs({
-                  src: "https:" + "//deploy.workers.cloudflare.com/button",
+                  src: "https:" + String.fromCharCode(47, 47) + "deploy.workers.cloudflare.com/button",
                   alt: "Deploy to Cloudflare",
                   height: "32",
                   class: "h-8 w-auto",
                 })
               ),
             h.span
-              .class("text-xs text-[#4e6154] dark:text-[#8aa391]")
+              .class("text-xs text-[var(--sp-text-subtle)]")
               .children("Empty R2 bucket works immediately — /opt/spore falls back to GitHub Releases automatically.")
           ),
         codeBlock(h, p, {
@@ -305,14 +300,14 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
         codeBlock(h, p, {
           key: "install-dev",
           label: "3. Run locally with Wrangler",
-          code: `npm run dev\n# opens http://127.0.0.1:8787 with full DO SQLite + R2 emulation`,
+          code: `npm run dev\n# opens http:${String.fromCharCode(47, 47)}127.0.0.1:8787 with full DO SQLite + R2 emulation`,
         }),
         h.div
-          .class("border-t border-[#dce3d8] dark:border-[#1e3024] pt-6 flex flex-col gap-2")
+          .class("border-t border-[var(--sp-hairline)] pt-6 flex flex-col gap-2")
           .children(
-            h.h3.class("text-xs font-semibold text-[#0e1711] dark:text-[#ecfdf2] m-0").children("Locking down your deployment"),
-            h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
-              "Put Cloudflare Access in front of your Worker domain, or add a bearer token check at the top of src/index.mjs before routing to env.SPORE. Because all 5 doors go through one Worker entrypoint, one auth check protects Browser, HTTP, MCP, CLI, and WebSocket SSH."
+            h.h3.class("text-sm font-semibold text-[var(--sp-text)] m-0").children("Locking down your deployment"),
+            h.p.class("text-sm text-[var(--sp-text-subtle)] m-0").children(
+              "Put Cloudflare Access in front of your Worker domain, or set SPORE_AUTH_TOKEN before routing to env.SPORE. Because all 5 front doors go through one Worker entrypoint, one auth check protects Browser, HTTP, MCP, CLI, and WebSocket SSH."
             )
           )
       );
@@ -321,36 +316,17 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
   if (p.slug === "mcp") {
     const handoff = agentHandoffText(origin);
     return h.div
-      .class("flex flex-col gap-10 text-xs leading-relaxed")
+      .class("flex flex-col gap-8 text-sm leading-relaxed")
       .children(
+        codeBlock(h, p, {
+          key: "agent-handoff",
+          label: "Copy & paste straight into your agent",
+          code: handoff,
+        }),
         h.div
-          .class("spore-mycelium border-y border-[#dce3d8] dark:border-[#1e3024] py-8 -mx-6 px-6 flex flex-col gap-4")
+          .class("flex flex-col gap-4")
           .children(
-            h.div
-              .class("flex items-baseline justify-between gap-4 flex-wrap")
-              .children(
-                h.span
-                  .class("text-[11px] uppercase tracking-widest font-semibold text-[#15803d] dark:text-[#84ff4e]")
-                  .children("Copy & paste straight into your agent"),
-                h.button
-                  .attr("type", "button")
-                  .attr("data-copy-doc", "agent-handoff")
-                  .class(
-                    "text-xs font-semibold text-[#15803d] dark:text-[#84ff4e] underline underline-offset-4 cursor-pointer"
-                  )
-                  .on("click", p.onCopyText("agent-handoff", handoff))
-                  .children(p.copiedKey === "agent-handoff" ? "copied agent handoff ✓" : "copy agent handoff")
-              ),
-            h.pre
-              .class(
-                "border-l-2 border-[#16a34a] dark:border-[#84ff4e] pl-4 py-2 text-[11px] leading-relaxed text-[#0e1711] dark:text-[#dcfce7] whitespace-pre-wrap break-words overflow-hidden bg-[#f5f7f3]/90 dark:bg-[#070b08]/85"
-              )
-              .children(handoff)
-          ),
-        h.div
-          .class("flex flex-col gap-6")
-          .children(
-            h.h2.class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0").children("Client setup"),
+            h.h2.class("text-xs font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)] m-0").children("Client setup"),
             codeBlock(h, p, {
               key: "mcp-claude",
               label: "Claude Code",
@@ -364,64 +340,64 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
             codeBlock(h, p, {
               key: "mcp-mcpfs",
               label: "Plan 9 mcpfs inside Linux (/mnt/mcp — peer DO or cloudflare/mcp)",
-              code: `ls /mnt/mcp/peer/tools/\necho '{"cmd":"uname -srm && echo hello-from-sibling-DO"}' > /mnt/mcp/peer/tools/exec/call\ncat /mnt/mcp/peer/tools/exec/last.txt | jq -r '.stdout'\n\n# Mount Cloudflare Docs MCP (or mcp.cloudflare.com with a host-only Bearer header):\nspore mcpfs mount cfdocs https://docs.mcp.cloudflare.com/mcp`,
+              code: `ls /mnt/mcp/peer/tools/\necho '{"cmd":"uname -srm && echo hello-from-sibling-DO"}' > /mnt/mcp/peer/tools/exec/call\ncat /mnt/mcp/peer/tools/exec/last.txt | jq -r '.stdout'\n\n# Mount Cloudflare Docs MCP (or mcp.cloudflare.com with a host-only Bearer header):\nspore mcpfs mount cfdocs https:${String.fromCharCode(47, 47)}docs.mcp.cloudflare.com/mcp`,
             })
           ),
         h.div
-          .class("flex flex-col gap-3 p-4 border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3]/70 dark:bg-[#070b08]/70")
+          .class("flex flex-col gap-3 p-4 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)]")
           .children(
             h.div
               .class("flex flex-wrap items-center justify-between gap-2")
               .children(
-                h.span.class("text-xs uppercase tracking-widest font-semibold text-[#15803d] dark:text-[#84ff4e]").children("Whole-Program Datalog Gates (semguard)"),
+                h.span.class("text-xs font-semibold uppercase tracking-[0.08em] text-[var(--sp-accent)]").children("Whole-Program Datalog Gates (semguard)"),
                 h.div
-                  .class("flex items-center gap-3 text-[11px] font-mono")
+                  .class("flex items-center gap-3 text-xs font-mono")
                   .children(
                     h.a
                       .attr("href", ["https:", "", "semguard.leostera.dev", ""].join("/"))
                       .attr("target", "_blank")
                       .attr("rel", "noreferrer")
-                      .class("underline underline-offset-2 text-[#15803d] dark:text-[#84ff4e]")
+                      .class("underline underline-offset-2 text-[var(--sp-text)] hover:text-[var(--sp-accent)]")
                       .children("semguard.leostera.dev ↗"),
                     h.a
                       .attr("href", ["https:", "", "github.com", "leostera", "semguard"].join("/"))
                       .attr("target", "_blank")
                       .attr("rel", "noreferrer")
-                      .class("underline underline-offset-2 text-[#4e6154] dark:text-[#8aa391]")
+                      .class("underline underline-offset-2 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)]")
                       .children("leostera/semguard ↗"),
                     h.a
                       .attr("href", "/labs/semguard")
-                      .class("underline underline-offset-2 text-[#15803d] dark:text-[#84ff4e]")
-                      .children("Live Lab →")
+                      .class("underline underline-offset-2 text-[var(--sp-accent)]")
+                      .children("Run live →")
                   )
               ),
             h.p
-              .class("text-xs text-[#4e6154] dark:text-[#8aa391] m-0")
+              .class("text-xs text-[var(--sp-text-subtle)] m-0")
               .children(
                 "Call semguard_check on /workspace or /repo, or pass semguardGate: true to exec so architectural Datalog rules automatically roll back bad agent edits before they commit. Spore also dogfoods semguard on its own repo via semguard.toml and npm run semguard."
               )
           ),
         h.div
-          .class("flex flex-col gap-8 pt-4 border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .class("flex flex-col gap-6 pt-4 border-t border-[var(--sp-hairline)]")
           .children(
-            h.h2.class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0").children("All 27 MCP tools"),
+            h.h2.class("text-xs font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)] m-0").children("All 27 MCP tools"),
             ...MCP_GROUPS.map((group) =>
               h.div
                 .key(group.title)
                 .class("flex flex-col gap-2")
                 .children(
-                  h.h3.class("text-xs font-semibold text-[#0e1711] dark:text-[#ecfdf2] m-0").children(group.title),
+                  h.h3.class("text-sm font-semibold text-[var(--sp-text)] m-0").children(group.title),
                   h.div
-                    .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+                    .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
                     .children(
                       ...group.tools.map(([name, args, desc]) =>
                         h.div
                           .key(name)
-                          .class("py-2.5 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                          .class("px-4 py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs")
                           .children(
-                            h.code.class("sm:col-span-3 font-semibold text-[#15803d] dark:text-[#84ff4e]").children(name),
-                            h.code.class("sm:col-span-4 text-[#4e6154] dark:text-[#6f8978] break-words").children(args),
-                            h.span.class("sm:col-span-5 text-[#4e6154] dark:text-[#8aa391]").children(desc)
+                            h.code.class("sm:col-span-3 font-mono font-semibold text-[var(--sp-text)]").children(name),
+                            h.code.class("sm:col-span-4 font-mono text-[var(--sp-text-muted)] break-words").children(args),
+                            h.span.class("sm:col-span-5 text-[var(--sp-text-subtle)]").children(desc)
                           )
                       )
                     )
@@ -433,7 +409,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
 
   if (p.slug === "api") {
     return h.div
-      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
         codeBlock(h, p, {
           key: "api-exec",
@@ -446,20 +422,20 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
           code: `node bin/spore.mjs ssh my-box --url ${origin}\n# or raw newline-delimited WebSocket:\n# ${origin.replace(/^http/, "ws")}/ws?box=my-box&format=raw`,
         }),
         h.div
-          .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
           .children(
             ...REST_ROUTES.map(([method, path, note]) =>
               h.div
                 .key(method + path)
-                .class("py-3 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                .class("px-4 py-3 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs")
                 .children(
                   h.div
                     .class("sm:col-span-5 flex items-baseline gap-2.5")
                     .children(
-                      h.span.class("text-[10px] font-semibold text-[#15803d] dark:text-[#84ff4e] w-12 shrink-0").children(method),
-                      h.code.class("text-[#0e1711] dark:text-[#ecfdf2] break-all").children(path)
+                      h.span.class("text-[10px] font-mono font-semibold text-[var(--sp-accent)] w-12 shrink-0").children(method),
+                      h.code.class("font-mono text-[var(--sp-text)] break-all").children(path)
                     ),
-                  h.span.class("sm:col-span-7 text-[#4e6154] dark:text-[#8aa391]").children(note)
+                  h.span.class("sm:col-span-7 text-[var(--sp-text-subtle)]").children(note)
                 )
             )
           )
@@ -468,13 +444,13 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
 
   if (p.slug === "storage") {
     return h.div
-      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
-        h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
-          "Lazy 9p is the default because the Worker bundle is near Cloudflare's 10 MB gzipped cap, so static toolchains and Git repos stay out of the bundle and fetch 0 bytes until touched. You can now also opt into eager pre-warming and direct read/write R2 storage."
+        h.p.class("text-[var(--sp-text-subtle)] m-0").children(
+          "Lazy 9p is the default because the Worker bundle stays under Cloudflare's 10 MB gzipped cap, so static toolchains and Git repos stay out of the bundle and fetch 0 bytes until touched. You can also opt into eager pre-warming and direct read/write R2 storage."
         ),
         h.div
-          .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
           .children(
             ...[
               ["/workspace", "Durable Object SQLite", "Default working directory. Every command records a rewindable diff."],
@@ -485,11 +461,11 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
             ].map(([mnt, kind, desc]) =>
               h.div
                 .key(mnt)
-                .class("py-3 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                .class("px-4 py-3 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs")
                 .children(
-                  h.code.class("sm:col-span-3 font-semibold text-[#15803d] dark:text-[#84ff4e]").children(mnt),
-                  h.span.class("sm:col-span-3 text-[#0e1711] dark:text-[#ecfdf2]").children(kind),
-                  h.span.class("sm:col-span-6 text-[#4e6154] dark:text-[#8aa391]").children(desc)
+                  h.code.class("sm:col-span-3 font-mono font-semibold text-[var(--sp-text)]").children(mnt),
+                  h.span.class("sm:col-span-3 text-[var(--sp-accent)] font-medium").children(kind),
+                  h.span.class("sm:col-span-6 text-[var(--sp-text-subtle)]").children(desc)
                 )
             )
           ),
@@ -500,7 +476,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
         }),
         h.a
           .attr("href", "/spore/r2-mount")
-          .class("font-semibold text-[#15803d] dark:text-[#84ff4e] underline underline-offset-4")
+          .class("text-xs font-medium text-[var(--sp-text)] hover:text-[var(--sp-accent)] underline underline-offset-4")
           .on(
             "click",
             (ev) => {
@@ -515,13 +491,13 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
 
   if (p.slug === "network") {
     return h.div
-      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
-        h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
+        h.p.class("text-[var(--sp-text-subtle)] m-0").children(
           "Raw outbound sockets from Linux are blocked inside the kernel (-EPERM) so untrusted code cannot silently exfiltrate data. When a box actually needs HTTP access, opt in through the DO host capability proxy."
         ),
         h.div
-          .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
           .children(
             ...[
               ["Deny by default", "Every box starts with enabled=false and an empty allowlist. Private IPs, localhost, and cloud metadata IPs are always blocked."],
@@ -531,21 +507,21 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
             ].map(([k, v]) =>
               h.div
                 .key(k)
-                .class("py-3 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                .class("px-4 py-3 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs")
                 .children(
-                  h.span.class("sm:col-span-4 font-semibold text-[#0e1711] dark:text-[#ecfdf2]").children(k),
-                  h.span.class("sm:col-span-8 text-[#4e6154] dark:text-[#8aa391]").children(v)
+                  h.span.class("sm:col-span-4 font-semibold text-[var(--sp-text)]").children(k),
+                  h.span.class("sm:col-span-8 text-[var(--sp-text-subtle)]").children(v)
                 )
             )
           ),
         codeBlock(h, p, {
           key: "net-example",
           label: "Allowlist a domain and fetch through the capability proxy",
-          code: `curl -sS -X POST "${origin}/api/net/policy?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"enabled":true,"allow":["api.github.com"]}'\n\ncurl -sS -X POST "${origin}/api/net/fetch?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"url":"https://api.github.com/repos/acoyfellow/spore"}'`,
+          code: `curl -sS -X POST "${origin}/api/net/policy?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"enabled":true,"allow":["api.github.com"]}'\n\ncurl -sS -X POST "${origin}/api/net/fetch?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"url":"https:${String.fromCharCode(47, 47)}api.github.com/repos/acoyfellow/spore"}'`,
         }),
         h.a
           .attr("href", "/spore/net-proxy")
-          .class("font-semibold text-[#15803d] dark:text-[#84ff4e] underline underline-offset-4")
+          .class("text-xs font-medium text-[var(--sp-text)] hover:text-[var(--sp-accent)] underline underline-offset-4")
           .on(
             "click",
             (ev) => {
@@ -560,9 +536,9 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
 
   if (p.slug === "snapshots") {
     return h.div
-      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
-        h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
+        h.p.class("text-[var(--sp-text-subtle)] m-0").children(
           "Spore gives you two layers of time travel: automatic per-command /workspace file history (/api/history + /api/rewind), and compressed 4 KiB page-delta VM RAM checkpoints stored in DO SQLite chunks with full SHA-256 verification."
         ),
         codeBlock(h, p, {
@@ -572,7 +548,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
         }),
         h.a
           .attr("href", "/spore/snapshot")
-          .class("font-semibold text-[#15803d] dark:text-[#84ff4e] underline underline-offset-4")
+          .class("text-xs font-medium text-[var(--sp-text)] hover:text-[var(--sp-accent)] underline underline-offset-4")
           .on(
             "click",
             (ev) => {
@@ -588,9 +564,9 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
   if (p.slug === "gvx") {
     const httpPrefix = "http:" + String.fromCharCode(47, 47);
     return h.div
-      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
-        h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
+        h.p.class("text-[var(--sp-text-subtle)] m-0").children(
           "Spore edge runs pure Linux 7.3 inside Durable Objects with zero containers (64 MiB guest RAM, ~40ms cold boot). When a task needs multi-GB RAM locally, the gvx bridge exposes the identical /api/exec, Claim-Before-Act grounding gate, and semguard rollback contract on Apple Silicon HVF."
         ),
         codeBlock(h, p, {
@@ -613,9 +589,9 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
 
   if (p.slug === "git") {
     return h.div
-      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
-        h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
+        h.p.class("text-[var(--sp-text-subtle)] m-0").children(
           "Every box is a Git remote. The Worker answers Git Smart HTTP v1 on /git/<box>.git and reads and writes the object store straight from /workspace inside DO SQLite. There is no separate Git server, no shared volume, and no container."
         ),
         codeBlock(h, p, {
@@ -629,7 +605,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
           code: `echo "hello from a Durable Object" > hello.txt\ngit add hello.txt\ngit commit -m "write straight into DO SQLite"\ngit push origin main`,
         }),
         h.div
-          .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
           .children(
             ...[
               ["GET", "/git/<box>.git/info/refs", "Advertises refs/heads/main for git-upload-pack or git-receive-pack."],
@@ -638,45 +614,42 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
             ].map(([method, path, note]) =>
               h.div
                 .key(method + path)
-                .class("py-3 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                .class("px-4 py-3 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs")
                 .children(
                   h.div
                     .class("sm:col-span-5 flex items-baseline gap-2.5")
                     .children(
-                      h.span.class("text-[10px] font-semibold text-[#15803d] dark:text-[#84ff4e] w-12 shrink-0").children(method),
-                      h.code.class("text-[#0e1711] dark:text-[#ecfdf2] break-all").children(path)
+                      h.span.class("text-[10px] font-mono font-semibold text-[var(--sp-accent)] w-12 shrink-0").children(method),
+                      h.code.class("font-mono text-[var(--sp-text)] break-all").children(path)
                     ),
-                  h.span.class("sm:col-span-7 text-[#4e6154] dark:text-[#8aa391]").children(note)
+                  h.span.class("sm:col-span-7 text-[var(--sp-text-subtle)]").children(note)
                 )
             )
           ),
         h.div
-          .class("flex flex-col gap-4 pt-4 border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .class("flex flex-col gap-4 pt-4 border-t border-[var(--sp-hairline)]")
           .children(
-            h.h2.class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0").children("Share it: /explore & /u/:handle"),
+            h.h2.class("text-xs font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)] m-0").children("Share it: /explore & /u/:handle"),
             h.div
-              .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+              .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
               .children(
                 ...[
                   ["/repo/<box>", "Web Git Repo Browser for any box: browse the /workspace file tree, read or edit code inline into DO SQLite, inspect commit/step history with 1-click rewind, and query the SHA-256 commit imprint."],
-                  ["/explore", "Community feed of public boxes. Search, sort by trending, newest, or most forked, star a box, open its web repo, and fork it into your own box in one click."],
-                  ["/u/:handle", "Public profile. Shows the handle, display name, bio, website, connected spore-cell badge, public boxes with their clone URL, and verified /p/<hash> proofs."],
+                  ["/explore", "Unified feed of @spore interactive repos and community boxes. Search, sort by trending, newest, or most forked, star a box, open its web repo, and fork it into your own box in one click."],
+                  ["/u/:handle", "GitHub-style public profile. Shows avatar, display name, bio, website, inline profile editor for owners, pinned repos, and filterable repository list."],
                   ["/box/<name>", "Box drawer holds the same clone URL, so a fork, a star, and a Git remote always point at the same live object."],
                 ].map(([route, note]) =>
                   h.div
                     .key(route)
-                    .class("py-3 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                    .class("px-4 py-3 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs")
                     .children(
-                      h.code.class("sm:col-span-3 font-semibold text-[#15803d] dark:text-[#84ff4e]").children(route),
-                      h.span.class("sm:col-span-9 text-[#4e6154] dark:text-[#8aa391]").children(note)
+                      h.code.class("sm:col-span-3 font-mono font-semibold text-[var(--sp-text)]").children(route),
+                      h.span.class("sm:col-span-9 text-[var(--sp-text-subtle)]").children(note)
                     )
                 )
               ),
-            h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
+            h.p.class("text-xs text-[var(--sp-text-subtle)] m-0").children(
               "Stars, forks, and profiles are rows in DO SQLite, so a handle keeps the same boxes and the same Git history across evictions. Handles come from the signed-in email and stay editable."
-            ),
-            h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
-              "Routes: /explore, /u/:handle, and /git/:box.git (git clone, git push). Modules: src/git-smart-http.mjs and src/community.mjs, with tests."
             )
           )
       );
@@ -684,13 +657,13 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
 
   if (p.slug === "cell") {
     return h.div
-      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
-        h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
+        h.p.class("text-[var(--sp-text-subtle)] m-0").children(
           "Spore stays a thin control plane. /cell asks the signed-in user for progressive OAuth scopes, then generates and deploys a spore-cell Worker with its own SQLite Durable Object into that user's Cloudflare account. Box state, R2 objects, and analytics then live in that account, not in a shared multi-tenant silo."
         ),
         h.div
-          .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
           .children(
             ...[
               ["durable_objects", "Core. SQLite-backed LinuxBox cells in your account. This binding cannot be turned off."],
@@ -709,52 +682,43 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
             ].map(([id, note]) =>
               h.div
                 .key(id)
-                .class("py-2.5 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                .class("px-4 py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs")
                 .children(
-                  h.code.class("sm:col-span-4 font-semibold text-[#15803d] dark:text-[#84ff4e]").children(id),
-                  h.span.class("sm:col-span-8 text-[#4e6154] dark:text-[#8aa391]").children(note)
+                  h.code.class("sm:col-span-4 font-mono font-semibold text-[var(--sp-text)]").children(id),
+                  h.span.class("sm:col-span-8 text-[var(--sp-text-subtle)]").children(note)
                 )
             )
           ),
-        h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
-          "Each toggle adds its OAuth scope to one consent screen, then adds the matching binding block to the generated wrangler config. The preview stays readable before you deploy."
-        ),
         codeBlock(h, p, {
           key: "cell-wrangler",
           label: "Generated config shape (durable_objects + r2 + ai)",
           code: `{\n  "name": "spore-cell",\n  "main": "worker.mjs",\n  "compatibility_date": "2026-11-01",\n  "durable_objects": { "bindings": [{ "name": "LINUX_BOX", "class_name": "LinuxBox" }] },\n  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LinuxBox"] }],\n  "r2_buckets": [{ "binding": "SPORE_R2", "bucket_name": "spore-cell-r2" }],\n  "ai": { "binding": "SPORE_AI" },\n  "vars": { "SPORE_ENABLED_BINDINGS": "durable_objects,r2,ai" }\n}`,
         }),
         h.div
-          .class("flex flex-col gap-4 pt-4 border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .class("flex flex-col gap-4 pt-4 border-t border-[var(--sp-hairline)]")
           .children(
-            h.h2.class("text-xs uppercase tracking-widest text-[#15803d] dark:text-[#84ff4e] m-0").children("/offline: the box in your tab"),
-            h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
+            h.h2.class("text-xs font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)] m-0").children("/offline: the box in your tab"),
+            h.p.class("text-xs text-[var(--sp-text-subtle)] m-0").children(
               "/offline boots a local shell in the browser tab and keeps files in OPFS, with a localStorage fallback when OPFS is not available. Nothing leaves the tab until you press Sync to cell."
             ),
             codeBlock(h, p, {
               key: "offline-shell",
               label: "Local shell, zero network round trips",
               code: `help\nuname\necho "note from the tab" > note.txt\nls\ncat note.txt\nwc note.txt`,
-            }),
-            h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
-              "Sync to cell sends { files: [{ path, content }] } to your cell, so a draft made offline becomes a normal rewindable /workspace step."
-            ),
-            h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
-              "Routes: /cell (deploy) and /offline (local shell). Modules: src/cell/ and site/src/offline-opfs.ts, with tests."
-            )
+            })
           )
       );
   }
 
   if (p.slug === "bindings") {
     return h.div
-      .class("flex flex-col gap-8 text-xs leading-relaxed")
+      .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
-        h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
-          "Spore treats every non-Container Cloudflare binding as a file tree. A lab mounts the binding inside Linux 7.3, runs real work against it, and returns a receipt. No container is scheduled at any step."
+        h.p.class("text-[var(--sp-text-subtle)] m-0").children(
+          "Spore treats every non-Container Cloudflare binding as a file tree. Each @spore interactive repo mounts the binding inside Linux 7.3, runs real work against it, and returns a receipt. No container is scheduled at any step."
         ),
         h.div
-          .class("flex flex-col border-t border-[#dce3d8] dark:border-[#1e3024]")
+          .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
           .children(
             ...[
               ["workflows", "Cloudflare Workflows", "Parallel DO fork pipeline with a semguard grading step and a waitForEvent human merge gate that survives eviction."],
@@ -774,27 +738,24 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
             ].map(([lab, binding, note]) =>
               h.div
                 .key(lab)
-                .class("py-3 border-b border-[#dce3d8] dark:border-[#1e3024] grid grid-cols-1 sm:grid-cols-12 gap-2")
+                .class("px-4 py-3 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs")
                 .children(
-                  h.code.class("sm:col-span-3 font-semibold text-[#15803d] dark:text-[#84ff4e]").children(lab),
-                  h.span.class("sm:col-span-3 text-[#0e1711] dark:text-[#ecfdf2]").children(binding),
-                  h.span.class("sm:col-span-6 text-[#4e6154] dark:text-[#8aa391]").children(note)
+                  h.code.class("sm:col-span-3 font-mono font-semibold text-[var(--sp-text)]").children(lab),
+                  h.span.class("sm:col-span-3 text-[var(--sp-accent)] font-medium").children(binding),
+                  h.span.class("sm:col-span-6 text-[var(--sp-text-subtle)]").children(note)
                 )
             )
           ),
-        h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
-          "Each lab obeys the same limits: 64 MiB guest RAM, jit: false, static aarch64-linux-musl binaries, and no container in the path."
-        ),
-        h.p.class("text-[#4e6154] dark:text-[#8aa391] m-0").children(
-          "Each lab has a module with tests in src/spores/ and a stage view in site/src/spores/. Labs are listed in /labs and served from /api/lab/*."
+        h.p.class("text-xs text-[var(--sp-text-subtle)] m-0").children(
+          "Every repo obeys the same limits: 64 MiB guest RAM, jit: false, static aarch64-linux-musl binaries, and no container in the path."
         )
       );
   }
 
   return h.div
-    .class("flex flex-col gap-8 text-xs leading-relaxed")
+    .class("flex flex-col gap-6 text-sm leading-relaxed")
     .children(
-      h.p.class("text-sm text-[#4e6154] dark:text-[#8aa391] m-0").children(
+      h.p.class("text-[var(--sp-text-subtle)] m-0").children(
         "Every Durable Object is cheap to clone. POST /api/swarm forks your /workspace into 1–8 isolated child Durable Objects in parallel, executes each worker inside its own Linux 7.3 kernel, computes first syscall/file divergence against the cleanest passing baseline, and tears down the forks automatically."
       ),
       codeBlock(h, p, {
@@ -804,7 +765,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
       }),
       h.a
         .attr("href", "/spore/swarm")
-        .class("font-semibold text-[#15803d] dark:text-[#84ff4e] underline underline-offset-4")
+        .class("text-xs font-medium text-[var(--sp-text)] hover:text-[var(--sp-accent)] underline underline-offset-4")
         .on(
           "click",
           (ev) => {
@@ -868,177 +829,161 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
   const relatedLabs = DOC_RELATED_LABS[current.slug] || [];
 
   return h.div
-    .class("min-h-screen flex flex-col justify-between max-w-[1280px] mx-auto px-5 sm:px-8 lg:px-10 py-8 sm:py-12")
+    .class("flex flex-col gap-8")
     .children(
-      h.div
-        .class("flex flex-col gap-8")
-        .children(
-          siteHeader(h, {
-            active: "docs",
-            onHome: p.onHome,
-            onNewBox: p.onNewBox,
-            onDocs: () => p.onNavigateDoc("install"),
-            onToggleTheme: p.onToggleTheme,
-          }),
-
-          h.div.class("lg:hidden").children(
-            h.label.attr("for", "docs-mobile-select").class("sr-only").children("Select documentation page"),
-            h.select
-              .id("docs-mobile-select")
-              .class("sp-input w-full font-medium")
-              .prop("value", current.slug)
-              .on("change", (ev) => {
-                const nextSlug = DOC_PAGES.find((d) => d.slug === ev.value)?.slug;
-                return nextSlug ? p.onNavigateDoc(nextSlug) : undefined;
-              })
-              .children(
-                ...DOC_SIDEBAR_GROUPS.map((group) =>
-                  h.optgroup
-                    .key(group.title)
-                    .attr("label", group.title)
-                    .children(
-                      ...group.slugs.map((slug) => {
-                        const page = pageBySlug.get(slug);
-                        if (!page) {return h.option.children("");}
-                        return h.option
-                          .key(slug)
-                          .attr("value", slug)
-                          .prop("selected", slug === current.slug)
-                          .children(page.label);
-                      })
-                    )
+      h.div.class("lg:hidden").children(
+        h.label.attr("for", "docs-mobile-select").class("sr-only").children("Select documentation page"),
+        h.select
+          .id("docs-mobile-select")
+          .class("sp-input w-full font-medium")
+          .prop("value", current.slug)
+          .on("change", (ev) => {
+            const nextSlug = DOC_PAGES.find((d) => d.slug === ev.value)?.slug;
+            return nextSlug ? p.onNavigateDoc(nextSlug) : undefined;
+          })
+          .children(
+            ...DOC_SIDEBAR_GROUPS.map((group) =>
+              h.optgroup
+                .key(group.title)
+                .attr("label", group.title)
+                .children(
+                  ...group.slugs.map((slug) => {
+                    const page = pageBySlug.get(slug);
+                    if (!page) {return h.option.children("");}
+                    return h.option
+                      .key(slug)
+                      .attr("value", slug)
+                      .prop("selected", slug === current.slug)
+                      .children(page.label);
+                  })
                 )
+            )
+          )
+      ),
+
+      h.div.class("flex items-start gap-8 lg:gap-10 min-w-0").children(
+        h.aside
+          .attr("aria-label", "Documentation sidebar")
+          .class("hidden lg:flex flex-col gap-6 w-[224px] shrink-0 sticky top-20 self-start pr-5 border-r border-[var(--sp-hairline)] max-h-[calc(100vh-6rem)] overflow-y-auto")
+          .children(
+            ...DOC_SIDEBAR_GROUPS.map((group) =>
+              h.div.key(group.title).class("flex flex-col gap-1").children(
+                h.span
+                  .class("px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)]")
+                  .children(group.title),
+                ...group.slugs.map((slug) => {
+                  const page = pageBySlug.get(slug);
+                  if (!page) {return h.span.class("hidden").children("");}
+                  const active = page.slug === current.slug;
+                  return h.a
+                    .key(page.slug)
+                    .attr("href", page.path)
+                    .attr("data-doc-tab", page.slug)
+                    .attr("aria-current", active ? "page" : undefined)
+                    .class(
+                      active
+                        ? "px-3 py-2 rounded-lg text-[13.5px] font-medium bg-[var(--sp-ink-bg)] text-[var(--sp-ink-fg)] no-underline transition-colors"
+                        : "px-3 py-2 rounded-lg text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-subtle)] no-underline transition-colors"
+                    )
+                    .on(
+                      "click",
+                      (ev) => {
+                        if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                        return p.onNavigateDoc(page.slug);
+                      },
+                      { preventDefault: true }
+                    )
+                    .children(page.label);
+                })
               )
+            )
           ),
 
-          h.div.class("flex items-start gap-10 lg:gap-12 min-w-0").children(
-            h.aside
-              .attr("aria-label", "Documentation sidebar")
-              .class("hidden lg:flex flex-col gap-6 w-[228px] shrink-0 sticky top-8 self-start pr-6 border-r border-[var(--sp-hairline)] max-h-[calc(100vh-5rem)] overflow-y-auto")
-              .children(
-                ...DOC_SIDEBAR_GROUPS.map((group) =>
-                  h.div.key(group.title).class("flex flex-col gap-1").children(
-                    h.span
-                      .class("px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)]")
-                      .children(group.title),
-                    ...group.slugs.map((slug) => {
-                      const page = pageBySlug.get(slug);
-                      if (!page) {return h.span.class("hidden").children("");}
-                      const active = page.slug === current.slug;
-                      return h.a
-                        .key(page.slug)
-                        .attr("href", page.path)
-                        .attr("data-doc-tab", page.slug)
-                        .attr("aria-current", active ? "page" : undefined)
-                        .class(
-                          active
-                            ? "px-3 py-2 rounded-lg text-[13.5px] font-medium bg-[var(--sp-ink-bg)] text-[var(--sp-ink-fg)] no-underline transition-colors"
-                            : "px-3 py-2 rounded-lg text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-subtle)] no-underline transition-colors"
-                        )
-                        .on(
-                          "click",
-                          (ev) => {
-                            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                            return p.onNavigateDoc(page.slug);
-                          },
-                          { preventDefault: true }
-                        )
-                        .children(page.label);
-                    })
-                  )
-                )
-              ),
-
-            h.article.class("flex-1 min-w-0 max-w-[740px] flex flex-col gap-8").children(
-              h.header.class("flex flex-col gap-3 pb-7 border-b border-[var(--sp-hairline)]").children(
-                h.div.class("flex items-center gap-2 text-xs text-[var(--sp-text-muted)]").children(
-                  h.a
-                    .attr("href", "/docs")
-                    .class("underline underline-offset-4 hover:text-[var(--sp-text)]")
-                    .on("click", () => p.onNavigateDoc("install"), { preventDefault: true })
-                    .children("Docs"),
-                  h.span.children("/"),
-                  h.span.children(currentGroup)
-                ),
-                h.span
-                  .class("text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--sp-accent)]")
-                  .children(currentGroup),
-                h.h1
-                  .class("text-2xl sm:text-4xl font-semibold tracking-tight leading-[1.14] text-[var(--sp-text)] m-0")
-                  .children(current.title),
-                h.p
-                  .class("text-[15px] text-[var(--sp-text-subtle)] leading-relaxed m-0 max-w-2xl")
-                  .children(current.summary)
-              ),
-
-              renderPageBody(h, p, origin),
-
-              h.nav
-                .class("pt-8 mt-4 border-t border-[var(--sp-hairline)] flex items-center justify-between gap-4 text-sm")
-                .children(
-                  prev
-                    ? h.a
-                        .attr("href", prev.path)
-                        .class("text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
-                        .on(
-                          "click",
-                          (ev) => {
-                            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                            return p.onNavigateDoc(prev.slug);
-                          },
-                          { preventDefault: true }
-                        )
-                        .children(`← ${prev.label}`)
-                    : h.span.children(""),
-                  next
-                    ? h.a
-                        .attr("href", next.path)
-                        .class("font-medium text-[var(--sp-text)] hover:text-[var(--sp-accent)] no-underline")
-                        .on(
-                          "click",
-                          (ev) => {
-                            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                            return p.onNavigateDoc(next.slug);
-                          },
-                          { preventDefault: true }
-                        )
-                        .children(`${next.label} →`)
-                    : h.a
-                        .attr("href", "/explore")
-                        .class("text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
-                        .children("Explore boxes →")
-                )
+        h.article.class("flex-1 min-w-0 max-w-[740px] flex flex-col gap-8").children(
+          h.section.class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] p-6 flex flex-col gap-2.5").children(
+            h.div.class("flex items-center gap-2 text-xs text-[var(--sp-text-muted)]").children(
+              h.a
+                .attr("href", "/docs")
+                .class("hover:text-[var(--sp-text)] no-underline")
+                .on("click", () => p.onNavigateDoc("install"), { preventDefault: true })
+                .children("Docs"),
+              h.span.children("/"),
+              h.span.class("text-[var(--sp-accent)] font-medium").children(currentGroup)
             ),
+            h.h1
+              .class("text-2xl sm:text-3xl font-semibold tracking-tight leading-tight text-[var(--sp-text)] m-0")
+              .children(current.title),
+            h.p
+              .class("text-sm text-[var(--sp-text-subtle)] leading-relaxed m-0 max-w-2xl")
+              .children(current.summary)
+          ),
 
-            h.aside
-              .attr("aria-label", "On this page")
-              .class("hidden xl:flex flex-col gap-6 w-[188px] shrink-0 sticky top-8 self-start pl-6 border-l border-[var(--sp-hairline)]")
-              .children(
-                h.div.class("flex flex-col gap-2").children(
+          renderPageBody(h, p, origin),
+
+          h.nav
+            .class("pt-6 border-t border-[var(--sp-hairline)] flex items-center justify-between gap-4 text-sm")
+            .children(
+              prev
+                ? h.a
+                    .attr("href", prev.path)
+                    .class("sp-btn sp-btn-secondary sp-btn-sm no-underline")
+                    .on(
+                      "click",
+                      (ev) => {
+                        if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                        return p.onNavigateDoc(prev.slug);
+                      },
+                      { preventDefault: true }
+                    )
+                    .children(`← ${prev.label}`)
+                : h.span.children(""),
+              next
+                ? h.a
+                    .attr("href", next.path)
+                    .class("sp-btn sp-btn-primary sp-btn-sm no-underline")
+                    .on(
+                      "click",
+                      (ev) => {
+                        if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                        return p.onNavigateDoc(next.slug);
+                      },
+                      { preventDefault: true }
+                    )
+                    .children(`${next.label} →`)
+                : h.a
+                    .attr("href", "/explore")
+                    .class("sp-btn sp-btn-primary sp-btn-sm no-underline")
+                    .children("Explore repos →")
+            )
+        ),
+
+        h.aside
+          .attr("aria-label", "On this page")
+          .class("hidden xl:flex flex-col gap-6 w-[196px] shrink-0 sticky top-20 self-start pl-5 border-l border-[var(--sp-hairline)]")
+          .children(
+            h.div.class("flex flex-col gap-2").children(
+              h.span
+                .class("text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)]")
+                .children("On this page"),
+              ...onThisPage.map((heading) =>
+                h.span.key(heading).class("text-xs text-[var(--sp-text-subtle)] leading-snug").children(heading)
+              )
+            ),
+            relatedLabs.length > 0
+              ? h.div.class("flex flex-col gap-2 pt-4 border-t border-[var(--sp-hairline)]").children(
                   h.span
                     .class("text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)]")
-                    .children("On this page"),
-                  ...onThisPage.map((heading) =>
-                    h.span.key(heading).class("text-xs text-[var(--sp-text-subtle)] leading-snug").children(heading)
+                    .children("Try it live"),
+                  ...relatedLabs.map((labLink) =>
+                    h.a
+                      .key(labLink.href)
+                      .attr("href", labLink.href)
+                      .class("text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-accent)] no-underline")
+                      .children(`${labLink.label} →`)
                   )
-                ),
-                relatedLabs.length > 0
-                  ? h.div.class("flex flex-col gap-2 pt-4 border-t border-[var(--sp-hairline)]").children(
-                      h.span
-                        .class("text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)]")
-                        .children("Try it live"),
-                      ...relatedLabs.map((labLink) =>
-                        h.a
-                          .key(labLink.href)
-                          .attr("href", labLink.href)
-                          .class("text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-accent)] no-underline")
-                          .children(`${labLink.label} →`)
-                      )
-                    )
-                  : h.span.class("hidden").children("")
-              )
+                )
+              : h.span.class("hidden").children("")
           )
-        ),
-      siteFooter(h)
+      )
     );
 };

@@ -221,6 +221,30 @@ export function applyWaveFieldChange(st: WaveHubState, field: string, value: str
       return { ...st, community: { ...st.community, category: value as LabCategoryId } };
     case "community.copiedBox":
       return { ...st, community: { ...st.community, copiedBox: value } };
+    case "profile.tab":
+      return { ...st, profile: { ...st.profile, tab: value === "repositories" ? "repositories" : "overview" } };
+    case "profile.category":
+      return {
+        ...st,
+        profile: {
+          ...st.profile,
+          tab: "repositories",
+          category: value as LabCategoryId,
+        },
+      };
+    case "profile.editing":
+      return {
+        ...st,
+        profile: {
+          ...st.profile,
+          editing: value === "1",
+          error: null,
+          savedNotice: null,
+          editDisplayName: value === "1" ? (st.profile.profile?.displayName ?? st.profile.editDisplayName) : st.profile.editDisplayName,
+          editBio: value === "1" ? (st.profile.profile?.bio ?? st.profile.editBio) : st.profile.editBio,
+          editWebsite: value === "1" ? (st.profile.profile?.website ?? st.profile.editWebsite) : st.profile.editWebsite,
+        },
+      };
     case "profile.query":
       return { ...st, profile: { ...st.profile, query: value } };
     case "profile.bio":
@@ -1078,6 +1102,7 @@ export function applyWaveActionResult(
         profile: {
           ...st.profile,
           saving: false,
+          editing: errStr ? st.profile.editing : false,
           error: errStr,
           profile: prof,
           savedNotice: errStr ? null : "Profile saved.",
