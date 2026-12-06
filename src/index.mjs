@@ -56,6 +56,7 @@ import {
   SPORE_GUI_C_SOURCE,
 } from "./gui-lab.mjs";
 import { ANALYTICS_SCHEMA, getAnalyticsSummary, recordSporeEvent } from "./analytics.mjs";
+import { buildAdminOverview, readRegistryAdminSnapshot } from "./admin.mjs";
 import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
 import { buildTraceAnalyticsReport, runTraceToolsShowcase } from "./trace-tools.mjs";
 import { evalInV8Loader, runV8SidecarLab } from "./v8-sidecar.mjs";
@@ -2407,6 +2408,11 @@ export class LinuxBox extends DurableObject {
       });
     }
 
+    if (url.pathname === "/_registry/admin-snapshot" && request.method === "GET") {
+      const services = this.getRegistryServices();
+      return Response.json(readRegistryAdminSnapshot(services));
+    }
+
     if (url.pathname.startsWith("/_registry/") && request.method === "POST") {
       if (!this.boxRegistry) {
         this.boxRegistry = new BoxRegistryStore(this.ctx?.storage?.sql || null);
@@ -4195,6 +4201,8 @@ async function handleSporeWorkerFetch(request, env) {
         url.pathname === "/cell/" ||
         url.pathname === "/offline" ||
         url.pathname === "/offline/" ||
+        url.pathname === "/admin" ||
+        url.pathname === "/admin/" ||
         url.pathname === "/spores" ||
         url.pathname === "/spores/" ||
         url.pathname === "/workbench" ||
@@ -4215,7 +4223,15 @@ async function handleSporeWorkerFetch(request, env) {
       env.ASSETS
     ) {
       const hydrated = await serveHydratedSpaHtml(request, env, url);
-      if (hydrated.status !== 404) {return hydrated;}
+      if (hydrated.status !== 404) {
+        if (url.pathname === "/admin" || url.pathname === "/admin/") {
+          const headers = new Headers(hydrated.headers);
+          headers.set("x-robots-tag", "noindex, nofollow");
+          headers.set("cache-control", "no-store");
+          return new Response(hydrated.body, { status: hydrated.status, headers });
+        }
+        return hydrated;
+      }
     }
     if (url.pathname.startsWith("/spore/") && request.method === "GET" && env.ASSETS) {
       const slug = decodeURIComponent(url.pathname.slice("/spore/".length)).replace(/\/+$/, "");
@@ -4354,6 +4370,25 @@ async function handleSporeWorkerFetch(request, env) {
     if (url.pathname === "/api/analytics/summary" && request.method === "GET") {
       return Response.json(await getAnalyticsSummary(env), {
         headers: { "cache-control": "no-store" },
+      });
+    }
+    if (url.pathname === "/api/admin/overview") {
+      if (request.method !== "GET") {
+        return Response.json(
+          { ok: false, readOnly: true, error: "Admin overview is read-only (GET only)." },
+          { status: 405, headers: { allow: "GET", "cache-control": "no-store" } }
+        );
+      }
+      const identity = await resolveIdentity(request, env);
+      const result = await buildAdminOverview({
+        request,
+        identity,
+        env,
+        version: resolveDeployVersion(env),
+      });
+      return Response.json(result.body, {
+        status: result.status,
+        headers: { "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" },
       });
     }
     if (url.pathname === "/ws/pty") {

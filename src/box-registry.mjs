@@ -265,6 +265,12 @@ export class BoxRegistryStore {
     return all;
   }
 
+  listAllBoxes() {
+    return this.sql
+      ? this.sql.exec("SELECT * FROM box_registry ORDER BY updated_at DESC").toArray().map(rowToRecord)
+      : Array.from(this.mem.values()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
   async createBox({ name, image = "blank", visibility = "private", isLab = false, labTags = [], sharedWith = [], identity }) {
     if (!identity?.authenticated || !identity?.user) {
       return { ok: false, status: 401, code: "AUTH_REQUIRED", error: "Sign in with Cloudflare to create a box." };

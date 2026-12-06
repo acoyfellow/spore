@@ -7,6 +7,8 @@ import { adjustSporeFontSize, announceSporeNotice, attachSporeTerminal, dispatch
 import type { TermEvent } from './term';
 import { DOC_PAGES, docPathFromSlug, docSlugFromPath, renderDocs } from './docs';
 import type { DocSlug } from './docs';
+import { INITIAL_ADMIN_STATE, renderAdminPage } from './admin';
+import type { AdminOverviewData, AdminState } from './admin';
 import { INITIAL_AUTH_STATE, sharedTopBar } from './chrome';
 import type { AuthState, SavedBox } from './chrome';
 import { INITIAL_BOX_STATUS, STARTER_IMAGES, renderBoxView, renderCreateBox, renderHomeEmptyState, renderLabsView } from './droplet';
@@ -88,7 +90,7 @@ const removeBoxFromList = (boxes: ReadonlyArray<SavedBox>, name: string): Array<
 const Theme = Schema.Literals(["light", "dark"]);
 type Theme = typeof Theme.Type;
 
-const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs", "explore", "profile", "repo", "cell", "offline"]);
+const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs", "explore", "profile", "repo", "cell", "offline", "admin"]);
 type PageKind = typeof PageKind.Type;
 
 const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
@@ -276,6 +278,7 @@ const AppModel = Schema.Struct({
   tui: Schema.Unknown,
   multiplayer: Schema.Unknown,
   skin: Schema.Unknown,
+  admin: Schema.Unknown,
 });
 
 type AppModel = Omit<
@@ -326,6 +329,7 @@ type AppModel = Omit<
   | "tui"
   | "multiplayer"
   | "skin"
+  | "admin"
 > & {
   readonly auth: AuthState;
   readonly boxes: ReadonlyArray<SavedBox>;
@@ -373,6 +377,7 @@ type AppModel = Omit<
   readonly tui: TuiState;
   readonly multiplayer: MultiplayerState;
   readonly skin: SkinState;
+  readonly admin: AdminState;
 };
 
 const AppMessage = UiSchema.TaggedEnum({
@@ -576,6 +581,13 @@ const AppMessage = UiSchema.TaggedEnum({
   NavigatedRepo: { box: Schema.String },
   NavigatedCell: {},
   NavigatedOffline: {},
+  NavigatedAdmin: {},
+  AdminRefreshClicked: {},
+  AdminLoaded: { status: Schema.Number, payload: Schema.Unknown, error: Schema.NullOr(Schema.String) },
+  AdminTabSelected: { tab: Schema.Literals(["overview", "boxes", "storage", "telemetry", "community"]) },
+  AdminBoxFilterSelected: { filter: Schema.Literals(["all", "user", "lab", "public", "private"]) },
+  AdminBoxQueryChanged: { query: Schema.String },
+  AdminCopied: { key: Schema.String, text: Schema.String },
   WaveFieldChanged: { field: Schema.String, value: Schema.String },
   WaveActionTriggered: { action: Schema.String, arg: Schema.String },
   WaveActionDone: { action: Schema.String, arg: Schema.String, payload: Schema.Unknown },
@@ -610,6 +622,9 @@ const parseRoute = (
   }
   if (clean === "/offline") {
     return { page: "offline", docSlug: "install", box: null, tab: "console", lab: null };
+  }
+  if (clean === "/admin") {
+    return { page: "admin", docSlug: "install", box: null, tab: "console", lab: null };
   }
   if (clean.startsWith("/u/")) {
     const handle = decodeURIComponent(clean.slice("/u/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
@@ -743,6 +758,10 @@ const syncDocumentTitle = (
     document.title = "Offline Browser Mode — spore";
     return;
   }
+  if (page === "admin") {
+    document.title = "Admin · Usage & Telemetry — spore";
+    return;
+  }
   if (page === "profile" && box) {
     document.title = `@${box} — spore`;
     return;
@@ -775,6 +794,7 @@ const pushRouteUrl = (
     else if (page === "explore") {target = "/explore";}
     else if (page === "cell") {target = "/cell";}
     else if (page === "offline") {target = "/offline";}
+    else if (page === "admin") {target = "/admin";}
     else if (page === "profile" && box) {target = `/u/${encodeURIComponent(box)}`;}
     else if (page === "repo" && box) {target = `/repo/${encodeURIComponent(box)}`;}
     else if (page === "labs") {target = lab ? `/labs/${encodeURIComponent(lab)}` : "/labs";}
@@ -788,6 +808,30 @@ const pushRouteUrl = (
     syncDocumentTitle(page, docSlug, box, lab);
   } catch {}
 };
+
+const LoadAdminOverviewCmd = Command.make("LoadAdminOverviewCmd", {}, () =>
+  Effect.promise(async () => {
+    try {
+      const res = await fetch("/api/admin/overview", {
+        method: "GET",
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+      });
+      const payload = await res.json().catch(() => null);
+      return AppMessage.AdminLoaded({
+        status: res.status,
+        payload,
+        error: res.ok ? null : String((payload as { error?: string } | null)?.error || `HTTP ${res.status}`),
+      });
+    } catch (err) {
+      return AppMessage.AdminLoaded({
+        status: 0,
+        payload: null,
+        error: String(err instanceof Error ? err.message : err),
+      });
+    }
+  })
+);
 
 const LoadBoxStatusCmd = Command.make("LoadBoxStatusCmd", { args: { box: Schema.String } }, ({ box }) =>
   Effect.promise(async () => {
@@ -2351,6 +2395,7 @@ const SporeApp = Html.component({
       tui: INITIAL_TUI_STATE,
       multiplayer: INITIAL_MULTIPLAYER_STATE,
       skin: INITIAL_SKIN_STATE,
+      admin: INITIAL_ADMIN_STATE,
     });
     if ($.props.initialPage === "box" && $.props.initialBox) {
       if (hydratedAuth) {
@@ -2389,6 +2434,13 @@ const SporeApp = Html.component({
           ? base.run(LoadProofHashCmd.make({ hash }))
           : base.run(LoadAuthAndBoxesCmd.make({}), LoadProofHashCmd.make({ hash }));
       }
+    }
+    if ($.props.initialPage === "admin") {
+      const nextAdmin: AdminState = { ...INITIAL_ADMIN_STATE, loading: true, error: null };
+      const next = base.set({ ...base.model, admin: nextAdmin });
+      return hydratedAuth
+        ? next.run(LoadAdminOverviewCmd.make({}))
+        : next.run(LoadAuthAndBoxesCmd.make({}), LoadAdminOverviewCmd.make({}));
     }
     if ($.props.initialPage === "explore") {
       const hub = INITIAL_WAVE_HUB_STATE;
@@ -4350,6 +4402,46 @@ const SporeApp = Html.component({
         $.set({ ...$.model, page: "offline", box: null, switcherOpen: false }).run(
           PushUrl.make({ page: "offline", docSlug: "install", box: null })
         ),
+      NavigatedAdmin: () => {
+        const cur = $.model.admin as AdminState;
+        return $.set({ ...$.model, page: "admin", box: null, switcherOpen: false, admin: { ...cur, loading: true, error: null } }).run(
+          PushUrl.make({ page: "admin", docSlug: "install", box: null }),
+          LoadAdminOverviewCmd.make({})
+        );
+      },
+      AdminRefreshClicked: () => {
+        const cur = $.model.admin as AdminState;
+        return $.set({ ...$.model, admin: { ...cur, loading: true, error: null } }).run(LoadAdminOverviewCmd.make({}));
+      },
+      AdminLoaded: ({ status, payload, error }) => {
+        const cur = $.model.admin as AdminState;
+        return $.set({
+          ...$.model,
+          admin: {
+            ...cur,
+            loading: false,
+            status,
+            error,
+            data: (payload as AdminOverviewData | null) || cur.data,
+          },
+        });
+      },
+      AdminTabSelected: ({ tab }) => {
+        const cur = $.model.admin as AdminState;
+        return $.set({ ...$.model, admin: { ...cur, tab } });
+      },
+      AdminBoxFilterSelected: ({ filter }) => {
+        const cur = $.model.admin as AdminState;
+        return $.set({ ...$.model, admin: { ...cur, boxFilter: filter } });
+      },
+      AdminBoxQueryChanged: ({ query }) => {
+        const cur = $.model.admin as AdminState;
+        return $.set({ ...$.model, admin: { ...cur, boxQuery: query } });
+      },
+      AdminCopied: ({ key, text }) => {
+        const cur = $.model.admin as AdminState;
+        return $.set({ ...$.model, admin: { ...cur, copiedKey: key } }).run(CopyTextCmd.make({ text }));
+      },
       WaveFieldChanged: ({ field, value }) => {
         const nextHub = applyWaveFieldChange($.model.waveHub as WaveHubState, field, value);
         if (field === "community.sort") {
@@ -4769,6 +4861,21 @@ const SporeApp = Html.component({
                         (field, value) => AppMessage.WaveFieldChanged({ field, value })
                       )
                     )
+                  )
+            : typed.page === "admin"
+              ? h.div
+                  .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
+                  .children(
+                    sharedTopBar(h, { ...sharedNav, activeBox: null, activeNav: "home" }),
+                    renderAdminPage(h, typed.admin, {
+                      onRefresh: () => AppMessage.AdminRefreshClicked(),
+                      onTab: (tab) => AppMessage.AdminTabSelected({ tab }),
+                      onBoxFilter: (filter) => AppMessage.AdminBoxFilterSelected({ filter }),
+                      onBoxQuery: (query) => AppMessage.AdminBoxQueryChanged({ query }),
+                      onCopy: (key, text) => AppMessage.AdminCopied({ key, text }),
+                      onOpenBox: (name) => AppMessage.SwitchedBox({ name }),
+                      onOpenRepo: (name) => AppMessage.NavigatedRepo({ box: name }),
+                    })
                   )
             : typed.page === "docs"
               ? renderDocs(h, {

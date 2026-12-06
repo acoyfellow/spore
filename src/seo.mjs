@@ -86,7 +86,7 @@ export function buildManifest() {
 
 export function buildRobotsTxt(origin) {
   const base = String(origin || "https://spore.customer0.dev").replace(/\/+$/, "");
-  return `User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${base}/sitemap.xml\n`;
+  return `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nSitemap: ${base}/sitemap.xml\n`;
 }
 
 export function buildSitemapXml(origin) {
