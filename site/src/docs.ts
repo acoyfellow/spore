@@ -387,7 +387,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
                       .class("underline underline-offset-2 text-[#4e6154] dark:text-[#8aa391]")
                       .children("leostera/semguard ↗"),
                     h.a
-                      .attr("href", "/labs?lab=semguard")
+                      .attr("href", "/labs/semguard")
                       .class("underline underline-offset-2 text-[#15803d] dark:text-[#84ff4e]")
                       .children("Live Lab →")
                   )

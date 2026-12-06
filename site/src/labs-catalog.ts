@@ -885,7 +885,7 @@ export function renderLabsDirectory<M>(
   const renderFeaturedCard = (item: LabCatalogEntry) =>
     h.a
       .key(`feat-${item.id}`)
-      .attr("href", `/labs?lab=${item.id}`)
+      .attr("href", `/labs/${item.id}`)
       .attr("data-lab-card", item.id)
       .class(
         "group sp-surface p-5 sm:p-6 hover:border-[var(--sp-control)] transition-colors flex flex-col justify-between gap-4 no-underline"
@@ -914,7 +914,7 @@ export function renderLabsDirectory<M>(
   const renderRuledCell = (item: LabCatalogEntry) =>
     h.a
       .key(item.id)
-      .attr("href", `/labs?lab=${item.id}`)
+      .attr("href", `/labs/${item.id}`)
       .attr("data-lab-card", item.id)
       .class("sp-ruled-cell group no-underline")
       .on(
@@ -1115,12 +1115,12 @@ export function renderLabDetailChrome<M>(
             .class("flex items-center gap-2")
             .children(
               h.a
-                .attr("href", `/labs?lab=${prev.id}`)
+                .attr("href", `/labs/${prev.id}`)
                 .class("sp-btn sp-btn-secondary sp-btn-xs no-underline")
                 .on("click", () => p.onOpenLab(prev.id), { preventDefault: true })
                 .children(`← ${prev.shortTitle}`),
               h.a
-                .attr("href", `/labs?lab=${next.id}`)
+                .attr("href", `/labs/${next.id}`)
                 .class("sp-btn sp-btn-secondary sp-btn-xs no-underline")
                 .on("click", () => p.onOpenLab(next.id), { preventDefault: true })
                 .children(`${next.shortTitle} →`)
@@ -1151,7 +1151,7 @@ export function renderLabDetailChrome<M>(
                   ...related.map((item) =>
                     h.a
                       .key(item.id)
-                      .attr("href", `/labs?lab=${item.id}`)
+                      .attr("href", `/labs/${item.id}`)
                       .class(
                         "sp-surface p-5 hover:border-[var(--sp-control)] flex flex-col gap-2 transition-colors no-underline"
                       )

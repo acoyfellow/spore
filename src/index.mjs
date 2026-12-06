@@ -4162,6 +4162,15 @@ async function handleSporeWorkerFetch(request, env) {
       const assetRes = await env.ASSETS.fetch(request);
       if (assetRes.status !== 404) {return assetRes;}
     }
+    if (request.method === "GET" && (url.pathname === "/labs" || url.pathname === "/labs/")) {
+      const legacyLab = (url.searchParams.get("lab") || "").trim();
+      if (legacyLab && /^[a-z0-9-]+$/i.test(legacyLab)) {
+        const nextUrl = new URL(url.toString());
+        nextUrl.pathname = `/labs/${encodeURIComponent(legacyLab)}`;
+        nextUrl.searchParams.delete("lab");
+        return Response.redirect(nextUrl.toString(), 301);
+      }
+    }
     if (
       (url.pathname === "/" ||
         url.pathname === "/index.html" ||

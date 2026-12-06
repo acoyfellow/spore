@@ -777,7 +777,7 @@ const pushRouteUrl = (
     else if (page === "offline") {target = "/offline";}
     else if (page === "profile" && box) {target = `/u/${encodeURIComponent(box)}`;}
     else if (page === "repo" && box) {target = `/repo/${encodeURIComponent(box)}`;}
-    else if (page === "labs") {target = lab ? `/labs?lab=${encodeURIComponent(lab)}` : "/labs";}
+    else if (page === "labs") {target = lab ? `/labs/${encodeURIComponent(lab)}` : "/labs";}
     else if (page === "box" && box) {target = `/box/${encodeURIComponent(box)}`;}
     if (location.pathname + location.search !== target) {
       history.pushState({ page, docSlug, box, lab }, "", target);
