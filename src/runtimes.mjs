@@ -80,6 +80,23 @@ export const SPORE_RUNTIMES = Object.freeze([
     freezable: true,
     summary: "Deterministic MVM1 bytecode VM with gas metering, taint verdicts, and freezable continuations.",
   }),
+  Object.freeze({
+    id: "circuit-box",
+    label: "Circuit Box · Branchless Float32",
+    kind: "circuit",
+    kernel: null,
+    arch: "f32-circuit",
+    engine: "Branchless sum+ReLU+select Float32Array machine",
+    bootMs: 0,
+    bootLabel: "0ms",
+    containers: 0,
+    egress: "zero",
+    tether: "none",
+    partnerUrl: null,
+    deterministic: true,
+    freezable: true,
+    summary: "Branchless Float32Array state machine inside a DO with input journal, microsecond RAM-copy fork/rewind, and bit-exact replay receipts.",
+  }),
 ]);
 
 const RUNTIME_BY_ID = new Map(SPORE_RUNTIMES.map((runtime) => [runtime.id, runtime]));

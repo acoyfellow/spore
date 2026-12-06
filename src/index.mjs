@@ -99,6 +99,9 @@ import { runUniversesLab } from "./spores/universes.mjs";
 import { runSplatLab } from "./spores/splat.mjs";
 import { runWorld3dLab } from "./spores/world3d.mjs";
 import { runSwarm3dLab } from "./spores/swarm3d.mjs";
+import { runCircuitBoxLab } from "./spores/circuit-box.mjs";
+import { runPolicyCircuitLab } from "./spores/policy-circuit.mjs";
+import { evaluateFirstDivergenceOracle, runDivergenceOracleLab } from "./spores/divergence-oracle.mjs";
 import { runOscilloscopeLab } from "./spores/oscilloscope.mjs";
 import { runCamLab } from "./spores/cam.mjs";
 import { loadProofBundle, mintProofOfExecution, verifyAndRerunProof } from "./spores/proof.mjs";
@@ -3272,6 +3275,28 @@ const LAB_RUNNERS = {
       boxes: Array.isArray(body.boxes) ? body.boxes : undefined,
       seedWorkspace: body.seedWorkspace !== false,
     }),
+  circuit: ({ env, body }) =>
+    runCircuitBoxLab({
+      env,
+      box: labBoxName(body, "lab-circuit"),
+      ticks: body.ticks === undefined ? 24 : Number(body.ticks),
+      forkAtTick: body.forkAtTick === undefined ? 12 : Number(body.forkAtTick),
+      injectFault: body.injectFault !== false,
+      journal: Array.isArray(body.journal) ? body.journal : null,
+    }),
+  "policy-circuit": ({ env, body }) =>
+    runPolicyCircuitLab({
+      env,
+      box: labBoxName(body, "lab-policy-circuit"),
+      probe: body.probe && typeof body.probe === "object" ? body.probe : null,
+    }),
+  divergence: ({ body }) =>
+    runDivergenceOracleLab({
+      mode: body.mode === "kwtel" ? "kwtel" : "circuit",
+      scenario: typeof body.scenario === "string" ? body.scenario : "grounded-fix",
+      ticks: body.ticks === undefined ? 20 : Number(body.ticks),
+      divergeAtTick: body.divergeAtTick === undefined ? 7 : Number(body.divergeAtTick),
+    }),
 };
 
 async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage = false } = {}) {
@@ -3573,6 +3598,18 @@ const WORKER_VFS_REGISTRY = (() => {
       list: () => Array.from(capaTree.keys()),
     });
   }
+  if (!reg.has("oracle")) {
+    reg.mount("oracle", "/mnt/oracle/first-divergence", {
+      read: () => ({
+        service: "oracle",
+        mountpoint: "/mnt/oracle/first-divergence",
+        modes: ["circuit", "kwtel"],
+        contract: "claimGrounded iff forkMisbehaves && fixRestoresReference",
+      }),
+      write: (payload) => ({ ok: true, service: "oracle", mountpoint: "/mnt/oracle/first-divergence", bytes: String(payload || "").length }),
+      list: () => ["/mnt/oracle/first-divergence"],
+    });
+  }
   return reg;
 })();
 const WORKER_BUFFER_ARENA = new OnDemandBufferArena();
@@ -3625,6 +3662,37 @@ async function handleRailAndOsRoutes(request, env, url) {
 
   if (url.pathname === "/api/runtimes" && request.method === "GET") {
     return Response.json({ ok: true, runtimes: listRuntimes(), defaultRuntime: normalizeRuntimeId("linux-do"), zeroContainers: true });
+  }
+
+  if (url.pathname === "/api/oracle/first-divergence" || url.pathname === "/mnt/oracle/first-divergence") {
+    if (request.method === "GET") {
+      return Response.json({
+        ok: true,
+        mountpoint: "/mnt/oracle/first-divergence",
+        modes: ["circuit", "kwtel"],
+        contract: "claimGrounded iff forkMisbehaves && fixRestoresReference",
+        endpoint: "/api/oracle/first-divergence",
+      });
+    }
+    if (request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      if (Array.isArray(body?.reference) && Array.isArray(body?.candidate)) {
+        const result = await evaluateFirstDivergenceOracle({
+          mode: body.mode === "kwtel" ? "kwtel" : "circuit",
+          reference: body.reference,
+          candidate: body.candidate,
+          fixed: Array.isArray(body.fixed) ? body.fixed : null,
+        });
+        return Response.json(result);
+      }
+      const result = await runDivergenceOracleLab({
+        mode: body?.mode === "kwtel" ? "kwtel" : "circuit",
+        scenario: typeof body?.scenario === "string" ? body.scenario : "grounded-fix",
+        ticks: body?.ticks === undefined ? 20 : Number(body.ticks),
+        divergeAtTick: body?.divergeAtTick === undefined ? 7 : Number(body.divergeAtTick),
+      });
+      return Response.json(result);
+    }
   }
 
   const imprintMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/imprint\/(seal|ask)$/);

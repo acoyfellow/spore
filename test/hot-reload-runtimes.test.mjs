@@ -113,15 +113,17 @@ test("createRailEventStream defaults and pre-aborted signal", async () => {
   assert.equal((await reader.read()).done, true);
 });
 
-test("runtime catalog has four frozen zero-container runtimes", () => {
+test("runtime catalog has five frozen zero-container runtimes", () => {
   assert.equal(Object.isFrozen(SPORE_RUNTIMES), true);
-  assert.deepEqual(SPORE_RUNTIMES.map((runtime) => runtime.id), ["linux-do", "darwin-xnu", "v8-isolate", "mario-vm"]);
+  assert.deepEqual(SPORE_RUNTIMES.map((runtime) => runtime.id), ["linux-do", "darwin-xnu", "v8-isolate", "mario-vm", "circuit-box"]);
   for (const runtime of SPORE_RUNTIMES) {
     assert.equal(runtime.containers, 0);
     assert.equal(getRuntimeMeta(runtime.id), runtime);
     assert.equal(normalizeRuntimeId(runtime.id), runtime.id);
   }
   assert.equal(getRuntimeMeta("darwin-xnu").partnerUrl, "https:" + String.fromCharCode(47, 47) + "xnu.customer0.dev");
+  assert.equal(getRuntimeMeta("circuit-box").arch, "f32-circuit");
+  assert.equal(getRuntimeMeta("circuit-box").deterministic, true);
   const listed = listRuntimes();
   assert.deepEqual(listed, SPORE_RUNTIMES.map((runtime) => ({ ...runtime })));
   listed[0].id = "mutated";

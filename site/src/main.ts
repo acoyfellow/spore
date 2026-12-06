@@ -152,6 +152,9 @@ const ActiveLabSchema = Schema.Literals([
   "splat",
   "world3d",
   "swarm3d",
+  "circuit",
+  "policy-circuit",
+  "divergence",
 ]);
 const LabCategorySchema = Schema.Literals(["all", "latest", "pty", "security", "timetravel", "plan9", "runtimes"]);
 const LabSortSchema = Schema.Literals(["latest", "featured", "az", "fast"]);
@@ -677,6 +680,9 @@ const parseRoute = (
       "splat",
       "world3d",
       "swarm3d",
+      "circuit",
+      "policy-circuit",
+      "divergence",
     ];
     const lab = qLab && validLabs.includes(qLab as ActiveLabId) ? (qLab as ActiveLabId) : null;
     return { page: "labs", docSlug: "install", box: null, tab: "console", lab };
@@ -2358,6 +2364,12 @@ const SporeApp = Html.component({
       const cmd = RunWaveActionCmd.make({ action: "three.run", arg: $.props.initialLab, waveHub: busyHub, activeBox: null });
       return hydratedAuth ? next.run(cmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd);
     }
+    if ($.props.initialPage === "labs" && $.props.initialLab && ["circuit", "policy-circuit", "divergence"].includes($.props.initialLab)) {
+      const busyHub = markWaveBusy(INITIAL_WAVE_HUB_STATE, "marionette.run", $.props.initialLab);
+      const next = base.set({ ...base.model, waveHub: busyHub });
+      const cmd = RunWaveActionCmd.make({ action: "marionette.run", arg: $.props.initialLab, waveHub: busyHub, activeBox: null });
+      return hydratedAuth ? next.run(cmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd);
+    }
     if ($.props.initialPage === "labs" && $.props.initialLab === "skin") {
       return hydratedAuth
         ? base.run(RunSkinActionCmd.make({ box: INITIAL_SKIN_STATE.box, action: "render" }))
@@ -2512,14 +2524,23 @@ const SporeApp = Html.component({
       },
       SelectedLab: ({ lab }) => {
         const isThree = Boolean(lab && ["kernel3d", "universes", "splat", "world3d", "swarm3d"].includes(lab));
+        const isMarionette = Boolean(lab && ["circuit", "policy-circuit", "divergence"].includes(lab));
         const curHub = $.model.waveHub as WaveHubState;
-        const shouldAutoRun = isThree && lab !== null && !curHub.three.results[lab];
-        const nextHub = shouldAutoRun ? markWaveBusy(curHub, "three.run", lab) : curHub;
+        const shouldAutoRunThree = isThree && lab !== null && !curHub.three.results[lab];
+        const shouldAutoRunMarionette = isMarionette && lab !== null && !curHub.marionette.results[lab];
+        const nextHub = shouldAutoRunThree
+          ? markWaveBusy(curHub, "three.run", lab)
+          : shouldAutoRunMarionette
+            ? markWaveBusy(curHub, "marionette.run", lab)
+            : curHub;
         const next = $.set({ ...$.model, page: "labs", activeLab: lab, waveHub: nextHub }).run(
           PushUrl.make({ page: "labs", docSlug: "install", box: null, lab })
         );
-        if (shouldAutoRun && lab) {
+        if (shouldAutoRunThree && lab) {
           return next.run(RunWaveActionCmd.make({ action: "three.run", arg: lab, waveHub: nextHub, activeBox: $.model.box }));
+        }
+        if (shouldAutoRunMarionette && lab) {
+          return next.run(RunWaveActionCmd.make({ action: "marionette.run", arg: lab, waveHub: nextHub, activeBox: $.model.box }));
         }
         const skin = $.model.skin as SkinState;
         if (lab === "skin" && !skin.html) {

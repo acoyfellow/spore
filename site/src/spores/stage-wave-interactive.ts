@@ -27,6 +27,8 @@ import { renderTier10Stage, INITIAL_TIER10_STATE } from './stage-tier10';
 import type { Tier10LabId, Tier10LabState } from './stage-tier10';
 import { renderThreeLabStage, INITIAL_THREE_LABS_STATE } from './stage-three-labs';
 import type { ThreeLabId, ThreeLabsState } from './stage-three-labs';
+import { renderMarionetteStage, INITIAL_MARIONETTE_STATE } from './stage-marionette';
+import type { MarionetteLabId, MarionetteLabState, PolicyProbeState } from './stage-marionette';
 import { INITIAL_COMMUNITY_STATE } from './stage-community';
 import type { CommunityFeedState, CommunitySort, FeedBoxItem } from './stage-community';
 import { INITIAL_PROFILE_STATE } from './stage-profile';
@@ -102,6 +104,7 @@ export interface WaveHubState {
   readonly mariovm: MarioVmLabState;
   readonly tier10: Tier10LabState;
   readonly three: ThreeLabsState;
+  readonly marionette: MarionetteLabState;
   readonly community: CommunityFeedState;
   readonly profile: ProfilePageState;
   readonly boxTraces: ReadonlyArray<BoxDrawerTraceEntry>;
@@ -128,6 +131,7 @@ export const INITIAL_WAVE_HUB_STATE: WaveHubState = {
   mariovm: INITIAL_MARIOVM_STATE,
   tier10: INITIAL_TIER10_STATE,
   three: INITIAL_THREE_LABS_STATE,
+  marionette: INITIAL_MARIONETTE_STATE,
   community: INITIAL_COMMUNITY_STATE,
   profile: INITIAL_PROFILE_STATE,
   boxTraces: [],
@@ -234,8 +238,38 @@ export function applyWaveFieldChange(st: WaveHubState, field: string, value: str
       return { ...st, repo: { ...st.repo, askQuestion: value } };
     case "repo.copiedClone":
       return { ...st, repo: { ...st.repo, copiedClone: true } };
-    default:
+    case "marionette.circuitTicks":
+      return { ...st, marionette: { ...st.marionette, circuitTicks: value } };
+    case "marionette.circuitForkTick":
+      return { ...st, marionette: { ...st.marionette, circuitForkTick: value } };
+    case "marionette.circuitInjectFault":
+      return { ...st, marionette: { ...st.marionette, circuitInjectFault: value === "1" } };
+    case "marionette.divergenceMode":
+      return {
+        ...st,
+        marionette: { ...st.marionette, divergenceMode: value === "kwtel" ? "kwtel" : "circuit" },
+      };
+    case "marionette.divergenceScenario":
+      return {
+        ...st,
+        marionette: {
+          ...st.marionette,
+          divergenceScenario: value === "broken-fix" || value === "no-repro" ? value : "grounded-fix",
+        },
+      };
+    default: {
+      if (field.startsWith("marionette.probe.")) {
+        const key = field.slice("marionette.probe.".length) as keyof PolicyProbeState;
+        return {
+          ...st,
+          marionette: {
+            ...st.marionette,
+            policyProbe: { ...st.marionette.policyProbe, [key]: value === "1" ? 1 : 0 },
+          },
+        };
+      }
       return st;
+    }
   }
 }
 
@@ -285,6 +319,8 @@ export function markWaveBusy(st: WaveHubState, action: string, arg: string): Wav
       const [labId] = arg.split("::");
       return { ...st, three: { ...st.three, running: labId as ThreeLabId, error: null } };
     }
+    case "marionette.run":
+      return { ...st, marionette: { ...st.marionette, running: arg as MarionetteLabId, error: null } };
     case "community.load":
       return { ...st, community: { ...st.community, loading: true, error: null } };
     case "community.fork":
@@ -434,6 +470,25 @@ export async function runWaveActionAsync(
         return jsonPost("/api/lab/world3d", { seed: 1 });
       }
       return jsonPost("/api/lab/swarm3d", { seedWorkspace: true });
+    }
+    case "marionette.run": {
+      const lab = arg as MarionetteLabId;
+      if (lab === "circuit") {
+        return jsonPost("/api/lab/circuit", {
+          ticks: Number.parseInt(st.marionette.circuitTicks, 10) || 24,
+          forkAtTick: Number.parseInt(st.marionette.circuitForkTick, 10) || 12,
+          injectFault: st.marionette.circuitInjectFault,
+        });
+      }
+      if (lab === "policy-circuit") {
+        return jsonPost("/api/lab/policy-circuit", {
+          probe: st.marionette.policyProbe,
+        });
+      }
+      return jsonPost("/api/lab/divergence", {
+        mode: st.marionette.divergenceMode,
+        scenario: st.marionette.divergenceScenario,
+      });
     }
     case "aigw.run":
       return jsonPost("/api/lab/aigw", {});
@@ -1024,6 +1079,16 @@ export function applyWaveActionResult(
         },
       };
     }
+    case "marionette.run":
+      return {
+        ...st,
+        marionette: {
+          ...st.marionette,
+          running: null,
+          error: errStr,
+          results: errStr ? st.marionette.results : { ...st.marionette.results, [arg]: p },
+        },
+      };
     case "traces.refresh":
     case "traces.unfreeze": {
       const rawTraces = Array.isArray(p.traces) ? (p.traces as ReadonlyArray<Record<string, unknown>>) : [];
@@ -1264,6 +1329,13 @@ export function renderWaveLabStage<M>(
     case "swarm3d":
       return renderThreeLabStage(h, lab, st.three, {
         onRun: (id, extra) => onAction("three.run", extra !== undefined ? `${id}::${extra}` : id),
+        onField,
+      });
+    case "circuit":
+    case "policy-circuit":
+    case "divergence":
+      return renderMarionetteStage(h, lab, st.marionette, {
+        onRun: (id) => onAction("marionette.run", id),
         onField,
       });
     case "workflows":

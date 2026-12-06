@@ -113,9 +113,15 @@ export type ActiveLabId =
   | "universes"
   | "splat"
   | "world3d"
-  | "swarm3d";
+  | "swarm3d"
+  | "circuit"
+  | "policy-circuit"
+  | "divergence";
 
 export const SPEC_ONLY_LABS: ReadonlyArray<ActiveLabId> = [
+  "circuit",
+  "policy-circuit",
+  "divergence",
   "kernel3d",
   "universes",
   "splat",
