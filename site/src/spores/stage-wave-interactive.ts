@@ -1110,6 +1110,7 @@ export function applyWaveActionResult(
         three: {
           ...st.three,
           running: null,
+          runSeq: st.three.runSeq + 1,
           error: errStr,
           splatCode: nextSplatCode,
           results: errStr ? st.three.results : { ...st.three.results, [lab]: p },

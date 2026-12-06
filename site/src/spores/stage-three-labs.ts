@@ -9,6 +9,7 @@ export type ThreeLabId = 'kernel3d' | 'universes' | 'splat' | 'world3d' | 'swarm
 
 export interface ThreeLabsState {
   readonly running: ThreeLabId | null;
+  readonly runSeq: number;
   readonly error: string | null;
   readonly kernelBox: string;
   readonly kernelCmd: string;
@@ -21,6 +22,7 @@ export interface ThreeLabsState {
 
 export const INITIAL_THREE_LABS_STATE: ThreeLabsState = {
   running: null,
+  runSeq: 0,
   error: null,
   kernelBox: 'lab-kernel3d',
   kernelCmd: 'ls -la /workspace /mnt/mcp && uname -a',
@@ -120,7 +122,7 @@ const describeStep = (s: unknown): { text: string; tone: 'ok' | 'bad' | 'info' }
   const n = num(r.step);
   const ray = (r.ray && typeof r.ray === 'object' ? r.ray : {}) as Record<string, unknown>;
   const args = (r.args && typeof r.args === 'object' ? r.args : {}) as Record<string, unknown>;
-  if (num(r.rewindMs) > 0) {
+  if (r.event === 'trap' || (typeof r.rewindMs === 'number' && Number.isFinite(r.rewindMs))) {
     return { text: `${n}. TRAP HIT -> REAL DO RAM REWIND (${num(r.rewindMs)}ms) -> RESTORED SNAPSHOT GEN #${num(r.snapshotGen)}`, tone: 'bad' };
   }
   if (r.event === 'goal') {return { text: `${n}. GOAL REACHED (0 LLM calls)`, tone: 'ok' };}
@@ -133,8 +135,8 @@ const TONE_CLASS = { ok: 'text-emerald-400 font-bold', bad: 'text-red-400 font-b
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : v === undefined || v === null ? '-' : String(v));
 
-const epochOf = (res: Record<string, unknown>): string =>
-  `${str(res.wallMs)}:${str(res.compileMs)}:${str(res.forkMs)}:${str(res.rewindMs)}:${str(res.pointCount)}`;
+const epochOf = (res: Record<string, unknown>, seq: number): string =>
+  `${seq}:${str(res.wallMs)}:${str(res.compileMs)}:${str(res.forkMs)}:${str(res.rewindMs)}:${str(res.pointCount)}`;
 
 export function renderThreeLabStage<M>(
   h: Html.H<M>,
@@ -153,11 +155,12 @@ export function renderThreeLabStage<M>(
   const badge = (label: string, value: unknown) => h.span.class(BADGE).children(`${label}: ${str(value)}`);
 
   const scene = (key: string, box = '') => {
-    const epoch = res ? epochOf(res) : 'init';
+    const epoch = res ? epochOf(res, st.runSeq) : 'init';
     if (res) {
       sceneRegistry.set(`${key}:${epoch}`, res);
     }
     return h.div
+      .key(`three-canvas-${key}-${epoch}`)
       .id(`three-canvas-${key}-${epoch}`)
       .class(CANVAS)
       .onMount(ThreeSceneMount({ lab: key, epoch, box }));
@@ -165,6 +168,7 @@ export function renderThreeLabStage<M>(
 
   const pty = (id: string, box: string, cmd: string | null, height: string) =>
     h.div
+      .key(`three-pty-${id}-${box}`)
       .id(`three-pty-${id}-${box}`)
       .class(`${height} w-full min-w-0 max-w-full overflow-hidden bg-[#070b08] border border-[#1e3024]`)
       .onMount(ThreePtyMount({ id, box, initialCmd: cmd }));

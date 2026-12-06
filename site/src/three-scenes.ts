@@ -107,7 +107,7 @@ export function describeWorldStep(step: Rec): { text: string; tone: HudTone } {
   const gen = num(step.snapshotGen, 0)
   const rewind = num(step.rewindMs, 0)
   const n = num(step.step, 0)
-  if (rewind > 0 || step.event === 'REWIND') {
+  if (rewind > 0 || step.event === 'REWIND' || step.event === 'trap' || typeof step.rewindMs === 'number') {
     return { text: `Step ${n} · HIT TRAP -> RAM REWIND (${rewind}ms) -> RESTORED SNAPSHOT GEN #${gen}`, tone: 'bad' }
   }
   if (step.event === 'goal') return { text: `Step ${n} · GOAL REACHED (0 LLM calls)`, tone: 'ok' }
@@ -684,7 +684,7 @@ export function mountWorld3dScene(host: HTMLElement, data: Data): () => void {
       new THREE.SphereGeometry(0.35, 20, 14),
       new THREE.MeshStandardMaterial({ color: 0xfafafa, emissive: 0x22d3ee, emissiveIntensity: 0.5 }),
     )
-    const start = steps.length ? cellOf(steps[0]) : cell(world.start ?? [0, 0])
+    const start = steps.length && (steps[0].pose || steps[0].pos) ? cellOf(steps[0]) : cell(world.start ?? [0, 0])
     agent.position.copy(at(start[0], start[1], 0.4))
     scene.add(agent)
     attachLabel(THREE, agent, 'AGENT', 0.9, '#67e8f9')
@@ -695,12 +695,16 @@ export function mountWorld3dScene(host: HTMLElement, data: Data): () => void {
     startPad.position.copy(at(start[0], start[1], 0.03))
     scene.add(startPad)
     attachLabel(THREE, startPad, 'START', 0.9, '#67e8f9')
-    setHudOverlay(host, [{ text: steps.length ? 'Step 0 · AGENT READY AT START' : 'Run the scripted agent to see its steps', tone: 'info' }])
+    setHudOverlay(host, [{ text: steps.length ? `Playing ${steps.length} live DO steps…` : 'Click Run Scripted Agent to watch live gameplay', tone: 'info' }])
     const laserGeometry = new THREE.BufferGeometry().setFromPoints([agent.position, agent.position])
     const laser = new THREE.Line(laserGeometry, new THREE.LineBasicMaterial({ color: 0xff3b3b }))
     scene.add(laser)
+    const trailPoints: any[] = [agent.position.clone()]
+    const trailGeometry = new THREE.BufferGeometry().setFromPoints(trailPoints)
+    const trail = new THREE.Line(trailGeometry, new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.75 }))
+    scene.add(trail)
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.4, 0.55, 40),
+      new THREE.RingGeometry(0.4, 0.6, 40),
       new THREE.MeshBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0, side: THREE.DoubleSide }),
     )
     ring.rotation.x = -Math.PI / 2
@@ -711,6 +715,8 @@ export function mountWorld3dScene(host: HTMLElement, data: Data): () => void {
     let clock = 0
     let lastIndex = -1
     let shock = 0
+    let curPos: [number, number] = [start[0], start[1]]
+    const targetVec = at(start[0], start[1], 0.4)
     return {
       frame: (time, delta) => {
         syncCamera(stage, camera)
@@ -719,28 +725,44 @@ export function mountWorld3dScene(host: HTMLElement, data: Data): () => void {
         crystal.position.y = 0.8 + Math.sin(time * 2) * 0.1
         for (const pad of pads) pad.material.emissiveIntensity = 0.9 + Math.sin(time * 5) * 0.6
         if (steps.length) {
-          const index = Math.floor(clock * 2) % steps.length
+          const index = Math.floor(clock * 2.6) % steps.length
           if (index !== lastIndex) {
+            if (index < lastIndex) {
+              curPos = [start[0], start[1]]
+              trailPoints.length = 0
+              trailPoints.push(at(start[0], start[1], 0.15))
+            }
             lastIndex = index
             const step = steps[index]
-            const pos = cellOf(step)
-            const described = describeWorldStep(step)
-            setHudOverlay(host, [described])
-            agent.position.copy(at(pos[0], pos[1], 0.4))
             const ray = asRec(step.ray)
+            const hasPose = Boolean(step.pose || step.pos || step.agent || step.position)
+            if (hasPose) {
+              curPos = cellOf(step)
+            } else if (ray.from) {
+              curPos = cell(ray.from)
+            }
+            const described = describeWorldStep(step)
+            setHudOverlay(host, [{ text: `${index + 1}/${steps.length} · ${described.text}`, tone: described.tone }])
+            targetVec.copy(at(curPos[0], curPos[1], 0.4))
+            trailPoints.push(at(curPos[0], curPos[1], 0.15))
+            if (trailPoints.length > 80) trailPoints.shift()
+            trail.geometry.setFromPoints(trailPoints)
             const hit = step.hit ?? ray.to
-            const end = hit ? cell(hit) : pos
-            laser.geometry.setFromPoints([agent.position, at(end[0], end[1], 0.4)])
-            if (step.event === 'REWIND' || num(step.rewindMs, 0) > 0) {
+            const end = hit ? cell(hit) : curPos
+            laser.geometry.setFromPoints([targetVec, at(end[0], end[1], 0.4)])
+            const isRewind = step.event === 'trap' || step.event === 'REWIND' || (typeof step.rewindMs === 'number' && Number.isFinite(step.rewindMs))
+            if (isRewind) {
               shock = 1
-              ring.position.copy(agent.position)
-              ring.position.y = 0.05
+              ring.position.copy(targetVec)
+              ring.position.y = 0.06
+              agent.position.copy(targetVec)
             }
           }
+          agent.position.lerp(targetVec, Math.min(1, delta * 14))
         }
         if (shock > 0) {
-          shock = Math.max(0, shock - delta)
-          const grow = 1 + (1 - shock) * 5
+          shock = Math.max(0, shock - delta * 1.1)
+          const grow = 1 + (1 - shock) * 5.5
           ring.scale.set(grow, grow, grow)
           ring.material.opacity = shock
         }
@@ -797,6 +819,7 @@ export function mountSwarm3dScene(
       scene.add(disc)
       pickable.push(disc)
       positions.set(id, disc.position)
+      positions.set(`${id}:box`, disc.position)
       attachLabel(THREE, disc, label.startsWith('lab-') ? label : `lab-swarm3d-${label}`, 0.4).position.set(0, 5.6, 0)
       const nodes = ownNodes
       nodes.forEach((node, k) => {
@@ -841,11 +864,27 @@ export function mountSwarm3dScene(
     const linkPairs: unknown[][] = links.length
       ? links.map((l): unknown[] => [positions.get(String(l.from ?? l.source)), positions.get(String(l.to ?? l.target))])
       : islands.slice(1).map((_, i): unknown[] => [[...positions.values()][i], [...positions.values()][i + 1]])
-    for (const [a, b] of linkPairs) {
+    const packets: { mesh: any; a: any; b: any; phase: number }[] = []
+    for (let idx = 0; idx < linkPairs.length; idx += 1) {
+      const [a, b] = linkPairs[idx]
       if (!a || !b) continue
       const geometry = new THREE.BufferGeometry().setFromPoints([a, b])
       scene.add(new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: 0x22d3ee })))
+      const pkt = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 10, 8),
+        new THREE.MeshStandardMaterial({ color: 0x67e8f9, emissive: 0x22d3ee, emissiveIntensity: 0.9 }),
+      )
+      scene.add(pkt)
+      packets.push({ mesh: pkt, a, b, phase: idx * 0.37 })
     }
+    const selectRing = new THREE.Mesh(
+      new THREE.RingGeometry(4.6, 5.05, 40),
+      new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.9, side: THREE.DoubleSide }),
+    )
+    selectRing.rotation.x = -Math.PI / 2
+    const firstPos = [...positions.values()][0]
+    if (firstPos) selectRing.position.set(firstPos.x, 0.35, firstPos.z)
+    scene.add(selectRing)
     const camera = perspective(THREE, stage)
     const orbit = { yaw: 0, pitch: 0.45, dist: 24 }
     const controls = orbitControls(stage, orbit)
@@ -866,7 +905,12 @@ export function mountSwarm3dScene(
       raycaster.setFromCamera(pointer, camera)
       const hit = raycaster.intersectObjects(pickable, false)[0]
       const box = hit?.object?.userData?.ptyBox
-      if (typeof box === 'string') opts.onSelectBox(box, String(hit.object.userData.label ?? box))
+      if (typeof box === 'string') {
+        const pos = positions.get(box)
+        if (pos) selectRing.position.set(pos.x, 0.35, pos.z)
+        setHudOverlay(host, [{ text: `Selected DO: ${box} · Live PTY below · WASD to walk`, tone: 'ok' }])
+        opts.onSelectBox(box, String(hit.object.userData.label ?? box))
+      }
     }
     canvas.addEventListener('click', click as EventListener)
     return {
@@ -884,6 +928,12 @@ export function mountSwarm3dScene(
           core.mesh.position.set(core.center.x + Math.cos(a) * 2.5, 3, core.center.z + Math.sin(a) * 2.5)
           core.mesh.rotation.y = time * 2
         }
+        for (const p of packets) {
+          const t = (time * 0.45 + p.phase) % 1
+          p.mesh.position.lerpVectors(p.a, p.b, t)
+          p.mesh.position.y = 0.6 + Math.sin(t * Math.PI) * 1.4
+        }
+        selectRing.material.opacity = 0.55 + Math.sin(time * 4) * 0.35
         placeOrbit(camera, THREE, orbit, target)
         renderer.render(scene, camera)
       },
