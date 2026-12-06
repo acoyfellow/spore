@@ -1,0 +1,250 @@
+{
+  "version": 1,
+  "coreFiles": [
+    "src/index.mjs",
+    "src/core/primitives.mjs",
+    "src/core/service.mjs",
+    "src/core/schema.mjs",
+    "src/core/live.mjs",
+    "src/core/openapi.mjs"
+  ],
+  "protectedGuardFiles": [
+    "golden-paths.json",
+    "oxlint.config.ts",
+    "semguard.toml",
+    ".semguard/lib/spore-layers.dl",
+    ".semguard/rules/core-layer-boundary.dl",
+    ".semguard/rules/no-eval-in-src.dl",
+    ".semguard/rules/no-host-node-in-worker.dl",
+    ".semguard/rules/no-worker-imports-in-site.dl",
+    ".github/workflows/ci.yml",
+    "scripts/model-check.mjs",
+    "scripts/check-drift-lock.mjs",
+    "scripts/check-adr-guards.mjs",
+    "scripts/check-test-hygiene.mjs",
+    "scripts/run-semguard.mjs",
+    "scripts/test-affected.mjs"
+  ],
+  "fuzzSuite": "test/golden-fuzz/boundaries.fuzz.test.mjs",
+  "paths": [
+    {
+      "id": "auth-session",
+      "name": "Authentication, OAuth PKCE & Session Identity",
+      "entryPoints": [
+        "GET /auth/login",
+        "GET /auth/callback",
+        "POST /auth/dev-login",
+        "POST /auth/logout",
+        "resolveIdentity()"
+      ],
+      "stateChanged": [
+        "cookie:spore_oauth_state",
+        "cookie:spore_session",
+        "cookie:c0_session",
+        "ownerScopeHash"
+      ],
+      "ownerFiles": [
+        "src/auth.mjs"
+      ],
+      "spec": "specs/auth-session.spec.mjs",
+      "e2eTest": "test/golden-e2e/auth-session.e2e.test.mjs",
+      "unitTests": [
+        "test/auth.test.mjs",
+        "test/auth-rbac.test.mjs",
+        "test/c0-sso.test.mjs"
+      ]
+    },
+    {
+      "id": "box-rbac-registry",
+      "name": "Box Ownership, Visibility & Invite Sharing RBAC",
+      "entryPoints": [
+        "POST /api/boxes",
+        "PATCH /api/boxes/:name",
+        "DELETE /api/boxes/:name",
+        "GET /api/boxes",
+        "BoxRegistryStore"
+      ],
+      "stateChanged": [
+        "sqlite:box_registry"
+      ],
+      "ownerFiles": [
+        "src/box-registry.mjs"
+      ],
+      "spec": "specs/box-rbac-registry.spec.mjs",
+      "e2eTest": "test/golden-e2e/box-rbac-registry.e2e.test.mjs",
+      "unitTests": [
+        "test/auth-rbac.test.mjs"
+      ]
+    },
+    {
+      "id": "workspace-core-loop",
+      "name": "Core Sandbox Exec, Files, Commits & Rewind Loop",
+      "entryPoints": [
+        "POST /api/exec",
+        "GET|PUT|DELETE /api/files/*",
+        "POST /api/rewind",
+        "POST /mcp",
+        "WSS /ws",
+        "WorkspaceStore"
+      ],
+      "stateChanged": [
+        "sqlite:workspace_entries",
+        "sqlite:workspace_steps",
+        "sqlite:workspace_snapshots"
+      ],
+      "ownerFiles": [
+        "src/workspace-store.mjs",
+        "src/shell.mjs",
+        "src/mcp.mjs"
+      ],
+      "spec": "specs/workspace-core-loop.spec.mjs",
+      "e2eTest": "test/golden-e2e/workspace-core-loop.e2e.test.mjs",
+      "unitTests": [
+        "test/spore.test.mjs",
+        "test/effect-core-doors.test.mjs",
+        "test/transactions-mcp.test.mjs",
+        "test/ws-pty.test.mjs"
+      ]
+    },
+    {
+      "id": "git-smart-http",
+      "name": "Two-Way Git Smart HTTP Clone & Push",
+      "entryPoints": [
+        "GET /git/:box.git/info/refs",
+        "POST /git/:box.git/git-upload-pack",
+        "POST /git/:box.git/git-receive-pack"
+      ],
+      "stateChanged": [
+        "sqlite:workspace_entries",
+        "sqlite:workspace_steps"
+      ],
+      "ownerFiles": [
+        "src/git-smart-http.mjs"
+      ],
+      "spec": "specs/git-smart-http.spec.mjs",
+      "e2eTest": "test/golden-e2e/git-smart-http.e2e.test.mjs",
+      "unitTests": [
+        "test/git-smart-http.test.mjs",
+        "test/git-lazy-fs.test.mjs"
+      ]
+    },
+    {
+      "id": "security-ifc-verified-run",
+      "name": "Zero-Key Sandbox, Bitproof, Kernel IFC Warden & Signed Receipt",
+      "entryPoints": [
+        "POST /api/verified-run",
+        "GET /demo",
+        "IfcLattice",
+        "runBitproofZeroMultiply",
+        "ReceiptChainStore"
+      ],
+      "stateChanged": [
+        "sqlite:receipt_keys",
+        "sqlite:receipt_chain",
+        "sqlite:net_policy",
+        "sqlite:net_log",
+        "memory:ifc_taint_mask"
+      ],
+      "ownerFiles": [
+        "src/verified-run.mjs",
+        "src/ifc-lattice.mjs",
+        "src/bitproof-model.mjs",
+        "src/receipt-chain.mjs",
+        "src/net-proxy.mjs",
+        "src/kw-warden-host.mjs"
+      ],
+      "spec": "specs/security-ifc-verified-run.spec.mjs",
+      "e2eTest": "test/golden-e2e/security-ifc-verified-run.e2e.test.mjs",
+      "unitTests": [
+        "test/verified-run.test.mjs",
+        "test/ifc-dual-apk.test.mjs",
+        "test/bitproof-triad.test.mjs",
+        "test/receipt-chain.test.mjs",
+        "test/kw-warden-host.test.mjs",
+        "test/capabilities.test.mjs"
+      ]
+    },
+    {
+      "id": "rail-deploy-gate",
+      "name": "Zero-Container Rail Release Promotion & Atomic Rollback",
+      "entryPoints": [
+        "POST /api/rail/release",
+        "POST /api/rail/rollback",
+        "GET /live/:box",
+        "RailReleaseStore"
+      ],
+      "stateChanged": [
+        "sqlite:rail_releases",
+        "sqlite:rail_active"
+      ],
+      "ownerFiles": [
+        "src/rail-gate.mjs",
+        "src/rail-triad.mjs",
+        "src/box-preview.mjs",
+        "src/hot-reload.mjs"
+      ],
+      "spec": "specs/rail-deploy-gate.spec.mjs",
+      "e2eTest": "test/golden-e2e/rail-deploy-gate.e2e.test.mjs",
+      "unitTests": [
+        "test/rail-gate.test.mjs",
+        "test/rail-triad.test.mjs",
+        "test/rail-ws-push.test.mjs",
+        "test/box-preview.test.mjs"
+      ]
+    },
+    {
+      "id": "community-explore-profile",
+      "name": "Public Profiles, Explore Feed, Stars & Fork Attribution",
+      "entryPoints": [
+        "GET /api/community/feed",
+        "GET /api/profiles/:handle",
+        "PUT /api/profile",
+        "POST /api/boxes/:name/star",
+        "GET /explore",
+        "GET /u/:handle",
+        "GET /repo/:box"
+      ],
+      "stateChanged": [
+        "sqlite:profiles",
+        "sqlite:stars",
+        "sqlite:forks"
+      ],
+      "ownerFiles": [
+        "src/community.mjs",
+        "site/src/spores/stage-community.ts",
+        "site/src/spores/stage-profile.ts",
+        "site/src/spores/stage-repo.ts"
+      ],
+      "spec": "specs/community-explore-profile.spec.mjs",
+      "e2eTest": "test/golden-e2e/community-explore-profile.e2e.test.mjs",
+      "unitTests": [
+        "test/community.test.mjs"
+      ]
+    },
+    {
+      "id": "cell-onboarding-admin",
+      "name": "User-Owned Cell Onboarding & Read-Only Admin Control Plane",
+      "entryPoints": [
+        "GET /api/cell/manifest",
+        "POST /api/cell/plan",
+        "POST /api/cell/deploy",
+        "POST|DELETE /api/cell/connect",
+        "GET /api/admin/overview"
+      ],
+      "stateChanged": [
+        "sqlite:spore_cells"
+      ],
+      "ownerFiles": [
+        "src/cell/deployer.mjs",
+        "src/cell/proxy.mjs",
+        "src/admin.mjs"
+      ],
+      "spec": "specs/cell-onboarding-admin.spec.mjs",
+      "e2eTest": "test/golden-e2e/cell-onboarding-admin.e2e.test.mjs",
+      "unitTests": [
+        "test/cell-deployer.test.mjs",
+        "test/admin.test.mjs"
+      ]
+    }
+  ]
+}

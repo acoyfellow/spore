@@ -2,6 +2,9 @@ import { ownerScopeHash } from "./auth.mjs";
 import { CellRegistryStore } from "./cell/deployer.mjs";
 import { isValidCellUrl } from "./cell/proxy.mjs";
 import { CommunityStore } from "./community.mjs";
+import { sanitizeRegistryBoxName } from "./core/primitives.mjs";
+
+export { sanitizeRegistryBoxName };
 
 export const VALID_VISIBILITIES = new Set(["private", "public"]);
 export const VALID_IMAGES = new Set(["blank", "dev", "data", "mcp"]);
@@ -9,16 +12,6 @@ export const VALID_IMAGES = new Set(["blank", "dev", "data", "mcp"]);
 export const REGISTRY_SOCIAL_ROUTES = Object.freeze(["/cell", "/profile", "/star", "/fork-event", "/feed"]);
 
 const SOCIAL_ROUTE_SET = new Set(REGISTRY_SOCIAL_ROUTES);
-
-export function sanitizeRegistryBoxName(raw) {
-  const cleaned = String(raw || "")
-    .trim()
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9._-]+/g, "-")
-    .replaceAll(/^-+|-+$/g, "")
-    .slice(0, 48);
-  return cleaned || "";
-}
 
 function normalizeEmailList(list) {
   if (!Array.isArray(list)) {return [];}

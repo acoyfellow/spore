@@ -1,30 +1,13 @@
-const encoder = new TextEncoder();
+import { normalizeWorkspacePath, sha256Hex } from "./core/primitives.mjs";
 
-async function sha256Hex(input) {
-  const bytes = typeof input === "string" ? encoder.encode(input) : input;
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
+const encoder = new TextEncoder();
 
 function toText(content) {
   return typeof content === "string" ? content : new TextDecoder().decode(content);
 }
 
 function normalizePath(raw) {
-  const path = String(raw);
-  if (path.includes("\0")) {
-    throw new RangeError("imprint: NUL byte in path");
-  }
-  const segments = path.replaceAll("\\", "/").split("/").filter((part) => part !== "" && part !== ".");
-  if (segments.length === 0) {
-    throw new RangeError("imprint: empty path");
-  }
-  for (const segment of segments) {
-    if (segment === ".." || segment.toLowerCase() === "%2e%2e") {
-      throw new RangeError("imprint: path traversal rejected");
-    }
-  }
-  return segments.join("/");
+  return normalizeWorkspacePath(raw, { allowRoot: false, leadingSlash: false, rejectEncodedTraversal: true });
 }
 
 function entriesOf(fileMap) {

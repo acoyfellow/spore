@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { runAdrGuards } from "./check-adr-guards.mjs";
 import { runTestHygieneAudit } from "./check-test-hygiene.mjs";
 
 const VERSION = "v0.1.0";
@@ -40,6 +41,12 @@ function ensureBin() {
 const hygiene = runTestHygieneAudit();
 if (!hygiene.ok) {
   for (const msg of hygiene.failures) console.error(`[test-hygiene] ${msg}`);
+  process.exit(1);
+}
+
+const adrGuards = runAdrGuards();
+if (!adrGuards.ok) {
+  for (const msg of adrGuards.failures) console.error(msg);
   process.exit(1);
 }
 

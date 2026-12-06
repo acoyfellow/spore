@@ -1,25 +1,9 @@
+export { sanitizeBoxName, normalizeWorkspacePath } from "./core/primitives.mjs";
+
 export function stripAnsi(s) {
   return String(s ?? "")
     .replaceAll(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")
     .replaceAll('\r', "");
-}
-
-export function sanitizeBoxName(raw) {
-  const trimmed = String(raw ?? "").trim();
-  return trimmed || "default";
-}
-
-export function normalizeWorkspacePath(raw) {
-  const input = String(raw ?? "").replaceAll('\\', "/");
-  const segments = [];
-  for (const part of input.split("/")) {
-    if (!part || part === ".") {continue;}
-    if (part === "..") {
-      throw new Error("Path traversal is not allowed");
-    }
-    segments.push(part);
-  }
-  return segments.length ? `/${segments.join("/")}` : "/";
 }
 
 export function clampTimeoutMs(raw, fallbackMs, maxMs = 30_000) {

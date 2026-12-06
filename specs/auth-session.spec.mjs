@@ -1,0 +1,118 @@
+const SLASH = String.fromCharCode(47);
+const EVIL_URL = `https:${SLASH}${SLASH}evil.example`;
+
+export const spec = {
+  id: "auth-session",
+  maxStates: 2000,
+  validConfig: {
+    allowOffLoopbackDevLogin: false,
+    requirePkceStateMatch: true,
+    allowOpenRedirect: false,
+  },
+  brokenConfig: {
+    allowOffLoopbackDevLogin: true,
+    requirePkceStateMatch: true,
+    allowOpenRedirect: false,
+  },
+  expectedBrokenInvariant: "NoOffLoopbackDevLogin",
+
+  init() {
+    return {
+      oauthStatePending: false,
+      sessionActive: false,
+      sessionExpired: false,
+      sessionSource: "none",
+      lastOriginLoopback: true,
+      nextPath: "/",
+    };
+  },
+
+  actions(s, cfg) {
+    const out = [];
+    if (!s.oauthStatePending) {
+      out.push({
+        action: "start_oauth_pkce",
+        next: { ...s, oauthStatePending: true, nextPath: cfg.allowOpenRedirect ? EVIL_URL : "/explore" },
+      });
+    }
+    if (s.oauthStatePending) {
+      out.push({
+        action: "oauth_callback_valid",
+        next: {
+          ...s,
+          oauthStatePending: false,
+          sessionActive: true,
+          sessionExpired: false,
+          sessionSource: "oauth",
+        },
+      });
+      if (!cfg.requirePkceStateMatch) {
+        out.push({
+          action: "oauth_callback_mismatch_allowed",
+          next: {
+            ...s,
+            oauthStatePending: false,
+            sessionActive: true,
+            sessionExpired: false,
+            sessionSource: "oauth_forged",
+          },
+        });
+      }
+    }
+    out.push({
+      action: "dev_login_loopback",
+      next: {
+        ...s,
+        sessionActive: true,
+        sessionExpired: false,
+        sessionSource: "dev_login",
+        lastOriginLoopback: true,
+      },
+    });
+    if (cfg.allowOffLoopbackDevLogin) {
+      out.push({
+        action: "dev_login_remote_bug",
+        next: {
+          ...s,
+          sessionActive: true,
+          sessionExpired: false,
+          sessionSource: "dev_login",
+          lastOriginLoopback: false,
+        },
+      });
+    } else {
+      out.push({
+        action: "dev_login_remote_rejected",
+        next: { ...s },
+      });
+    }
+    if (s.sessionActive) {
+      out.push({
+        action: "expire_session",
+        next: { ...s, sessionActive: false, sessionExpired: true, sessionSource: "none" },
+      });
+      out.push({
+        action: "logout",
+        next: { ...s, sessionActive: false, sessionExpired: false, sessionSource: "none" },
+      });
+    }
+    return out;
+  },
+
+  invariants: {
+    NoOffLoopbackDevLogin(s) {
+      return !(s.sessionActive && s.sessionSource === "dev_login" && !s.lastOriginLoopback);
+    },
+    NoForgedOAuthSession(s) {
+      return s.sessionSource !== "oauth_forged";
+    },
+    SafeRelativeNextPath(s) {
+      return typeof s.nextPath === "string" && s.nextPath.startsWith(SLASH) && !s.nextPath.startsWith(`${SLASH}${SLASH}`);
+    },
+    ExpiredSessionNeverActive(s) {
+      return !(s.sessionExpired && s.sessionActive);
+    },
+  },
+};
+
+export default spec;

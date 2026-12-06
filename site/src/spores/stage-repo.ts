@@ -1,4 +1,18 @@
 import type * as Html from "effect/ui/html/Html";
+import {
+  checkIcon,
+  codeIcon,
+  copyIcon,
+  editIcon,
+  externalIcon,
+  fileIcon,
+  forkIcon,
+  historyIcon,
+  refreshIcon,
+  repoIcon,
+  shieldCheckIcon,
+  terminalIcon,
+} from "./icons";
 
 export interface RepoFileEntry {
   readonly path: string;
@@ -110,47 +124,61 @@ export function renderRepoBrowserView<M>(
   const cloneUrl = `${origin}/git/${encodeURIComponent(box)}.git`;
   const lines = (st.fileContent ?? "").split("\n");
 
-  const tabs: ReadonlyArray<{ readonly id: RepoBrowserTab; readonly label: string; readonly count: string }> = [
-    { id: "files", label: "Files", count: String(st.files.length) },
-    { id: "history", label: "History", count: String(st.history.length) },
-    { id: "imprint", label: "Imprint", count: st.sealHash ? st.sealHash.slice(0, 8) : "unsealed" },
+  const tabs: ReadonlyArray<{
+    readonly id: RepoBrowserTab;
+    readonly label: string;
+    readonly count: string;
+    readonly icon: (h: Html.H<M>) => ReturnType<typeof codeIcon<M>>;
+  }> = [
+    { id: "files", label: "Code", count: String(st.files.length), icon: (hh) => codeIcon(hh) },
+    { id: "history", label: "History", count: String(st.history.length), icon: (hh) => historyIcon(hh) },
+    { id: "imprint", label: "Imprint", count: st.sealHash ? st.sealHash.slice(0, 8) : "unsealed", icon: (hh) => shieldCheckIcon(hh) },
   ];
 
   return h.div.class("flex flex-col gap-6").children(
     h.div.class("sp-page-header").children(
       h.div.class("sp-page-header-top").children(
         h.div.class("flex flex-wrap items-center gap-2 text-sm text-[var(--sp-text-subtle)] min-w-0").children(
+          repoIcon(h),
           h.button
             .attr("type", "button")
-            .class("hover:text-[var(--sp-text)] cursor-pointer")
+            .class("hover:text-[var(--sp-text)] hover:underline cursor-pointer")
             .on("click", opts.onBackExplore())
             .children("Explore"),
           h.span.class("text-[var(--sp-control)]").children("/"),
-          h.span.class("font-mono font-semibold text-[var(--sp-text)] truncate").children(box),
-          h.span.class("sp-badge").children(`step #${st.currentStep}`)
+          h.span.class("font-mono font-semibold text-base text-[var(--sp-text)] truncate").children(box),
+          h.span.class("px-2 py-0.5 rounded-full text-[11px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-muted)]").children(
+            `step #${st.currentStep}`
+          )
         ),
         h.div.class("flex flex-wrap items-center gap-2").children(
           h.button
             .attr("type", "button")
-            .class("sp-btn sp-btn-secondary sp-btn-sm")
+            .attr("title", `git clone ${cloneUrl}`)
+            .class("sp-btn sp-btn-secondary sp-btn-sm inline-flex items-center gap-1.5")
             .on("click", opts.onCopyClone(cloneUrl))
-            .children(st.copiedClone ? "Copied ✓" : "Copy clone"),
+            .children(
+              st.copiedClone ? checkIcon(h, "w-3.5 h-3.5 text-[var(--sp-accent)]") : copyIcon(h),
+              h.span.children(st.copiedClone ? "Copied" : "Clone")
+            ),
+          h.button
+            .attr("type", "button")
+            .attr("title", "Fork repository")
+            .class("sp-btn sp-btn-secondary sp-btn-sm inline-flex items-center gap-1.5")
+            .on("click", opts.onForkBox(box))
+            .children(forkIcon(h), h.span.children("Fork")),
           h.a
             .attr("href", `/preview/${encodeURIComponent(box)}`)
             .attr("target", "_blank")
             .attr("rel", "noopener")
-            .class("sp-btn sp-btn-secondary sp-btn-sm no-underline")
-            .children("Preview ↗"),
+            .attr("title", "Open live preview")
+            .class("sp-btn sp-btn-secondary sp-btn-sm no-underline inline-flex items-center gap-1.5")
+            .children(externalIcon(h), h.span.class("hidden sm:inline").children("Preview")),
           h.button
             .attr("type", "button")
-            .class("sp-btn sp-btn-secondary sp-btn-sm")
-            .on("click", opts.onForkBox(box))
-            .children("Fork"),
-          h.button
-            .attr("type", "button")
-            .class("sp-btn sp-btn-primary sp-btn-sm")
+            .class("sp-btn sp-btn-primary sp-btn-sm inline-flex items-center gap-1.5")
             .on("click", opts.onOpenTerminal(box))
-            .children("Terminal →")
+            .children(terminalIcon(h), h.span.children("Open"))
         )
       ),
       h.div.class("sp-page-header-tabs flex items-center justify-between gap-4").children(
@@ -164,6 +192,7 @@ export function renderRepoBrowserView<M>(
               .class("sp-utab")
               .on("click", opts.onSelectTab(t.id))
               .children(
+                t.icon(h),
                 h.span.children(t.label),
                 h.span.class("font-mono text-xs text-[var(--sp-text-muted)]").children(t.count)
               )
@@ -171,9 +200,11 @@ export function renderRepoBrowserView<M>(
         ),
         h.button
           .attr("type", "button")
-          .class("sp-btn sp-btn-ghost sp-btn-xs hidden sm:inline-flex")
+          .attr("aria-label", "Sync workspace")
+          .attr("title", "Sync workspace")
+          .class("sp-btn sp-btn-ghost sp-btn-xs hidden sm:inline-flex items-center gap-1.5")
           .on("click", opts.onRefresh(box))
-          .children(st.loading ? "Syncing…" : "Sync")
+          .children(refreshIcon(h, st.loading ? "w-3.5 h-3.5 animate-spin" : "w-3.5 h-3.5"))
       )
     ),
 
@@ -207,7 +238,10 @@ export function renderRepoBrowserView<M>(
                         )
                         .on("click", opts.onSelectFile(p))
                         .children(
-                          h.span.class("truncate").children(p),
+                          h.span.class("inline-flex items-center gap-2 min-w-0").children(
+                            fileIcon(h),
+                            h.span.class("truncate").children(p)
+                          ),
                           h.span.class("shrink-0 text-[11px] text-[var(--sp-text-muted)] tabular-nums").children(formatBytes(f.size))
                         );
                     })
@@ -235,24 +269,29 @@ export function renderRepoBrowserView<M>(
           ),
           h.div.class("flex flex-col min-w-0 bg-[var(--sp-base)]").children(
             h.div
-              .class("px-5 py-3.5 border-b border-[var(--sp-hairline)] flex flex-wrap items-center justify-between gap-3")
+              .class("px-5 py-3 border-b border-[var(--sp-hairline)] flex flex-wrap items-center justify-between gap-3")
               .children(
-                h.span.class("font-mono text-[13px] text-[var(--sp-text-subtle)] truncate").children(
-                  st.selectedPath ? `/workspace/${cleanPath(st.selectedPath)}` : "Select a file"
+                h.span.class("inline-flex items-center gap-2 font-mono text-[13px] text-[var(--sp-text-subtle)] truncate").children(
+                  fileIcon(h),
+                  h.span.class("truncate").children(st.selectedPath ? cleanPath(st.selectedPath) : "Select a file")
                 ),
                 st.selectedPath
-                  ? h.div.class("flex items-center gap-2").children(
+                  ? h.div.class("flex items-center gap-1.5").children(
                       h.a
                         .attr("href", `/api/files/${encodeURIComponent(cleanPath(st.selectedPath))}?box=${encodeURIComponent(box)}`)
                         .attr("target", "_blank")
                         .attr("rel", "noopener")
-                        .class("sp-btn sp-btn-ghost sp-btn-xs no-underline")
-                        .children("Raw ↗"),
+                        .attr("title", "Open raw file")
+                        .class("sp-btn sp-btn-ghost sp-btn-xs no-underline inline-flex items-center gap-1")
+                        .children(externalIcon(h, "w-3 h-3"), h.span.children("Raw")),
                       h.button
                         .attr("type", "button")
-                        .class("sp-btn sp-btn-secondary sp-btn-xs")
+                        .class("sp-btn sp-btn-secondary sp-btn-xs inline-flex items-center gap-1")
                         .on("click", opts.onToggleEdit())
-                        .children(st.editing ? "Cancel" : "Edit"),
+                        .children(
+                          st.editing ? h.span.class("hidden").children("") : editIcon(h, "w-3 h-3"),
+                          h.span.children(st.editing ? "Cancel" : "Edit")
+                        ),
                       st.editing
                         ? h.button
                             .attr("type", "button")

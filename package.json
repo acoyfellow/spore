@@ -38,8 +38,15 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "lint": "oxlint .",
+    "guards": "node scripts/check-adr-guards.mjs",
+    "specs:check": "node scripts/model-check.mjs",
+    "drift:check": "node scripts/check-drift-lock.mjs",
+    "drift:update": "node scripts/check-drift-lock.mjs --update",
     "semguard": "node scripts/run-semguard.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "test:golden": "node --test test/golden-e2e/*.e2e.test.mjs test/golden-fuzz/*.fuzz.test.mjs test/golden-guards.test.mjs",
+    "test:affected": "node scripts/test-affected.mjs",
+    "verify": "npm run lint && npm run guards && npm run specs:check && npm run drift:check && npm run semguard && npm test && npm run test:golden && npm run site:typecheck && npm run site:build"
   },
   "dependencies": {
     "effect": "https://pkg.pr.new/Effect-TS/effect/effect@4641c9c",

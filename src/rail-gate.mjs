@@ -1,5 +1,6 @@
 import { detectPreviewEntrypoint, serveBoxLivePreview } from "./box-preview.mjs";
 import { getDefaultWardenBitproof } from "./bitproof-model.mjs";
+import { sha256Hex } from "./core/primitives.mjs";
 import { runTriadReleaseGate } from "./rail-triad.mjs";
 
 const SLASH = String.fromCharCode(47);
@@ -375,11 +376,6 @@ export class RailReleaseStore {
     this.setActive(boxName, target.id);
     return { ok: true, release: cloneRow(this.findRow(boxName, target.id)) };
   }
-}
-
-async function sha256Hex(text) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function trimTrailingSlash(origin) {

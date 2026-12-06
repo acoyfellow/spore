@@ -1,3 +1,5 @@
+import { canonicalJsonString as canonicalJson, sha256Hex } from "./core/primitives.mjs";
+
 export const BITPROOF_MAX_BYTES = 8192;
 export const BITPROOF_FORMAT = "bitproof-ternary-v1";
 export const BITPROOF_LABELS = Object.freeze(["block", "review", "allow"]);
@@ -77,31 +79,8 @@ function rejected(reason, extra = {}) {
   return { ok: false, reason, multiplies: 0, ...extra };
 }
 
-function canonicalize(value) {
-  if (value === null || typeof value !== "object") {return value;}
-  if (Array.isArray(value)) {return value.map((entry) => canonicalize(entry));}
-  const out = {};
-  for (const key of Object.keys(value).sort()) {out[key] = canonicalize(value[key]);}
-  return out;
-}
-
-function canonicalJson(value) {
-  return JSON.stringify(canonicalize(value));
-}
-
 function utf8Length(value) {
   return ENC.encode(value).length;
-}
-
-function toHex(bytes) {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 1) {out += bytes[i].toString(16).padStart(2, "0");}
-  return out;
-}
-
-async function sha256Hex(text) {
-  const digest = await crypto.subtle.digest("SHA-256", ENC.encode(text));
-  return toHex(new Uint8Array(digest));
 }
 
 function isTernary(weight) {

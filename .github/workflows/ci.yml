@@ -10,14 +10,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - name: Enforce ADR guards & protected paths
+        env:
+          GUARD_BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+        run: npm run guards
+      - name: Formal state-machine model check (valid + broken configs)
+        run: npm run specs:check
+      - name: Spec-to-code drift lock
+        env:
+          DRIFT_BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+        run: npm run drift:check
       - run: npm run semguard
-      - run: npm test
+      - name: Run affected golden-path tests (PR)
+        if: github.event_name == 'pull_request'
+        env:
+          TEST_BASE_REF: ${{ format('origin/{0}', github.base_ref) }}
+        run: npm run test:affected
+      - name: Run full test & golden suites (main)
+        if: github.event_name != 'pull_request'
+        run: npm test && npm run test:golden
       - run: npm --prefix site ci
       - run: npm --prefix site run typecheck
       - run: npm --prefix site run build

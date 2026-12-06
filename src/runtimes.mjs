@@ -1,3 +1,5 @@
+import { sanitizeBoxName as normalizeBoxName } from "./core/primitives.mjs";
+
 const SLASH = String.fromCharCode(47);
 const XNU_PARTNER_ORIGIN = "https:" + SLASH + SLASH + "xnu.customer0.dev";
 const ENC = new TextEncoder();
@@ -100,11 +102,6 @@ export const SPORE_RUNTIMES = Object.freeze([
 ]);
 
 const RUNTIME_BY_ID = new Map(SPORE_RUNTIMES.map((runtime) => [runtime.id, runtime]));
-
-function normalizeBoxName(boxName) {
-  const value = String(boxName ?? "").trim();
-  return value === "" ? "default" : value;
-}
 
 function byteLength(text) {
   return ENC.encode(text).length;

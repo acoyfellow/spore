@@ -1,3 +1,5 @@
+import { normalizeBoxKey as normalizeBoxName } from "./core/primitives.mjs";
+
 const SLASH = String.fromCharCode(47);
 const URL_PREFIX_HTTP = `http:${SLASH}${SLASH}`;
 const URL_PREFIX_HTTPS = `https:${SLASH}${SLASH}`;
@@ -118,10 +120,6 @@ function normalizeEmail(raw) {
   const at = value.indexOf("@");
   if (at === 0 || at === value.length - 1) {return "";}
   return value.slice(0, 254);
-}
-
-function normalizeBoxName(raw) {
-  return String(raw ?? "").trim().toLowerCase().slice(0, 64);
 }
 
 function trimTrailingSlashes(value) {

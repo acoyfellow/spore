@@ -1,3 +1,5 @@
+import { sha256Hex } from "./core/primitives.mjs";
+
 export const ENVELOPE_VERSION = 1;
 
 const SENSITIVE_PATH_RE = /(?:^|\/)(?:\.env(?:\.|$)|\.dev\.vars$|id_ed25519$|id_rsa$|passwd$|shadow$|default\.toml$|credentials)/i;
@@ -95,11 +97,6 @@ function canonicalPolicy(envelope) {
     files: [...envelope.files].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
     network: [...envelope.network].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
   });
-}
-
-async function sha256Hex(text) {
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export async function fingerprintEnvelope(envelope) {

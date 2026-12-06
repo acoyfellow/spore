@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "entries": {
+    "auth-session": {
+      "spec": "specs/auth-session.spec.mjs",
+      "specSha256": "e77ecee67f0f16b4daf7b9231466bc4421ce26d26aedd401ec57d39cbc52b4af",
+      "ownerFiles": {
+        "src/auth.mjs": "1b28a1651f3e87198c052ce915327aefaa7090e0018eb476f4004ae448add8a1"
+      }
+    },
+    "box-rbac-registry": {
+      "spec": "specs/box-rbac-registry.spec.mjs",
+      "specSha256": "b2b2b6992c7aa02222225a86e2872e681fd6b385e412ccc122b37dd0e1f02533",
+      "ownerFiles": {
+        "src/box-registry.mjs": "a26d9488611815c80d1c2d8eabaaf1938c9be27a251905d79fafe4bd72852680"
+      }
+    },
+    "workspace-core-loop": {
+      "spec": "specs/workspace-core-loop.spec.mjs",
+      "specSha256": "087835101ce7d08a7d09f63d28bc7f7cec1ef479280350c7c1d81051e43e7300",
+      "ownerFiles": {
+        "src/mcp.mjs": "56d42ba8167a6e02a318c61d7b564353a4c054d20962f293f59026b087039609",
+        "src/shell.mjs": "933fd124b844f05be5faaa9a572a407543eb0942ec1b20c6fae5bd134f911aa7",
+        "src/workspace-store.mjs": "db6bdd1bb166bc01e6040af9956101a6ec52bba4c0ff347022795f2520c0cb44"
+      }
+    },
+    "git-smart-http": {
+      "spec": "specs/git-smart-http.spec.mjs",
+      "specSha256": "9c39170929aba4dcb62566eaeef8f39c49ad89b0dc4acde24da2f95b3f5d262c",
+      "ownerFiles": {
+        "src/git-smart-http.mjs": "d5b74f59971e914923c47f28f43fc2143084c49750367310a39b75842d68bc57"
+      }
+    },
+    "security-ifc-verified-run": {
+      "spec": "specs/security-ifc-verified-run.spec.mjs",
+      "specSha256": "f1f92d63a508fbc9274d680c2633017d658f44dff365ff0f55fdd370a153bb3e",
+      "ownerFiles": {
+        "src/bitproof-model.mjs": "c977a285829320b61a71718ee7e30f41726b02a05e900977676a90af114b68fa",
+        "src/ifc-lattice.mjs": "9305f505fb84c88409d62a648fe9e023d6aecd15543fb7c20822d8dcd9cbc4ac",
+        "src/kw-warden-host.mjs": "0aea85350ae29ea860ccd1997277bd430aa0b882c90d4ad30cdbab17f68cddde",
+        "src/net-proxy.mjs": "ac671891a3aa0adc4283f4a847f82bfc1463eed6a3c79d9e78f223bd37afba70",
+        "src/receipt-chain.mjs": "176475077772697e96c05d65b4e9b970d49fa07df154a069647ec6ab031597b0",
+        "src/verified-run.mjs": "3cf45c333779c7f733eabbb0a7f6937317783104b19b9a3b10e618d05f55316d"
+      }
+    },
+    "rail-deploy-gate": {
+      "spec": "specs/rail-deploy-gate.spec.mjs",
+      "specSha256": "d32619be82dffa9557f4967d6b4bb355dae606b5f93ba708ce5d910da4ba0333",
+      "ownerFiles": {
+        "src/box-preview.mjs": "776c2cfdfeb6f3021c186312dd3cfbc54af6a306f6af958dd5776bb6abc322cd",
+        "src/hot-reload.mjs": "47377cdc0e716e2e9987a92a544b2a51ace4809fca5c4cfc742ec7f939a5a352",
+        "src/rail-gate.mjs": "2ee6c24e8ab17e1bc351ad2143039d26d0baa5d5ab532061851a45efe3b17f1e",
+        "src/rail-triad.mjs": "49b40607e31964be203dcf6ed95f50128fe7231d5a65960cc2a41bf342aa2495"
+      }
+    },
+    "community-explore-profile": {
+      "spec": "specs/community-explore-profile.spec.mjs",
+      "specSha256": "643f8410a2a158af2f7937a657bc02b86ae9b7c5168149088317f1d631164f36",
+      "ownerFiles": {
+        "site/src/spores/stage-community.ts": "cb98a4e8a927ffd42de26796d4ebb232f957af062dd79b7e0295fdf402e8243a",
+        "site/src/spores/stage-profile.ts": "d526f80b4fd099a09240630183270c1f7899acc674a9104eec2b40a0b380a1e7",
+        "site/src/spores/stage-repo.ts": "9edea64058ff3b9db2921f56e893e8fd38ee2746e78715ffa9f20e01addafdb6",
+        "src/community.mjs": "5238d2e03f2d23b96d255cc5065c0c141657adf0bf23c66607086a04edcd7201"
+      }
+    },
+    "cell-onboarding-admin": {
+      "spec": "specs/cell-onboarding-admin.spec.mjs",
+      "specSha256": "2734d517edbeb9d0189c889e8262415e49f2de4aec92d55e026f390cc316a809",
+      "ownerFiles": {
+        "src/admin.mjs": "eb9b0858767f5dcdd435704b861c3cdf7d23dad0a39c3ac6f99ab550febb525a",
+        "src/cell/deployer.mjs": "1f450bbf9bc2a9bfc763c8142c512ffffe4222bf515b545f1b723e9353c21c1b",
+        "src/cell/proxy.mjs": "81dde2dc94ba77dc09269a2743feae8002b3f1b3869401a514425ace81b5d2e2"
+      }
+    }
+  }
+}

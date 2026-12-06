@@ -1,19 +1,44 @@
-# Spore Engineering & Testing Contract
+# Spore Agent Guide
 
-## Non-Negotiable Architecture Rules
-1. **Zero Cloudflare Containers:** Never add `@cloudflare/sandbox` or container bindings. Pure Durable Objects (`unkernel` Linux 7.3 `aarch64`, `jit: false`, DO SQLite, Alarms, `env.LOADER`, non-Container CF bindings) only.
-2. **Zero Source-Code Comments:** Never add `//` or `/* */` comments in `.js`, `.mjs`, `.ts`, `.rs`, or `.c` files (and never write literal `//` inside strings; use `'https:' + String.fromCharCode(47, 47)` when building URLs in code).
-3. **Pure Effect UI:** Frontend (`site/src/`) uses pure `effect/ui` + `effect/ui/html` + Tailwind v4. No React/Preact/Vue.
-4. **Lint & Architecture Gates:** Every change must pass `npm run lint` (`@cloudflare/oxlint-config`), `npm run semguard`, `npm test`, `npm run site:typecheck`, `npm run site:build`, and `guardrail publish --exit-code`.
+Follow the golden path. Every architectural law is enforced in code, lint, specs, and CI.
 
-## Mandatory 3-Part Behavioral Test Contract
-Never write shallow happy-path or string-scraping tests. Every new or modified `src/` module must have tests that satisfy all three rules:
+## What Done Looks Like
+A change is done only when:
+1. `npm run lint` (`@cloudflare/oxlint-config`) passes with 0 errors.
+2. `npm run guards` passes (ADRs 001–005, zero suppressions, zero skipped tests, protected guard checks).
+3. `npm run specs:check` passes (every formal spec passes its valid config and catches its broken config).
+4. `npm run drift:check` passes (every changed golden-path owner file has its spec reviewed and `specs/drift-lock.json` updated).
+5. `npm run semguard` passes (Datalog layer rules + test hygiene + ADR guards).
+6. `npm run test:affected` (or full `npm test && npm run test:golden`) passes, plus `npm run site:typecheck && npm run site:build`.
+7. `guardrail publish --exit-code` passes.
 
-1. **Parse or Execute Generated Artifacts (No Brittle `.includes()` Scraping):**
-   - Never validate generated `cloudflare.config.ts`, JSON, HTML, SQL, C, or Git packfiles by asserting exact code formatting substrings (`output.includes("bindings: {")`).
-   - Instead, parse or execute the output: use `test/helpers/validate-cf-config.mjs` (backed by real `@cloudflare/config`) for `cloudflare.config.ts`, `JSON.parse` for JSON, stock `git` for packfiles, real SQLite for stores, and `env.LOADER` mocks/runtime execution for Workers.
-2. **Adversarial & Fail-Closed Boundary Tests:**
-   - Every security, parsing, or state boundary must include explicit negative tests: forged/expired/replayed tokens or passports, path traversal (`../`, `%2e%2e`), taint escalation, corrupt payloads, missing required inputs, and fail-closed rollback on failure.
-3. **Algebraic / Round-Trip Invariants & Mutation Survival:**
-   - Assert structural invariants (encode -> decode round-trip, persist -> reload parity, monotonic lattice joins, idempotence, deterministic ranking).
-   - Run `/Users/jcoeyman/.local/bin/mutant` against new or modified decision logic in `src/` and kill every non-equivalent survivor before shipping.
+## Golden Path Registry
+Single source of truth: [`golden-paths.json`](./golden-paths.json).
+
+| Path ID | Owner Files | Formal Spec | Seeded E2E |
+| :--- | :--- | :--- | :--- |
+| `auth-session` | `src/auth.mjs` | `specs/auth-session.spec.mjs` | `test/golden-e2e/auth-session.e2e.test.mjs` |
+| `box-rbac-registry` | `src/box-registry.mjs` | `specs/box-rbac-registry.spec.mjs` | `test/golden-e2e/box-rbac-registry.e2e.test.mjs` |
+| `workspace-core-loop` | `src/workspace-store.mjs`, `src/shell.mjs`, `src/mcp.mjs` | `specs/workspace-core-loop.spec.mjs` | `test/golden-e2e/workspace-core-loop.e2e.test.mjs` |
+| `git-smart-http` | `src/git-smart-http.mjs` | `specs/git-smart-http.spec.mjs` | `test/golden-e2e/git-smart-http.e2e.test.mjs` |
+| `security-ifc-verified-run` | `src/verified-run.mjs`, `src/ifc-lattice.mjs`, `src/bitproof-model.mjs`, `src/receipt-chain.mjs`, `src/net-proxy.mjs`, `src/kw-warden-host.mjs` | `specs/security-ifc-verified-run.spec.mjs` | `test/golden-e2e/security-ifc-verified-run.e2e.test.mjs` |
+| `rail-deploy-gate` | `src/rail-gate.mjs`, `src/rail-triad.mjs`, `src/box-preview.mjs`, `src/hot-reload.mjs` | `specs/rail-deploy-gate.spec.mjs` | `test/golden-e2e/rail-deploy-gate.e2e.test.mjs` |
+| `community-explore-profile` | `src/community.mjs`, `site/src/spores/stage-community.ts`, `site/src/spores/stage-profile.ts`, `site/src/spores/stage-repo.ts` | `specs/community-explore-profile.spec.mjs` | `test/golden-e2e/community-explore-profile.e2e.test.mjs` |
+| `cell-onboarding-admin` | `src/cell/deployer.mjs`, `src/cell/proxy.mjs`, `src/admin.mjs` | `specs/cell-onboarding-admin.spec.mjs` | `test/golden-e2e/cell-onboarding-admin.e2e.test.mjs` |
+
+Boundary fuzz suite: `test/golden-fuzz/boundaries.fuzz.test.mjs`.
+Core primitive owner: `src/core/primitives.mjs`.
+
+## Commands
+- `npm run test:affected` — fast path-scoped run (only touched golden paths, full on core changes, instant on non-golden edits)
+- `npm run specs:check` — exhaustive BFS model checker on all specs (valid + broken configs)
+- `npm run drift:check` / `npm run drift:update` — verify or refresh `specs/drift-lock.json` after updating a spec
+- `npm run guards` — enforce all ADRs, ban suppressions/skips/bypasses, protect guard configs
+- `npm run verify` — full local verification gate before pushing
+
+## Laws (ADRs)
+- [`docs/adr/ADR-001-one-canonical-path.md`](./docs/adr/ADR-001-one-canonical-path.md) — One canonical path & zero Cloudflare Containers
+- [`docs/adr/ADR-002-one-owner-per-concept.md`](./docs/adr/ADR-002-one-owner-per-concept.md) — One owner per core primitive (`src/core/primitives.mjs`)
+- [`docs/adr/ADR-003-golden-path-proof-gate.md`](./docs/adr/ADR-003-golden-path-proof-gate.md) — Golden paths change only with formal specs, drift lock, E2E & fuzz passing
+- [`docs/adr/ADR-004-unbypassable-guards.md`](./docs/adr/ADR-004-unbypassable-guards.md) — Unbypassable guards & protected policy files
+- [`docs/adr/ADR-005-zero-comments-pure-effect.md`](./docs/adr/ADR-005-zero-comments-pure-effect.md) — Zero source comments & pure `effect/ui` frontend

@@ -1,4 +1,8 @@
+import { canonicalJsonString, canonicalizeJsonValue, sha256Hex } from "./core/primitives.mjs";
+
 const subtle = globalThis.crypto.subtle;
+const CANONICAL_OPTS = Object.freeze({ strictNumbers: true, omitUndefined: true });
+const canonicalValue = (value) => canonicalizeJsonValue(value, CANONICAL_OPTS);
 const encoder = new TextEncoder();
 const ED25519 = { name: "Ed25519" };
 
@@ -37,10 +41,6 @@ function toBytes(raw) {
   if (ArrayBuffer.isView(raw)) {return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);}
   if (typeof raw === "string") {return encoder.encode(raw);}
   return new Uint8Array(0);
-}
-
-async function sha256Hex(bytes) {
-  return toHex(await subtle.digest("SHA-256", bytes));
 }
 
 function uint32Be(value) {
@@ -99,27 +99,8 @@ export async function hashWorkspaceEntries(entries) {
   return sha256Hex(concatBytes(parts));
 }
 
-function canonicalValue(value) {
-  if (value === null || value === undefined) {return null;}
-  if (Array.isArray(value)) {return value.map((item) => (item === undefined ? null : canonicalValue(item)));}
-  if (value instanceof Uint8Array) {return toHex(value);}
-  if (typeof value === "bigint") {return value.toString();}
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) {throw new Error("non-finite number in receipt payload");}
-    return value;
-  }
-  if (typeof value === "object") {
-    const out = {};
-    for (const key of Object.keys(value).sort()) {
-      if (value[key] !== undefined) {out[key] = canonicalValue(value[key]);}
-    }
-    return out;
-  }
-  return value;
-}
-
 export function canonicalizeReceiptPayload(payload) {
-  return JSON.stringify(canonicalValue(payload));
+  return canonicalJsonString(payload, { strictNumbers: true, omitUndefined: true });
 }
 
 function payloadOf(receipt) {

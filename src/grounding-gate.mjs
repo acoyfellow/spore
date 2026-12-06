@@ -1,11 +1,6 @@
-import { normalizeWorkspacePath } from "./shell.mjs";
+import { normalizeWorkspacePath, sha256Hex } from "./core/primitives.mjs";
 
 const decoder = new TextDecoder();
-
-async function sha256Hex(bytes) {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 function previewText(str, max = 120) {
   const oneLine = String(str || "").replaceAll(/\s+/g, " ").trim();

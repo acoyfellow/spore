@@ -1,0 +1,143 @@
+import type * as Html from "effect/ui/html/Html";
+
+function svgBase<M>(h: Html.H<M>, cls: string) {
+  return h.svg.attrs({
+    viewBox: "0 0 16 16",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": "1.5",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    class: cls,
+    "aria-hidden": "true",
+  });
+}
+
+export function repoIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-muted)]") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M3 2.75A1.75 1.75 0 0 1 4.75 1h8.25v12.25H4.75A1.75 1.75 0 0 0 3 15V2.75Z" }),
+    h.path.attrs({ d: "M3 12.25h10" })
+  );
+}
+
+export function starIcon<M>(h: Html.H<M>, filled: boolean, cls = "w-3.5 h-3.5 shrink-0") {
+  return h.svg
+    .attrs({
+      viewBox: "0 0 16 16",
+      fill: filled ? "currentColor" : "none",
+      stroke: "currentColor",
+      "stroke-width": "1.4",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      class: cls,
+      "aria-hidden": "true",
+    })
+    .children(
+      h.path.attrs({
+        d: "M8 1.6l1.95 3.95 4.36.63-3.15 3.08.74 4.34L8 11.55 4.1 13.6l.74-4.34-3.15-3.08 4.36-.63L8 1.6Z",
+      })
+    );
+}
+
+export function forkIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.circle.attrs({ cx: "4.5", cy: "3.5", r: "1.5" }),
+    h.circle.attrs({ cx: "11.5", cy: "3.5", r: "1.5" }),
+    h.circle.attrs({ cx: "8", cy: "12.5", r: "1.5" }),
+    h.path.attrs({ d: "M4.5 5v1.25A2.25 2.25 0 0 0 6.75 8.5h2.5a2.25 2.25 0 0 0 2.25-2.25V5M8 8.5V11" })
+  );
+}
+
+export function codeIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M5.25 4.5 2 8l3.25 3.5" }),
+    h.path.attrs({ d: "M10.75 4.5 14 8l-3.25 3.5" }),
+    h.path.attrs({ d: "M9.25 3.25 6.75 12.75" })
+  );
+}
+
+export function terminalIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.rect.attrs({ x: "1.75", y: "2.5", width: "12.5", height: "11", rx: "2" }),
+    h.path.attrs({ d: "M4.75 6.25 7 8.25 4.75 10.25" }),
+    h.path.attrs({ d: "M8.5 10.25h2.75" })
+  );
+}
+
+export function copyIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.rect.attrs({ x: "5.25", y: "5.25", width: "8.5", height: "8.5", rx: "1.5" }),
+    h.path.attrs({ d: "M3.5 10.75h-.75a1.5 1.5 0 0 1-1.5-1.5v-6.5a1.5 1.5 0 0 1 1.5-1.5h6.5a1.5 1.5 0 0 1 1.5 1.5v.75" })
+  );
+}
+
+export function checkIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(h.path.attrs({ d: "M3.25 8.5 6.5 11.75 12.75 4.5" }));
+}
+
+export function externalIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M6.5 3.25H3.75A1.5 1.5 0 0 0 2.25 4.75v7.5a1.5 1.5 0 0 0 1.5 1.5h7.5a1.5 1.5 0 0 0 1.5-1.5V9.5" }),
+    h.path.attrs({ d: "M9.25 2.25h4.5v4.5" }),
+    h.path.attrs({ d: "M7.5 8.5 13.75 2.25" })
+  );
+}
+
+export function fileIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-muted)]") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M4 2.25h5.25L12.5 5.5v8.25a.75.75 0 0 1-.75.75H4a.75.75 0 0 1-.75-.75V3A.75.75 0 0 1 4 2.25Z" }),
+    h.path.attrs({ d: "M9 2.25V5.75h3.5" })
+  );
+}
+
+export function historyIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M2.75 8a5.25 5.25 0 1 0 1.55-3.73L2.5 6" }),
+    h.path.attrs({ d: "M2.5 2.75V6h3.25" }),
+    h.path.attrs({ d: "M8 5.25V8l2 1.25" })
+  );
+}
+
+export function shieldCheckIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M8 1.75 13 3.75v3.75c0 3.25-2.1 5.6-5 6.75-2.9-1.15-5-3.5-5-6.75V3.75L8 1.75Z" }),
+    h.path.attrs({ d: "M5.75 8.1 7.3 9.65 10.5 6.25" })
+  );
+}
+
+export function refreshIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M13.25 8a5.25 5.25 0 0 1-9 3.7" }),
+    h.path.attrs({ d: "M2.75 8a5.25 5.25 0 0 1 9-3.7" }),
+    h.path.attrs({ d: "M11.75 1.75v2.75H9" }),
+    h.path.attrs({ d: "M4.25 14.25V11.5H7" })
+  );
+}
+
+export function editIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M11.2 2.55a1.5 1.5 0 0 1 2.12 2.12L6 12l-3 .75.75-3 7.45-7.2Z" })
+  );
+}
+
+export function arrowRightIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M3.25 8h9.5" }),
+    h.path.attrs({ d: "M9 4.25 12.75 8 9 11.75" })
+  );
+}
+
+export function linkIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-muted)]") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M6.5 9.5l3-3" }),
+    h.path.attrs({ d: "M8.8 5.2l1.1-1.1a2.2 2.2 0 1 1 3.1 3.1l-1.1 1.1" }),
+    h.path.attrs({ d: "M7.2 10.8l-1.1 1.1a2.2 2.2 0 1 1-3.1-3.1l1.1-1.1" })
+  );
+}
+
+export function chipIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-muted)]") {
+  return svgBase(h, cls).children(
+    h.rect.attrs({ x: "4", y: "4", width: "8", height: "8", rx: "1.5" }),
+    h.path.attrs({ d: "M6.5 2v2M9.5 2v2M6.5 12v2M9.5 12v2M2 6.5h2M2 9.5h2M12 6.5h2M12 9.5h2" })
+  );
+}

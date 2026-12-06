@@ -1,3 +1,5 @@
+import { sanitizeBoxName as normalizeBoxName } from "./core/primitives.mjs";
+
 const VERSION_HEADER = "x-spore-version";
 const EXPOSE_HEADER = "access-control-expose-headers";
 const FALLBACK_VERSION = "dev-local";
@@ -11,11 +13,6 @@ const ENC = new TextEncoder();
 function normalizeVersion(version) {
   const value = typeof version === "string" ? version.trim() : "";
   return value === "" ? FALLBACK_VERSION : value;
-}
-
-function normalizeBoxName(boxName) {
-  const value = String(boxName ?? "").trim();
-  return value === "" ? "default" : value;
 }
 
 function parseExposeList(raw) {

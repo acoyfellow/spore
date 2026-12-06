@@ -1,3 +1,5 @@
+import { canonicalJsonString, canonicalizeJsonValue, sha256Hex } from "./core/primitives.mjs";
+
 const ENC = new TextEncoder();
 
 function toBase64Url(bytes) {
@@ -17,19 +19,11 @@ function fromBase64Url(str) {
 }
 
 export function canonicalizeValue(val) {
-  if (val === null || typeof val !== "object") {return val;}
-  if (Array.isArray(val)) {return val.map(canonicalizeValue);}
-  const out = {};
-  for (const key of Object.keys(val).sort()) {
-    out[key] = canonicalizeValue(val[key]);
-  }
-  return out;
+  return canonicalizeJsonValue(val);
 }
 
 export async function hashCanonicalArgs(args) {
-  const text = JSON.stringify(canonicalizeValue(args ?? {}));
-  const digest = await crypto.subtle.digest("SHA-256", ENC.encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return sha256Hex(canonicalJsonString(args ?? {}));
 }
 
 export async function createPassportAuthority() {

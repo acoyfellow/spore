@@ -2,6 +2,7 @@ import type * as Html from "effect/ui/html/Html";
 import type { ActiveLabId } from "../droplet";
 import { LAB_CATALOG, LAB_CATEGORIES, getCategoryLabel } from "../labs-catalog";
 import type { LabCatalogEntry, LabCategoryId } from "../labs-catalog";
+import { arrowRightIcon, forkIcon, refreshIcon, repoIcon, starIcon } from "./icons";
 
 export interface FeedBoxItem {
   readonly name: string;
@@ -86,12 +87,12 @@ export function renderCommunityFeedView<M>(
     onCategory: (cat: LabCategoryId) => M;
     onRefresh: () => M;
     onStar: (boxName: string) => M;
-    onFork: (boxName: string) => M;
-    onOpenBox: (boxName: string) => M;
+    onFork?: (boxName: string) => M;
+    onOpenBox?: (boxName: string) => M;
     onOpenRepo: (boxName: string) => M;
     onOpenLab: (id: ActiveLabId) => M;
     onOpenProfile: (handle: string) => M;
-    onCopyGit: (boxName: string, cloneUrl: string) => M;
+    onCopyGit?: (boxName: string, cloneUrl: string) => M;
   }
 ) {
   const visibleCommunity = st.items.filter((item) => matchesBoxQuery(item, st.query));
@@ -107,80 +108,63 @@ export function renderCommunityFeedView<M>(
     h.article
       .key(`feed-${item.ownerHandle}-${item.name}`)
       .class(
-        "sp-surface p-5 sm:p-6 hover:border-[var(--sp-control)] transition-colors flex flex-col justify-between gap-5"
+        "group relative sp-surface p-5 hover:border-[var(--sp-control-hover)] hover:bg-[var(--sp-hover)]/40 transition-colors flex flex-col justify-between gap-4 cursor-pointer"
       )
       .children(
-        h.div.class("flex flex-col gap-3 min-w-0").children(
+        h.div.class("flex flex-col gap-2.5 min-w-0").children(
           h.div.class("flex items-start justify-between gap-3").children(
-            h.div.class("flex flex-col gap-1 min-w-0").children(
-              h.div.class("flex items-center gap-1.5 text-[15px] tracking-tight min-w-0").children(
-                h.button
-                  .attr("type", "button")
-                  .class("text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer truncate")
-                  .on("click", opts.onOpenProfile(item.ownerHandle))
-                  .children(`@${item.ownerHandle}`),
-                h.span.class("text-[var(--sp-control)]").children("/"),
-                h.span.class("font-mono font-medium text-[14.5px] text-[var(--sp-text)] truncate").children(item.name)
-              ),
-              h.div.class("text-xs text-[var(--sp-text-muted)] flex items-center gap-2").children(
-                h.span.children(item.image),
-                h.span.children("·"),
-                h.span.class("tabular-nums").children(`${item.forks ?? 0} forks`)
-              )
+            h.div.class("flex items-center gap-1.5 text-[15px] tracking-tight min-w-0").children(
+              repoIcon(h),
+              h.button
+                .attr("type", "button")
+                .class("relative z-10 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer truncate shrink-0")
+                .on("click", opts.onOpenProfile(item.ownerHandle))
+                .children(item.ownerHandle),
+              h.span.class("text-[var(--sp-control)] shrink-0").children("/"),
+              h.a
+                .attr("href", `/repo/${encodeURIComponent(item.name)}`)
+                .class(
+                  "font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
+                )
+                .on(
+                  "click",
+                  (ev) => {
+                    if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                    return opts.onOpenRepo(item.name);
+                  },
+                  { preventDefault: true }
+                )
+                .children(item.name)
             ),
             h.button
               .attr("type", "button")
               .attr("aria-pressed", item.starredByViewer ? "true" : "false")
+              .attr("aria-label", item.starredByViewer ? `Unstar ${item.name}` : `Star ${item.name}`)
               .class(
                 item.starredByViewer
-                  ? "sp-btn sp-btn-xs tabular-nums border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] text-[var(--sp-accent)]"
-                  : "sp-btn sp-btn-secondary sp-btn-xs tabular-nums"
+                  ? "relative z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono tabular-nums border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] text-[var(--sp-accent)] cursor-pointer shrink-0 transition-colors"
+                  : "relative z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono tabular-nums border border-[var(--sp-hairline)] bg-[var(--sp-canvas)] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:border-[var(--sp-control-hover)] cursor-pointer shrink-0 transition-colors"
               )
               .on("click", opts.onStar(item.name))
-              .children(`${item.starredByViewer ? "★" : "☆"} ${item.stars}`)
+              .children(starIcon(h, item.starredByViewer), h.span.children(String(item.stars)))
           ),
           item.description
             ? h.p.class("m-0 text-sm text-[var(--sp-text-subtle)] leading-relaxed line-clamp-2").children(item.description)
             : h.span.class("hidden").children("")
         ),
-        h.div.class("pt-4 border-t border-[var(--sp-hairline)] flex flex-wrap items-center justify-between gap-2.5").children(
-          h.div.class("flex items-center gap-1.5").children(
-            h.button
-              .attr("type", "button")
-              .class("sp-btn sp-btn-ghost sp-btn-xs font-mono text-xs")
-              .on("click", opts.onCopyGit(item.name, item.gitCloneUrl))
-              .children(st.copiedBox === item.name ? "Copied ✓" : "Clone"),
-            h.a
-              .attr("href", `/preview/${encodeURIComponent(item.name)}`)
-              .attr("target", "_blank")
-              .attr("rel", "noopener")
-              .class("sp-btn sp-btn-ghost sp-btn-xs no-underline")
-              .children("Preview ↗"),
-            h.button
-              .attr("type", "button")
-              .attr("disabled", st.forkingBox === item.name ? "true" : undefined)
-              .class("sp-btn sp-btn-ghost sp-btn-xs")
-              .on("click", opts.onFork(item.name))
-              .children(st.forkingBox === item.name ? "Forking…" : "Fork")
+        h.div.class("flex items-center justify-between gap-3 text-xs text-[var(--sp-text-muted)]").children(
+          h.div.class("flex items-center gap-3.5 min-w-0 font-mono").children(
+            h.span.class("inline-flex items-center gap-1.5 truncate").children(
+              h.span.class("w-2 h-2 rounded-full bg-[var(--sp-accent-dot)] shrink-0").children(""),
+              h.span.class("truncate").children(item.image)
+            ),
+            h.span.class("inline-flex items-center gap-1 tabular-nums shrink-0").children(
+              forkIcon(h, "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-muted)]"),
+              h.span.children(String(item.forks ?? 0))
+            )
           ),
-          h.div.class("flex items-center gap-2").children(
-            h.a
-              .attr("href", `/repo/${encodeURIComponent(item.name)}`)
-              .class("sp-btn sp-btn-secondary sp-btn-xs no-underline")
-              .on(
-                "click",
-                (ev) => {
-                  if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                  return opts.onOpenRepo(item.name);
-                },
-                { preventDefault: true }
-              )
-              .children("Repo"),
-            h.button
-              .attr("type", "button")
-              .class("sp-btn sp-btn-primary sp-btn-xs")
-              .on("click", opts.onOpenBox(item.name))
-              .children("Open →")
+          h.span.class("text-[var(--sp-text-muted)] opacity-50 group-hover:opacity-100 group-hover:text-[var(--sp-text)] group-hover:translate-x-0.5 transition-all shrink-0").children(
+            arrowRightIcon(h)
           )
         )
       );
@@ -189,65 +173,56 @@ export function renderCommunityFeedView<M>(
     h.article
       .key(`spore-repo-${item.id}`)
       .class(
-        "sp-surface p-5 sm:p-6 hover:border-[var(--sp-control)] transition-colors flex flex-col justify-between gap-5"
+        "group relative sp-surface p-5 hover:border-[var(--sp-control-hover)] hover:bg-[var(--sp-hover)]/40 transition-colors flex flex-col justify-between gap-4 cursor-pointer"
       )
       .children(
-        h.div.class("flex flex-col gap-3 min-w-0").children(
+        h.div.class("flex flex-col gap-2.5 min-w-0").children(
           h.div.class("flex items-start justify-between gap-3").children(
-            h.div.class("flex flex-col gap-1 min-w-0").children(
-              h.div.class("flex items-center gap-1.5 text-[15px] tracking-tight min-w-0").children(
-                h.button
-                  .attr("type", "button")
-                  .class("text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer shrink-0")
-                  .on("click", opts.onOpenProfile("spore"))
-                  .children("@spore"),
-                h.span.class("text-[var(--sp-control)]").children("/"),
-                h.a
-                  .attr("href", `/labs/${encodeURIComponent(item.id)}`)
-                  .class("font-mono font-medium text-[14.5px] text-[var(--sp-text)] hover:text-[var(--sp-accent)] no-underline truncate")
-                  .on(
-                    "click",
-                    (ev) => {
-                      if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                      return opts.onOpenLab(item.id);
-                    },
-                    { preventDefault: true }
-                  )
-                  .children(item.id)
-              ),
-              h.div.class("text-xs text-[var(--sp-text-muted)] flex items-center gap-2").children(
-                h.span.children(item.shortTitle),
-                h.span.children("·"),
-                h.span.children(getCategoryLabel(item.category))
-              )
+            h.div.class("flex items-center gap-1.5 text-[15px] tracking-tight min-w-0").children(
+              repoIcon(h),
+              h.button
+                .attr("type", "button")
+                .class("relative z-10 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer shrink-0")
+                .on("click", opts.onOpenProfile("spore"))
+                .children("spore"),
+              h.span.class("text-[var(--sp-control)] shrink-0").children("/"),
+              h.a
+                .attr("href", `/labs/${encodeURIComponent(item.id)}`)
+                .class(
+                  "font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
+                )
+                .on(
+                  "click",
+                  (ev) => {
+                    if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                    return opts.onOpenLab(item.id);
+                  },
+                  { preventDefault: true }
+                )
+                .children(item.id)
             ),
-            h.span.class("px-2 py-0.5 rounded-full text-[11px] font-mono bg-[var(--sp-accent-tint)] text-[var(--sp-accent)] shrink-0").children(
-              "interactive"
+            h.span.class("px-2 py-0.5 rounded-full text-[11px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-muted)] shrink-0").children(
+              "Live"
             )
           ),
           h.p.class("m-0 text-sm text-[var(--sp-text-subtle)] leading-relaxed line-clamp-2").children(item.summary)
         ),
-        h.div.class("pt-4 border-t border-[var(--sp-hairline)] flex flex-wrap items-center justify-between gap-2.5").children(
-          h.div.class("flex flex-wrap items-center gap-1.5 min-w-0").children(
-            ...item.tags.slice(0, 3).map((tag) =>
+        h.div.class("flex items-center justify-between gap-3 text-xs text-[var(--sp-text-muted)]").children(
+          h.div.class("flex items-center gap-2.5 min-w-0 flex-wrap").children(
+            h.span.class("inline-flex items-center gap-1.5 truncate").children(
+              h.span.class("w-2 h-2 rounded-full bg-[var(--sp-accent-dot)] shrink-0").children(""),
+              h.span.class("truncate").children(getCategoryLabel(item.category))
+            ),
+            ...item.tags.slice(0, 2).map((tag) =>
               h.span
                 .key(tag)
-                .class("px-2 py-0.5 rounded text-[11px] font-mono bg-[var(--sp-subtle)] text-[var(--sp-text-muted)] border border-[var(--sp-hairline)]")
+                .class("px-1.5 py-0.5 rounded text-[11px] font-mono bg-[var(--sp-subtle)] text-[var(--sp-text-muted)]")
                 .children(tag)
             )
           ),
-          h.a
-            .attr("href", `/labs/${encodeURIComponent(item.id)}`)
-            .class("sp-btn sp-btn-primary sp-btn-xs no-underline shrink-0")
-            .on(
-              "click",
-              (ev) => {
-                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                return opts.onOpenLab(item.id);
-              },
-              { preventDefault: true }
-            )
-            .children("Run →")
+          h.span.class("text-[var(--sp-text-muted)] opacity-50 group-hover:opacity-100 group-hover:text-[var(--sp-text)] group-hover:translate-x-0.5 transition-all shrink-0").children(
+            arrowRightIcon(h)
+          )
         )
       );
 
@@ -265,7 +240,7 @@ export function renderCommunityFeedView<M>(
         h.div.class("flex flex-col gap-1.5 min-w-0").children(
           h.h1.class("m-0 text-xl sm:text-2xl font-semibold tracking-tight text-[var(--sp-text)]").children("Explore"),
           h.p.class("m-0 text-sm text-[var(--sp-text-subtle)] max-w-2xl leading-relaxed").children(
-            "Every repo on Spore is a live Linux 7.3 Durable Object. Run @spore's interactive builds or fork any community box."
+            "Every repo on Spore is a live Linux 7.3 Durable Object. Open any repo to inspect source, fork, or launch a terminal."
           )
         ),
         h.div.class("flex items-center gap-2 shrink-0").children(
@@ -280,13 +255,15 @@ export function renderCommunityFeedView<M>(
               },
               { preventDefault: true }
             )
-            .children("@spore →"),
+            .children("@spore"),
           h.button
             .attr("type", "button")
+            .attr("aria-label", "Refresh")
+            .attr("title", "Refresh")
             .attr("disabled", st.loading ? "true" : undefined)
-            .class("sp-btn sp-btn-secondary sp-btn-sm")
+            .class("sp-btn sp-btn-secondary sp-btn-sm px-2.5")
             .on("click", opts.onRefresh())
-            .children(st.loading ? "Loading…" : "Refresh")
+            .children(refreshIcon(h, st.loading ? "w-3.5 h-3.5 animate-spin" : "w-3.5 h-3.5"))
         )
       ),
       h.div.class("sp-page-header-tabs").children(
@@ -315,7 +292,7 @@ export function renderCommunityFeedView<M>(
           h.input
             .id("community-search")
             .attr("type", "search")
-            .attr("placeholder", "Search repos, @owners, or primitives…")
+            .attr("placeholder", "Search repositories…")
             .prop("value", st.query)
             .on("input", (ev) => opts.onQuery(ev.value))
             .class("sp-input sp-input-sm w-full sm:max-w-sm"),
@@ -332,12 +309,12 @@ export function renderCommunityFeedView<M>(
               )
             : h.span.class("hidden").children("")
         ),
-        h.span.class("text-xs text-[var(--sp-text-muted)] tabular-nums shrink-0").children(
+        h.span.class("text-xs text-[var(--sp-text-muted)] tabular-nums shrink-0 font-mono").children(
           st.scope === "spore"
-            ? `${visibleSpore.length} @spore repos`
+            ? `${visibleSpore.length} repos`
             : st.scope === "community"
-              ? `${visibleCommunity.length} community repos`
-              : `${visibleCommunity.length + visibleSpore.length} total repos`
+              ? `${visibleCommunity.length} repos`
+              : `${visibleCommunity.length + visibleSpore.length} repos`
         )
       ),
       showSpore
@@ -366,46 +343,46 @@ export function renderCommunityFeedView<M>(
       : h.span.class("hidden").children(""),
 
     showCommunity && visibleCommunity.length > 0
-      ? h.section.class("flex flex-col gap-4").children(
+      ? h.section.class("flex flex-col gap-3.5").children(
           st.scope === "all"
             ? h.div.class("flex items-baseline justify-between gap-4").children(
-                h.h2.class("m-0 text-base font-semibold tracking-tight text-[var(--sp-text)]").children("Community repos"),
+                h.h2.class("m-0 text-sm font-semibold tracking-tight text-[var(--sp-text)]").children("Trending repositories"),
                 h.span.class("font-mono text-xs text-[var(--sp-text-muted)] tabular-nums").children(`${visibleCommunity.length} public`)
               )
             : h.span.class("hidden").children(""),
-          h.div.class("grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6").children(...visibleCommunity.map(boxCard))
+          h.div.class("grid grid-cols-1 md:grid-cols-2 gap-4").children(...visibleCommunity.map(boxCard))
         )
       : st.scope === "community"
         ? h.div
             .class(
               "rounded-xl border border-dashed border-[var(--sp-control)] p-10 text-center text-sm text-[var(--sp-text-subtle)]"
             )
-            .children(st.loading ? "Loading community repos…" : "No community repos match that filter.")
+            .children(st.loading ? "Loading repositories…" : "No repositories match that filter.")
         : h.span.class("hidden").children(""),
 
     showSpore
-      ? h.section.class("flex flex-col gap-4").children(
+      ? h.section.class("flex flex-col gap-3.5").children(
           h.div.class("flex items-baseline justify-between gap-4").children(
-            h.h2.class("m-0 text-base font-semibold tracking-tight text-[var(--sp-text)]").children(
+            h.h2.class("m-0 text-sm font-semibold tracking-tight text-[var(--sp-text)]").children(
               st.scope === "all" && !st.query.trim() && st.category === "all"
                 ? "Featured from @spore"
-                : "@spore interactive repos"
+                : "@spore repositories"
             ),
             st.scope === "all" && !st.query.trim() && st.category === "all"
               ? h.button
                   .attr("type", "button")
-                  .class("text-xs text-[var(--sp-accent)] hover:underline cursor-pointer font-mono")
+                  .class("text-xs text-[var(--sp-accent)] hover:underline cursor-pointer font-mono inline-flex items-center gap-1")
                   .on("click", opts.onScope("spore"))
-                  .children(`View all ${LAB_CATALOG.length} @spore repos →`)
-              : h.span.class("font-mono text-xs text-[var(--sp-text-muted)] tabular-nums").children(`${visibleSpore.length} repos`)
+                  .children(`All ${LAB_CATALOG.length}`, arrowRightIcon(h, "w-3 h-3"))
+              : h.span.class("font-mono text-xs text-[var(--sp-text-muted)] tabular-nums").children(`${visibleSpore.length}`)
           ),
           sporeList.length > 0
-            ? h.div.class("grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6").children(...sporeList.map(sporeRepoCard))
+            ? h.div.class("grid grid-cols-1 md:grid-cols-2 gap-4").children(...sporeList.map(sporeRepoCard))
             : h.div
                 .class(
                   "rounded-xl border border-dashed border-[var(--sp-control)] p-10 text-center text-sm text-[var(--sp-text-subtle)]"
                 )
-                .children("No @spore repos match that filter.")
+                .children("No @spore repositories match that filter.")
         )
       : h.span.class("hidden").children("")
   );
