@@ -520,6 +520,19 @@ function glowTexture(THREE: any): any {
 }
 
 function splatPoints(data: Data) {
+  if (Array.isArray(data?.positions) && data.positions.length >= 3) {
+    const rawPos = data.positions as unknown[]
+    const rawCol = Array.isArray(data?.colors) ? (data.colors as unknown[]) : []
+    const vertexCount = Math.floor(rawPos.length / 3)
+    const positions = new Float32Array(vertexCount * 3)
+    const colors = new Float32Array(vertexCount * 3)
+    for (let i = 0; i < vertexCount * 3; i++) {
+      positions[i] = num(rawPos[i], 0)
+      const c = num(rawCol[i], i % 3 === 1 ? 0.85 : 0.45)
+      colors[i] = c > 1 ? c / 255 : c
+    }
+    return { positions, colors }
+  }
   const points = asList(data?.points ?? data?.splats ?? data?.vertices)
   if (points.length) {
     const positions = new Float32Array(points.length * 3)
@@ -558,16 +571,26 @@ export function mountSplatScene(host: HTMLElement, data: Data): () => void {
     const scene = new THREE.Scene()
     studio(THREE, scene, 16)
     const { positions, colors } = splatPoints(data)
+    const presetLabel = typeof data?.preset === 'string' ? data.preset : ''
     setHudOverlay(host, [
-      `${num(data?.pointCount, positions.length / 3)} Gaussian splats · tcc ${num(data?.compileMs, 0)}ms · /workspace/scene.ply`,
+      `${presetLabel ? `${presetLabel} · ` : ''}${num(data?.pointCount, positions.length / 3)} Gaussian splats · tcc ${num(data?.compileMs, 0)}ms`,
       'Drag to orbit · scroll to zoom',
     ])
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    const bounds = asRec(data?.bounds)
+    const min = Array.isArray(bounds.min) ? bounds.min : [-4, -2, -4]
+    const max = Array.isArray(bounds.max) ? bounds.max : [4, 2, 4]
+    const span = Math.max(
+      1,
+      num(max[0], 4) - num(min[0], -4),
+      num(max[1], 2) - num(min[1], -2),
+      num(max[2], 4) - num(min[2], -4),
+    )
     const texture = glowTexture(THREE)
     const material = new THREE.PointsMaterial({
-      size: 0.25,
+      size: Math.max(0.18, Math.min(0.45, span * 0.055)),
       map: texture,
       vertexColors: true,
       transparent: true,
@@ -575,24 +598,15 @@ export function mountSplatScene(host: HTMLElement, data: Data): () => void {
       blending: THREE.AdditiveBlending,
     })
     const cloud = new THREE.Points(geometry, material)
-    const bounds = asRec(data?.bounds)
-    const min = Array.isArray(bounds.min) ? bounds.min : [-4, -2, -4]
-    const max = Array.isArray(bounds.max) ? bounds.max : [4, 2, 4]
     const center = new THREE.Vector3(
       (num(min[0], 0) + num(max[0], 0)) / 2,
       (num(min[1], 0) + num(max[1], 0)) / 2,
       (num(min[2], 0) + num(max[2], 0)) / 2,
     )
-    const span = Math.max(
-      1,
-      num(max[0], 4) - num(min[0], -4),
-      num(max[1], 2) - num(min[1], -2),
-      num(max[2], 4) - num(min[2], -4),
-    )
     cloud.position.copy(center).multiplyScalar(-1)
     scene.add(cloud)
     const camera = perspective(THREE, stage)
-    const orbit = { yaw: 0.5, pitch: 0.4, dist: span * 1.6 }
+    const orbit = { yaw: 0.5, pitch: 0.42, dist: span * 1.45 }
     const controls = orbitControls(stage, orbit)
     return {
       frame: () => {
