@@ -206,6 +206,9 @@ const REST_ROUTES = [
   ["POST", "/api/swarm?box=NAME", "Fan out 1–8 parallel child DOs with divergence diffing"],
   ["POST", "/api/fork?box=NAME", "Fork workspace into another named DO"],
   ["GET/POST", "/api/history & /api/rewind", "Inspect or roll back /workspace step snapshots"],
+  ["GET", "/api/runtimes", "List all 5 zero-container runtimes (linux-do, darwin-xnu, v8-isolate, mario-vm, circuit-box)"],
+  ["GET/POST", "/mnt/oracle/first-divergence", "Pinpoint first circuit or kwtel syscall divergence & verify replay grounding"],
+  ["GET", "/repo/:box", "Browse workspace files, edit, rewind history, and query sealed Commit Imprints"],
   ["POST", "/api/reset?box=NAME&wipe=1", "Reboot VM (and optionally wipe /workspace)"],
   ["GET", "/ws?box=NAME", "Interactive WebSocket shell (JSON frames or &format=raw)"],
   ["GET", "/openapi.json", "Full machine-generated OpenAPI 3.1 schema"],
@@ -291,12 +294,12 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
           ),
         codeBlock(h, p, {
           key: "install-deploy",
-          label: "1. Clone, create the R2 bucket, and deploy",
-          code: `git clone https://github.com/acoyfellow/spore\ncd spore\nnpm install\nnpx wrangler r2 bucket create spore-bins\nnpm run deploy`,
+          label: "1. Clone, build, create the R2 bucket, and deploy",
+          code: `git clone https:${String.fromCharCode(47, 47)}github.com/acoyfellow/spore\ncd spore\nnpm install\nnpm run site:build\nnpx wrangler r2 bucket create spore-bins\nnpm run deploy`,
         }),
         codeBlock(h, p, {
           key: "install-bins",
-          label: "2. Optional: seed the 14 lazy /opt/spore binaries into your R2 bucket",
+          label: "2. Optional: seed the 23 lazy /opt/spore binaries into your R2 bucket",
           code: `node scripts/sync-bins-to-r2.mjs`,
         }),
         codeBlock(h, p, {
@@ -475,7 +478,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
           .children(
             ...[
               ["/workspace", "Durable Object SQLite", "Default working directory. Every command records a rewindable diff."],
-              ["/opt/spore", "Lazy R2 (or pre-warmed)", "14 static aarch64 binaries. Fetch on first exec, or call POST /api/bins/warm to pre-load eagerly."],
+              ["/opt/spore", "Lazy R2 (or pre-warmed)", "23 static aarch64 binaries. Fetch on first exec, or call POST /api/bins/warm to pre-load eagerly."],
               ["/repo", "Lazy GitHub 9p", "Mount any public repo with 0 clone; edits stay in a copy-on-write overlay."],
               ["/mnt/r2", "Writable R2 9p", "Direct read/write mount under boxes/<box>/ in your R2 bucket for large files & artifacts."],
               ["/mnt/mcp", "Plan 9 mcpfs 9p", "Mount remote HTTPS MCP servers (plus built-in sibling /mnt/mcp/peer) as plain files; host injects tokens & enforces taint cutoff."],
@@ -814,18 +817,61 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
     );
 };
 
+const DOC_SIDEBAR_GROUPS: ReadonlyArray<{
+  readonly title: string;
+  readonly slugs: ReadonlyArray<DocSlug>;
+}> = [
+  { title: "Getting Started", slugs: ["install", "cell"] },
+  { title: "Front Doors & APIs", slugs: ["mcp", "api", "git"] },
+  { title: "Runtime & Storage", slugs: ["storage", "snapshots", "swarms", "bindings"] },
+  { title: "Security & Local", slugs: ["network", "gvx"] },
+];
+
+const DOC_ON_THIS_PAGE: Readonly<Record<DocSlug, ReadonlyArray<string>>> = {
+  install: ["Deploy to Cloudflare", "Seed /opt/spore binaries", "Run locally"],
+  mcp: ["Claude / Cursor MCP", "Plan 9 /mnt/mcp", "27 built-in MCP tools", "semguard Datalog gate"],
+  api: ["HTTP endpoints", "OpenAPI 3.1.0", "WebSocket SSH & PTY", "CLI usage"],
+  storage: ["Filesystem mounts", "Lazy /opt/spore binaries", "Writable /mnt/r2"],
+  network: ["Host allowlist", "Secret injection", "Taint cutoff & replay"],
+  snapshots: ["Workspace rewind", "Page-delta RAM checkpoints", "SHA-256 verification"],
+  swarms: ["Parallel child DOs", "First-divergence diffing", "Live 3-DO dogfood"],
+  git: ["Clone & push over HTTP", "Web repo browser (/repo)", "Public profiles (/u)"],
+  cell: ["1-click spore-cell", "Offline OPFS workspace", "Sync on reconnect"],
+  bindings: ["Durable Objects", "R2 & Worker Loader", "Browser Run & AI"],
+  gvx: ["Apple Silicon HVF bridge", "Identical /api/exec contract", "Analytics Engine SQL"],
+};
+
+const DOC_RELATED_LABS: Readonly<Record<DocSlug, ReadonlyArray<{ readonly label: string; readonly href: string }>>> = {
+  install: [{ label: "Time-Travel Engine", href: "/labs/circuit" }, { label: "World 3D Rewind", href: "/labs/world3d" }],
+  mcp: [{ label: "Agent Firewall", href: "/labs/policy-circuit" }, { label: "Tool Passports", href: "/labs/passport" }],
+  api: [{ label: "Kernel 3D", href: "/labs/kernel3d" }, { label: "Bug Finder Oracle", href: "/labs/divergence" }],
+  storage: [{ label: "Swarm 3D Map", href: "/labs/swarm3d" }, { label: "Power-Failure Journal", href: "/labs/fault" }],
+  network: [{ label: "Agent Firewall", href: "/labs/policy-circuit" }, { label: "Heist-OS CTF", href: "/labs/heist-os" }],
+  snapshots: [{ label: "World 3D Rewind", href: "/labs/world3d" }, { label: "Universes 3D", href: "/labs/universes" }],
+  swarms: [{ label: "Swarm 3D Map", href: "/labs/swarm3d" }, { label: "Bug Finder Oracle", href: "/labs/divergence" }],
+  git: [{ label: "Explore public boxes", href: "/explore" }, { label: "Bug Finder Oracle", href: "/labs/divergence" }],
+  cell: [{ label: "Offline OPFS", href: "/labs/offline" }, { label: "spore-cell", href: "/labs/cell" }],
+  bindings: [{ label: "Linux + Darwin XNU", href: "/labs/xnu-edge" }, { label: "Gaussian Splat 3D", href: "/labs/splat" }],
+  gvx: [{ label: "Kernel 3D", href: "/labs/kernel3d" }, { label: "Time-Travel Engine", href: "/labs/circuit" }],
+};
+
 export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
-  const origin = typeof location !== "undefined" ? location.origin : "https://spore.customer0.dev";
+  const origin = typeof location !== "undefined" ? location.origin : "https:" + String.fromCharCode(47, 47) + "spore.customer0.dev";
   const idx = DOC_PAGES.findIndex((d) => d.slug === p.slug);
   const current = DOC_PAGES[idx] || DOC_PAGES[0];
   const prev = idx > 0 ? DOC_PAGES[idx - 1] : null;
   const next = idx < DOC_PAGES.length - 1 ? DOC_PAGES[idx + 1] : null;
+  const pageBySlug = new Map(DOC_PAGES.map((d) => [d.slug, d]));
+  const currentGroup =
+    DOC_SIDEBAR_GROUPS.find((g) => g.slugs.includes(current.slug))?.title || "Documentation";
+  const onThisPage = DOC_ON_THIS_PAGE[current.slug] || [];
+  const relatedLabs = DOC_RELATED_LABS[current.slug] || [];
 
   return h.div
-    .class("min-h-screen flex flex-col justify-between max-w-4xl mx-auto px-5 sm:px-8 lg:px-10 py-10 sm:py-16")
+    .class("min-h-screen flex flex-col justify-between max-w-[1280px] mx-auto px-5 sm:px-8 lg:px-10 py-8 sm:py-12")
     .children(
       h.div
-        .class("flex flex-col gap-12")
+        .class("flex flex-col gap-8")
         .children(
           siteHeader(h, {
             active: "docs",
@@ -835,79 +881,163 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
             onToggleTheme: p.onToggleTheme,
           }),
 
-          h.nav
-            .attr("aria-label", "Documentation topics")
-            .class("sp-utabs")
-            .children(
-              ...DOC_PAGES.map((page) =>
-                h.a
-                  .key(page.slug)
-                  .attr("href", page.path)
-                  .attr("data-doc-tab", page.slug)
-                  .attr("aria-selected", page.slug === current.slug ? "true" : "false")
-                  .class("sp-utab no-underline")
-                  .on(
-                    "click",
-                    (ev) => {
-                      if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                      return p.onNavigateDoc(page.slug);
-                    },
-                    { preventDefault: true }
-                  )
-                  .children(page.label)
-              )
-            ),
-
-          h.header
-            .class("flex flex-col gap-3 max-w-2xl")
-            .children(
-              h.h1
-                .class(
-                  "text-2xl sm:text-4xl font-semibold tracking-tight leading-[1.14] text-[var(--sp-text)] m-0"
+          h.div.class("lg:hidden").children(
+            h.label.attr("for", "docs-mobile-select").class("sr-only").children("Select documentation page"),
+            h.select
+              .id("docs-mobile-select")
+              .class("sp-input w-full font-medium")
+              .prop("value", current.slug)
+              .on("change", (ev) => {
+                const nextSlug = DOC_PAGES.find((d) => d.slug === ev.value)?.slug;
+                return nextSlug ? p.onNavigateDoc(nextSlug) : undefined;
+              })
+              .children(
+                ...DOC_SIDEBAR_GROUPS.map((group) =>
+                  h.optgroup
+                    .key(group.title)
+                    .attr("label", group.title)
+                    .children(
+                      ...group.slugs.map((slug) => {
+                        const page = pageBySlug.get(slug);
+                        if (!page) {return h.option.children("");}
+                        return h.option
+                          .key(slug)
+                          .attr("value", slug)
+                          .prop("selected", slug === current.slug)
+                          .children(page.label);
+                      })
+                    )
                 )
-                .children(current.title),
-              h.p
-                .class("text-[15px] text-[var(--sp-text-subtle)] leading-relaxed m-0")
-                .children(current.summary)
+              )
+          ),
+
+          h.div.class("flex items-start gap-10 lg:gap-12 min-w-0").children(
+            h.aside
+              .attr("aria-label", "Documentation sidebar")
+              .class("hidden lg:flex flex-col gap-6 w-[228px] shrink-0 sticky top-8 self-start pr-6 border-r border-[var(--sp-hairline)] max-h-[calc(100vh-5rem)] overflow-y-auto")
+              .children(
+                ...DOC_SIDEBAR_GROUPS.map((group) =>
+                  h.div.key(group.title).class("flex flex-col gap-1").children(
+                    h.span
+                      .class("px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)]")
+                      .children(group.title),
+                    ...group.slugs.map((slug) => {
+                      const page = pageBySlug.get(slug);
+                      if (!page) {return h.span.class("hidden").children("");}
+                      const active = page.slug === current.slug;
+                      return h.a
+                        .key(page.slug)
+                        .attr("href", page.path)
+                        .attr("data-doc-tab", page.slug)
+                        .attr("aria-current", active ? "page" : undefined)
+                        .class(
+                          active
+                            ? "px-3 py-2 rounded-lg text-[13.5px] font-medium bg-[var(--sp-ink)] text-[var(--sp-ink-text)] no-underline transition-colors"
+                            : "px-3 py-2 rounded-lg text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-subtle)] no-underline transition-colors"
+                        )
+                        .on(
+                          "click",
+                          (ev) => {
+                            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                            return p.onNavigateDoc(page.slug);
+                          },
+                          { preventDefault: true }
+                        )
+                        .children(page.label);
+                    })
+                  )
+                )
+              ),
+
+            h.article.class("flex-1 min-w-0 max-w-[740px] flex flex-col gap-8").children(
+              h.header.class("flex flex-col gap-3 pb-7 border-b border-[var(--sp-hairline)]").children(
+                h.div.class("flex items-center gap-2 text-xs text-[var(--sp-text-muted)]").children(
+                  h.a
+                    .attr("href", "/docs")
+                    .class("underline underline-offset-4 hover:text-[var(--sp-text)]")
+                    .on("click", () => p.onNavigateDoc("install"), { preventDefault: true })
+                    .children("Docs"),
+                  h.span.children("/"),
+                  h.span.children(currentGroup)
+                ),
+                h.span
+                  .class("text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--sp-accent)]")
+                  .children(currentGroup),
+                h.h1
+                  .class("text-2xl sm:text-4xl font-semibold tracking-tight leading-[1.14] text-[var(--sp-text)] m-0")
+                  .children(current.title),
+                h.p
+                  .class("text-[15px] text-[var(--sp-text-subtle)] leading-relaxed m-0 max-w-2xl")
+                  .children(current.summary)
+              ),
+
+              renderPageBody(h, p, origin),
+
+              h.nav
+                .class("pt-8 mt-4 border-t border-[var(--sp-hairline)] flex items-center justify-between gap-4 text-sm")
+                .children(
+                  prev
+                    ? h.a
+                        .attr("href", prev.path)
+                        .class("text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
+                        .on(
+                          "click",
+                          (ev) => {
+                            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                            return p.onNavigateDoc(prev.slug);
+                          },
+                          { preventDefault: true }
+                        )
+                        .children(`← ${prev.label}`)
+                    : h.span.children(""),
+                  next
+                    ? h.a
+                        .attr("href", next.path)
+                        .class("font-medium text-[var(--sp-text)] hover:text-[var(--sp-accent)] no-underline")
+                        .on(
+                          "click",
+                          (ev) => {
+                            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                            return p.onNavigateDoc(next.slug);
+                          },
+                          { preventDefault: true }
+                        )
+                        .children(`${next.label} →`)
+                    : h.a
+                        .attr("href", "/explore")
+                        .class("text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
+                        .children("Explore boxes →")
+                )
             ),
 
-          renderPageBody(h, p, origin),
-
-          h.nav
-            .class("pt-8 mt-6 border-t border-[var(--sp-hairline)] flex items-center justify-between gap-4 text-sm")
-            .children(
-              prev
-                ? h.a
-                    .attr("href", prev.path)
-                    .class("text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
-                    .on(
-                      "click",
-                      (ev) => {
-                        if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                        return p.onNavigateDoc(prev.slug);
-                      },
-                      { preventDefault: true }
+            h.aside
+              .attr("aria-label", "On this page")
+              .class("hidden xl:flex flex-col gap-6 w-[188px] shrink-0 sticky top-8 self-start pl-6 border-l border-[var(--sp-hairline)]")
+              .children(
+                h.div.class("flex flex-col gap-2").children(
+                  h.span
+                    .class("text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)]")
+                    .children("On this page"),
+                  ...onThisPage.map((heading) =>
+                    h.span.key(heading).class("text-xs text-[var(--sp-text-subtle)] leading-snug").children(heading)
+                  )
+                ),
+                relatedLabs.length > 0
+                  ? h.div.class("flex flex-col gap-2 pt-4 border-t border-[var(--sp-hairline)]").children(
+                      h.span
+                        .class("text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)]")
+                        .children("Try it live"),
+                      ...relatedLabs.map((labLink) =>
+                        h.a
+                          .key(labLink.href)
+                          .attr("href", labLink.href)
+                          .class("text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-accent)] no-underline")
+                          .children(`${labLink.label} →`)
+                      )
                     )
-                    .children(`← ${prev.label}`)
-                : h.span.children(""),
-              next
-                ? h.a
-                    .attr("href", next.path)
-                    .class("font-medium text-[var(--sp-text)] hover:text-[var(--sp-accent)] no-underline")
-                    .on(
-                      "click",
-                      (ev) => {
-                        if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                        return p.onNavigateDoc(next.slug);
-                      },
-                      { preventDefault: true }
-                    )
-                    .children(`${next.label} →`)
-                : h.a
-                    .attr("href", "/explore")
-                    .class("text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
-                    .children("Explore boxes →")
-            )
+                  : h.span.class("hidden").children("")
+              )
+          )
         ),
       siteFooter(h)
     );

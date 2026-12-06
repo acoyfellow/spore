@@ -87,11 +87,11 @@ const CANVAS = 'h-[340px] sm:h-[400px] w-full min-w-0 max-w-full overflow-hidden
 const BADGE = 'px-2 py-1 text-[11px] font-mono border border-[#16a34a]/40 bg-[#070b08] text-[#84ff4e] max-w-full break-all';
 
 const META: Record<ThreeLabId, { title: string; subtitle: string }> = {
-  kernel3d: { title: 'Kernel 3D · Live Linux 7.3 Syscall Cathedral', subtitle: 'Run a command in the Durable Object kernel and watch syscalls, the taint shield and the bitboard in 3D.' },
-  universes: { title: 'Universes · Fork a RAM Snapshot Into a Parallel Physics', subtitle: 'Snapshot Durable Object A, fork it into B with different gravity and compare the two worlds side by side.' },
-  splat: { title: 'Splat · Compile C With tcc, Hot-Reload a Gaussian Cloud', subtitle: 'Edit the C source, compile in-DO and render the emitted PLY point cloud live.' },
-  world3d: { title: 'World 3D · Scripted Agent With Real RAM Rewind', subtitle: 'A scripted agent walks the room, hits traps and rewinds real RAM checkpoints with zero LLM calls.' },
-  swarm3d: { title: 'Swarm 3D · Walk the Live Box Map', subtitle: 'Click any 3D node or chip to open that box live /dev/pts/0 terminal.' },
+  kernel3d: { title: 'Kernel 3D · Watch Linux Syscalls Live', subtitle: 'Run any shell command in Linux 7.3. Every syscall becomes a moving packet; secret exfil triggers the red kernel shield.' },
+  universes: { title: 'Universes 3D · Fork One Box Into Two Realities', subtitle: 'Compile C physics in Box A, snapshot its RAM into Box B with different gravity, and watch both worlds diverge side by side.' },
+  splat: { title: 'Gaussian Splat 3D · Live C Compiler → 3D Cloud', subtitle: 'Pick a preset or edit the C code, compile with tcc inside a Durable Object, and render the 3D point cloud live.' },
+  world3d: { title: 'World 3D · Watch an Agent Hit Traps & Rewind RAM', subtitle: 'A scripted agent walks a maze, hits hidden traps, rewinds real Durable Object RAM checkpoints, and routes around them to the goal.' },
+  swarm3d: { title: 'Swarm 3D · Click Any Live Box to Open Its Shell', subtitle: 'Walk across 3 live Durable Objects — mint towers are files, orbiting gems are processes. Click any island to open its terminal.' },
 };
 
 const PRESETS: readonly { readonly id: string; readonly label: string }[] = [
@@ -204,7 +204,6 @@ export function renderThreeLabStage<M>(
             .class(`${INPUT} flex-1`),
           runButton('Run in Kernel →', st.kernelCmd)
         ),
-        h.div.class(NOTE).children('You type a command, the Durable Object Linux kernel runs it, and every syscall it makes becomes a moving packet below.'),
         res
           ? h.div.class('flex flex-wrap gap-2 min-w-0').children(
               badge('syscalls', res.syscallTotal ?? (Array.isArray(res.syscalls) ? res.syscalls.length : res.syscalls)),
@@ -231,8 +230,9 @@ export function renderThreeLabStage<M>(
           ...GRAVITIES.map((g) =>
             h.button
               .attr('type', 'button')
-              .class(BTN_ALT)
-              .on('click', opts.onField('three.gravityB', g.value))
+              .attr('disabled', busy ? 'true' : undefined)
+              .class(st.gravityB === g.value ? BTN : BTN_ALT)
+              .on('click', opts.onRun('universes', g.value))
               .children(g.label)
           ),
           h.input
@@ -267,8 +267,9 @@ export function renderThreeLabStage<M>(
             ...PRESETS.map((p) =>
               h.button
                 .attr('type', 'button')
+                .attr('disabled', busy ? 'true' : undefined)
                 .class(st.splatPreset === p.id ? BTN : BTN_ALT)
-                .on('click', opts.onField('three.splatPreset', p.id))
+                .on('click', opts.onRun('splat', `preset:${p.id}`))
                 .children(p.label)
             )
           ),
@@ -296,8 +297,7 @@ export function renderThreeLabStage<M>(
     if (lab === 'world3d') {
       const steps = res && Array.isArray(res.steps) ? res.steps : [];
       return h.div.class('flex flex-col gap-3 min-w-0').children(
-        h.div.class(NOTE).children('A scripted agent walks to the goal, steps on hidden traps, and rewinds real Durable Object RAM each time, with zero LLM calls.'),
-        runButton('Run Scripted Agent + Real RAM Rewind →'),
+        runButton('Replay Agent + Real RAM Rewind →'),
         res
           ? h.div.class('flex flex-wrap gap-2 min-w-0').children(
               badge('rewindMs', res.rewindMs),

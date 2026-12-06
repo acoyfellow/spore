@@ -468,18 +468,21 @@ export function mountUniversesScene(host: HTMLElement, data: Data): () => void {
         renderer.setScissorTest(true)
         worlds.forEach((world, index) => {
           if (world.frames.length) {
-            const frame = world.frames[Math.floor(clock * 30) % world.frames.length]
-            frame.forEach((body, i) => {
-              const mesh = world.spheres[i]
-              if (!mesh) return
-              const p = asRec(body.position ?? body.pos)
-              const arr: unknown[] = Array.isArray(body.p) ? body.p : []
-              mesh.position.set(
-                num(body.x ?? p.x ?? arr[0], mesh.position.x as number),
-                num(body.y ?? p.y ?? arr[1], mesh.position.y as number),
-                num(body.z ?? p.z ?? arr[2], mesh.position.z as number),
-              )
-            })
+            const fIdx = Math.abs(Math.floor(clock * 30)) % world.frames.length
+            const frame = world.frames[fIdx]
+            if (Array.isArray(frame)) {
+              frame.forEach((body, i) => {
+                const mesh = world.spheres[i]
+                if (!mesh) return
+                const p = asRec(body.position ?? body.pos)
+                const arr: unknown[] = Array.isArray(body.p) ? body.p : []
+                mesh.position.set(
+                  num(body.x ?? p.x ?? arr[0], mesh.position.x as number),
+                  num(body.y ?? p.y ?? arr[1], mesh.position.y as number),
+                  num(body.z ?? p.z ?? arr[2], mesh.position.z as number),
+                )
+              })
+            }
           } else {
             world.spheres.forEach((mesh: any, i: number) => {
               mesh.position.y = 2 + Math.abs(Math.sin(clock * 2 + i)) * 4

@@ -321,8 +321,18 @@ export function markWaveBusy(st: WaveHubState, action: string, arg: string): Wav
     case "tier10.run":
       return { ...st, tier10: { ...st.tier10, running: arg, error: null } };
     case "three.run": {
-      const [labId] = arg.split("::");
-      return { ...st, three: { ...st.three, running: labId as ThreeLabId, error: null } };
+      const sep = arg.indexOf("::");
+      const labId = (sep === -1 ? arg : arg.slice(0, sep)) as ThreeLabId;
+      const payloadArg = sep === -1 ? "" : arg.slice(sep + 2);
+      let nextThree = { ...st.three, running: labId, error: null };
+      if (labId === "universes" && payloadArg) {
+        nextThree = { ...nextThree, gravityB: payloadArg };
+      }
+      if (labId === "splat" && payloadArg.startsWith("preset:")) {
+        const presetId = payloadArg.slice(7);
+        nextThree = { ...nextThree, splatPreset: presetId, splatCode: "" };
+      }
+      return { ...st, three: nextThree };
     }
     case "marionette.run": {
       const sep = arg.indexOf("::");
@@ -499,6 +509,9 @@ export async function runWaveActionAsync(
         return jsonPost("/api/lab/universes", { action: "fork", gravityA: -9.81, gravityB: Number.isFinite(gB) ? gB : 2.8 });
       }
       if (lab === "splat") {
+        if (payloadArg.startsWith("preset:")) {
+          return jsonPost("/api/lab/splat", { preset: payloadArg.slice(7) });
+        }
         const code = (payloadArg || st.three.splatCode).trim();
         return jsonPost("/api/lab/splat", { preset: st.three.splatPreset, ...(code ? { cSource: code } : {}) });
       }
