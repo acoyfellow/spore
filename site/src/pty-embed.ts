@@ -144,11 +144,11 @@ export function attachEmbeddedPty(
   host.innerHTML = "";
   const fontSize = typeof window !== "undefined" && window.innerWidth < 640 ? 10 : 12;
   void mount(host, {
-    onData: (bytes) => {
+    onData: (bytes: Uint8Array) => {
       if (destroyed) {return;}
       sendInput(decoder.decode(bytes));
     },
-    onResize: (c, r) => {
+    onResize: (c: number, r: number) => {
       cols = c;
       rows = r;
       sendResize(c, r);
@@ -174,7 +174,7 @@ export function attachEmbeddedPty(
         mounted.fit();
       } catch {}
     }
-    observer = new ResizeObserver(() => mounted.fit());
+    observer = new ResizeObserver(() => { mounted.fit(); });
     observer.observe(host);
     embeddedHandles.set(opts.id, {
       sendInput: (data: string) => {
@@ -183,7 +183,7 @@ export function attachEmbeddedPty(
       },
       serialize: () => {
         try {
-          return mounted.serialize();
+          return String(mounted.serialize());
         } catch {
           return null;
         }
@@ -204,8 +204,8 @@ export function attachEmbeddedPty(
         }
         if (notice) {mounted.write(`\r\n\x1b[2m${notice}\x1b[0m\r\n`);}
       },
-      focus: () => mounted.focus(),
-      destroy: () => mounted.destroy(),
+      focus: () => { mounted.focus(); },
+      destroy: () => { mounted.destroy(); },
     });
     connect();
   });
