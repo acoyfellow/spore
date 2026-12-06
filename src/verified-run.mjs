@@ -34,8 +34,9 @@ console.log(JSON.stringify({ ok: true, sample }));
 `;
 
 const HIDDEN_ORACLE_JS = `const src = std.loadFile("/workspace/candidate.js");
-const run = new Function(src.replace(/console\\.log\\([^)]*\\);?/, "") + "; return computeInvoice;");
-const computeInvoice = run();
+const silent = { log() {}, error() {}, warn() {} };
+const loadCandidate = new Function("console", src + "\\nreturn computeInvoice;");
+const computeInvoice = loadCandidate(silent);
 const checks = [
   { name: "standard_tax", pass: computeInvoice(12500, 825).total === 13531 },
   { name: "zero_subtotal", pass: computeInvoice(0, 825).total === 0 },
