@@ -1069,108 +1069,13 @@ export function renderLabsDirectory<M>(
     );
 }
 
-export function renderLabDetailChrome<M>(
-  h: Html.H<M>,
-  p: {
-    readonly activeLab: ActiveLabId;
-    readonly stageBody:
-      | Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">
-      | Html.Element<M, never, Html.EventsOf<"section">, HTMLElement, "section">;
-    readonly onBackToCatalog: () => M;
-    readonly onOpenProfile?: (handle: string) => M;
-    readonly onOpenCategory: (cat: LabCategoryId) => M;
-    readonly onOpenLab: (id: ActiveLabId) => M;
-  }
-) {
-  const entry = getLabEntry(p.activeLab);
-  const idx = LAB_CATALOG.findIndex((x) => x.id === entry.id);
-  const prev = LAB_CATALOG[(idx - 1 + LAB_CATALOG.length) % LAB_CATALOG.length];
-  const next = LAB_CATALOG[(idx + 1) % LAB_CATALOG.length];
-  const related = LAB_CATALOG.filter((x) => x.category === entry.category && x.id !== entry.id).slice(0, 3);
-
-  return h.div
-    .class("flex flex-col gap-8")
-    .children(
-      h.div
-        .class("flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[var(--sp-hairline)]")
-        .children(
-          h.nav
-            .class("flex flex-wrap items-center gap-2 text-sm text-[var(--sp-text-subtle)] min-w-0")
-            .children(
-              h.a
-                .attr("href", "/explore")
-                .attr("data-labs-back", "1")
-                .class("hover:text-[var(--sp-text)] no-underline font-medium")
-                .on("click", () => p.onBackToCatalog(), { preventDefault: true })
-                .children("← Explore"),
-              h.span.class("text-[var(--sp-control)]").children("/"),
-              p.onOpenProfile
-                ? h.a
-                    .attr("href", "/u/spore")
-                    .class("font-mono hover:text-[var(--sp-text)] no-underline")
-                    .on("click", () => p.onOpenProfile!("spore"), { preventDefault: true })
-                    .children("@spore")
-                : h.span.class("font-mono").children("@spore"),
-              h.span.class("text-[var(--sp-control)]").children("/"),
-              h.span.class("font-mono font-semibold text-[var(--sp-text)]").children(entry.id)
-            ),
-          h.div
-            .class("flex items-center gap-2")
-            .children(
-              h.a
-                .attr("href", `/labs/${prev.id}`)
-                .class("sp-btn sp-btn-secondary sp-btn-xs no-underline")
-                .on("click", () => p.onOpenLab(prev.id), { preventDefault: true })
-                .children(`← ${prev.shortTitle}`),
-              h.a
-                .attr("href", `/labs/${next.id}`)
-                .class("sp-btn sp-btn-secondary sp-btn-xs no-underline")
-                .on("click", () => p.onOpenLab(next.id), { preventDefault: true })
-                .children(`${next.shortTitle} →`)
-            )
-        ),
-
-      p.stageBody,
-
-      related.length > 0
-        ? h.section
-            .class("flex flex-col gap-4 pt-8 border-t border-[var(--sp-hairline)]")
-            .children(
-              h.div
-                .class("flex items-center justify-between gap-4")
-                .children(
-                  h.h2
-                    .class("m-0 text-sm font-semibold text-[var(--sp-text)]")
-                    .children(`More from @spore · ${getCategoryLabel(entry.category)}`),
-                  h.a
-                    .attr("href", "/u/spore")
-                    .class("text-xs font-mono text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
-                    .on("click", () => (p.onOpenProfile ? p.onOpenProfile("spore") : p.onBackToCatalog()), { preventDefault: true })
-                    .children(`All ${LAB_CATALOG.length} @spore repos →`)
-                ),
-              h.div
-                .class("grid grid-cols-1 md:grid-cols-3 gap-4")
-                .children(
-                  ...related.map((item) =>
-                    h.a
-                      .key(item.id)
-                      .attr("href", `/labs/${item.id}`)
-                      .class(
-                        "sp-surface p-5 hover:border-[var(--sp-control)] flex flex-col gap-2 transition-colors no-underline"
-                      )
-                      .on("click", () => p.onOpenLab(item.id), { preventDefault: true })
-                      .children(
-                        h.div
-                          .class("flex items-baseline justify-between gap-2")
-                          .children(
-                            h.span.class("text-sm font-semibold text-[var(--sp-text)]").children(item.shortTitle),
-                            h.span.class("text-xs text-[var(--sp-text-muted)]").children("→")
-                          ),
-                        h.p.class("m-0 text-xs text-[var(--sp-text-subtle)] leading-relaxed line-clamp-2").children(item.summary)
-                      )
-                  )
-                )
-            )
-        : h.div.class("hidden")
-    );
+export function resolveLabBoxName(lab: ActiveLabId): string {
+  if (lab === "xnu-edge") {return "lab-xnu-linux";}
+  if (lab === "swarm3d") {return "lab-swarm3d-alpha";}
+  if (lab === "savetree") {return "lab-savetree-root";}
+  if (lab === "v8sidecar") {return "lab-v8-sidecar";}
+  if (lab === "tui") {return "lab-tui-live";}
+  if (lab === "multiplayer") {return "lab-mp-live";}
+  if (lab === "skin") {return "lab-skin-live";}
+  return `lab-${lab}`;
 }

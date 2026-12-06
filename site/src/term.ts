@@ -33,6 +33,7 @@ export function syncCloudtermTheme(): void {
   const fg = isDark ? "#dcfce7" : "#0e1711";
   const cursor = isDark ? "#84ff4e" : "#15803d";
   for (const el of document.querySelectorAll<HTMLElement>(".cloudterm")) {
+    if (el.closest("#pi-cloudterm-host")) {continue;}
     el.style.setProperty("--ct-bg", bg);
     el.style.setProperty("--ct-fg", fg);
     el.style.setProperty("--ct-cursor", cursor);

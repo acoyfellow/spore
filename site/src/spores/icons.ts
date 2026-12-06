@@ -141,3 +141,36 @@ export function chipIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0 text-[var(
     h.path.attrs({ d: "M6.5 2v2M9.5 2v2M6.5 12v2M9.5 12v2M2 6.5h2M2 9.5h2M12 6.5h2M12 9.5h2" })
   );
 }
+
+export function lockIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-muted)]") {
+  return svgBase(h, cls).children(
+    h.rect.attrs({ x: "3.25", y: "7", width: "9.5", height: "6.75", rx: "1.5" }),
+    h.path.attrs({ d: "M5.25 7V5.25a2.75 2.75 0 0 1 5.5 0V7" })
+  );
+}
+
+export function globeIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-muted)]") {
+  return svgBase(h, cls).children(
+    h.circle.attrs({ cx: "8", cy: "8", r: "6" }),
+    h.path.attrs({ d: "M2.5 8h11M8 2c1.8 1.8 2.4 3.8 2.4 6S9.8 12.2 8 14C6.2 12.2 5.6 10.2 5.6 8S6.2 3.8 8 2Z" })
+  );
+}
+
+export function plusIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(h.path.attrs({ d: "M8 3.25v9.5M3.25 8h9.5" }));
+}
+
+export function cloudIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-muted)]") {
+  return svgBase(h, cls).children(
+    h.path.attrs({
+      d: "M4.75 12.75h7a2.75 2.75 0 0 0 .45-5.46A4 4 0 0 0 4.5 6.4a2.75 2.75 0 0 0 .25 6.35Z",
+    })
+  );
+}
+
+export function panelRightIcon<M>(h: Html.H<M>, cls = "w-4 h-4 shrink-0") {
+  return svgBase(h, cls).children(
+    h.rect.attrs({ x: "2", y: "2.5", width: "12", height: "11", rx: "2" }),
+    h.path.attrs({ d: "M10.25 2.5v11" })
+  );
+}

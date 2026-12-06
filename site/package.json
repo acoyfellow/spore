@@ -8,7 +8,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "cloudterm": "0.0.17",
+    "@earendil-works/pi-tui": "^1.8.0",
+    "cloudterm": "^0.0.19",
     "effect": "https://pkg.pr.new/Effect-TS/effect/effect@4641c9c"
   },
   "devDependencies": {

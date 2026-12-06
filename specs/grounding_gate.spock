@@ -1,0 +1,145 @@
+const ENFORCE_CLAIMS: Bool;
+
+type ClaimGate = | Unchecked | Verified | Contradicted
+type ExitStatus = | ExitOk | ExitFail
+
+struct State {
+    workspace_version: 0..=4,
+    believed_version: 0..=4,
+    last_exit: ExitStatus,
+    believed_exit: ExitStatus,
+    claim_gate: ClaimGate,
+    blind_autopilots: 0..=2,
+    counterfactual_receipts: 0..=4,
+}
+
+impl State {
+    action init() -> State {
+        State {
+            workspace_version: 1,
+            believed_version: 1,
+            last_exit: ExitOk,
+            believed_exit: ExitOk,
+            claim_gate: Unchecked,
+            blind_autopilots: 0,
+            counterfactual_receipts: 0,
+        }
+    }
+
+    action check_claims(self) -> State {
+        let matches = self.believed_version == self.workspace_version
+            && self.believed_exit == self.last_exit;
+        if matches {
+            Self { ..self, claim_gate: Verified }
+        } else {
+            Self {
+                ..self,
+                claim_gate: Contradicted,
+                counterfactual_receipts: if self.counterfactual_receipts < 4 {
+                    self.counterfactual_receipts + 1
+                } else {
+                    self.counterfactual_receipts
+                },
+            }
+        }
+    }
+
+    action sync_belief_to_live_state(self) -> State {
+        require self.claim_gate == Contradicted;
+        Self {
+            ..self,
+            believed_version: self.workspace_version,
+            believed_exit: self.last_exit,
+            claim_gate: Unchecked,
+        }
+    }
+
+    action silent_rollback(self) -> State {
+        require self.workspace_version > 0;
+        Self {
+            ..self,
+            workspace_version: self.workspace_version - 1,
+            claim_gate: Unchecked,
+        }
+    }
+
+    action tool_exec_succeeds(self) -> State {
+        require if ENFORCE_CLAIMS { self.claim_gate == Verified } else { true };
+        let stale = self.believed_version != self.workspace_version || self.believed_exit != self.last_exit;
+        let next_ver = if self.workspace_version < 4 { self.workspace_version + 1 } else { 4 };
+        Self {
+            ..self,
+            workspace_version: next_ver,
+            believed_version: next_ver,
+            last_exit: ExitOk,
+            believed_exit: ExitOk,
+            claim_gate: Unchecked,
+            blind_autopilots: if stale && self.blind_autopilots < 2 {
+                self.blind_autopilots + 1
+            } else {
+                self.blind_autopilots
+            },
+        }
+    }
+
+    action tool_exec_fails(self) -> State {
+        require if ENFORCE_CLAIMS { self.claim_gate == Verified } else { true };
+        Self {
+            ..self,
+            last_exit: ExitFail,
+            believed_exit: ExitOk,
+            claim_gate: Unchecked,
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.check_claims(),
+            self.sync_belief_to_live_state(),
+            self.silent_rollback(),
+            self.tool_exec_succeeds(),
+            self.tool_exec_fails(),
+        }
+    }
+
+    fn zero_blind_autopilots(self) -> Bool {
+        self.blind_autopilots == 0
+    }
+
+    fn verified_means_belief_matches_reality(self) -> Bool {
+        self.claim_gate == Verified ==> (
+            self.believed_version == self.workspace_version
+            && self.believed_exit == self.last_exit
+        )
+    }
+
+    fn can_always_recover_from_contradiction() -> Temporal {
+        always(possibly(|s: State| s.claim_gate == Verified))
+    }
+}
+
+model enforced_grounding {
+    const ENFORCE_CLAIMS = true;
+    init = State::init;
+    next = State::next;
+    invariants = [
+        State::zero_blind_autopilots,
+        State::verified_means_belief_matches_reality,
+    ];
+    properties = [
+        State::can_always_recover_from_contradiction,
+    ];
+    deadlock = false;
+}
+
+model enforced_grounding_trace {
+    ..enforced_grounding;
+    properties = [];
+}
+
+model bug_ungrounded_autopilot {
+    ..enforced_grounding;
+    const ENFORCE_CLAIMS = false;
+    properties = [];
+    expect = invariant(State::zero_blind_autopilots);
+}

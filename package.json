@@ -49,6 +49,9 @@
     "verify": "npm run lint && npm run guards && npm run specs:check && npm run drift:check && npm run semguard && npm test && npm run test:golden && npm run site:typecheck && npm run site:build"
   },
   "dependencies": {
+    "@earendil-works/chord": "^1.5.0",
+    "@earendil-works/pi-ai": "^1.5.0",
+    "@earendil-works/pi-durable": "^1.5.0",
     "effect": "https://pkg.pr.new/Effect-TS/effect/effect@4641c9c",
     "unkernel": "0.2.0-261127-3b71fa5"
   },

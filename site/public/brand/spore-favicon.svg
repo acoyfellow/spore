@@ -1,9 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="16" fill="#070B08"/>
-  <g transform="translate(3, 3) scale(0.90625)">
-  <path d="M 31.08 7.02 A 25 25 0 1 0 56.73 35.68 A 19.5 19.5 0 0 1 31.08 7.02 Z" fill="#22C55E"/>
-  <circle cx="38.2" cy="23.8" r="3.4" fill="#84FF4E"/>
-  <circle cx="47.4" cy="28.4" r="2.7" fill="#4ADE80"/>
-  <circle cx="45.2" cy="16.4" r="1.7" fill="#14B8A6"/>
-</g>
+  <style>
+    .sp-dish { fill: #15803D; }
+    .sp-dot1 { fill: #15803D; }
+    .sp-dot2 { fill: #15803D; }
+    .sp-dot3 { fill: #0F766E; }
+    @media (prefers-color-scheme: dark) {
+      .sp-dish { fill: #22C55E; }
+      .sp-dot1 { fill: #84FF4E; }
+      .sp-dot2 { fill: #4ADE80; }
+      .sp-dot3 { fill: #2DD4BF; }
+    }
+  </style>
+  <g transform="translate(-3.84, -3.84) scale(1.12)">
+    <path class="sp-dish" d="M 31.08 7.02 A 25 25 0 1 0 56.73 35.68 A 19.5 19.5 0 0 1 31.08 7.02 Z"/>
+    <circle class="sp-dot1" cx="38.2" cy="23.8" r="3.1"/>
+    <circle class="sp-dot2" cx="47.4" cy="28.4" r="2.5"/>
+    <circle class="sp-dot3" cx="45.2" cy="16.4" r="1.5"/>
+  </g>
 </svg>

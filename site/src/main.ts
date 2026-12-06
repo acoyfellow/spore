@@ -11,9 +11,11 @@ import { INITIAL_ADMIN_STATE, renderAdminPage } from './admin';
 import type { AdminOverviewData, AdminState } from './admin';
 import { DEMO_DEFAULT_TASKS, INITIAL_DEMO_STATE, renderDemoPage } from './demo';
 import type { DemoPageState, VerifiedRunResult } from './demo';
+import { renderHomePage } from './home';
+import type { HomeFeedTab } from './home';
 import { INITIAL_AUTH_STATE, appShell, sharedTopBar } from './chrome';
 import type { AuthState, SavedBox } from './chrome';
-import { INITIAL_BOX_STATUS, STARTER_IMAGES, renderBoxView, renderCreateBox, renderHomeEmptyState, renderLabsView } from './droplet';
+import { INITIAL_BOX_STATUS, STARTER_IMAGES, renderBoxView, renderCreateBox, renderLabsView } from './droplet';
 import type { ActiveLabId, BoxStatus, BoxTab, CreateBoxForm, SnapshotItem, StarterImageId } from './droplet';
 import { INITIAL_CRASH_STATE, INITIAL_REGRET_STATE, INITIAL_TOOLSHED_STATE } from './stages';
 import type { CrashStageState, RegretStageState, ToolShedStageState } from './stages';
@@ -57,7 +59,20 @@ import { INITIAL_WAVE_HUB_STATE, applyWaveActionResult, applyWaveFieldChange, ma
 import type { WaveHubState } from './spores/stage-wave-interactive';
 import { renderCommunityFeedView } from "./spores/stage-community";
 import { renderPublicProfileView } from "./spores/stage-profile";
-import { renderRepoBrowserView } from "./spores/stage-repo";
+import type { RepoActions } from "./spores/stage-repo";
+import {
+  reduceSporeShellState,
+  renderSporeShellView,
+  resetSporeShellForBox,
+} from "./spores/spore-shell";
+import type { SporeShellState } from "./spores/spore-shell";
+import { INITIAL_SKETCH_STATE, reduceSketchState, renderSketchPage } from "./sketch";
+import type { SketchState } from "./sketch";
+import { attachPiTerminal, getPiController } from "./pi-embed";
+import type { PiUiSnapshot } from "./pi-embed";
+import { INITIAL_PI_STAGE_STATE, renderPiStageView, syncPiControllerAppearance } from "./spores/stage-pi";
+import type { PiStageState } from "./spores/stage-pi";
+import { resolveLabBoxName } from "./labs-catalog";
 import { installPwaViewportHygiene } from "./pwa-viewport";
 import { attachDisplayCanvas } from "./display-embed";
 import { INITIAL_ALLOWLIST_FORM } from './box-drawer';
@@ -92,7 +107,7 @@ const removeBoxFromList = (boxes: ReadonlyArray<SavedBox>, name: string): Array<
 const Theme = Schema.Literals(["light", "dark"]);
 type Theme = typeof Theme.Type;
 
-const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs", "explore", "profile", "repo", "cell", "offline", "admin", "demo"]);
+const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs", "explore", "profile", "repo", "cell", "offline", "admin", "demo", "sketch", "pi"]);
 type PageKind = typeof PageKind.Type;
 
 const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
@@ -183,6 +198,7 @@ const AppProps = Schema.Struct({
   initialBox: Schema.NullOr(Schema.String),
   initialTab: BoxTabSchema,
   initialLab: Schema.NullOr(ActiveLabSchema),
+  initialOwner: Schema.NullOr(Schema.String),
   initialBoot: Schema.Unknown,
 });
 
@@ -282,6 +298,12 @@ const AppModel = Schema.Struct({
   skin: Schema.Unknown,
   admin: Schema.Unknown,
   demo: Schema.Unknown,
+  sketch: Schema.Unknown,
+  shell: Schema.Unknown,
+  repoOwner: Schema.NullOr(Schema.String),
+  pi: Schema.Unknown,
+  homeFeedTab: Schema.Literals(["community", "starred", "official"]),
+  homeBoxFilter: Schema.String,
 });
 
 type AppModel = Omit<
@@ -383,6 +405,12 @@ type AppModel = Omit<
   readonly skin: SkinState;
   readonly admin: AdminState;
   readonly demo: DemoPageState;
+  readonly sketch: SketchState;
+  readonly shell: SporeShellState;
+  readonly repoOwner: string | null;
+  readonly pi: PiStageState;
+  readonly homeFeedTab: HomeFeedTab;
+  readonly homeBoxFilter: string;
 };
 
 const AppMessage = UiSchema.TaggedEnum({
@@ -582,8 +610,28 @@ const AppMessage = UiSchema.TaggedEnum({
   V8RunClicked: {},
   V8RunDone: { payload: Schema.Unknown },
   NavigatedExplore: {},
+  NavigatedDemo: {},
+  SketchAction: { action: Schema.String, arg: Schema.String },
+  NavigatedPi: { box: Schema.NullOr(Schema.String) },
+  PiSnapshotUpdated: { snapshot: Schema.Unknown },
+  PiPromptChanged: { value: Schema.String },
+  PiPromptSent: { text: Schema.String, mountId: Schema.String },
+  PiAbortClicked: { mountId: Schema.String },
+  PiModelChanged: { model: Schema.String, mountId: Schema.String },
+  PiSkinChanged: { skin: Schema.Literals(["spore", "paper", "dusk", "phosphor"]), mountId: Schema.String },
+  PiFontChanged: { font: Schema.Literals(["mono", "sans", "serif"]), mountId: Schema.String },
+  PiFontSizeChanged: { size: Schema.Number, mountId: Schema.String },
+  PiShareUrlClicked: { mountId: Schema.String },
+  PiCopyDeepLinkClicked: { kind: Schema.Literals(["text", "block"]), mountId: Schema.String },
+  PiAskSelectionClicked: { text: Schema.String, mountId: Schema.String },
+  PiForkTurnClicked: { box: Schema.String, turnIndex: Schema.Number },
+  PiForkTurnDone: { payload: Schema.Unknown },
+  HomeFeedTabSelected: { tab: Schema.Literals(["community", "starred", "official"]) },
+  HomeBoxFilterChanged: { query: Schema.String },
   NavigatedProfile: { handle: Schema.String },
   NavigatedRepo: { box: Schema.String },
+  ShellActionTriggered: { action: Schema.String, arg: Schema.String },
+  ShellCopyClicked: { key: Schema.String, text: Schema.String },
   NavigatedCell: {},
   NavigatedOffline: {},
   NavigatedAdmin: {},
@@ -619,130 +667,159 @@ const applyThemeDom = (theme: Theme) => {
 const parseRoute = (
   pathname: string,
   search: string
-): { page: PageKind; docSlug: DocSlug; box: string | null; tab: BoxTab; lab: ActiveLabId | null } => {
+): {
+  page: PageKind;
+  docSlug: DocSlug;
+  box: string | null;
+  tab: BoxTab;
+  lab: ActiveLabId | null;
+  owner: string | null;
+} => {
   const params = new URLSearchParams(search);
   const clean = pathname.replace(/\/+$/, "");
+  const validLabs = new Set<ActiveLabId>([
+    "gui",
+    "thesis",
+    "timetravel",
+    "tui",
+    "multiplayer",
+    "skin",
+    "grounding",
+    "semguard",
+    "passport",
+    "assay",
+    "polyglot",
+    "regret",
+    "fault",
+    "valkey",
+    "heisen",
+    "split",
+    "detonate",
+    "crash",
+    "shed",
+    "swarmfs",
+    "llmfs",
+    "tcc",
+    "cadical",
+    "nats",
+    "xray",
+    "redteamc",
+    "synth",
+    "kpatch",
+    "savetree",
+    "browserfs",
+    "oscilloscope",
+    "cam",
+    "proof",
+    "traces",
+    "v8sidecar",
+    "cell",
+    "workflows",
+    "memfs",
+    "queues",
+    "iceberg",
+    "mailfs",
+    "aigw",
+    "grove",
+    "ifcverify",
+    "offline",
+    "cffs",
+    "mariovm",
+    "xnu-edge",
+    "killjoy",
+    "heist-os",
+    "cast-mario",
+    "talkto",
+    "train-do",
+    "kernel3d",
+    "universes",
+    "splat",
+    "world3d",
+    "swarm3d",
+    "circuit",
+    "policy-circuit",
+    "divergence",
+  ]);
   if (clean === "/new") {
-    return { page: "new", docSlug: "install", box: null, tab: "console", lab: null };
+    return { page: "new", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
   }
   if (clean === "/explore" || clean === "/feed") {
-    return { page: "explore", docSlug: "install", box: null, tab: "console", lab: null };
+    return { page: "explore", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
   }
   if (clean === "/cell") {
-    return { page: "cell", docSlug: "install", box: null, tab: "console", lab: null };
+    return { page: "cell", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
   }
   if (clean === "/offline") {
-    return { page: "offline", docSlug: "install", box: null, tab: "console", lab: null };
+    return { page: "offline", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
   }
   if (clean === "/admin") {
-    return { page: "admin", docSlug: "install", box: null, tab: "console", lab: null };
+    return { page: "admin", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
   }
   if (clean === "/demo") {
-    return { page: "demo", docSlug: "install", box: null, tab: "console", lab: null };
+    return { page: "demo", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
+  }
+  if (clean === "/sketch") {
+    return { page: "sketch", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
+  }
+  if (clean === "/pi") {
+    const qBox = (params.get("box") || "pi-home").replaceAll(/[^a-zA-Z0-9._-]/g, "") || "pi-home";
+    return { page: "pi", docSlug: "install", box: qBox, tab: "console", lab: null, owner: null };
   }
   if (clean.startsWith("/u/")) {
     const handle = decodeURIComponent(clean.slice("/u/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
-    if (handle) {return { page: "profile", docSlug: "install", box: handle, tab: "console", lab: null };}
+    if (handle) {return { page: "profile", docSlug: "install", box: handle, tab: "console", lab: null, owner: null };}
   }
   if (clean.startsWith("/repo/")) {
     const box = decodeURIComponent(clean.slice("/repo/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
-    if (box) {return { page: "repo", docSlug: "install", box, tab: "console", lab: null };}
+    if (box) {return { page: "repo", docSlug: "install", box, tab: "console", lab: null, owner: "spore" };}
   }
   if (clean === "/labs" || clean.startsWith("/labs/") || (clean === "" && params.get("lab"))) {
     const qLab = clean.startsWith("/labs/") ? decodeURIComponent(clean.slice("/labs/".length)) : params.get("lab");
-    const validLabs: ReadonlyArray<ActiveLabId> = [
-      "gui",
-      "thesis",
-      "timetravel",
-      "tui",
-      "multiplayer",
-      "skin",
-      "grounding",
-      "semguard",
-      "passport",
-      "assay",
-      "polyglot",
-      "regret",
-      "fault",
-      "valkey",
-      "heisen",
-      "split",
-      "detonate",
-      "crash",
-      "shed",
-      "swarmfs",
-      "llmfs",
-      "tcc",
-      "cadical",
-      "nats",
-      "xray",
-      "redteamc",
-      "synth",
-      "kpatch",
-      "savetree",
-      "browserfs",
-      "oscilloscope",
-      "cam",
-      "proof",
-      "traces",
-      "v8sidecar",
-      "cell",
-      "workflows",
-      "memfs",
-      "queues",
-      "iceberg",
-      "mailfs",
-      "aigw",
-      "grove",
-      "ifcverify",
-      "offline",
-      "cffs",
-      "mariovm",
-      "xnu-edge",
-      "killjoy",
-      "heist-os",
-      "cast-mario",
-      "talkto",
-      "train-do",
-      "kernel3d",
-      "universes",
-      "splat",
-      "world3d",
-      "swarm3d",
-      "circuit",
-      "policy-circuit",
-      "divergence",
-    ];
-    const lab = qLab && validLabs.includes(qLab as ActiveLabId) ? (qLab as ActiveLabId) : null;
-    return { page: "labs", docSlug: "install", box: null, tab: "console", lab };
+    const lab = qLab && validLabs.has(qLab as ActiveLabId) ? (qLab as ActiveLabId) : null;
+    return { page: "labs", docSlug: "install", box: null, tab: "console", lab, owner: lab ? "spore" : null };
   }
   if (clean.startsWith("/p/")) {
-    return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "proof" };
+    return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "proof", owner: "spore" };
   }
   const doc = docSlugFromPath(pathname);
   if (doc) {
-    return { page: "docs", docSlug: doc, box: null, tab: "console", lab: null };
+    return { page: "docs", docSlug: doc, box: null, tab: "console", lab: null, owner: null };
   }
   if (clean.startsWith("/box/")) {
     const name = decodeURIComponent(clean.slice("/box/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
     const qTab = params.get("tab");
     const tab: BoxTab = qTab === "resources" || qTab === "settings" ? qTab : "console";
-    if (name) {return { page: "box", docSlug: "install", box: name, tab, lab: null };}
+    if (name) {return { page: "box", docSlug: "install", box: name, tab, lab: null, owner: null };}
   }
   if (clean.startsWith("/spore/")) {
     const slug = decodeURIComponent(clean.slice("/spore/".length));
     if (slug === "regret-button") {
-      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "regret" };
+      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "regret", owner: "spore" };
     }
     if (slug === "mcp-crash-test") {
-      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "crash" };
+      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "crash", owner: "spore" };
     }
     if (slug === "tool-shed") {
-      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "shed" };
+      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "shed", owner: "spore" };
     }
-    return { page: "box", docSlug: "install", box: params.get("box") || slug, tab: "console", lab: null };
+    if (validLabs.has(slug as ActiveLabId)) {
+      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: slug as ActiveLabId, owner: "spore" };
+    }
+    const cleanBox = (params.get("box") || slug).replaceAll(/[^a-zA-Z0-9._-]/g, "");
+    if (cleanBox.startsWith("lab-")) {
+      const maybeLab = cleanBox.slice("lab-".length) as ActiveLabId;
+      if (validLabs.has(maybeLab)) {
+        return { page: "labs", docSlug: "install", box: null, tab: "console", lab: maybeLab, owner: "spore" };
+      }
+      return { page: "repo", docSlug: "install", box: cleanBox, tab: "console", lab: null, owner: "spore" };
+    }
+    return { page: "box", docSlug: "install", box: cleanBox || slug, tab: "console", lab: null, owner: "spore" };
   }
-  return { page: "home", docSlug: "install", box: null, tab: "console", lab: null };
+  const ghMatch = /^\/([a-z0-9][a-z0-9_-]{1,31})\/([a-z0-9][a-z0-9._-]{0,63})$/i.exec(clean);
+  if (ghMatch) {
+    return { page: "repo", docSlug: "install", box: ghMatch[2], tab: "console", lab: null, owner: ghMatch[1] };
+  }
+  return { page: "home", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
 };
 
 const syncDocumentTitle = (
@@ -780,6 +857,14 @@ const syncDocumentTitle = (
     document.title = "Verified Run Demo — spore";
     return;
   }
+  if (page === "sketch") {
+    document.title = "Shell Sketchboard — spore";
+    return;
+  }
+  if (page === "pi") {
+    document.title = `pi · ${box || "pi-home"} — spore`;
+    return;
+  }
   if (page === "profile" && box) {
     document.title = `@${box} — spore`;
     return;
@@ -796,7 +881,7 @@ const syncDocumentTitle = (
     document.title = `${box} — spore`;
     return;
   }
-  document.title = "spore — Linux inside a Durable Object";
+  document.title = "Spore — Edge computers without containers";
 };
 
 const pushRouteUrl = (
@@ -814,9 +899,11 @@ const pushRouteUrl = (
     else if (page === "offline") {target = "/offline";}
     else if (page === "admin") {target = "/admin";}
     else if (page === "demo") {target = "/demo";}
+    else if (page === "sketch") {target = "/sketch";}
+    else if (page === "pi") {target = box && box !== "pi-home" ? `/pi?box=${encodeURIComponent(box)}` : "/pi";}
     else if (page === "profile" && box) {target = `/u/${encodeURIComponent(box)}`;}
     else if (page === "repo" && box) {target = `/repo/${encodeURIComponent(box)}`;}
-    else if (page === "labs") {target = lab ? `/labs/${encodeURIComponent(lab)}` : "/labs";}
+    else if (page === "labs") {target = lab ? `/spore/${encodeURIComponent(lab)}` : "/labs";}
     else if (page === "box" && box) {target = `/box/${encodeURIComponent(box)}`;}
     if (location.pathname + location.search !== target) {
       history.pushState({ page, docSlug, box, lab }, "", target);
@@ -2305,6 +2392,73 @@ const RunWaveActionCmd = Command.make(
     })
 );
 
+const ForkPiTurnCmd = Command.make(
+  "ForkPiTurnCmd",
+  { args: { box: Schema.String, turnIndex: Schema.Number } },
+  ({ box, turnIndex }) =>
+    Effect.promise(async () => {
+      const res = await fetch(`/api/boxes/${encodeURIComponent(box)}/pi/fork-turn`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ turnIndex }),
+      });
+      const payload = await res.json().catch(() => ({ ok: false, error: "Fork failed" }));
+      return AppMessage.PiForkTurnDone({ payload });
+    })
+);
+
+const PiControlCmd = Command.make(
+  "PiControlCmd",
+  { args: { mountId: Schema.String, action: Schema.String, arg: Schema.String } },
+  ({ mountId, action, arg }) =>
+    Effect.promise(async () => {
+      const ctrl = getPiController(mountId);
+      if (!ctrl) {return Component.noop;}
+      if (action === "send") {ctrl.sendPrompt(arg);}
+      else if (action === "abort") {ctrl.abort();}
+      else if (action === "model") {ctrl.setModel(arg);}
+      else if (action === "share") {await ctrl.shareUrl();}
+      else if (action === "deeplink") {await ctrl.copyDeepLink(arg === "block" ? "block" : "text");}
+      return Component.noop;
+    })
+);
+
+const PiCloudtermStream = Mount.makeStream(
+  "PiCloudtermStream",
+  {
+    args: {
+      id: Schema.String,
+      box: Schema.String,
+      room: Schema.String,
+      skin: Schema.Literals(["spore", "paper", "dusk", "phosphor"]),
+      font: Schema.Literals(["mono", "sans", "serif"]),
+      fontSize: Schema.Number,
+    },
+  },
+  (node: HTMLElement, args) =>
+    Stream.callback<AppMessage>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() =>
+          attachPiTerminal(node, {
+            id: args.id,
+            box: args.box,
+            room: args.room,
+            initialSkin: args.skin,
+            initialFont: args.font,
+            initialFontSize: args.fontSize,
+            onSnapshot: (snapshot) => {
+              Queue.offerUnsafe(queue, AppMessage.PiSnapshotUpdated({ snapshot }));
+            },
+            onForkRequest: (turnIndex) => {
+              Queue.offerUnsafe(queue, AppMessage.PiForkTurnClicked({ box: args.box, turnIndex }));
+            },
+          })
+        ),
+        (detach) => Effect.sync(detach)
+      ).pipe(Effect.andThen(Effect.never))
+    )
+);
+
 const SporeTerminal = Mount.makeStream(
   "SporeTerminal",
   {
@@ -2381,7 +2535,10 @@ const SporeApp = Html.component({
       bootMs: null,
       resetFeedback: null,
       drawerTab: null,
-      activeConsoleId: "c1",
+      activeConsoleId:
+        typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "pi"
+          ? "pi"
+          : "c1",
       nextConsoleSeq: 2,
       boxDisplayOpen: false,
       boxDisplayBusy: false,
@@ -2441,6 +2598,21 @@ const SporeApp = Html.component({
       skin: INITIAL_SKIN_STATE,
       admin: INITIAL_ADMIN_STATE,
       demo: INITIAL_DEMO_STATE,
+      sketch: INITIAL_SKETCH_STATE,
+      shell: resetSporeShellForBox(
+        $.props.initialLab ? resolveLabBoxName($.props.initialLab) : $.props.initialBox || ""
+      ),
+      repoOwner: $.props.initialOwner,
+      pi: {
+        ...INITIAL_PI_STAGE_STATE,
+        box: $.props.initialBox || "pi-home",
+        room:
+          (typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search).get("room")
+            : null) || "lobby",
+      },
+      homeFeedTab: "official",
+      homeBoxFilter: "",
     });
     if ($.props.initialPage === "box" && $.props.initialBox) {
       if (hydratedAuth) {
@@ -2453,24 +2625,40 @@ const SporeApp = Html.component({
       );
     }
     if ($.props.initialPage === "labs" && $.props.initialLab && ["kernel3d", "universes", "splat", "world3d", "swarm3d"].includes($.props.initialLab)) {
-      const busyHub = markWaveBusy(INITIAL_WAVE_HUB_STATE, "three.run", $.props.initialLab);
+      const labBox = resolveLabBoxName($.props.initialLab);
+      const busyHub = markWaveBusy(markWaveBusy(INITIAL_WAVE_HUB_STATE, "repo.load", labBox), "three.run", $.props.initialLab);
       const next = base.set({ ...base.model, waveHub: busyHub });
       const cmd = RunWaveActionCmd.make({ action: "three.run", arg: $.props.initialLab, waveHub: busyHub, activeBox: null });
-      return hydratedAuth ? next.run(cmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd);
+      const repoCmd = RunWaveActionCmd.make({ action: "repo.load", arg: labBox, waveHub: busyHub, activeBox: labBox });
+      return hydratedAuth ? next.run(cmd, repoCmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd, repoCmd);
     }
     if ($.props.initialPage === "labs" && $.props.initialLab && ["circuit", "policy-circuit", "divergence"].includes($.props.initialLab)) {
-      const busyHub = markWaveBusy(INITIAL_WAVE_HUB_STATE, "marionette.run", $.props.initialLab);
+      const labBox = resolveLabBoxName($.props.initialLab);
+      const busyHub = markWaveBusy(markWaveBusy(INITIAL_WAVE_HUB_STATE, "repo.load", labBox), "marionette.run", $.props.initialLab);
       const next = base.set({ ...base.model, waveHub: busyHub });
       const cmd = RunWaveActionCmd.make({ action: "marionette.run", arg: $.props.initialLab, waveHub: busyHub, activeBox: null });
-      return hydratedAuth ? next.run(cmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd);
+      const repoCmd = RunWaveActionCmd.make({ action: "repo.load", arg: labBox, waveHub: busyHub, activeBox: labBox });
+      return hydratedAuth ? next.run(cmd, repoCmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd, repoCmd);
     }
     if ($.props.initialPage === "labs" && $.props.initialLab === "skin") {
+      const labBox = resolveLabBoxName("skin");
+      const busyHub = markWaveBusy(INITIAL_WAVE_HUB_STATE, "repo.load", labBox);
+      const next = base.set({ ...base.model, waveHub: busyHub });
+      const repoCmd = RunWaveActionCmd.make({ action: "repo.load", arg: labBox, waveHub: busyHub, activeBox: labBox });
       return hydratedAuth
-        ? base.run(RunSkinActionCmd.make({ box: INITIAL_SKIN_STATE.box, action: "render" }))
-        : base.run(
+        ? next.run(RunSkinActionCmd.make({ box: INITIAL_SKIN_STATE.box, action: "render" }), repoCmd)
+        : next.run(
             LoadAuthAndBoxesCmd.make({}),
-            RunSkinActionCmd.make({ box: INITIAL_SKIN_STATE.box, action: "render" })
+            RunSkinActionCmd.make({ box: INITIAL_SKIN_STATE.box, action: "render" }),
+            repoCmd
           );
+    }
+    if ($.props.initialPage === "labs" && $.props.initialLab) {
+      const labBox = resolveLabBoxName($.props.initialLab);
+      const busyHub = markWaveBusy(INITIAL_WAVE_HUB_STATE, "repo.load", labBox);
+      const next = base.set({ ...base.model, waveHub: busyHub });
+      const repoCmd = RunWaveActionCmd.make({ action: "repo.load", arg: labBox, waveHub: busyHub, activeBox: labBox });
+      return hydratedAuth ? next.run(repoCmd) : next.run(LoadAuthAndBoxesCmd.make({}), repoCmd);
     }
     if ($.props.initialPage === "labs" && $.props.initialLab === "proof" && typeof location !== "undefined" && location.pathname.startsWith("/p/")) {
       const hash = location.pathname.slice(3).replaceAll(/[^a-f0-9]/gi, "");
@@ -2533,14 +2721,25 @@ const SporeApp = Html.component({
       const cmd = RunWaveActionCmd.make({ action: "repo.load", arg: $.props.initialBox, waveHub: hub, activeBox: $.props.initialBox });
       return hydratedAuth ? next.run(cmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd);
     }
+    if ($.props.initialPage === "home") {
+      const hub = INITIAL_WAVE_HUB_STATE;
+      const feedCmd = RunWaveActionCmd.make({ action: "community.load", arg: "", waveHub: hub, activeBox: null });
+      return hydratedAuth ? base.run(feedCmd) : base.run(LoadAuthAndBoxesCmd.make({}), feedCmd);
+    }
     return hydratedAuth ? base : base.run(LoadAuthAndBoxesCmd.make({}));
   },
   update: ($, message) =>
     AppMessage.match(message, {
-      NavigatedHome: () =>
-        $.set({ ...$.model, page: "home", box: null, switcherOpen: false, switcherQuery: "" }).run(
-          PushUrl.make({ page: "home", docSlug: "install", box: null })
-        ),
+      NavigatedHome: () => {
+        const curHub = $.model.waveHub as WaveHubState;
+        const needsFeed = curHub.community.items.length === 0 && !curHub.community.loading;
+        const nextHub = needsFeed ? markWaveBusy(curHub, "community.load", "") : curHub;
+        const next = $.set({ ...$.model, page: "home", box: null, switcherOpen: false, switcherQuery: "", waveHub: nextHub });
+        const pushCmd = PushUrl.make({ page: "home", docSlug: "install", box: null });
+        return needsFeed
+          ? next.run(pushCmd, RunWaveActionCmd.make({ action: "community.load", arg: "", waveHub: nextHub, activeBox: null }))
+          : next.run(pushCmd);
+      },
       NavigatedNew: () =>
         $.set({
           ...$.model,
@@ -2644,27 +2843,42 @@ const SporeApp = Html.component({
         const isThree = Boolean(lab && ["kernel3d", "universes", "splat", "world3d", "swarm3d"].includes(lab));
         const isMarionette = Boolean(lab && ["circuit", "policy-circuit", "divergence"].includes(lab));
         const curHub = $.model.waveHub as WaveHubState;
+        const labBox = lab ? resolveLabBoxName(lab) : null;
         const shouldAutoRunThree = isThree && lab !== null && !curHub.three.results[lab];
         const shouldAutoRunMarionette = isMarionette && lab !== null && !curHub.marionette.results[lab];
+        const baseHub = labBox ? markWaveBusy(applyWaveFieldChange(curHub, "repo.tab", "files"), "repo.load", labBox) : curHub;
         const nextHub = shouldAutoRunThree
-          ? markWaveBusy(curHub, "three.run", lab)
+          ? markWaveBusy(baseHub, "three.run", lab)
           : shouldAutoRunMarionette
-            ? markWaveBusy(curHub, "marionette.run", lab)
-            : curHub;
-        const next = $.set({ ...$.model, page: "labs", activeLab: lab, waveHub: nextHub }).run(
+            ? markWaveBusy(baseHub, "marionette.run", lab)
+            : baseHub;
+        const next = $.set({
+          ...$.model,
+          page: "labs",
+          activeLab: lab,
+          repoOwner: lab ? "spore" : $.model.repoOwner,
+          shell: labBox ? resetSporeShellForBox(labBox, $.model.shell as SporeShellState) : ($.model.shell as SporeShellState),
+          waveHub: nextHub,
+        }).run(
           PushUrl.make({ page: "labs", docSlug: "install", box: null, lab })
         );
+        const repoCmd = labBox
+          ? RunWaveActionCmd.make({ action: "repo.load", arg: labBox, waveHub: nextHub, activeBox: labBox })
+          : null;
         if (shouldAutoRunThree && lab) {
-          return next.run(RunWaveActionCmd.make({ action: "three.run", arg: lab, waveHub: nextHub, activeBox: $.model.box }));
+          const runCmd = RunWaveActionCmd.make({ action: "three.run", arg: lab, waveHub: nextHub, activeBox: $.model.box });
+          return repoCmd ? next.run(runCmd, repoCmd) : next.run(runCmd);
         }
         if (shouldAutoRunMarionette && lab) {
-          return next.run(RunWaveActionCmd.make({ action: "marionette.run", arg: lab, waveHub: nextHub, activeBox: $.model.box }));
+          const runCmd = RunWaveActionCmd.make({ action: "marionette.run", arg: lab, waveHub: nextHub, activeBox: $.model.box });
+          return repoCmd ? next.run(runCmd, repoCmd) : next.run(runCmd);
         }
         const skin = $.model.skin as SkinState;
         if (lab === "skin" && !skin.html) {
-          return next.run(RunSkinActionCmd.make({ box: skin.box, action: "render" }));
+          const skinCmd = RunSkinActionCmd.make({ box: skin.box, action: "render" });
+          return repoCmd ? next.run(skinCmd, repoCmd) : next.run(skinCmd);
         }
-        return next;
+        return repoCmd ? next.run(repoCmd) : next;
       },
       LabsQueryChanged: ({ query }) => $.set({ ...$.model, labsQuery: query }),
       LabsPrimitiveSelected: ({ prim }) =>
@@ -4433,12 +4647,122 @@ const SporeApp = Html.component({
         });
       },
       NavigatedExplore: () => {
-        const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "community.load", "");
-        return $.set({ ...$.model, page: "explore", box: null, switcherOpen: false, waveHub: nextHub }).run(
-          PushUrl.make({ page: "explore", docSlug: "install", box: null }),
-          RunWaveActionCmd.make({ action: "community.load", arg: "", waveHub: nextHub, activeBox: null })
+        const curHub = $.model.waveHub as WaveHubState;
+        const needsFeed = curHub.community.items.length === 0 && !curHub.community.loading;
+        const nextHub = needsFeed ? markWaveBusy(curHub, "community.load", "") : curHub;
+        const next = $.set({ ...$.model, page: "explore", box: null, switcherOpen: false, waveHub: nextHub });
+        const pushCmd = PushUrl.make({ page: "explore", docSlug: "install", box: null });
+        return needsFeed
+          ? next.run(pushCmd, RunWaveActionCmd.make({ action: "community.load", arg: "", waveHub: nextHub, activeBox: null }))
+          : next.run(pushCmd);
+      },
+      SketchAction: ({ action, arg }) =>
+        $.set({ ...$.model, sketch: reduceSketchState($.model.sketch as SketchState, action, arg) }),
+      NavigatedPi: ({ box }) => {
+        const targetBox = box || $.model.box || "pi-home";
+        const curPi = $.model.pi as PiStageState;
+        return $.set({
+          ...$.model,
+          page: "pi",
+          box: targetBox,
+          switcherOpen: false,
+          pi: { ...curPi, box: targetBox, lastForkedBox: null, lastForkedUrl: null, forkError: null },
+        }).run(PushUrl.make({ page: "pi", docSlug: "install", box: targetBox }));
+      },
+      PiSnapshotUpdated: ({ snapshot }) => {
+        const curPi = $.model.pi as PiStageState;
+        return $.set({ ...$.model, pi: { ...curPi, snapshot: snapshot as PiUiSnapshot } });
+      },
+      PiPromptChanged: ({ value }) => {
+        const curPi = $.model.pi as PiStageState;
+        return $.set({ ...$.model, pi: { ...curPi, promptDraft: value } });
+      },
+      PiPromptSent: ({ text, mountId }) => {
+        const curPi = $.model.pi as PiStageState;
+        const clean = text.trim();
+        if (!clean) {return $.set($.model);}
+        return $.set({ ...$.model, pi: { ...curPi, promptDraft: "" } }).run(
+          PiControlCmd.make({ mountId, action: "send", arg: clean })
         );
       },
+      PiAbortClicked: ({ mountId }) =>
+        $.set($.model).run(PiControlCmd.make({ mountId, action: "abort", arg: "" })),
+      PiModelChanged: ({ model, mountId }) =>
+        $.set($.model).run(PiControlCmd.make({ mountId, action: "model", arg: model })),
+      PiSkinChanged: ({ skin, mountId }) => {
+        const curPi = $.model.pi as PiStageState;
+        syncPiControllerAppearance(mountId, skin, curPi.font, curPi.fontSize);
+        return $.set({ ...$.model, pi: { ...curPi, skin } });
+      },
+      PiFontChanged: ({ font, mountId }) => {
+        const curPi = $.model.pi as PiStageState;
+        syncPiControllerAppearance(mountId, curPi.skin, font, curPi.fontSize);
+        return $.set({ ...$.model, pi: { ...curPi, font } });
+      },
+      PiFontSizeChanged: ({ size, mountId }) => {
+        const curPi = $.model.pi as PiStageState;
+        const clamped = Math.max(10, Math.min(22, size));
+        syncPiControllerAppearance(mountId, curPi.skin, curPi.font, clamped);
+        return $.set({ ...$.model, pi: { ...curPi, fontSize: clamped } });
+      },
+      PiShareUrlClicked: ({ mountId }) =>
+        $.set($.model).run(PiControlCmd.make({ mountId, action: "share", arg: "" })),
+      PiCopyDeepLinkClicked: ({ kind, mountId }) =>
+        $.set($.model).run(PiControlCmd.make({ mountId, action: "deeplink", arg: kind })),
+      PiAskSelectionClicked: ({ text, mountId }) => {
+        const curPi = $.model.pi as PiStageState;
+        const prompt = `Explain this output: ${text}`;
+        return $.set({ ...$.model, pi: { ...curPi, promptDraft: "" } }).run(
+          PiControlCmd.make({ mountId, action: "send", arg: prompt })
+        );
+      },
+      PiForkTurnClicked: ({ box, turnIndex }) => {
+        const curPi = $.model.pi as PiStageState;
+        return $.set({
+          ...$.model,
+          pi: { ...curPi, forkingTurn: turnIndex, forkError: null, lastForkedBox: null, lastForkedUrl: null },
+        }).run(ForkPiTurnCmd.make({ box, turnIndex }));
+      },
+      PiForkTurnDone: ({ payload }) => {
+        const curPi = $.model.pi as PiStageState;
+        const p = payload as Record<string, unknown>;
+        if (!p?.ok) {
+          return $.set({
+            ...$.model,
+            pi: { ...curPi, forkingTurn: null, forkError: String(p?.error || "Fork failed") },
+          });
+        }
+        return $.set({
+          ...$.model,
+          pi: {
+            ...curPi,
+            forkingTurn: null,
+            forkError: null,
+            lastForkedBox: String(p.targetBox || ""),
+            lastForkedUrl: String(p.url || p.piUrl || ""),
+          },
+        });
+      },
+      NavigatedDemo: () => {
+        const cur = $.model.demo as DemoPageState;
+        const shouldRun = !cur.result && !cur.running;
+        const nextDemo: DemoPageState = shouldRun ? { ...cur, running: true, error: null } : cur;
+        const next = $.set({ ...$.model, page: "demo", box: null, switcherOpen: false, demo: nextDemo });
+        const pushCmd = PushUrl.make({ page: "demo", docSlug: "install", box: null });
+        return shouldRun
+          ? next.run(pushCmd, RunDemoVerifiedCmd.make({ task: nextDemo.task, runMode: nextDemo.mode }))
+          : next.run(pushCmd);
+      },
+      HomeFeedTabSelected: ({ tab }) => {
+        const curHub = $.model.waveHub as WaveHubState;
+        const needsFeed = (tab === "community" || tab === "starred") && curHub.community.items.length === 0 && !curHub.community.loading;
+        const nextHub = needsFeed ? markWaveBusy(curHub, "community.load", "") : curHub;
+        const next = $.set({ ...$.model, homeFeedTab: tab, waveHub: nextHub });
+        return needsFeed
+          ? next.run(RunWaveActionCmd.make({ action: "community.load", arg: "", waveHub: nextHub, activeBox: null }))
+          : next;
+      },
+      HomeBoxFilterChanged: ({ query }) => $.set({ ...$.model, homeBoxFilter: query }),
       NavigatedProfile: ({ handle }) => {
         const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "profile.load", handle);
         return $.set({ ...$.model, page: "profile", box: handle, switcherOpen: false, waveHub: nextHub }).run(
@@ -4448,10 +4772,53 @@ const SporeApp = Html.component({
       },
       NavigatedRepo: ({ box }) => {
         const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "repo.load", box);
-        return $.set({ ...$.model, page: "repo", box, switcherOpen: false, waveHub: nextHub }).run(
+        return $.set({
+          ...$.model,
+          page: "repo",
+          box,
+          repoOwner: "spore",
+          shell: resetSporeShellForBox(box, $.model.shell as SporeShellState),
+          switcherOpen: false,
+          waveHub: nextHub,
+        }).run(
           PushUrl.make({ page: "repo", docSlug: "install", box }),
           RunWaveActionCmd.make({ action: "repo.load", arg: box, waveHub: nextHub, activeBox: box })
         );
+      },
+      ShellActionTriggered: ({ action, arg }) => {
+        const curHub = $.model.waveHub as WaveHubState;
+        const curShell = $.model.shell as SporeShellState;
+        const activeBox =
+          $.model.page === "labs" && $.model.activeLab
+            ? resolveLabBoxName($.model.activeLab)
+            : $.model.box || curHub.repo.box || "";
+        const fallbackFile =
+          curHub.repo.selectedPath ||
+          curHub.repo.files.find((f) => f.path.toLowerCase() === "readme.md")?.path ||
+          curHub.repo.files[0]?.path ||
+          "README.md";
+        const nextShell = reduceSporeShellState(curShell, action, arg, fallbackFile);
+        const wantsFile =
+          (action === "select-file" || action === "stage-file" || action === "stage-split") &&
+          nextShell.stage.kind !== "display"
+            ? nextShell.stage.path
+            : null;
+        if (wantsFile && activeBox && (curHub.repo.selectedPath !== wantsFile || curHub.repo.fileContent === null)) {
+          const busyHub = markWaveBusy(curHub, "repo.read", wantsFile);
+          return $.set({ ...$.model, shell: nextShell, waveHub: busyHub }).run(
+            RunWaveActionCmd.make({ action: "repo.read", arg: wantsFile, waveHub: busyHub, activeBox })
+          );
+        }
+        return $.set({ ...$.model, shell: nextShell });
+      },
+      ShellCopyClicked: ({ key, text }) => {
+        try {
+          void navigator.clipboard?.writeText(text);
+        } catch {}
+        return $.set({
+          ...$.model,
+          shell: reduceSporeShellState($.model.shell as SporeShellState, "copied", key),
+        });
       },
       NavigatedCell: () => {
         const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "cell.load", "");
@@ -4592,10 +4959,34 @@ const SporeApp = Html.component({
       onLogout: () => AppMessage.LogoutClicked(),
       onLabs: () => AppMessage.NavigatedLabs(),
       onDocs: () => AppMessage.NavigatedDoc({ slug: "install" }),
+      onDemo: () => AppMessage.NavigatedDemo(),
       onExplore: () => AppMessage.NavigatedExplore(),
       onCell: () => AppMessage.NavigatedCell(),
       onProfile: (handle: string) => AppMessage.NavigatedProfile({ handle }),
       onToggleTheme: () => AppMessage.ToggledTheme(),
+    };
+
+    const repoActions: RepoActions<AppMessage> = {
+      onBackExplore: () => AppMessage.NavigatedExplore(),
+      onOpenProfile: (handle: string) => AppMessage.NavigatedProfile({ handle }),
+      onOpenTerminal: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
+      onForkBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
+      onRefresh: (boxName) => AppMessage.WaveActionTriggered({ action: "repo.load", arg: boxName }),
+      onSelectTab: (tab) => AppMessage.WaveFieldChanged({ field: "repo.tab", value: tab }),
+      onSelectFile: (path) => AppMessage.WaveActionTriggered({ action: "repo.open", arg: path }),
+      onToggleEdit: () => AppMessage.WaveFieldChanged({ field: "repo.toggleEdit", value: "1" }),
+      onDraftChange: (v) => AppMessage.WaveFieldChanged({ field: "repo.draft", value: v }),
+      onSaveFile: () => AppMessage.WaveActionTriggered({ action: "repo.save", arg: "" }),
+      onNewFilePath: (v) => AppMessage.WaveFieldChanged({ field: "repo.newFilePath", value: v }),
+      onCreateFile: () => AppMessage.WaveActionTriggered({ action: "repo.create", arg: "" }),
+      onRewindStep: (step) => AppMessage.WaveActionTriggered({ action: "repo.rewind", arg: String(step) }),
+      onSealRepo: () => AppMessage.WaveActionTriggered({ action: "repo.seal", arg: "" }),
+      onAskQuestionChange: (v) => AppMessage.WaveFieldChanged({ field: "repo.askQuestion", value: v }),
+      onAskSubmit: () => AppMessage.WaveActionTriggered({ action: "repo.ask", arg: "" }),
+      onCopyClone: (url) => {
+        navigator.clipboard?.writeText(`git clone ${url}`).catch(() => {});
+        return AppMessage.WaveFieldChanged({ field: "repo.copiedClone", value: "1" });
+      },
     };
 
     const stageActions = {
@@ -4860,6 +5251,10 @@ const SporeApp = Html.component({
                 onLabsSort: (sort: LabSortId) => AppMessage.LabsSortChanged({ sort }),
                 onLabsClearFilters: () => AppMessage.LabsFiltersCleared(),
                 waveHub: typed.waveHub,
+                shell: typed.shell,
+                repoActions,
+                onShellAction: (action: string, arg = "") => AppMessage.ShellActionTriggered({ action, arg }),
+                onShellCopy: (key: string, text: string) => AppMessage.ShellCopyClicked({ key, text }),
                 onWaveAction: (action: string, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
                 onWaveField: (field: string, value: string) => AppMessage.WaveFieldChanged({ field, value }),
               })
@@ -4886,31 +5281,40 @@ const SporeApp = Html.component({
                   })
                 )
             : typed.page === "repo"
-              ? appShell(
-                  h,
-                  { nav: { ...sharedNav, activeBox: typed.box, activeNav: "explore" }, showFooter: true },
-                  renderRepoBrowserView(h, typed.waveHub.repo, {
-                    onBackExplore: () => AppMessage.NavigatedExplore(),
-                    onOpenTerminal: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
-                    onForkBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
-                    onRefresh: (boxName) => AppMessage.WaveActionTriggered({ action: "repo.load", arg: boxName }),
-                    onSelectTab: (tab) => AppMessage.WaveFieldChanged({ field: "repo.tab", value: tab }),
-                    onSelectFile: (path) => AppMessage.WaveActionTriggered({ action: "repo.open", arg: path }),
-                    onToggleEdit: () => AppMessage.WaveFieldChanged({ field: "repo.toggleEdit", value: "1" }),
-                    onDraftChange: (v) => AppMessage.WaveFieldChanged({ field: "repo.draft", value: v }),
-                    onSaveFile: () => AppMessage.WaveActionTriggered({ action: "repo.save", arg: "" }),
-                    onNewFilePath: (v) => AppMessage.WaveFieldChanged({ field: "repo.newFilePath", value: v }),
-                    onCreateFile: () => AppMessage.WaveActionTriggered({ action: "repo.create", arg: "" }),
-                    onRewindStep: (step) => AppMessage.WaveActionTriggered({ action: "repo.rewind", arg: String(step) }),
-                    onSealRepo: () => AppMessage.WaveActionTriggered({ action: "repo.seal", arg: "" }),
-                    onAskQuestionChange: (v) => AppMessage.WaveFieldChanged({ field: "repo.askQuestion", value: v }),
-                    onAskSubmit: () => AppMessage.WaveActionTriggered({ action: "repo.ask", arg: "" }),
-                    onCopyClone: (url) => {
-                      navigator.clipboard?.writeText(`git clone ${url}`).catch(() => {});
-                      return AppMessage.WaveFieldChanged({ field: "repo.copiedClone", value: "1" });
-                    },
-                  })
-                )
+              ? renderSporeShellView(h, {
+                  meta: {
+                    ownerHandle: typed.repoOwner || "spore",
+                    displayName: typed.box || typed.waveHub.repo.box || "workspace",
+                    boxName: typed.box || typed.waveHub.repo.box || "default",
+                    title: `${typed.repoOwner || "spore"}/${typed.box || typed.waveHub.repo.box || "workspace"}`,
+                    summary: "Live Linux 7.3 Durable Object workspace with nested files, Git Smart HTTP, multi-tab PTY, and commit imprint.",
+                    badge: "Durable Object",
+                  },
+                  shell: typed.shell,
+                  repo: typed.waveHub.repo,
+                  repoActions,
+                  displayNode: h.div.class("h-full w-full flex flex-col bg-[var(--sp-base)]").children(
+                    h.div.class("h-9 shrink-0 px-3 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2 text-xs font-mono text-[var(--sp-text-muted)]").children(
+                      h.span.class("truncate").children(`/preview/${typed.box || typed.waveHub.repo.box || "default"}`),
+                      h.a
+                        .attr("href", `/preview/${encodeURIComponent(typed.box || typed.waveHub.repo.box || "default")}`)
+                        .attr("target", "_blank")
+                        .attr("rel", "noreferrer")
+                        .class("text-[var(--sp-accent)] hover:underline shrink-0")
+                        .children("Open ↗")
+                    ),
+                    h.iframe
+                      .attr("src", `/preview/${encodeURIComponent(typed.box || typed.waveHub.repo.box || "default")}`)
+                      .attr("title", `Live preview for ${typed.box || "workspace"}`)
+                      .class("flex-1 w-full border-0 bg-[var(--sp-base)]")
+                      .children("")
+                  ),
+                  onShellAction: (action, arg = "") => AppMessage.ShellActionTriggered({ action, arg }),
+                  onHome: () => AppMessage.NavigatedHome(),
+                  onOpenOwner: (handle) => AppMessage.NavigatedProfile({ handle }),
+                  onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
+                  onCopyText: (key, text) => AppMessage.ShellCopyClicked({ key, text }),
+                })
             : typed.page === "profile"
               ? appShell(
                   h,
@@ -4956,10 +5360,66 @@ const SporeApp = Html.component({
                     (field, value) => AppMessage.WaveFieldChanged({ field, value })
                   )
                 )
+            : typed.page === "pi"
+              ? h.div
+                  .class("h-screen w-screen flex flex-col overflow-hidden bg-[var(--sp-canvas)] text-[var(--sp-text)]")
+                  .children(
+                    sharedTopBar(h, { ...sharedNav, activeBox: typed.box || "pi-home", activeNav: "box", fullBleed: true }),
+                    renderPiStageView(h, typed.pi, {
+                      box: typed.box || "pi-home",
+                      standalone: true,
+                      terminalNode: h.div
+                        .key(`pi-standalone-${typed.box || "pi-home"}-${typed.pi.room}`)
+                        .id("pi-cloudterm-host")
+                        .class("flex-1 min-h-[280px] w-full overflow-hidden p-2")
+                        .attr(
+                          "style",
+                          typed.pi.skin === "paper"
+                            ? "background: #faf8f4"
+                            : typed.pi.skin === "dusk"
+                              ? "background: #121629"
+                              : typed.pi.skin === "phosphor"
+                                ? "background: #090e12"
+                                : "background: #070b08"
+                        )
+                        .onMount(
+                          PiCloudtermStream({
+                            id: `pi-page:${typed.box || "pi-home"}`,
+                            box: typed.box || "pi-home",
+                            room: typed.pi.room,
+                            skin: typed.pi.skin,
+                            font: typed.pi.font,
+                            fontSize: typed.pi.fontSize,
+                          })
+                        )
+                        .children(""),
+                      actions: {
+                        onSnapshot: (snapshot) => AppMessage.PiSnapshotUpdated({ snapshot }),
+                        onPromptInput: (value) => AppMessage.PiPromptChanged({ value }),
+                        onSendPrompt: (text) => AppMessage.PiPromptSent({ text, mountId: `pi-page:${typed.box || "pi-home"}` }),
+                        onAbort: () => AppMessage.PiAbortClicked({ mountId: `pi-page:${typed.box || "pi-home"}` }),
+                        onModelChange: (model) => AppMessage.PiModelChanged({ model, mountId: `pi-page:${typed.box || "pi-home"}` }),
+                        onSkinChange: (skin) => AppMessage.PiSkinChanged({ skin, mountId: `pi-page:${typed.box || "pi-home"}` }),
+                        onFontChange: (font) => AppMessage.PiFontChanged({ font, mountId: `pi-page:${typed.box || "pi-home"}` }),
+                        onFontSizeChange: (size) => AppMessage.PiFontSizeChanged({ size, mountId: `pi-page:${typed.box || "pi-home"}` }),
+                        onShareUrl: () => AppMessage.PiShareUrlClicked({ mountId: `pi-page:${typed.box || "pi-home"}` }),
+                        onCopyDeepLink: (kind) => AppMessage.PiCopyDeepLinkClicked({ kind, mountId: `pi-page:${typed.box || "pi-home"}` }),
+                        onAskSelection: (text) => AppMessage.PiAskSelectionClicked({ text, mountId: `pi-page:${typed.box || "pi-home"}` }),
+                        onForkTurn: (turnIndex) => AppMessage.PiForkTurnClicked({ box: typed.box || "pi-home", turnIndex }),
+                        onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
+                      },
+                    })
+                  )
+            : typed.page === "sketch"
+              ? renderSketchPage(h, typed.sketch, {
+                  onAction: (action, arg = "") => AppMessage.SketchAction({ action, arg }),
+                  onHome: () => AppMessage.NavigatedHome(),
+                  onToggleTheme: () => AppMessage.ToggledTheme(),
+                })
             : typed.page === "demo"
               ? appShell(
                   h,
-                  { nav: { ...sharedNav, activeBox: null, activeNav: "home" }, showFooter: true },
+                  { nav: { ...sharedNav, activeBox: null, activeNav: "demo" }, showFooter: true },
                   renderDemoPage(h, typed.demo, {
                     onMode: (mode) => AppMessage.DemoModeChanged({ mode }),
                     onTask: (task) => AppMessage.DemoTaskChanged({ task }),
@@ -5048,6 +5508,50 @@ const SporeApp = Html.component({
                         .key(`box-display-${typed.box}-${typed.boxDisplayEpoch}`)
                         .class("w-full")
                         .onMount(DisplayCanvasMount({ box: typed.box!, epoch: typed.boxDisplayEpoch })),
+                    renderPiStage: (h2) =>
+                      renderPiStageView(h2, typed.pi, {
+                        box: typed.box!,
+                        terminalNode: h2.div
+                          .key(`pi-box-${typed.box}-${typed.pi.room}`)
+                          .id("pi-cloudterm-host")
+                          .class("flex-1 min-h-[260px] w-full overflow-hidden p-2")
+                          .attr(
+                            "style",
+                            typed.pi.skin === "paper"
+                              ? "background: #faf8f4"
+                              : typed.pi.skin === "dusk"
+                                ? "background: #121629"
+                                : typed.pi.skin === "phosphor"
+                                  ? "background: #090e12"
+                                  : "background: #070b08"
+                          )
+                          .onMount(
+                            PiCloudtermStream({
+                              id: `pi-box:${typed.box}`,
+                              box: typed.box!,
+                              room: typed.pi.room,
+                              skin: typed.pi.skin,
+                              font: typed.pi.font,
+                              fontSize: typed.pi.fontSize,
+                            })
+                          )
+                          .children(""),
+                        actions: {
+                          onSnapshot: (snapshot) => AppMessage.PiSnapshotUpdated({ snapshot }),
+                          onPromptInput: (value) => AppMessage.PiPromptChanged({ value }),
+                          onSendPrompt: (text) => AppMessage.PiPromptSent({ text, mountId: `pi-box:${typed.box}` }),
+                          onAbort: () => AppMessage.PiAbortClicked({ mountId: `pi-box:${typed.box}` }),
+                          onModelChange: (model) => AppMessage.PiModelChanged({ model, mountId: `pi-box:${typed.box}` }),
+                          onSkinChange: (skin) => AppMessage.PiSkinChanged({ skin, mountId: `pi-box:${typed.box}` }),
+                          onFontChange: (font) => AppMessage.PiFontChanged({ font, mountId: `pi-box:${typed.box}` }),
+                          onFontSizeChange: (size) => AppMessage.PiFontSizeChanged({ size, mountId: `pi-box:${typed.box}` }),
+                          onShareUrl: () => AppMessage.PiShareUrlClicked({ mountId: `pi-box:${typed.box}` }),
+                          onCopyDeepLink: (kind) => AppMessage.PiCopyDeepLinkClicked({ kind, mountId: `pi-box:${typed.box}` }),
+                          onAskSelection: (text) => AppMessage.PiAskSelectionClicked({ text, mountId: `pi-box:${typed.box}` }),
+                          onForkTurn: (turnIndex) => AppMessage.PiForkTurnClicked({ box: typed.box!, turnIndex }),
+                          onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
+                        },
+                      }),
                     onSelectConsole: (id: string) => AppMessage.ConsoleSelected({ id }),
                     onAddConsole: () => AppMessage.ConsoleAdded(),
                     onCloseConsole: (id: string) => AppMessage.ConsoleClosed({ id }),
@@ -5081,9 +5585,26 @@ const SporeApp = Html.component({
                     onRailAction: (action) => AppMessage.WaveActionTriggered({ action, arg: typed.box || "" }),
                     onDoOsAction: (action, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
                   })
-                : renderHomeEmptyState(h, {
-                    ...sharedNav,
+                : renderHomePage(h, {
+                    nav: sharedNav,
+                    auth: typed.auth,
+                    boxes: typed.boxes,
+                    community: typed.waveHub.community,
+                    cellUrl: typed.waveHub.cell.cellUrl || null,
+                    feedTab: typed.homeFeedTab,
+                    boxFilter: typed.homeBoxFilter,
+                    onFeedTab: (tab) => AppMessage.HomeFeedTabSelected({ tab }),
+                    onBoxFilter: (query) => AppMessage.HomeBoxFilterChanged({ query }),
                     onQuickStart: () => AppMessage.QuickStarted(),
+                    onNewBox: () => AppMessage.NavigatedNew(),
+                    onOpenBox: (name) => AppMessage.SwitchedBox({ name }),
+                    onOpenRepo: (name) => AppMessage.NavigatedRepo({ box: name }),
+                    onOpenLab: (id) => AppMessage.SelectedLab({ lab: id }),
+                    onOpenProfile: (handle) => AppMessage.NavigatedProfile({ handle }),
+                    onExplore: () => AppMessage.NavigatedExplore(),
+                    onDemo: () => AppMessage.NavigatedDemo(),
+                    onCell: () => AppMessage.NavigatedCell(),
+                    onStar: (boxName) => AppMessage.WaveActionTriggered({ action: "community.star", arg: boxName }),
                   })
       );
   },
@@ -5120,6 +5641,7 @@ if (rootEl) {
     initialBox: initialRoute.box,
     initialTab: initialRoute.tab,
     initialLab: initialRoute.lab,
+    initialOwner: initialRoute.owner,
     initialBoot: readServerBootPayload(),
   };
   Effect.runFork(Layer.launch(BrowserHost.mount(SporeApp, props, rootEl)));

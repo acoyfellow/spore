@@ -97,7 +97,7 @@ export interface TopBarProps<M> {
   readonly boxes: ReadonlyArray<SavedBox>;
   readonly switcherOpen: boolean;
   readonly switcherQuery: string;
-  readonly activeNav: "home" | "box" | "new" | "labs" | "docs" | "explore" | "profile" | "cell" | "offline";
+  readonly activeNav: "home" | "box" | "new" | "labs" | "docs" | "explore" | "profile" | "cell" | "offline" | "demo";
   readonly onHome: () => M;
   readonly onToggleSwitcher: () => M;
   readonly onCloseSwitcher: () => M;
@@ -106,6 +106,7 @@ export interface TopBarProps<M> {
   readonly onNewBox: () => M;
   readonly onLogout: () => M;
   readonly onDocs: () => M;
+  readonly onDemo?: () => M;
   readonly onExplore?: () => M;
   readonly onLabs?: () => M;
   readonly onCell?: () => M;
@@ -156,10 +157,10 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                 .class(p.auth.authenticated && p.activeBox ? "hidden sm:inline" : "inline")
                 .children("Spore")
             ),
-          p.auth.authenticated || p.activeBox
+          (p.auth.authenticated && p.activeNav !== "home") || p.activeBox
             ? h.span.class("text-[var(--sp-control)] shrink-0").children("/")
             : h.span.class("hidden").children(""),
-          p.auth.authenticated || p.activeBox
+          (p.auth.authenticated && p.activeNav !== "home") || p.activeBox
             ? h.button
                 .attr("type", "button")
                 .id("btn-box-switcher")
@@ -327,6 +328,24 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                 )
                 .children("Explore")
             : h.span.class("hidden").children(""),
+          !p.auth.authenticated && p.onDemo
+            ? h.a
+                .attr("href", "/demo")
+                .class(
+                  p.activeNav === "demo"
+                    ? "text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
+                    : "text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
+                )
+                .on(
+                  "click",
+                  (ev) => {
+                    if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                    return p.onDemo!();
+                  },
+                  { preventDefault: true }
+                )
+                .children("Demo")
+            : h.span.class("hidden").children(""),
           h.a
             .attr("href", "/docs")
             .class(
@@ -343,8 +362,29 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
               { preventDefault: true }
             )
             .children("Docs"),
+          p.auth.authenticated && p.onProfile && p.auth.user?.email
+            ? (() => {
+                const handle = p.auth.user.email.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-");
+                return h.a
+                  .attr("href", `/u/${encodeURIComponent(handle)}`)
+                  .class(
+                    p.activeNav === "profile"
+                      ? "hidden md:inline-flex items-center text-xs font-mono font-medium text-[var(--sp-text)] no-underline"
+                      : "hidden md:inline-flex items-center text-xs font-mono text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
+                  )
+                  .on(
+                    "click",
+                    (ev) => {
+                      if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                      return p.onProfile!(handle);
+                    },
+                    { preventDefault: true }
+                  )
+                  .children(`@${handle}`);
+              })()
+            : h.span.class("hidden").children(""),
           p.auth.authenticated
-            ? p.activeNav !== "new"
+            ? p.activeNav !== "new" && p.activeNav !== "home"
               ? h.button
                   .attr("type", "button")
                   .id("btn-header-new-box")

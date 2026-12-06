@@ -3,12 +3,23 @@ export const SITE_DESCRIPTION =
   "Persistent Linux 7.3 Durable Objects with live Git repos, MCP, Plan 9 mounts, RAM rewind, atomic live deploys, and kernel-level safety — zero containers.";
 
 export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="16" fill="#070B08"/>
-  <g transform="translate(3, 3) scale(0.90625)">
-    <path d="M 31.08 7.02 A 25 25 0 1 0 56.73 35.68 A 19.5 19.5 0 0 1 31.08 7.02 Z" fill="#22C55E"/>
-    <circle cx="38.2" cy="23.8" r="3.4" fill="#84FF4E"/>
-    <circle cx="47.4" cy="28.4" r="2.7" fill="#4ADE80"/>
-    <circle cx="45.2" cy="16.4" r="1.7" fill="#14B8A6"/>
+  <style>
+    .sp-dish { fill: #15803D; }
+    .sp-dot1 { fill: #15803D; }
+    .sp-dot2 { fill: #15803D; }
+    .sp-dot3 { fill: #0F766E; }
+    @media (prefers-color-scheme: dark) {
+      .sp-dish { fill: #22C55E; }
+      .sp-dot1 { fill: #84FF4E; }
+      .sp-dot2 { fill: #4ADE80; }
+      .sp-dot3 { fill: #2DD4BF; }
+    }
+  </style>
+  <g transform="translate(-3.84, -3.84) scale(1.12)">
+    <path class="sp-dish" d="M 31.08 7.02 A 25 25 0 1 0 56.73 35.68 A 19.5 19.5 0 0 1 31.08 7.02 Z"/>
+    <circle class="sp-dot1" cx="38.2" cy="23.8" r="3.1"/>
+    <circle class="sp-dot2" cx="47.4" cy="28.4" r="2.5"/>
+    <circle class="sp-dot3" cx="45.2" cy="16.4" r="1.5"/>
   </g>
 </svg>`;
 
@@ -28,10 +39,10 @@ export function renderHeadMeta(origin) {
     `<meta name="apple-mobile-web-app-title" content="spore">`,
     `<link rel="canonical" href="${base}/">`,
     `<link rel="manifest" href="/manifest.webmanifest">`,
-    `<link rel="icon" href="/favicon.svg" type="image/svg+xml">`,
-    `<link rel="icon" href="/favicon.ico" sizes="any">`,
-    `<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">`,
-    `<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">`,
+    `<link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml">`,
+    `<link rel="icon" href="/favicon.ico?v=3" sizes="any">`,
+    `<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=3">`,
+    `<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=3">`,
     `<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">`,
     `<meta property="og:type" content="website">`,
     `<meta property="og:site_name" content="spore">`,
@@ -58,8 +69,8 @@ export function renderHeadMeta(origin) {
 export function buildManifest() {
   return {
     id: "/",
-    name: "spore — Linux inside a Durable Object",
-    short_name: "spore",
+    name: "Spore — Edge computers without containers",
+    short_name: "Spore",
     description: SITE_DESCRIPTION,
     start_url: "/",
     scope: "/",
@@ -70,15 +81,16 @@ export function buildManifest() {
     theme_color: "#070b08",
     categories: ["developer", "utilities"],
     icons: [
-      { src: "/favicon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
+      { src: "/favicon.svg?v=3", sizes: "any", type: "image/svg+xml", purpose: "any" },
       { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
       { src: "/icon-maskable-192.png", sizes: "192x192", type: "image/png", purpose: "maskable" },
       { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
     shortcuts: [
-      { name: "Create Box", short_name: "New Box", url: "/?new=1" },
-      { name: "Labs Catalog", short_name: "Labs", url: "/labs" },
+      { name: "Create Box", short_name: "New Box", url: "/new" },
+      { name: "Explore Repositories", short_name: "Explore", url: "/explore" },
+      { name: "Verified Run Demo", short_name: "Demo", url: "/demo" },
       { name: "Docs", short_name: "Docs", url: "/docs" },
     ],
   };
@@ -91,7 +103,7 @@ export function buildRobotsTxt(origin) {
 
 export function buildSitemapXml(origin) {
   const base = String(origin || "https://spore.customer0.dev").replace(/\/+$/, "");
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${base}/</loc></url>\n  <url><loc>${base}/labs</loc></url>\n  <url><loc>${base}/docs</loc></url>\n  <url><loc>${base}/bench</loc></url>\n</urlset>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${base}/</loc></url>\n  <url><loc>${base}/explore</loc></url>\n  <url><loc>${base}/demo</loc></url>\n  <url><loc>${base}/u/spore</loc></url>\n  <url><loc>${base}/cell</loc></url>\n  <url><loc>${base}/docs</loc></url>\n</urlset>\n`;
 }
 
 export function buildLlmsTxt(origin) {

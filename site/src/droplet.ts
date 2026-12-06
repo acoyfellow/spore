@@ -1,5 +1,5 @@
 import type { Html } from "effect/ui/html";
-import { animatedSporeMark, appShell, sharedTopBar } from './chrome';
+import { appShell, sharedTopBar } from './chrome';
 import type { AuthState, SavedBox } from './chrome';
 import { renderCrashTestStage, renderRegretStage, renderToolShedStage } from './stages';
 import type { CrashStageState, RegretStageState, StageActions, ToolShedStageState } from './stages';
@@ -45,7 +45,10 @@ import { renderWaveLabStage } from './spores/stage-wave-interactive';
 import type { BoxDrawerTraceEntry, WaveHubState } from './spores/stage-wave-interactive';
 import { renderBoxDrawer } from './box-drawer';
 import type { AllowlistFormState, BoxDrawerProps, BoxDrawerTab, NetAllowlistRule, NetLogEntry } from './box-drawer';
-import { renderLabDetailChrome, renderLabsDirectory } from './labs-catalog';
+import { getLabEntry, renderLabsDirectory, resolveLabBoxName } from './labs-catalog';
+import { renderSporeShellView } from './spores/spore-shell';
+import type { SporeShellState } from './spores/spore-shell';
+import type { RepoActions } from './spores/stage-repo';
 import type { LabCategoryId, LabSortId } from './labs-catalog';
 
 export type BoxTab = "console" | "resources" | "settings";
@@ -259,14 +262,11 @@ export interface SharedNavActions<M> {
   readonly onLogout: () => M;
   readonly onLabs: () => M;
   readonly onDocs: () => M;
+  readonly onDemo?: () => M;
   readonly onExplore?: () => M;
   readonly onCell?: () => M;
   readonly onProfile?: (handle: string) => M;
   readonly onToggleTheme: () => M;
-}
-
-export interface HomeEmptyProps<M> extends SharedNavActions<M> {
-  readonly onQuickStart: () => M;
 }
 
 export interface CreateBoxProps<M> extends SharedNavActions<M> {
@@ -316,6 +316,7 @@ export interface BoxViewProps<M> extends SharedNavActions<M> {
     consoleTab: BoxConsoleTab
   ) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
   readonly renderBoxDisplay: (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
+  readonly renderPiStage?: (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
   readonly onSelectConsole: (id: string) => M;
   readonly onAddConsole: () => M;
   readonly onCloseConsole: (id: string) => M;
@@ -462,6 +463,10 @@ export interface LabsViewProps<M> extends SharedNavActions<M> {
   readonly onLabsSort: (sort: LabSortId) => M;
   readonly onLabsClearFilters: () => M;
   readonly waveHub: WaveHubState;
+  readonly shell: SporeShellState;
+  readonly repoActions: RepoActions<M>;
+  readonly onShellAction: (action: string, arg?: string) => M;
+  readonly onShellCopy: (key: string, text: string) => M;
   readonly onWaveAction: (action: string, arg?: string) => M;
   readonly onWaveField: (field: string, value: string) => M;
 }
@@ -472,175 +477,6 @@ const formatBytes = (n: number): string => {
   if (n < 1024 * 1024) {return `${(n / 1024).toFixed(1)} KB`;}
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 };
-
-export const renderHomeEmptyState = <M>(h: Html.H<M>, p: HomeEmptyProps<M>) =>
-  appShell(
-    h,
-    {
-      nav: {
-        activeBox: null,
-        auth: p.auth,
-        boxes: p.boxes,
-        switcherOpen: p.switcherOpen,
-        switcherQuery: p.switcherQuery,
-        activeNav: "home",
-        onHome: p.onHome,
-        onToggleSwitcher: p.onToggleSwitcher,
-        onCloseSwitcher: p.onCloseSwitcher,
-        onSwitcherQuery: p.onSwitcherQuery,
-        onSelectBox: p.onSelectBox,
-        onNewBox: p.onNewBox,
-        onLogout: p.onLogout,
-        onDocs: p.onDocs,
-        onLabs: p.onLabs,
-        onExplore: p.onExplore,
-        onCell: p.onCell,
-        onProfile: p.onProfile,
-        onToggleTheme: p.onToggleTheme,
-      },
-      mainClass: "flex-1 sp-shell py-14 sm:py-20 lg:py-24 flex flex-col items-center justify-center gap-16",
-      showFooter: true,
-    },
-    h.div
-      .class("flex flex-col items-center text-center gap-5 max-w-2xl")
-            .children(
-              animatedSporeMark(h, 76, "home-hero-mark"),
-              h.h1
-                .class("m-0 text-3xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-[var(--sp-text)]")
-                .children("Edge computers without containers."),
-              h.p
-                .class("m-0 text-[15px] sm:text-base text-[var(--sp-text-subtle)] leading-relaxed max-w-xl")
-                .children(
-                  p.auth.authenticated
-                    ? "Persistent Linux 7.3 Durable Objects with live Git repos, MCP, Plan 9 mounts, RAM rewind, and atomic live deploys — private by default."
-                    : "Persistent Linux 7.3 Durable Objects with live Git repos, MCP, Plan 9 mounts, RAM rewind, and atomic live deploys. Sign in to save private repos, or explore @spore now."
-                ),
-              h.div
-                .class("flex flex-wrap items-center justify-center gap-3 pt-2")
-                .children(
-                  ...(p.auth.authenticated
-                    ? [
-                        h.button
-                          .attr("type", "button")
-                          .id("btn-empty-create-box")
-                          .class("sp-btn sp-btn-primary")
-                          .on("click", p.onNewBox())
-                          .children("Create box"),
-                        h.button
-                          .attr("type", "button")
-                          .id("btn-empty-browse-labs")
-                          .class("sp-btn sp-btn-secondary")
-                          .on("click", p.onExplore ? p.onExplore() : p.onLabs())
-                          .children("Explore repos"),
-                        h.button
-                          .attr("type", "button")
-                          .id("btn-empty-quick-start")
-                          .class("sp-btn sp-btn-ghost")
-                          .on("click", p.onQuickStart())
-                          .children("Blank Linux →"),
-                      ]
-                    : [
-                        h.a
-                          .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent("/")}`)
-                          .id("btn-empty-signin")
-                          .class("sp-btn sp-btn-primary no-underline")
-                          .children("Sign in with Cloudflare →"),
-                        h.button
-                          .attr("type", "button")
-                          .id("btn-empty-browse-labs")
-                          .class("sp-btn sp-btn-secondary")
-                          .on("click", p.onExplore ? p.onExplore() : p.onLabs())
-                          .children("Explore repos"),
-                        p.onProfile
-                          ? h.button
-                              .attr("type", "button")
-                              .class("sp-btn sp-btn-ghost font-mono")
-                              .on("click", p.onProfile("spore"))
-                              .children("@spore →")
-                          : h.span.class("hidden").children(""),
-                      ])
-                )
-            ),
-
-          h.section
-            .class("w-full max-w-5xl border-t border-[var(--sp-hairline)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4")
-            .children(
-              ...(
-                [
-                  {
-                    title: "Zero-container compute",
-                    detail: "Linux 7.3 aarch64 in ~26 ms, V8 isolates, Mario VMs, and tethered Darwin XNU on Durable Objects.",
-                  },
-                  {
-                    title: "Five live front doors",
-                    detail: "Browser PTY, MCP, HTTP exec, two-way Git repos, and Plan 9 mounts over one persistent workspace.",
-                  },
-                  {
-                    title: "Instant rewind & fork",
-                    detail: "Snapshot and restore live DO RAM, fork universes, and ship atomic live releases with WebSocket reload.",
-                  },
-                  {
-                    title: "Kernel-level safety",
-                    detail: "kw_warden taint fences, <8 KB verified bitproof guardrails, SHA-256 imprints, and Ed25519 receipts.",
-                  },
-                ] as const
-              ).map((item, idx) =>
-                h.div
-                  .key(`home-pillar-${idx}`)
-                  .class(
-                    idx === 0
-                      ? "py-6 sm:pr-6 lg:pr-7 border-b lg:border-b-0 border-[var(--sp-hairline)] flex flex-col gap-1.5"
-                      : idx % 2 === 1
-                        ? "py-6 sm:pl-6 lg:px-7 border-b lg:border-b-0 sm:border-l border-[var(--sp-hairline)] flex flex-col gap-1.5"
-                        : "py-6 sm:pr-6 lg:px-7 border-b lg:border-b-0 lg:border-l border-[var(--sp-hairline)] flex flex-col gap-1.5"
-                  )
-                  .children(
-                    h.h2.class("m-0 text-sm font-semibold text-[var(--sp-text)]").children(item.title),
-                    h.p.class("m-0 text-[13px] text-[var(--sp-text-subtle)] leading-relaxed").children(item.detail)
-                  )
-              )
-            ),
-
-          p.auth.authenticated && p.boxes.length > 0
-            ? h.section
-                .class("w-full max-w-3xl flex flex-col gap-3")
-                .children(
-                  h.div
-                    .class("flex items-center justify-between text-xs text-[var(--sp-text-muted)]")
-                    .children(
-                      h.span.class("font-medium text-[var(--sp-text)]").children(`Your boxes (${p.boxes.length})`),
-                      h.span.children("Private by default")
-                    ),
-                  h.div
-                    .class("sp-surface overflow-hidden divide-y divide-[var(--sp-hairline)]")
-                    .children(
-                      ...p.boxes.map((b) => {
-                        const vis = b.visibility === "public" ? "public" : "private";
-                        return h.button
-                          .key(b.id || b.name)
-                          .attr("type", "button")
-                          .class(
-                            "w-full text-left px-5 py-4 flex items-center justify-between gap-4 hover:bg-[var(--sp-hover)] transition-colors cursor-pointer"
-                          )
-                          .on("click", p.onSelectBox(b.name))
-                          .children(
-                            h.div
-                              .class("flex items-center gap-3 min-w-0")
-                              .children(
-                                h.span.class("w-1.5 h-1.5 rounded-full bg-[var(--sp-accent-dot)] shrink-0").children(""),
-                                h.span.class("font-mono text-sm font-medium text-[var(--sp-text)] truncate").children(b.name),
-                                h.span.class("hidden sm:inline text-xs text-[var(--sp-text-muted)] shrink-0").children(b.image),
-                                h.span
-                                  .class(vis === "public" ? "sp-badge sp-badge-live" : "sp-badge")
-                                  .children(vis)
-                              ),
-                            h.span.class("text-xs font-medium text-[var(--sp-text-subtle)] shrink-0").children("Open →")
-                          );
-                      })
-                    )
-                )
-            : h.span.children("")
-  );
 
 export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
   const addons: ReadonlyArray<{
@@ -673,6 +509,7 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
         onNewBox: p.onNewBox,
         onLogout: p.onLogout,
         onDocs: p.onDocs,
+        onDemo: p.onDemo,
         onExplore: p.onExplore,
         onLabs: p.onLabs,
         onProfile: p.onProfile,
@@ -897,6 +734,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
         onNewBox: p.onNewBox,
         onLogout: p.onLogout,
         onDocs: p.onDocs,
+        onDemo: p.onDemo,
         onLabs: p.onLabs,
         onExplore: p.onExplore,
         onCell: p.onCell,
@@ -1013,7 +851,20 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                     .attr("aria-label", "Add console")
                     .class("sp-btn sp-btn-secondary sp-btn-xs w-8 px-0 font-mono")
                     .on("click", p.onAddConsole())
-                    .children("+")
+                    .children("+"),
+                  p.renderPiStage
+                    ? h.button
+                        .id("btn-box-pi-tab")
+                        .attr("type", "button")
+                        .attr("title", "Native pi coding agent backed by Durable Object SQLite & Linux 7.3")
+                        .class(
+                          p.activeConsoleId === "pi"
+                            ? "sp-btn sp-btn-primary sp-btn-xs font-mono shrink-0"
+                            : "sp-btn sp-btn-secondary sp-btn-xs font-mono shrink-0"
+                        )
+                        .on("click", p.onSelectConsole("pi"))
+                        .children("Pi")
+                    : h.span.class("hidden").children("")
                 ),
 
                 h.div.class("shrink-0 flex items-center gap-1.5 pl-2 border-l border-[var(--sp-hairline)]").children(
@@ -1094,6 +945,12 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                     .class(!p.boxDisplayOpen && p.activeConsoleId === c.id ? "w-full h-full flex flex-col" : "hidden")
                     .children(p.renderExtraConsole(h, c))
                 ),
+                p.renderPiStage && !p.boxDisplayOpen && p.activeConsoleId === "pi"
+                  ? h.div
+                      .key("box-pi-pane")
+                      .class("w-full h-full flex flex-col border border-[var(--sp-hairline)] rounded-lg overflow-hidden")
+                      .children(p.renderPiStage(h))
+                  : h.span.class("hidden").children(""),
                 h.div
                   .key("box-display-pane")
                   .class(p.boxDisplayOpen ? "w-full h-full flex flex-col bg-[#070b08] text-[#ecfdf2] border border-[#1e3024]" : "hidden")
@@ -1129,7 +986,9 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
 
             h.footer
               .class(
-                "spore-safe-bottom shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 px-2 sm:px-4 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] bg-white/90 dark:bg-[#0b120d] text-[11px] text-[#4e6154] dark:text-[#6f8978]"
+                p.activeConsoleId === "pi"
+                  ? "hidden"
+                  : "spore-safe-bottom shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 px-2 sm:px-4 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] bg-white/90 dark:bg-[#0b120d] text-[11px] text-[#4e6154] dark:text-[#6f8978]"
               )
               .children(
                 h.div
@@ -1415,52 +1274,72 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
       : h.div.class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d]").children(inner);
   };
 
+  const navProps = {
+    activeBox: p.activeLab ? resolveLabBoxName(p.activeLab) : null,
+    auth: p.auth,
+    boxes: p.boxes,
+    switcherOpen: p.switcherOpen,
+    switcherQuery: p.switcherQuery,
+    activeNav: "labs" as const,
+    onHome: p.onHome,
+    onToggleSwitcher: p.onToggleSwitcher,
+    onCloseSwitcher: p.onCloseSwitcher,
+    onSwitcherQuery: p.onSwitcherQuery,
+    onSelectBox: p.onSelectBox,
+    onNewBox: p.onNewBox,
+    onLogout: p.onLogout,
+    onDocs: p.onDocs,
+    onDemo: p.onDemo,
+    onLabs: p.onLabs,
+    onExplore: p.onExplore,
+    onCell: p.onCell,
+    onProfile: p.onProfile,
+    onToggleTheme: p.onToggleTheme,
+  };
+
+  if (p.activeLab !== null) {
+    const entry = getLabEntry(p.activeLab);
+    const boxName = resolveLabBoxName(p.activeLab);
+    return renderSporeShellView(h, {
+      meta: {
+        ownerHandle: "spore",
+        displayName: entry.id,
+        boxName,
+        title: entry.title,
+        summary: entry.summary,
+        badge: entry.badge,
+        endpoint: entry.endpoint,
+        tags: entry.tags,
+      },
+      shell: p.shell,
+      repo: p.waveHub.repo,
+      repoActions: p.repoActions,
+      displayNode: h.div.class("p-5 sm:p-6 lg:p-8").children(renderActiveStage(p.activeLab)),
+      onShellAction: p.onShellAction,
+      onHome: p.onHome,
+      onOpenOwner: p.onProfile || (() => p.onHome()),
+      onOpenBox: p.onSelectBox,
+      onCopyText: p.onShellCopy,
+    });
+  }
+
   return appShell(
     h,
     {
-      nav: {
-        activeBox: null,
-        auth: p.auth,
-        boxes: p.boxes,
-        switcherOpen: p.switcherOpen,
-        switcherQuery: p.switcherQuery,
-        activeNav: "labs",
-        onHome: p.onHome,
-        onToggleSwitcher: p.onToggleSwitcher,
-        onCloseSwitcher: p.onCloseSwitcher,
-        onSwitcherQuery: p.onSwitcherQuery,
-        onSelectBox: p.onSelectBox,
-        onNewBox: p.onNewBox,
-        onLogout: p.onLogout,
-        onDocs: p.onDocs,
-        onLabs: p.onLabs,
-        onExplore: p.onExplore,
-        onCell: p.onCell,
-        onProfile: p.onProfile,
-        onToggleTheme: p.onToggleTheme,
-      },
+      nav: navProps,
       mainClass: "flex-1 sp-shell py-8 sm:py-10 lg:py-12 flex flex-col gap-8",
       showFooter: true,
     },
-    p.activeLab === null
-      ? renderLabsDirectory(h, {
-          query: p.labsQuery,
-          category: p.labsCategory,
-          sort: p.labsSort,
-          onQuery: p.onLabsQuery,
-          onSelectPrimitive: p.onLabsSelectPrimitive,
-          onCategory: p.onLabsCategory,
-          onSort: p.onLabsSort,
-          onOpenLab: (id) => p.onSelectLab(id),
-          onClearFilters: p.onLabsClearFilters,
-        })
-      : renderLabDetailChrome(h, {
-          activeLab: p.activeLab,
-          stageBody: renderActiveStage(p.activeLab),
-          onBackToCatalog: () => (p.onExplore ? p.onExplore() : p.onSelectLab(null)),
-          onOpenProfile: p.onProfile,
-          onOpenCategory: (cat) => p.onLabsCategory(cat),
-          onOpenLab: (id) => p.onSelectLab(id),
-        })
+    renderLabsDirectory(h, {
+      query: p.labsQuery,
+      category: p.labsCategory,
+      sort: p.labsSort,
+      onQuery: p.onLabsQuery,
+      onSelectPrimitive: p.onLabsSelectPrimitive,
+      onCategory: p.onLabsCategory,
+      onSort: p.onLabsSort,
+      onOpenLab: (id) => p.onSelectLab(id),
+      onClearFilters: p.onLabsClearFilters,
+    })
   );
 };
