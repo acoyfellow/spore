@@ -781,6 +781,9 @@ const pushRouteUrl = (
     else if (page === "box" && box) {target = `/box/${encodeURIComponent(box)}`;}
     if (location.pathname + location.search !== target) {
       history.pushState({ page, docSlug, box, lab }, "", target);
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+      }
     }
     syncDocumentTitle(page, docSlug, box, lab);
   } catch {}
@@ -1920,6 +1923,7 @@ const HistoryListener = Mount.makeStream("HistoryListener", {}, () =>
       Effect.sync(() => {
         const onPop = () => {
           const next = parseRoute(location.pathname, location.search);
+          window.scrollTo({ top: 0, left: 0, behavior: "instant" });
           Queue.offerUnsafe(queue, AppMessage.HistoryPopped(next));
         };
         window.addEventListener("popstate", onPop);

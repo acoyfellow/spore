@@ -27,7 +27,12 @@ import { renderTier10Stage, INITIAL_TIER10_STATE } from './stage-tier10';
 import type { Tier10LabId, Tier10LabState } from './stage-tier10';
 import { renderThreeLabStage, INITIAL_THREE_LABS_STATE } from './stage-three-labs';
 import type { ThreeLabId, ThreeLabsState } from './stage-three-labs';
-import { renderMarionetteStage, INITIAL_MARIONETTE_STATE } from './stage-marionette';
+import {
+  renderMarionetteStage,
+  INITIAL_MARIONETTE_STATE,
+  CIRCUIT_SCENARIOS,
+  POLICY_ATTACK_PRESETS,
+} from './stage-marionette';
 import type { MarionetteLabId, MarionetteLabState, PolicyProbeState } from './stage-marionette';
 import { INITIAL_COMMUNITY_STATE } from './stage-community';
 import type { CommunityFeedState, CommunitySort, FeedBoxItem } from './stage-community';
@@ -319,8 +324,39 @@ export function markWaveBusy(st: WaveHubState, action: string, arg: string): Wav
       const [labId] = arg.split("::");
       return { ...st, three: { ...st.three, running: labId as ThreeLabId, error: null } };
     }
-    case "marionette.run":
-      return { ...st, marionette: { ...st.marionette, running: arg as MarionetteLabId, error: null } };
+    case "marionette.run": {
+      const sep = arg.indexOf("::");
+      const lab = (sep === -1 ? arg : arg.slice(0, sep)) as MarionetteLabId;
+      const extra = sep === -1 ? "" : arg.slice(sep + 2);
+      let nextM = { ...st.marionette, running: lab, error: null };
+      if (lab === "circuit" && extra.startsWith("scenario:")) {
+        const scId = extra.slice("scenario:".length);
+        const found = CIRCUIT_SCENARIOS.find((s) => s.id === scId);
+        if (found) {
+          nextM = {
+            ...nextM,
+            circuitScenario: found.id,
+            circuitTicks: String(found.ticks),
+            circuitForkTick: String(found.forkAtTick),
+            circuitInjectFault: found.injectFault,
+          };
+        }
+      } else if (lab === "policy-circuit" && extra.startsWith("preset:")) {
+        const presetId = extra.slice("preset:".length);
+        const found = POLICY_ATTACK_PRESETS.find((p) => p.id === presetId);
+        if (found) {
+          nextM = { ...nextM, policyPreset: found.id, policyProbe: found.probe };
+        }
+      } else if (lab === "divergence" && extra.includes(":")) {
+        const [m, s] = extra.split(":");
+        nextM = {
+          ...nextM,
+          divergenceMode: m === "circuit" ? "circuit" : "kwtel",
+          divergenceScenario: s === "broken-fix" || s === "no-repro" ? s : "grounded-fix",
+        };
+      }
+      return { ...st, marionette: nextM };
+    }
     case "community.load":
       return { ...st, community: { ...st.community, loading: true, error: null } };
     case "community.fork":
@@ -472,7 +508,8 @@ export async function runWaveActionAsync(
       return jsonPost("/api/lab/swarm3d", { seedWorkspace: true });
     }
     case "marionette.run": {
-      const lab = arg as MarionetteLabId;
+      const sep = arg.indexOf("::");
+      const lab = (sep === -1 ? arg : arg.slice(0, sep)) as MarionetteLabId;
       if (lab === "circuit") {
         return jsonPost("/api/lab/circuit", {
           ticks: Number.parseInt(st.marionette.circuitTicks, 10) || 24,
@@ -1079,16 +1116,19 @@ export function applyWaveActionResult(
         },
       };
     }
-    case "marionette.run":
+    case "marionette.run": {
+      const sep = arg.indexOf("::");
+      const lab = sep === -1 ? arg : arg.slice(0, sep);
       return {
         ...st,
         marionette: {
           ...st.marionette,
           running: null,
           error: errStr,
-          results: errStr ? st.marionette.results : { ...st.marionette.results, [arg]: p },
+          results: errStr ? st.marionette.results : { ...st.marionette.results, [lab]: p },
         },
       };
+    }
     case "traces.refresh":
     case "traces.unfreeze": {
       const rawTraces = Array.isArray(p.traces) ? (p.traces as ReadonlyArray<Record<string, unknown>>) : [];
@@ -1335,7 +1375,7 @@ export function renderWaveLabStage<M>(
     case "policy-circuit":
     case "divergence":
       return renderMarionetteStage(h, lab, st.marionette, {
-        onRun: (id) => onAction("marionette.run", id),
+        onRun: (id, extra) => onAction("marionette.run", extra !== undefined ? `${id}::${extra}` : id),
         onField,
       });
     case "workflows":

@@ -236,6 +236,11 @@ export async function runDivergenceOracleLab({
       lab: "divergence",
       scenario: normalizedScenario,
       ...oracle,
+      timeline: {
+        reference: reference.map((row, index) => ({ index, ...row })),
+        candidate: candidate.map((row, index) => ({ index, ...row })),
+        fixed: fixed.map((row, index) => ({ index, ...row })),
+      },
       counts: { reference: reference.length, candidate: candidate.length, fixed: fixed.length },
       totalMs: Number((performance.now() - t0).toFixed(3)),
     };
@@ -269,6 +274,14 @@ export async function runDivergenceOracleLab({
     fixed: fixRun.frames,
   });
 
+  const summarizeFrame = (frame, index) => ({
+    index,
+    throttle: Number((frame[0] ?? 0).toFixed(3)),
+    fault: Number((frame[2] ?? 0).toFixed(3)),
+    heat: Number((frame[5] ?? 0).toFixed(3)),
+    health: Number((frame[15] ?? 0).toFixed(3)),
+  });
+
   return {
     ok: true,
     lab: "divergence",
@@ -280,6 +293,11 @@ export async function runDivergenceOracleLab({
       ramBitExactRestored: refRamSha === fixRamSha,
     },
     ...oracle,
+    timeline: {
+      reference: refRun.frames.map(summarizeFrame),
+      candidate: badRun.frames.map(summarizeFrame),
+      fixed: fixRun.frames.map(summarizeFrame),
+    },
     counts: { reference: refRun.frames.length, candidate: badRun.frames.length, fixed: fixRun.frames.length },
     totalMs: Number((performance.now() - t0).toFixed(3)),
   };
