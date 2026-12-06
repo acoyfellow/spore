@@ -342,24 +342,6 @@ export function renderCommunityFeedView<M>(
           .children(st.error)
       : h.span.class("hidden").children(""),
 
-    showCommunity && visibleCommunity.length > 0
-      ? h.section.class("flex flex-col gap-3.5").children(
-          st.scope === "all"
-            ? h.div.class("flex items-baseline justify-between gap-4").children(
-                h.h2.class("m-0 text-sm font-semibold tracking-tight text-[var(--sp-text)]").children("Trending repositories"),
-                h.span.class("font-mono text-xs text-[var(--sp-text-muted)] tabular-nums").children(`${visibleCommunity.length} public`)
-              )
-            : h.span.class("hidden").children(""),
-          h.div.class("grid grid-cols-1 md:grid-cols-2 gap-4").children(...visibleCommunity.map(boxCard))
-        )
-      : st.scope === "community"
-        ? h.div
-            .class(
-              "rounded-xl border border-dashed border-[var(--sp-control)] p-10 text-center text-sm text-[var(--sp-text-subtle)]"
-            )
-            .children(st.loading ? "Loading repositories…" : "No repositories match that filter.")
-        : h.span.class("hidden").children(""),
-
     showSpore
       ? h.section.class("flex flex-col gap-3.5").children(
           h.div.class("flex items-baseline justify-between gap-4").children(
@@ -384,6 +366,24 @@ export function renderCommunityFeedView<M>(
                 )
                 .children("No @spore repositories match that filter.")
         )
-      : h.span.class("hidden").children("")
+      : h.span.class("hidden").children(""),
+
+    showCommunity && visibleCommunity.length > 0
+      ? h.section.class("flex flex-col gap-3.5").children(
+          st.scope === "all"
+            ? h.div.class("flex items-baseline justify-between gap-4").children(
+                h.h2.class("m-0 text-sm font-semibold tracking-tight text-[var(--sp-text)]").children("Community repositories"),
+                h.span.class("font-mono text-xs text-[var(--sp-text-muted)] tabular-nums").children(`${visibleCommunity.length} public`)
+              )
+            : h.span.class("hidden").children(""),
+          h.div.class("grid grid-cols-1 md:grid-cols-2 gap-4").children(...visibleCommunity.map(boxCard))
+        )
+      : st.scope === "community"
+        ? h.div
+            .class(
+              "min-h-[65vh] flex items-center justify-center rounded-xl border border-dashed border-[var(--sp-control)] p-10 text-center text-sm text-[var(--sp-text-subtle)]"
+            )
+            .children(st.loading ? "Loading repositories…" : "No repositories match that filter.")
+        : h.span.class("hidden").children("")
   );
 }

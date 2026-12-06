@@ -265,7 +265,7 @@ export function renderDemoPage<M>(
               h.p.class("m-0 text-sm text-[var(--sp-text)] leading-relaxed").children(result.summary)
             )
         : h.div
-            .class("rounded-xl border border-dashed border-[var(--sp-control)] p-8 text-center text-sm text-[var(--sp-text-subtle)]")
+            .class("min-h-[560px] flex items-center justify-center rounded-xl border border-dashed border-[var(--sp-control)] p-8 text-center text-sm text-[var(--sp-text-subtle)]")
             .children(st.running ? "Running live 4-stage pipeline on Cloudflare Durable Objects…" : "Select a mode and click Run pipeline."),
 
       result

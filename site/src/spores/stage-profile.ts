@@ -81,22 +81,24 @@ export function renderPublicProfileView<M>(
 ) {
   const profile = st.profile;
   if (profile === null) {
-    return h.div.class("flex flex-col gap-5").children(
-      h.div.children(
-        h.button
-          .attr("type", "button")
-          .class("sp-btn sp-btn-ghost sp-btn-xs")
-          .on("click", opts.onBackToExplore())
-          .children("← Explore")
-      ),
+    return h.div.class("min-h-[85vh] flex flex-col gap-5").children(
       st.error
         ? h.div
             .class("p-4 rounded-xl text-sm bg-[var(--sp-danger-tint)] border border-[var(--sp-danger-border)] text-[var(--sp-danger)]")
             .children(st.error)
         : h.span.class("hidden").children(""),
       h.div
-        .class("rounded-xl border border-dashed border-[var(--sp-control)] p-10 text-center text-sm text-[var(--sp-text-subtle)]")
-        .children(st.loading ? `Loading @${st.handle}…` : `No profile found for @${st.handle}.`)
+        .class("min-h-[60vh] flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-[var(--sp-control)] p-10 text-center text-sm text-[var(--sp-text-subtle)]")
+        .children(
+          h.span.children(st.loading ? `Loading @${st.handle}…` : `No profile found for @${st.handle}.`),
+          st.loading
+            ? h.span.class("hidden").children("")
+            : h.button
+                .attr("type", "button")
+                .class("sp-btn sp-btn-ghost sp-btn-xs")
+                .on("click", opts.onBackToExplore())
+                .children("← Back to Explore")
+        )
     );
   }
 
