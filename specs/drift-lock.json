@@ -58,7 +58,7 @@
       "specSha256": "643f8410a2a158af2f7937a657bc02b86ae9b7c5168149088317f1d631164f36",
       "ownerFiles": {
         "site/src/spores/stage-community.ts": "1d7d213cb4899ea5304a2635ab5f8af7fdf7f9d491df14c0a239e7b50b648043",
-        "site/src/spores/stage-profile.ts": "5e754b504f721d4a6f98d26e3142b76ba518bd2dde959b0128b89ca0258d0423",
+        "site/src/spores/stage-profile.ts": "ce2eb9f8bd388e8598edeef2f910f0f6c7f87f8876c2b299eaf7e16b4c10cc90",
         "site/src/spores/stage-repo.ts": "9edea64058ff3b9db2921f56e893e8fd38ee2746e78715ffa9f20e01addafdb6",
         "src/community.mjs": "5238d2e03f2d23b96d255cc5065c0c141657adf0bf23c66607086a04edcd7201"
       }

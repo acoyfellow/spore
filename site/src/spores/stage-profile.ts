@@ -81,7 +81,7 @@ export function renderPublicProfileView<M>(
 ) {
   const profile = st.profile;
   if (profile === null) {
-    return h.div.class("min-h-[85vh] flex flex-col gap-5").children(
+    return h.div.key("profile-loading").class("min-h-[85vh] flex flex-col gap-5").children(
       st.error
         ? h.div
             .class("p-4 rounded-xl text-sm bg-[var(--sp-danger-tint)] border border-[var(--sp-danger-border)] text-[var(--sp-danger)]")
@@ -626,7 +626,7 @@ export function renderPublicProfileView<M>(
           )
   );
 
-  return h.div.class("grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start").children(
+  return h.div.key("profile-loaded").class("grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start").children(
     sidebar,
     h.div.class("lg:col-span-9 min-w-0 flex flex-col gap-6").children(
       tabBar,
