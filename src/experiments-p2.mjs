@@ -284,44 +284,52 @@ export async function runHeisenbugRoulette({
       ? [Number(replaySeed)]
       : Array.from({ length: count }, (_, i) => 1000 + i);
 
-  const runs = await Promise.all(
-    seeds.map(async (seed, idx) => {
-      const forkBox = `heisen-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 5)}`;
-      const stub = env.SPORE.get(env.SPORE.idFromName(forkBox));
-      try {
-        await stub.fetch(
-          new Request(`https://spore.internal/files/.spore_seed?box=${encodeURIComponent(forkBox)}`, {
-            method: "PUT",
-            body: String(seed),
-          })
-        );
+  const batchId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+  const workerSlots = Math.min(2, seeds.length);
+  const slotBoxes = Array.from({ length: workerSlots }, (_, slot) => `heisen-${batchId}-w${slot}`);
+  const runs = new Array(seeds.length);
+  let cursor = 0;
+  try {
+    await Promise.all(
+      slotBoxes.map(async (forkBox) => {
+        const stub = env.SPORE.get(env.SPORE.idFromName(forkBox));
         await stub.fetch(
           new Request(`https://spore.internal/files/test.sh?box=${encodeURIComponent(forkBox)}`, {
             method: "PUT",
             body: script,
           })
         );
-        const res = await execBox(
-          env,
-          forkBox,
-          `SPORE_SEED=${seed} sh /workspace/test.sh`,
-          12_000
-        );
-        return {
-          seed,
-          box: forkBox,
-          exitCode: res?.exitCode ?? -1,
-          passed: (res?.exitCode ?? -1) === 0,
-          execMs: res?.execMs ?? 0,
-          stdout: String(res?.stdout || "").trim(),
-          stderr: String(res?.stderr || "").trim(),
-          kernelAudit: res?.kernelAudit || null,
-        };
-      } finally {
-        await wipeBox(env, forkBox);
-      }
-    })
-  );
+        while (cursor < seeds.length) {
+          const idx = cursor++;
+          const seed = seeds[idx];
+          await stub.fetch(
+            new Request(`https://spore.internal/files/.spore_seed?box=${encodeURIComponent(forkBox)}`, {
+              method: "PUT",
+              body: String(seed),
+            })
+          );
+          const res = await execBox(
+            env,
+            forkBox,
+            `SPORE_SEED=${seed} sh /workspace/test.sh`,
+            12_000
+          );
+          runs[idx] = {
+            seed,
+            box: forkBox,
+            exitCode: res?.exitCode ?? -1,
+            passed: (res?.exitCode ?? -1) === 0,
+            execMs: res?.execMs ?? 0,
+            stdout: String(res?.stdout || "").trim(),
+            stderr: String(res?.stderr || "").trim(),
+            kernelAudit: res?.kernelAudit || null,
+          };
+        }
+      })
+    );
+  } finally {
+    await Promise.all(slotBoxes.map((forkBox) => wipeBox(env, forkBox)));
+  }
 
   const failing = runs.find((r) => !r.passed) || null;
   const passing = runs.find((r) => r.passed) || null;
