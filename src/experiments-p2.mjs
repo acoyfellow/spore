@@ -302,16 +302,10 @@ export async function runHeisenbugRoulette({
         while (cursor < seeds.length) {
           const idx = cursor++;
           const seed = seeds[idx];
-          await stub.fetch(
-            new Request(`https://spore.internal/files/.spore_seed?box=${encodeURIComponent(forkBox)}`, {
-              method: "PUT",
-              body: String(seed),
-            })
-          );
           const res = await execBox(
             env,
             forkBox,
-            `SPORE_SEED=${seed} sh /workspace/test.sh`,
+            `printf '%s' '${seed}' > /workspace/.spore_seed && SPORE_SEED=${seed} sh /workspace/test.sh`,
             12_000
           );
           runs[idx] = {
