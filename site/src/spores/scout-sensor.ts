@@ -245,13 +245,14 @@ export const SporeScoutMount = Mount.make(
   (node: HTMLElement, args) =>
     Effect.acquireRelease(
       Effect.sync(() => {
+        const shellRoot = node.closest<HTMLElement>("[data-spore-shell]") || document.documentElement;
         let latestReport: SporeScoutReport | null = null;
         let iframeReport: SporeScoutReport | null = null;
         let serverReport: SporeScoutReport | null = null;
         let serverLoading = false;
 
         const updateBadge = (rep: SporeScoutReport) => {
-          const btn = node.querySelector<HTMLButtonElement>("#btn-shell-scout");
+          const btn = shellRoot.querySelector<HTMLButtonElement>("#btn-shell-scout");
           if (!btn) {return;}
           const dot = btn.querySelector<HTMLElement>("[data-scout-dot]");
           const lbl = btn.querySelector<HTMLElement>("[data-scout-label]");
@@ -272,10 +273,10 @@ export const SporeScoutMount = Mount.make(
           serverReport ||
           iframeReport ||
           latestReport ||
-          runLocalDomScout(node.querySelector<HTMLElement>("[data-spore-stage]") || node, args.box);
+          runLocalDomScout(shellRoot.querySelector<HTMLElement>("[data-spore-stage]") || shellRoot, args.box);
 
         const renderModalContent = () => {
-          const body = node.querySelector<HTMLElement>("#shell-scout-modal-body");
+          const body = shellRoot.querySelector<HTMLElement>("#shell-scout-modal-body");
           if (!body) {return;}
           const rep = activeReport();
           const gradeTone =
@@ -321,10 +322,10 @@ export const SporeScoutMount = Mount.make(
         };
 
         const runScan = () => {
-          const target = node.querySelector<HTMLElement>("[data-spore-stage]") || node;
+          const target = shellRoot.querySelector<HTMLElement>("[data-spore-stage]") || shellRoot;
           latestReport = runLocalDomScout(target, args.box);
           updateBadge(iframeReport || latestReport);
-          const modal = node.querySelector<HTMLElement>("#shell-scout-modal");
+          const modal = shellRoot.querySelector<HTMLElement>("#shell-scout-modal");
           if (modal && !modal.classList.contains("hidden")) {
             renderModalContent();
           }
@@ -332,7 +333,7 @@ export const SporeScoutMount = Mount.make(
 
         const openModal = () => {
           runScan();
-          const modal = node.querySelector<HTMLElement>("#shell-scout-modal");
+          const modal = shellRoot.querySelector<HTMLElement>("#shell-scout-modal");
           if (modal) {
             modal.classList.remove("hidden");
             renderModalContent();
@@ -340,7 +341,7 @@ export const SporeScoutMount = Mount.make(
         };
 
         const closeModal = () => {
-          const modal = node.querySelector<HTMLElement>("#shell-scout-modal");
+          const modal = shellRoot.querySelector<HTMLElement>("#shell-scout-modal");
           if (modal) {modal.classList.add("hidden");}
         };
 
@@ -348,7 +349,7 @@ export const SporeScoutMount = Mount.make(
           const el = ev.target as HTMLElement | null;
           if (!el) {return;}
           if (el.closest("#btn-shell-scout")) {
-            const modal = node.querySelector<HTMLElement>("#shell-scout-modal");
+            const modal = shellRoot.querySelector<HTMLElement>("#shell-scout-modal");
             if (modal && !modal.classList.contains("hidden")) {closeModal();}
             else {openModal();}
             return;
@@ -360,7 +361,7 @@ export const SporeScoutMount = Mount.make(
           if (el.closest("#btn-scout-rescan")) {
             serverReport = null;
             runScan();
-            const iframe = node.querySelector<HTMLIFrameElement>("iframe[src*='scout=1']");
+            const iframe = shellRoot.querySelector<HTMLIFrameElement>("iframe[src*='scout=1']");
             if (iframe?.contentWindow) {
               iframe.contentWindow.postMessage({ type: "spore:scout:rescan" }, "*");
             }
@@ -390,7 +391,7 @@ export const SporeScoutMount = Mount.make(
             return;
           }
           if (el.closest("#btn-scout-copy")) {
-            const btn = node.querySelector<HTMLButtonElement>("#btn-scout-copy");
+            const btn = shellRoot.querySelector<HTMLButtonElement>("#btn-scout-copy");
             const payload = JSON.stringify(activeReport(), null, 2);
             void navigator.clipboard?.writeText(payload).catch(() => {});
             if (btn) {
@@ -408,7 +409,7 @@ export const SporeScoutMount = Mount.make(
           if (d.box && d.box !== args.box) {return;}
           iframeReport = d.report;
           updateBadge(d.report);
-          const modal = node.querySelector<HTMLElement>("#shell-scout-modal");
+          const modal = shellRoot.querySelector<HTMLElement>("#shell-scout-modal");
           if (modal && !modal.classList.contains("hidden")) {
             renderModalContent();
           }
@@ -418,14 +419,14 @@ export const SporeScoutMount = Mount.make(
           if (ev.key === "Escape") {closeModal();}
         };
 
-        node.addEventListener("click", onClick);
+        shellRoot.addEventListener("click", onClick);
         window.addEventListener("message", onMessage);
         window.addEventListener("keydown", onKey);
         const initialTimer = window.setTimeout(runScan, 550);
 
         return () => {
           window.clearTimeout(initialTimer);
-          node.removeEventListener("click", onClick);
+          shellRoot.removeEventListener("click", onClick);
           window.removeEventListener("message", onMessage);
           window.removeEventListener("keydown", onKey);
         };

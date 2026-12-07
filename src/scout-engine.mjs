@@ -498,7 +498,7 @@ function openCdpSocket(webSocket) {
           pending.delete(id);
           reject(new Error(`CDP timeout on ${method}`));
         }
-      }, 12_000);
+      }, 4_500);
       pending.set(id, {
         resolve: (v) => {
           clearTimeout(timer);
@@ -517,10 +517,9 @@ function openCdpSocket(webSocket) {
   return {
     runtimeIssues,
     async attach() {
-      const { targetInfos } = await send("Target.getTargets", {}, false);
-      const page = (targetInfos || []).find((t) => t.type === "page") || targetInfos?.[0];
-      if (!page) {throw new Error("No headless browser page target");}
-      const attached = await send("Target.attachToTarget", { targetId: page.targetId, flatten: true }, false);
+      const created = await send("Target.createTarget", { url: "about:blank" }, false);
+      if (!created?.targetId) {throw new Error("No headless browser page target");}
+      const attached = await send("Target.attachToTarget", { targetId: created.targetId, flatten: true }, false);
       targetSessionId = attached.sessionId;
       await send("Page.enable");
       await send("Runtime.enable");
@@ -544,7 +543,7 @@ async function runHeadlessBrowserScout(browser, targetUrl, viewports) {
   let cdp = null;
   try {
     let wsRes = await browser.fetch(
-      `${FAKE_HOST}/v1/connectDevtools?browser_session=${encodeURIComponent(sessionId)}`,
+      `${FAKE_HOST}/v1/devtools/browser/${encodeURIComponent(sessionId)}`,
       { headers: { Upgrade: "websocket", "cf-brapi-client": "spore-scout@1.0.0" } }
     );
     if (!wsRes.webSocket) {
