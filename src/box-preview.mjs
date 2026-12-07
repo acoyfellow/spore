@@ -334,20 +334,22 @@ function renderDirectoryPreviewHtml({ boxName, workspace, origin }) {
 <title>spore preview · ${escapeHtml(box)}</title>
 <style>
 :root { color-scheme: dark; }
-body { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #070b08; color: #ecfdf2; }
-main { max-width: 840px; margin: 0 auto; padding: 40px 20px 64px; }
-h1 { font-size: 20px; margin: 0 0 8px; }
-p { color: #8aa391; font-size: 13px; line-height: 1.6; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #070b08; color: #ecfdf2; overflow-x: hidden; }
+main { max-width: 840px; width: 100%; margin: 0 auto; padding: 40px 20px 64px; }
+h1 { font-size: 20px; margin: 0 0 8px; overflow-wrap: anywhere; }
+p { color: #9db8a4; font-size: 13px; line-height: 1.6; }
 .badges { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 24px; }
 .badge { border: 1px solid #1e3024; background: #0b120d; padding: 4px 8px; font-size: 11px; color: #84ff4e; }
+.table-wrap { width: 100%; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; }
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #16241b; }
-th { color: #8aa391; font-weight: 500; }
-td.n { text-align: right; color: #8aa391; white-space: nowrap; }
-code { background: #122017; padding: 2px 5px; color: #d7ffe4; }
-pre { background: #0b120d; border: 1px solid #1e3024; padding: 12px; overflow-x: auto; font-size: 12px; color: #d7ffe4; }
-.muted { color: #8aa391; }
-h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #8aa391; margin: 28px 0 8px; }
+th { color: #9db8a4; font-weight: 500; }
+td.n { text-align: right; color: #9db8a4; white-space: nowrap; }
+code { background: #122017; padding: 2px 5px; color: #d7ffe4; overflow-wrap: anywhere; }
+pre { background: #0b120d; border: 1px solid #1e3024; padding: 12px; overflow-x: auto; max-width: 100%; font-size: 12px; color: #d7ffe4; }
+.muted { color: #9db8a4; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #9db8a4; margin: 28px 0 8px; }
 </style>
 </head>
 <body>
@@ -359,7 +361,7 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #
 <span class="badge">zero containers</span>
 <span class="badge">${files.length} file${files.length === 1 ? "" : "s"}</span>
 </div>
-<table><thead><tr><th>path</th><th class="n">size</th><th class="n">type</th></tr></thead><tbody>${body}</tbody></table>
+<div class="table-wrap"><table><thead><tr><th>path</th><th class="n">size</th><th class="n">type</th></tr></thead><tbody>${body}</tbody></table></div>
 <h2>clone this box</h2>
 <pre>git clone ${escapeHtml(cloneUrl)}</pre>
 <h2>deploy this preview yourself</h2>
