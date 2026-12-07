@@ -142,6 +142,7 @@ export function renderMarioVmStage<M>(
         : h.span.class("hidden").children(""),
       h.textarea
         .id("mariovm-dsl-input")
+        .attr("aria-label", "Mario Bytecode DSL program")
         .attr("rows", "4")
         .prop("value", st.dsl)
         .on("input", (ev) => opts.onDslChange(ev.value))
@@ -163,7 +164,7 @@ export function renderMarioVmStage<M>(
           .id("btn-mariovm-run")
           .attr("type", "button")
           .attr("disabled", st.running ? "true" : undefined)
-          .class("px-4 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
+          .class("sp-btn sp-btn-primary sp-btn-sm disabled:opacity-50")
           .on("click", opts.onRun())
           .children(st.running ? "Running bytecode VM…" : "Compile & Run Bytecode VM →")
       )

@@ -103,37 +103,8 @@ export function mountSporeFace(svg, opts = {}) {
     if (!raf && !destroyed) raf = requestAnimationFrame(tick);
   };
 
-  const scheduleBlink = () => {
-    if (destroyed) return;
-    blinkTimer = window.setTimeout(() => {
-      if (destroyed) return;
-      if (cAwake > 0.3) {
-        blink = 1;
-        wakeLoop();
-        window.setTimeout(() => {
-          blink = 0;
-          wakeLoop();
-        }, 120);
-      }
-      scheduleBlink();
-    }, 2200 + Math.random() * 2600);
-  };
-
-  const scheduleIdle = () => {
-    if (destroyed || !opts.alwaysAwake) return;
-    idleTimer = window.setTimeout(() => {
-      if (destroyed) return;
-      if (Date.now() - lastPointerAt > 1800) {
-        const angle = Math.random() * Math.PI * 2;
-        const mag = 0.25 + Math.random() * 0.55;
-        tx = Math.cos(angle) * mag;
-        ty = Math.sin(angle) * mag * 0.7;
-        tAwake = Math.random() < 0.18 ? 0.25 : 1;
-        wakeLoop();
-      }
-      scheduleIdle();
-    }, 1900 + Math.random() * 1900);
-  };
+  const scheduleBlink = () => {};
+  const scheduleIdle = () => {};
 
   const onMove = (ev) => {
     if (reduced) return;

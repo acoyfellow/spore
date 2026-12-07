@@ -9,7 +9,6 @@ import {
   checkIcon,
   closeIcon,
   copyIcon,
-  editIcon,
   externalIcon,
   fileIcon,
   forkIcon,
@@ -26,6 +25,7 @@ import {
   trashIcon,
 } from "./icons";
 import type { RepoActions, RepoBrowserState, SporeWorkbenchMeta } from "./stage-repo";
+import { detectLanguage, tokenizeSource } from "./syntax";
 
 export type SporeSettingsSection =
   | "commands"
@@ -332,6 +332,25 @@ const SporeShellInteractionMount = Mount.make("SporeShellInteractionMount", { ar
 
       const onKey = (ev: KeyboardEvent) => {
         const key = ev.key.toLowerCase();
+        if ((ev.metaKey || ev.ctrlKey) && key === "s") {
+          const saveBtn = node.querySelector<HTMLButtonElement>("#btn-shell-save-file");
+          if (saveBtn) {
+            ev.preventDefault();
+            if (!saveBtn.disabled) {saveBtn.click();}
+            return;
+          }
+        }
+        if (ev.key === "Tab" && (ev.target as HTMLElement | null)?.id === "spore-code-editor") {
+          ev.preventDefault();
+          const ta = ev.target as HTMLTextAreaElement;
+          const start = ta.selectionStart ?? 0;
+          const end = ta.selectionEnd ?? start;
+          const next = `${ta.value.slice(0, start)}  ${ta.value.slice(end)}`;
+          ta.value = next;
+          ta.selectionStart = ta.selectionEnd = start + 2;
+          ta.dispatchEvent(new Event("input", { bubbles: true }));
+          return;
+        }
         if ((ev.metaKey || ev.ctrlKey) && key === "k") {
           ev.preventDefault();
           node.querySelector<HTMLButtonElement>("#btn-shell-settings")?.click();
@@ -616,31 +635,58 @@ export function renderSporeShellView<M>(
   };
 
   const renderCodePane = (path: string) => {
-    const content = repo.fileContent ?? "";
-    const lines = content.split("\n");
+    const savedContent = repo.fileContent ?? "";
+    const activeText = repo.fileContent === null ? "" : repo.draftContent;
+    const isDirty = repo.fileContent !== null && repo.draftContent !== savedContent;
+    const lines = activeText.split("\n");
+    const lang = detectLanguage(path);
+    const tokens = repo.fileLoading || repo.fileContent === null ? [] : tokenizeSource(path, activeText);
     return h.div.class("h-full flex flex-col min-h-0 bg-[var(--sp-base)]").children(
       h.div.class("h-9 shrink-0 px-3 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2").children(
         h.div.class("flex items-center gap-2 min-w-0").children(
           fileIcon(h, "w-3.5 h-3.5 text-[var(--sp-text-muted)] shrink-0"),
           h.span.class("text-xs font-mono text-[var(--sp-text)] truncate").children(path),
+          isDirty
+            ? h.span
+                .attr("title", "Unsaved changes")
+                .class("w-1.5 h-1.5 rounded-full bg-[var(--sp-warn)] shrink-0")
+                .children("")
+            : h.span.class("hidden").children(""),
           repo.fileLoading
             ? h.span.class("text-[11px] text-[var(--sp-text-muted)]").children("loading…")
-            : h.span.class("text-[11px] font-mono text-[var(--sp-text-muted)] hidden sm:inline tabular-nums").children(`${lines.length} lines`)
+            : h.span.class("text-[11px] font-mono text-[var(--sp-text-muted)] hidden sm:inline tabular-nums").children(`${lines.length} lines`),
+          !repo.fileLoading && lang.id !== "plain"
+            ? h.span.class("text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--sp-recessed)] text-[var(--sp-text-muted)] hidden md:inline").children(lang.label)
+            : h.span.class("hidden").children("")
         ),
         h.div.class("flex items-center gap-1.5 shrink-0").children(
-          repo.editing
+          isDirty
             ? h.button
                 .attr("type", "button")
+                .id("btn-shell-revert-file")
+                .attr("title", "Discard unsaved edits")
+                .class("sp-btn sp-btn-ghost sp-btn-xs text-[var(--sp-text-muted)]")
+                .on("click", repoActions.onDraftChange(savedContent))
+                .children("Revert")
+            : h.span.class("hidden").children(""),
+          isDirty || repo.saving
+            ? h.button
+                .attr("type", "button")
+                .id("btn-shell-save-file")
                 .attr("disabled", repo.saving ? "true" : undefined)
+                .attr("title", "Save file (⌘S)")
                 .class("sp-btn sp-btn-primary sp-btn-xs")
                 .on("click", repoActions.onSaveFile())
-                .children(repo.saving ? "Saving…" : "Save")
-            : h.span.class("hidden").children(""),
-          h.button
-            .attr("type", "button")
-            .class("sp-btn sp-btn-secondary sp-btn-xs")
-            .on("click", repoActions.onToggleEdit())
-            .children(editIcon(h, "w-3 h-3"), h.span.children(repo.editing ? "Cancel" : "Edit")),
+                .children(
+                  repo.saving ? "Saving…" : "Save",
+                  !repo.saving
+                    ? h.kbd.class("hidden sm:inline font-mono text-[10px] opacity-70 ml-0.5").children("⌘S")
+                    : h.span.class("hidden").children("")
+                )
+            : h.span
+                .attr("id", "shell-file-saved-pill")
+                .class("hidden sm:inline-flex items-center gap-1 text-[11px] text-[var(--sp-text-muted)] px-1.5")
+                .children(checkIcon(h, "w-3 h-3 text-[var(--sp-accent)]"), "Saved"),
           h.button
             .attr("type", "button")
             .id("btn-shell-live-split")
@@ -667,26 +713,42 @@ export function renderSporeShellView<M>(
             .children(closeIcon(h, "w-3.5 h-3.5"))
         )
       ),
-      repo.editing
-        ? h.textarea
-            .prop("value", repo.draftContent)
-            .on("input", (ev) => repoActions.onDraftChange(ev.value))
-            .attr("spellcheck", "false")
-            .class("flex-1 w-full p-4 bg-[var(--sp-base)] text-[var(--sp-text)] font-mono text-xs leading-6 resize-none focus:outline-none")
-        : h.div.class("flex-1 overflow-auto p-3 sm:p-4 font-mono text-xs leading-6").children(
-            repo.fileLoading
-              ? h.div.class("py-10 text-center text-[var(--sp-text-muted)]").children(`Reading ${path} from ${meta.boxName}…`)
-              : repo.fileContent === null
-                ? h.div.class("py-10 text-center text-[var(--sp-text-muted)]").children("Select a file from Explorer to inspect or edit it.")
-                : h.div.class("flex flex-col").children(
-                    ...lines.map((line, i) =>
-                      h.div.key(`ln-${i}`).class("flex gap-3 hover:bg-[var(--sp-hover)] rounded px-1").children(
-                        h.span.class("w-8 text-right select-none text-[var(--sp-text-muted)] shrink-0 tabular-nums").children(String(i + 1)),
-                        h.span.class("whitespace-pre-wrap break-all text-[var(--sp-text)]").children(line || " ")
-                      )
-                    )
-                  )
+      repo.fileLoading
+        ? h.div.class("flex-1 flex items-center justify-center text-xs font-mono text-[var(--sp-text-muted)]").children(
+            `Reading ${path} from ${meta.boxName}…`
           )
+        : repo.fileContent === null
+          ? h.div.class("flex-1 flex items-center justify-center text-xs text-[var(--sp-text-muted)]").children(
+              "Select a file from Explorer to inspect or edit it."
+            )
+          : h.div.class("sp-code-scroll").children(
+              h.div.attr("aria-hidden", "true").class("sp-code-gutter tabular-nums").children(
+                ...lines.map((_, i) => h.div.key(`ln-${i}`).children(String(i + 1)))
+              ),
+              h.div.class("sp-code-stage").children(
+                h.pre
+                  .attr("aria-hidden", "true")
+                  .class("sp-code-pre")
+                  .children(
+                    ...tokens.map((tok, i) =>
+                      tok.kind === "plain"
+                        ? h.span.key(`t-${i}`).children(tok.text)
+                        : h.span.key(`t-${i}`).class(`sp-tok-${tok.kind}`).children(tok.text)
+                    ),
+                    "\n"
+                  ),
+                h.textarea
+                  .id("spore-code-editor")
+                  .attr("aria-label", `Code editor for ${path}`)
+                  .attr("spellcheck", "false")
+                  .attr("autocomplete", "off")
+                  .attr("autocorrect", "off")
+                  .attr("autocapitalize", "off")
+                  .prop("value", activeText)
+                  .on("input", (ev) => repoActions.onDraftChange(ev.value))
+                  .class("sp-code-ta")
+              )
+            )
     );
   };
 
@@ -974,13 +1036,14 @@ export function renderSporeShellView<M>(
             h.button
               .attr("type", "button")
               .attr("title", "Spore home")
-              .class("inline-flex items-center gap-1.5 text-sm font-semibold tracking-tight text-[var(--sp-text)] hover:opacity-80 cursor-pointer shrink-0")
+              .attr("aria-label", "Spore home")
+              .class("inline-flex items-center justify-center min-w-6 min-h-6 rounded text-sm font-semibold tracking-tight text-[var(--sp-text)] hover:opacity-80 cursor-pointer shrink-0")
               .on("click", opts.onHome())
               .children(animatedSporeMark(h, 20)),
             h.span.class("text-[var(--sp-text-muted)] text-xs hidden sm:inline").children("/"),
             h.button
               .attr("type", "button")
-              .class("hidden sm:inline text-xs font-mono text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer truncate")
+              .class("hidden sm:inline-flex items-center min-h-6 px-1 rounded text-xs font-mono text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer truncate")
               .on("click", opts.onOpenOwner(meta.ownerHandle))
               .children(meta.ownerHandle),
             h.span.class("text-[var(--sp-text-muted)] text-xs").children("/"),
@@ -1210,7 +1273,7 @@ export function renderSporeShellView<M>(
         )
       ),
 
-      h.footer.class("h-7 shrink-0 border-t border-[var(--sp-hairline)] bg-[var(--sp-base)] px-3 flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--sp-text-muted)]").children(
+      h.footer.class("h-8 shrink-0 border-t border-[var(--sp-hairline)] bg-[var(--sp-base)] px-3 flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--sp-text-muted)]").children(
         h.div.class("flex items-center gap-3 min-w-0").children(
           h.button
             .attr("type", "button")
@@ -1218,8 +1281,8 @@ export function renderSporeShellView<M>(
             .attr("title", "Toggle terminal dock (⌃`)")
             .class(
               shell.terminal.open
-                ? "inline-flex items-center gap-1.5 font-medium text-[var(--sp-accent)] cursor-pointer"
-                : "inline-flex items-center gap-1.5 font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer"
+                ? "inline-flex items-center gap-1.5 min-h-6 px-1.5 rounded font-medium text-[var(--sp-accent)] hover:bg-[var(--sp-hover)] cursor-pointer"
+                : "inline-flex items-center gap-1.5 min-h-6 px-1.5 rounded font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-hover)] cursor-pointer"
             )
             .on("click", opts.onShellAction("toggle-terminal"))
             .children(terminalIcon(h, "w-3 h-3"), h.span.children("Terminal")),
@@ -1269,7 +1332,7 @@ export function renderSporeShellView<M>(
                       .attr("type", "button")
                       .id("btn-shell-close-overlay")
                       .attr("aria-label", "Close dialog")
-                      .class("p-1 rounded hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
+                      .class("inline-flex items-center justify-center min-w-6 min-h-6 p-1 rounded hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
                       .on("click", opts.onShellAction("close-overlay"))
                       .children(closeIcon(h, "w-3.5 h-3.5"))
                   ),
@@ -1336,7 +1399,7 @@ export function renderSporeShellView<M>(
                       .attr("type", "button")
                       .id("btn-shell-close-overlay")
                       .attr("aria-label", "Close dialog")
-                      .class("p-1 rounded hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
+                      .class("inline-flex items-center justify-center min-w-6 min-h-6 p-1 rounded hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
                       .on("click", opts.onShellAction("close-overlay"))
                       .children(closeIcon(h, "w-3.5 h-3.5"))
                   ),
@@ -1401,7 +1464,7 @@ export function renderSporeShellView<M>(
                       .attr("type", "button")
                       .id("btn-shell-close-overlay")
                       .attr("aria-label", "Close dialog")
-                      .class("p-1 rounded hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
+                      .class("inline-flex items-center justify-center min-w-6 min-h-6 p-1 rounded hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
                       .on("click", opts.onShellAction("close-overlay"))
                       .children(closeIcon(h, "w-3.5 h-3.5"))
                   ),

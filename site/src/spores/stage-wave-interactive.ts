@@ -1515,7 +1515,8 @@ export function applyWaveActionResult(
       const stillExists =
         Boolean(curSelected) &&
         nextFiles.some((f) => f.kind !== "dir" && f.path.replace(/^\/+/, "") === curSelected);
-      const keepActiveSelection = sameBox && (st.repo.editing || stillExists);
+      const isDirty = st.repo.fileContent !== null && st.repo.draftContent !== st.repo.fileContent;
+      const keepActiveSelection = sameBox && (st.repo.editing || isDirty || stillExists);
       return {
         ...st,
         repo: {
