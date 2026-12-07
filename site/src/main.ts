@@ -5301,7 +5301,7 @@ const SporeApp = Html.component({
                       displayName: activeBox,
                       boxName: activeBox,
                       title: `${typed.repoOwner || "spore"}/${activeBox}`,
-                      summary: "Live Durable Object workspace with nested files, Git Smart HTTP, multi-tab PTY, and commit imprint.",
+                      summary: "Live Durable Object workspace with nested files, Git Smart HTTP, and multi-tab PTY.",
                       badge: "Durable Object",
                     },
                     shell: typed.shell,

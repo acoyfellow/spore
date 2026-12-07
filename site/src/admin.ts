@@ -422,7 +422,7 @@ export function renderAdminPage<M>(
                 .class(
                   st.boxFilter === fp.id
                     ? "px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--sp-ink-bg)] text-[var(--sp-ink-fg)] cursor-pointer"
-                    : "px-2.5 py-1 rounded-md text-xs bg-[var(--sp-subtle)] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer"
+                    : "px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--sp-subtle)] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer"
                 )
                 .children(fp.label)
             )
@@ -789,7 +789,7 @@ export function renderAdminPage<M>(
           .class(
             st.tab === t.id
               ? "px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--sp-ink-bg)] text-[var(--sp-ink-fg)] cursor-pointer"
-              : "px-3 py-1.5 rounded-lg text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-subtle)] cursor-pointer"
+              : "px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-subtle)] cursor-pointer"
           )
           .children(t.label)
       )

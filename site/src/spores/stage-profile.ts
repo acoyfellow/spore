@@ -560,7 +560,7 @@ export function renderPublicProfileView<M>(
             .class(
               active
                 ? "px-3.5 py-2.5 text-sm font-medium text-[var(--sp-text)] border-b-2 border-[var(--sp-ink-bg)] -mb-px cursor-pointer inline-flex items-center gap-2 shrink-0"
-                : "px-3.5 py-2.5 text-sm text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] border-b-2 border-transparent -mb-px cursor-pointer inline-flex items-center gap-2 shrink-0"
+                : "px-3.5 py-2.5 text-sm font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] border-b-2 border-transparent -mb-px cursor-pointer inline-flex items-center gap-2 shrink-0"
             )
             .on("click", opts.onTabChange(id))
             .children(

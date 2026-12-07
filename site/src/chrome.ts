@@ -234,7 +234,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                                         .class(
                                           isCurrent
                                             ? "w-full text-left px-3.5 py-2.5 text-xs font-medium text-[var(--sp-text)] bg-[var(--sp-subtle)] flex items-center justify-between gap-2 cursor-pointer"
-                                            : "w-full text-left px-3.5 py-2.5 text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-hover)] flex items-center justify-between gap-2 cursor-pointer"
+                                            : "w-full text-left px-3.5 py-2.5 text-xs font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-hover)] flex items-center justify-between gap-2 cursor-pointer"
                                         )
                                         .on("click", p.onSelectBox(b.name))
                                         .children(
@@ -330,7 +330,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                 .class(
                   p.activeNav === "explore" || p.activeNav === "labs"
                     ? "text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
-                    : "text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
+                    : "text-[13.5px] font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
                 )
                 .on(
                   "click",
@@ -348,7 +348,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                 .class(
                   p.activeNav === "demo"
                     ? "text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
-                    : "text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
+                    : "text-[13.5px] font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
                 )
                 .on(
                   "click",
@@ -365,7 +365,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
             .class(
               p.activeNav === "docs"
                 ? "text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
-                : "text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
+                : "text-[13.5px] font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
             )
             .on(
               "click",
@@ -382,7 +382,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                 .class(
                   p.activeNav === "account"
                     ? "hidden md:inline-flex items-center text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
-                    : "hidden md:inline-flex items-center text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
+                    : "hidden md:inline-flex items-center text-[13.5px] font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
                 )
                 .on(
                   "click",
@@ -404,7 +404,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                   .class(
                     p.activeNav === "profile"
                       ? "hidden md:inline-flex items-center text-xs font-mono font-medium text-[var(--sp-text)] no-underline"
-                      : "hidden md:inline-flex items-center text-xs font-mono text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
+                      : "hidden md:inline-flex items-center text-xs font-mono font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
                   )
                   .on(
                     "click",

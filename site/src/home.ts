@@ -320,7 +320,7 @@ function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
                 h.span.children("Two-way Git repos")
               ),
               h.p.class("m-0 text-xs text-[var(--sp-text-subtle)] leading-relaxed").children(
-                "Browse code, history, and SHA-256 imprints in the browser or git clone and push directly into a live box."
+                "Browse code, history, and live previews in the browser or git clone and push directly into a live spore."
               )
             ),
             h.span.class("inline-flex items-center gap-1 text-xs font-mono text-[var(--sp-text-muted)] group-hover:text-[var(--sp-text)]").children(

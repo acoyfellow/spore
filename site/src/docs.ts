@@ -893,7 +893,7 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
                     .class(
                       active
                         ? "px-3 py-2 rounded-lg text-[13.5px] font-medium bg-[var(--sp-ink-bg)] text-[var(--sp-ink-fg)] no-underline transition-colors"
-                        : "px-3 py-2 rounded-lg text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-subtle)] no-underline transition-colors"
+                        : "px-3 py-2 rounded-lg text-[13.5px] font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-subtle)] no-underline transition-colors"
                     )
                     .on(
                       "click",

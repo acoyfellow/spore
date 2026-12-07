@@ -28,7 +28,6 @@ export type SporeSettingsSection =
   | "doors"
   | "collaborators"
   | "history"
-  | "imprint"
   | "snapshots"
   | "traces";
 
@@ -97,7 +96,6 @@ const VALID_SECTIONS = new Set<SporeSettingsSection>([
   "doors",
   "collaborators",
   "history",
-  "imprint",
   "snapshots",
   "traces",
 ]);
@@ -462,7 +460,6 @@ const MODAL_NAV_ITEMS: ReadonlyArray<{ readonly id: SporeSettingsSection; readon
   { id: "doors", label: "Git & Doors" },
   { id: "collaborators", label: "Collaborators" },
   { id: "history", label: "History" },
-  { id: "imprint", label: "Imprint" },
   { id: "snapshots", label: "Snapshots" },
   { id: "traces", label: "Live Traces" },
 ];
@@ -532,8 +529,8 @@ export function renderSporeShellView<M>(
             .attr("style", `padding-left: ${22 + depth * 12}px`)
             .class(
               selected
-                ? "w-full pr-2.5 py-1 text-left flex items-center justify-between gap-2 text-xs font-mono bg-[var(--sp-accent-bg)] text-[var(--sp-accent)] font-medium cursor-pointer"
-                : "w-full pr-2.5 py-1 text-left flex items-center justify-between gap-2 text-xs font-mono text-[var(--sp-text-subtle)] hover:bg-[var(--sp-hover)] hover:text-[var(--sp-text)] cursor-pointer"
+                ? "w-full pr-2.5 py-1 text-left flex items-center justify-between gap-2 text-xs font-mono font-medium bg-[var(--sp-accent-bg)] text-[var(--sp-accent)] cursor-pointer"
+                : "w-full pr-2.5 py-1 text-left flex items-center justify-between gap-2 text-xs font-mono font-medium text-[var(--sp-text-subtle)] hover:bg-[var(--sp-hover)] hover:text-[var(--sp-text)] cursor-pointer"
             )
             .on("click", opts.onShellAction("select-file", node.path))
             .children(
@@ -644,7 +641,6 @@ export function renderSporeShellView<M>(
     { group: "Settings", label: "Git & Front Doors", hint: "clone · MCP · WS", action: () => opts.onShellAction("open-modal", "doors") },
     { group: "Settings", label: "Collaborators", hint: "Invite", action: () => opts.onShellAction("open-modal", "collaborators") },
     { group: "Settings", label: "History & Rewind", hint: `step #${repo.currentStep}`, action: () => opts.onShellAction("open-modal", "history") },
-    { group: "Settings", label: "Imprint & Grounded Ask", hint: repo.sealHash ? "sealed" : "unsealed", action: () => opts.onShellAction("open-modal", "imprint") },
     { group: "Settings", label: "Snapshots & RAM", hint: "DO SQLite", action: () => opts.onShellAction("open-modal", "snapshots") },
     { group: "Settings", label: "Live Traces & Warden", hint: "kwtel", action: () => opts.onShellAction("open-modal", "traces") },
     { group: "Action", label: `Fork ${meta.displayName}`, hint: "Clone DO", action: () => repoActions.onForkBox(meta.boxName) },
@@ -842,37 +838,6 @@ export function renderSporeShellView<M>(
                   )
               )
             )
-      );
-    }
-
-    if (modalSection === "imprint") {
-      return h.div.class("flex flex-col gap-3").children(
-        h.div.class("p-3 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2").children(
-          h.div.class("flex flex-col gap-0.5 min-w-0").children(
-            h.span.class("text-xs font-medium text-[var(--sp-text)]").children("Commit Imprint (SHA-256)"),
-            h.span.class("text-[11px] font-mono text-[var(--sp-text-muted)] truncate").children(repo.sealHash || "Not sealed yet")
-          ),
-          h.button
-            .attr("type", "button")
-            .class("sp-btn sp-btn-primary sp-btn-xs shrink-0")
-            .on("click", repoActions.onSealRepo())
-            .children(shieldCheckIcon(h, "w-3 h-3"), "Seal")
-        ),
-        h.form
-          .class("flex items-center gap-2")
-          .on("submit", () => repoActions.onAskSubmit(), { preventDefault: true })
-          .children(
-            h.input
-              .attr("type", "text")
-              .attr("placeholder", "Ask this sealed codebase…")
-              .prop("value", repo.askQuestion)
-              .on("input", (ev) => repoActions.onAskQuestionChange(ev.value))
-              .class("sp-input flex-1 text-xs"),
-            h.button.attr("type", "submit").class("sp-btn sp-btn-secondary sp-btn-xs shrink-0").children("Ask")
-          ),
-        repo.askAnswer
-          ? h.div.class("p-3 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)] text-xs text-[var(--sp-text)] leading-relaxed whitespace-pre-wrap").children(repo.askAnswer)
-          : h.span.class("hidden").children("")
       );
     }
 
@@ -1164,8 +1129,8 @@ export function renderSporeShellView<M>(
             .attr("title", "Toggle terminal dock (⌃`)")
             .class(
               shell.terminal.open
-                ? "inline-flex items-center gap-1.5 text-[var(--sp-accent)] font-medium cursor-pointer"
-                : "inline-flex items-center gap-1.5 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer"
+                ? "inline-flex items-center gap-1.5 font-medium text-[var(--sp-accent)] cursor-pointer"
+                : "inline-flex items-center gap-1.5 font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer"
             )
             .on("click", opts.onShellAction("toggle-terminal"))
             .children(terminalIcon(h, "w-3 h-3"), h.span.children("Terminal")),
@@ -1236,7 +1201,7 @@ export function renderSporeShellView<M>(
                             .class(
                               active
                                 ? "px-2.5 py-1.5 rounded-lg text-left text-xs font-medium bg-[var(--sp-ink-bg)] text-[var(--sp-ink-fg)] cursor-pointer shrink-0"
-                                : "px-2.5 py-1.5 rounded-lg text-left text-xs text-[var(--sp-text-subtle)] hover:bg-[var(--sp-hover)] hover:text-[var(--sp-text)] cursor-pointer shrink-0"
+                                : "px-2.5 py-1.5 rounded-lg text-left text-xs font-medium text-[var(--sp-text-subtle)] hover:bg-[var(--sp-hover)] hover:text-[var(--sp-text)] cursor-pointer shrink-0"
                             )
                             .on("click", opts.onShellAction("open-modal", item.id))
                             .children(item.label);

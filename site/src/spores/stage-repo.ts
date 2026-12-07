@@ -228,7 +228,7 @@ export function renderSporeWorkbenchView<M>(
   }> = [
     { id: "files", label: "Code", count: String(st.files.length) },
     { id: "history", label: "History", count: String(st.history.length) },
-    { id: "imprint", label: "Imprint", count: st.sealHash ? "✓" : null },
+    { id: "imprint", label: "Ask Repo", count: st.sealHash ? "✓" : null },
   ];
 
   const headerBar = h.div
@@ -349,8 +349,8 @@ export function renderSporeWorkbenchView<M>(
                 .attr("type", "button")
                 .class(
                   active
-                    ? "w-full text-left px-3 py-2 flex items-center justify-between gap-2 font-mono text-xs bg-[var(--sp-accent-tint)] text-[var(--sp-text)] font-medium cursor-pointer"
-                    : "w-full text-left px-3 py-2 flex items-center justify-between gap-2 font-mono text-xs text-[var(--sp-text-subtle)] hover:bg-[var(--sp-hover)] hover:text-[var(--sp-text)] cursor-pointer transition-colors"
+                    ? "w-full text-left px-3 py-2 flex items-center justify-between gap-2 font-mono text-xs font-medium bg-[var(--sp-accent-tint)] text-[var(--sp-text)] cursor-pointer"
+                    : "w-full text-left px-3 py-2 flex items-center justify-between gap-2 font-mono text-xs font-medium text-[var(--sp-text-subtle)] hover:bg-[var(--sp-hover)] hover:text-[var(--sp-text)] cursor-pointer transition-colors"
                 )
                 .on("click", actions.onSelectFile(p))
                 .children(
@@ -425,7 +425,7 @@ export function renderSporeWorkbenchView<M>(
       h.div.class("flex items-center justify-between gap-2").children(
         h.span.class("inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sp-text)]").children(
           shieldCheckIcon(h, "w-3.5 h-3.5 text-[var(--sp-accent)]"),
-          h.span.children("Commit imprint")
+          h.span.children("Ask Repo · Verified Snapshot")
         ),
         h.button
           .attr("type", "button")
@@ -486,7 +486,7 @@ export function renderSporeWorkbenchView<M>(
               .class(
                 st.tab === t.id || (t.id === "files" && st.tab === "readme")
                   ? "px-2.5 py-2.5 text-xs font-medium text-[var(--sp-text)] border-b-2 border-[var(--sp-accent)] cursor-pointer whitespace-nowrap inline-flex items-center gap-1"
-                  : "px-2.5 py-2.5 text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] border-b-2 border-transparent cursor-pointer whitespace-nowrap inline-flex items-center gap-1"
+                  : "px-2.5 py-2.5 text-xs font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] border-b-2 border-transparent cursor-pointer whitespace-nowrap inline-flex items-center gap-1"
               )
               .on("click", actions.onSelectTab(t.id))
               .children(
