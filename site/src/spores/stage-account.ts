@@ -7,7 +7,9 @@ export function renderAccountView<M>(
   h: Html.H<M>,
   opts: {
     readonly auth: AuthState;
+    readonly theme: "light" | "dark";
     readonly profile: ProfilePageState;
+    readonly onToggleTheme: () => M;
     readonly onFieldChange: (field: string, value: string) => M;
     readonly onSaveProfile: () => M;
     readonly onOpenPublicProfile: (handle: string) => M;
@@ -15,8 +17,29 @@ export function renderAccountView<M>(
     readonly onSignOut: () => M;
   }
 ) {
-  const { auth, profile } = opts;
+  const { auth, theme, profile } = opts;
   const handle = profile.profile?.handle || auth.user?.handle || auth.user?.email?.split("@")[0] || "dev";
+
+  const appearanceSection = h.section.class("sp-surface p-5 sm:p-6 flex items-center justify-between gap-4").children(
+    h.div.class("flex flex-col gap-0.5").children(
+      h.h2.class("m-0 text-sm font-semibold text-[var(--sp-text)]").children("Appearance"),
+      h.p.class("m-0 text-xs text-[var(--sp-text-subtle)]").children("Choose light or dark mode for Spore.")
+    ),
+    h.div.class("sp-seg").attr("role", "group").attr("aria-label", "Color theme").children(
+      h.button
+        .attr("type", "button")
+        .id("btn-theme-light")
+        .attr("aria-pressed", theme === "light" ? "true" : "false")
+        .on("click", () => (theme === "dark" ? opts.onToggleTheme() : undefined))
+        .children("Light"),
+      h.button
+        .attr("type", "button")
+        .id("btn-theme-dark")
+        .attr("aria-pressed", theme === "dark" ? "true" : "false")
+        .on("click", () => (theme === "light" ? opts.onToggleTheme() : undefined))
+        .children("Dark")
+    )
+  );
 
   if (!auth.authenticated) {
     return h.div.class("max-w-xl mx-auto py-12 flex flex-col gap-5").children(
@@ -31,7 +54,8 @@ export function renderAccountView<M>(
             .class("sp-btn sp-btn-primary sp-btn-sm no-underline")
             .children("Sign in")
         )
-      )
+      ),
+      appearanceSection
     );
   }
 
@@ -155,6 +179,8 @@ export function renderAccountView<M>(
           )
         )
     ),
+
+    appearanceSection,
 
     h.section.class("sp-surface p-5 sm:p-6 flex flex-col gap-3").children(
       h.div.class("flex items-center justify-between gap-3 flex-wrap").children(

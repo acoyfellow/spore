@@ -5282,7 +5282,9 @@ const SporeApp = Html.component({
                   { nav: { ...sharedNav, activeBox: null, activeNav: "account" }, showFooter: true },
                   renderAccountView(h, {
                     auth: typed.auth,
+                    theme: typed.theme,
                     profile: typed.waveHub.profile,
+                    onToggleTheme: () => AppMessage.ToggledTheme(),
                     onFieldChange: (field, value) => AppMessage.WaveFieldChanged({ field: `profile.${field}`, value }),
                     onSaveProfile: () => AppMessage.WaveActionTriggered({ action: "profile.save", arg: "" }),
                     onOpenPublicProfile: (handle) => AppMessage.NavigatedProfile({ handle }),

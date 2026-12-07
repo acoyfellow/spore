@@ -159,10 +159,10 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                 .class(p.auth.authenticated && p.activeBox ? "hidden sm:inline" : "inline")
                 .children("Spore")
             ),
-          (p.auth.authenticated && p.activeNav !== "home") || p.activeBox
+          p.auth.authenticated || p.activeBox
             ? h.span.class("text-[var(--sp-control)] shrink-0").children("/")
             : h.span.class("hidden").children(""),
-          (p.auth.authenticated && p.activeNav !== "home") || p.activeBox
+          p.auth.authenticated || p.activeBox
             ? h.button
                 .attr("type", "button")
                 .id("btn-box-switcher")
@@ -418,23 +418,35 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
               })()
             : h.span.class("hidden").children(""),
           p.auth.authenticated
-            ? p.activeNav !== "new" && p.activeNav !== "home"
-              ? h.button
-                  .attr("type", "button")
-                  .id("btn-header-new-box")
-                  .class("sp-btn sp-btn-primary sp-btn-sm")
-                  .on("click", p.onNewBox())
-                  .children(
-                    h.span.class("sm:hidden").children("+ Spore"),
-                    h.span.class("hidden sm:inline").children("New spore")
-                  )
-              : h.span.children("")
+            ? h.button
+                .attr("type", "button")
+                .id("btn-header-new-box")
+                .attr("aria-label", "New spore")
+                .attr("title", "New spore")
+                .class(
+                  p.activeNav === "new"
+                    ? "inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[var(--sp-ink-bg)] text-[var(--sp-ink-fg)] border border-[var(--sp-ink-bg)] cursor-pointer shrink-0 transition-opacity hover:opacity-90"
+                    : "inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[var(--sp-base)] text-[var(--sp-text)] border border-[var(--sp-control)] hover:border-[var(--sp-control-hover)] hover:bg-[var(--sp-hover)] cursor-pointer shrink-0 transition-colors"
+                )
+                .on("click", p.onNewBox())
+                .children(
+                  h.svg
+                    .attrs({
+                      viewBox: "0 0 16 16",
+                      fill: "none",
+                      stroke: "currentColor",
+                      "stroke-width": "1.85",
+                      "stroke-linecap": "round",
+                      class: "w-4 h-4 shrink-0",
+                      "aria-hidden": "true",
+                    })
+                    .children(h.path.attrs({ d: "M8 3.25v9.5M3.25 8h9.5" }))
+                )
             : h.a
                 .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(location.pathname + location.search)}`)
                 .id("btn-header-signin")
                 .class("sp-btn sp-btn-primary sp-btn-sm no-underline")
-                .children("Sign in"),
-          themeIconButton(h, p.onToggleTheme())
+                .children("Sign in")
         )
       )
     );
