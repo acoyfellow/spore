@@ -1335,6 +1335,8 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
       shell: p.shell,
       repo: p.waveHub.repo,
       repoActions: p.repoActions,
+      forking: p.waveHub.community.forkingBox === boxName,
+      forkError: p.waveHub.community.error,
       eventsMount: p.renderShellEventsMount ? p.renderShellEventsMount(boxName) : undefined,
       displayNode: h.div.class("p-5 sm:p-6 lg:p-8").children(renderActiveStage(p.activeLab)),
       onShellAction: p.onShellAction,

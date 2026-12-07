@@ -31,6 +31,7 @@ body {
   --sp-card-p: 20px;
   --sp-canvas: #ffffff;
   --sp-base: #ffffff;
+  --sp-surface: #fafafa;
   --sp-subtle: #fafafa;
   --sp-recessed: #f3f4f3;
   --sp-hover: #f3f5f3;
@@ -59,6 +60,7 @@ body {
   color-scheme: dark;
   --sp-canvas: #0a0b0a;
   --sp-base: #101210;
+  --sp-surface: #141714;
   --sp-subtle: #151815;
   --sp-recessed: #191d1a;
   --sp-hover: #1d221e;

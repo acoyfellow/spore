@@ -235,3 +235,44 @@ export function settingsIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
     })
   );
 }
+
+export function splitRightIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.rect.attrs({ x: "8.5", y: "2.5", width: "5.75", height: "11", rx: "1", fill: "currentColor", "fill-opacity": "0.18", stroke: "none" }),
+    h.rect.attrs({ x: "1.75", y: "2.5", width: "12.5", height: "11", rx: "2" }),
+    h.path.attrs({ d: "M8.5 2.5v11" })
+  );
+}
+
+export function splitBottomIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.rect.attrs({ x: "1.75", y: "8.25", width: "12.5", height: "5.25", rx: "1", fill: "currentColor", "fill-opacity": "0.18", stroke: "none" }),
+    h.rect.attrs({ x: "1.75", y: "2.5", width: "12.5", height: "11", rx: "2" }),
+    h.path.attrs({ d: "M1.75 8.25h12.5" })
+  );
+}
+
+export function closeIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(h.path.attrs({ d: "M4.25 4.25 11.75 11.75M11.75 4.25 4.25 11.75" }));
+}
+
+export function moreHorizontalIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return h.svg
+    .attrs({
+      viewBox: "0 0 16 16",
+      fill: "currentColor",
+      class: cls,
+      "aria-hidden": "true",
+    })
+    .children(
+      h.circle.attrs({ cx: "3.5", cy: "8", r: "1.2" }),
+      h.circle.attrs({ cx: "8", cy: "8", r: "1.2" }),
+      h.circle.attrs({ cx: "12.5", cy: "8", r: "1.2" })
+    );
+}
+
+export function trashIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M2.75 4.25h10.5M6 4.25V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.25M4.25 4.25l.55 8.5a1 1 0 0 0 1 .95h4.4a1 1 0 0 0 1-.95l.55-8.5" })
+  );
+}

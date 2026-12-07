@@ -4776,10 +4776,12 @@ const SporeApp = Html.component({
           nextShell.stage.kind !== "display"
             ? nextShell.stage.path
             : null;
-        if (wantsFile && activeBox && (curHub.repo.selectedPath !== wantsFile || curHub.repo.fileContent === null)) {
-          const busyHub = markWaveBusy(curHub, "repo.read", wantsFile);
+        const cleanWants = wantsFile ? wantsFile.replace(/^\/+/, "") : null;
+        const cleanSelected = (curHub.repo.selectedPath || "").replace(/^\/+/, "");
+        if (cleanWants && activeBox && (cleanSelected !== cleanWants || curHub.repo.fileContent === null)) {
+          const busyHub = markWaveBusy(curHub, "repo.open", cleanWants);
           return $.set({ ...$.model, shell: nextShell, waveHub: busyHub }).run(
-            RunWaveActionCmd.make({ action: "repo.read", arg: wantsFile, waveHub: busyHub, activeBox })
+            RunWaveActionCmd.make({ action: "repo.open", arg: cleanWants, waveHub: busyHub, activeBox })
           );
         }
         return $.set({ ...$.model, shell: nextShell });
@@ -4915,17 +4917,53 @@ const SporeApp = Html.component({
           }
           return $.set({ ...$.model, auth: nextAuth, waveHub: nextHub });
         }
+        if (action === "repo.create" && p.ok && typeof p.path === "string" && p.path) {
+          const curShell = $.model.shell as SporeShellState;
+          const nextShell = reduceSporeShellState(curShell, "select-file", p.path, p.path);
+          return $.set({ ...$.model, shell: nextShell, waveHub: nextHub });
+        }
+        if ((action === "repo.rename" || action === "repo.duplicate") && p.ok && typeof p.path === "string" && p.path) {
+          const curShell = $.model.shell as SporeShellState;
+          const nextShell = reduceSporeShellState(curShell, "select-file", p.path, p.path);
+          return $.set({ ...$.model, shell: nextShell, waveHub: nextHub });
+        }
+        if (action === "repo.delete" && p.ok) {
+          const curShell = $.model.shell as SporeShellState;
+          const deletedPath = String(p.deletedPath || arg || "").replace(/^\/+/, "");
+          const openPath = curShell.stage.kind === "display" ? "" : curShell.stage.path.replace(/^\/+/, "");
+          const closedOverlay = reduceSporeShellState(curShell, "close-overlay");
+          const nextShell = openPath === deletedPath ? reduceSporeShellState(closedOverlay, "stage-display") : closedOverlay;
+          return $.set({ ...$.model, shell: nextShell, waveHub: nextHub });
+        }
         if (action === "community.fork" && p.ok && typeof p.target === "string") {
-          return $.set({
+          const authUser = ($.model.auth as AuthState).user;
+          const ownerFromResp = typeof p.ownerHandle === "string" && p.ownerHandle.trim() ? p.ownerHandle.trim() : null;
+          const resolvedOwner =
+            ownerFromResp ||
+            authUser?.handle ||
+            authUser?.email?.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-") ||
+            "spore";
+          const nextRepoHub = markWaveBusy(nextHub, "repo.load", p.target);
+          const nextState = $.set({
             ...$.model,
-            waveHub: nextHub,
-            page: "box",
+            waveHub: nextRepoHub,
+            page: "repo",
             box: p.target,
+            repoOwner: resolvedOwner,
+            shell: resetSporeShellForBox(p.target, $.model.shell as SporeShellState),
             sessionEpoch: $.model.sessionEpoch + 1,
-          }).run(
-            PushUrl.make({ page: "box", docSlug: "install", box: p.target }),
-            LoadBoxStatusCmd.make({ box: p.target })
-          );
+          });
+          return authUser
+            ? nextState.run(
+                PushUrl.make({ page: "repo", docSlug: "install", box: p.target, owner: resolvedOwner }),
+                RunWaveActionCmd.make({ action: "repo.load", arg: p.target, waveHub: nextRepoHub, activeBox: p.target }),
+                LoadBoxMetaCmd.make({ box: p.target }),
+                LoadAuthAndBoxesCmd.make({})
+              )
+            : nextState.run(
+                PushUrl.make({ page: "repo", docSlug: "install", box: p.target, owner: resolvedOwner }),
+                RunWaveActionCmd.make({ action: "repo.load", arg: p.target, waveHub: nextRepoHub, activeBox: p.target })
+              );
         }
         return $.set({ ...$.model, waveHub: nextHub });
       },
@@ -4958,7 +4996,11 @@ const SporeApp = Html.component({
       onBackExplore: () => AppMessage.NavigatedExplore(),
       onOpenProfile: (handle: string) => AppMessage.NavigatedProfile({ handle }),
       onOpenTerminal: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
-      onForkBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
+      onForkBox: (boxName, targetName) =>
+        AppMessage.WaveActionTriggered({
+          action: "community.fork",
+          arg: targetName ? `${boxName}\0${targetName}` : boxName,
+        }),
       onRefresh: (boxName) => AppMessage.WaveActionTriggered({ action: "repo.load", arg: boxName }),
       onSelectTab: (tab) => AppMessage.WaveFieldChanged({ field: "repo.tab", value: tab }),
       onSelectFile: (path) => AppMessage.WaveActionTriggered({ action: "repo.open", arg: path }),
@@ -4967,6 +5009,10 @@ const SporeApp = Html.component({
       onSaveFile: () => AppMessage.WaveActionTriggered({ action: "repo.save", arg: "" }),
       onNewFilePath: (v) => AppMessage.WaveFieldChanged({ field: "repo.newFilePath", value: v }),
       onCreateFile: () => AppMessage.WaveActionTriggered({ action: "repo.create", arg: "" }),
+      onRenameFile: (fromPath, toPath) =>
+        AppMessage.WaveActionTriggered({ action: "repo.rename", arg: `${fromPath}\0${toPath}` }),
+      onDuplicateFile: (path) => AppMessage.WaveActionTriggered({ action: "repo.duplicate", arg: path }),
+      onDeleteFile: (path) => AppMessage.WaveActionTriggered({ action: "repo.delete", arg: path }),
       onRewindStep: (step) => AppMessage.WaveActionTriggered({ action: "repo.rewind", arg: String(step) }),
       onSealRepo: () => AppMessage.WaveActionTriggered({ action: "repo.seal", arg: "" }),
       onAskQuestionChange: (v) => AppMessage.WaveFieldChanged({ field: "repo.askQuestion", value: v }),
@@ -5307,6 +5353,8 @@ const SporeApp = Html.component({
                     shell: typed.shell,
                     repo: typed.waveHub.repo,
                     repoActions,
+                    forking: typed.waveHub.community.forkingBox === activeBox,
+                    forkError: typed.waveHub.community.error,
                     eventsMount: h.span
                       .key(`events-${activeBox}`)
                       .class("hidden")

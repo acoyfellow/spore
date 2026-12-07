@@ -94,7 +94,7 @@ export function renderAccountView<M>(
       ),
 
       profile.savedNotice
-        ? h.div.class("px-3 py-2 rounded-lg text-xs border border-[var(--sp-accent-border)] bg-[var(--sp-accent-bg)] text-[var(--sp-accent)]").children(profile.savedNotice)
+        ? h.div.class("px-3 py-2 rounded-lg text-xs border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] text-[var(--sp-accent)]").children(profile.savedNotice)
         : h.span.class("hidden").children(""),
       profile.error
         ? h.div.class("px-3 py-2 rounded-lg text-xs border border-[var(--sp-danger-border)] bg-[var(--sp-danger-tint)] text-[var(--sp-danger)]").children(profile.error)

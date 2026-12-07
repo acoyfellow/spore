@@ -450,8 +450,10 @@ export function markWaveBusy(st: WaveHubState, action: string, arg: string): Wav
     }
     case "community.load":
       return { ...st, community: { ...st.community, loading: true, error: null } };
-    case "community.fork":
-      return { ...st, community: { ...st.community, forkingBox: arg, error: null } };
+    case "community.fork": {
+      const [source] = arg.split("\0");
+      return { ...st, community: { ...st.community, forkingBox: source || arg, error: null } };
+    }
     case "profile.load":
       return {
         ...st,
@@ -478,6 +480,9 @@ export function markWaveBusy(st: WaveHubState, action: string, arg: string): Wav
       return { ...st, repo: { ...st.repo, selectedPath: arg, fileLoading: true, editing: false, tab: "files", error: null } };
     case "repo.save":
     case "repo.create":
+    case "repo.rename":
+    case "repo.duplicate":
+    case "repo.delete":
       return { ...st, repo: { ...st.repo, saving: true, error: null, notice: null } };
     case "repo.rewind":
     case "repo.seal":
@@ -680,8 +685,16 @@ export async function runWaveActionAsync(
     case "community.star":
       return jsonPost(`/api/boxes/${encodeURIComponent(arg)}/star`, {});
     case "community.fork": {
-      const target = `${arg}-fork-${Math.random().toString(36).slice(2, 6)}`;
-      return jsonPost("/api/fork", { source: arg, target });
+      const [source = "", customTarget = ""] = arg.split("\0");
+      const cleanSource = source.trim();
+      const cleanCustom = customTarget
+        .trim()
+        .toLowerCase()
+        .replaceAll(/[^a-z0-9-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 48);
+      const target = cleanCustom || `${cleanSource}-fork-${Math.random().toString(36).slice(2, 6)}`;
+      return jsonPost(`/api/fork?box=${encodeURIComponent(cleanSource)}`, { to: target });
     }
     case "profile.load": {
       const handle = arg || st.profile.handle;
@@ -796,7 +809,8 @@ export async function runWaveActionAsync(
     case "repo.open": {
       const box = st.repo.box || activeBox || "default";
       const path = arg.replace(/^\/+/, "");
-      const res = await fetch(`/api/files/${encodeURIComponent(path)}?box=${encodeURIComponent(box)}`).catch(() => null);
+      const encPath = path.split("/").map(encodeURIComponent).join("/");
+      const res = await fetch(`/api/files/${encPath}?box=${encodeURIComponent(box)}`).catch(() => null);
       if (!res || !res.ok) {
         return { ok: false, error: `Failed to read ${path} (${res?.status ?? "network"})` };
       }
@@ -806,7 +820,8 @@ export async function runWaveActionAsync(
       const box = st.repo.box || activeBox || "default";
       const path = (st.repo.selectedPath || "").replace(/^\/+/, "");
       if (!path) {return { ok: false, error: "No file selected" };}
-      const res = await fetch(`/api/files/${encodeURIComponent(path)}?box=${encodeURIComponent(box)}`, {
+      const encPath = path.split("/").map(encodeURIComponent).join("/");
+      const res = await fetch(`/api/files/${encPath}?box=${encodeURIComponent(box)}`, {
         method: "PUT",
         body: st.repo.draftContent,
       }).catch(() => null);
@@ -827,7 +842,8 @@ export async function runWaveActionAsync(
       const path = st.repo.newFilePath.trim().replace(/^\/+/, "");
       if (!path) {return { ok: false, error: "Enter a file path first" };}
       const initial = "";
-      const res = await fetch(`/api/files/${encodeURIComponent(path)}?box=${encodeURIComponent(box)}`, {
+      const encPath = path.split("/").map(encodeURIComponent).join("/");
+      const res = await fetch(`/api/files/${encPath}?box=${encodeURIComponent(box)}`, {
         method: "PUT",
         body: initial,
       }).catch(() => null);
@@ -838,6 +854,86 @@ export async function runWaveActionAsync(
         ok: true,
         path,
         content: initial,
+        files: Array.isArray(filesRes?.files) ? filesRes.files : st.repo.files,
+        history: Array.isArray(histRes?.steps) ? histRes.steps : st.repo.history,
+        currentStep: Number(histRes?.currentStep || st.repo.currentStep),
+      };
+    }
+    case "repo.rename": {
+      const box = st.repo.box || activeBox || "default";
+      const [rawFrom = "", rawTo = ""] = arg.split("\0");
+      const fromPath = rawFrom.trim().replace(/^\/+/, "");
+      const toPath = rawTo.trim().replace(/^\/+/, "");
+      if (!fromPath || !toPath) {return { ok: false, error: "Enter a new file path" };}
+      if (fromPath === toPath) {return { ok: true, fromPath, path: toPath, content: st.repo.fileContent ?? "", files: st.repo.files, history: st.repo.history, currentStep: st.repo.currentStep };}
+      const encFrom = fromPath.split("/").map(encodeURIComponent).join("/");
+      const encTo = toPath.split("/").map(encodeURIComponent).join("/");
+      const readRes = await fetch(`/api/files/${encFrom}?box=${encodeURIComponent(box)}`).catch(() => null);
+      if (!readRes || !readRes.ok) {return { ok: false, error: `Failed to read ${fromPath}` };}
+      const content = await readRes.text();
+      const putRes = await fetch(`/api/files/${encTo}?box=${encodeURIComponent(box)}`, { method: "PUT", body: content }).catch(() => null);
+      if (!putRes || !putRes.ok) {return { ok: false, error: `Failed to write ${toPath}` };}
+      const delRes = await fetch(`/api/files/${encFrom}?box=${encodeURIComponent(box)}`, { method: "DELETE" }).catch(() => null);
+      if (!delRes || !delRes.ok) {return { ok: false, error: `Wrote ${toPath}, but failed to remove ${fromPath}` };}
+      const filesRes = await fetch(`/api/files?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      const histRes = await fetch(`/api/history?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      return {
+        ok: true,
+        fromPath,
+        path: toPath,
+        content,
+        files: Array.isArray(filesRes?.files) ? filesRes.files : st.repo.files,
+        history: Array.isArray(histRes?.steps) ? histRes.steps : st.repo.history,
+        currentStep: Number(histRes?.currentStep || st.repo.currentStep),
+      };
+    }
+    case "repo.duplicate": {
+      const box = st.repo.box || activeBox || "default";
+      const fromPath = arg.trim().replace(/^\/+/, "");
+      if (!fromPath) {return { ok: false, error: "No file selected" };}
+      const encFrom = fromPath.split("/").map(encodeURIComponent).join("/");
+      const readRes = await fetch(`/api/files/${encFrom}?box=${encodeURIComponent(box)}`).catch(() => null);
+      if (!readRes || !readRes.ok) {return { ok: false, error: `Failed to read ${fromPath}` };}
+      const content = await readRes.text();
+      const existing = new Set(st.repo.files.map((f) => f.path.replace(/^\/+/, "")));
+      const slashIdx = fromPath.lastIndexOf("/");
+      const dir = slashIdx >= 0 ? fromPath.slice(0, slashIdx + 1) : "";
+      const base = slashIdx >= 0 ? fromPath.slice(slashIdx + 1) : fromPath;
+      const dotIdx = base.lastIndexOf(".");
+      const stem = dotIdx > 0 ? base.slice(0, dotIdx) : base;
+      const ext = dotIdx > 0 ? base.slice(dotIdx) : "";
+      let copyPath = `${dir}${stem}-copy${ext}`;
+      let n = 2;
+      while (existing.has(copyPath) && n < 50) {
+        copyPath = `${dir}${stem}-copy-${n}${ext}`;
+        n += 1;
+      }
+      const encCopy = copyPath.split("/").map(encodeURIComponent).join("/");
+      const putRes = await fetch(`/api/files/${encCopy}?box=${encodeURIComponent(box)}`, { method: "PUT", body: content }).catch(() => null);
+      if (!putRes || !putRes.ok) {return { ok: false, error: `Failed to duplicate ${fromPath}` };}
+      const filesRes = await fetch(`/api/files?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      const histRes = await fetch(`/api/history?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      return {
+        ok: true,
+        path: copyPath,
+        content,
+        files: Array.isArray(filesRes?.files) ? filesRes.files : st.repo.files,
+        history: Array.isArray(histRes?.steps) ? histRes.steps : st.repo.history,
+        currentStep: Number(histRes?.currentStep || st.repo.currentStep),
+      };
+    }
+    case "repo.delete": {
+      const box = st.repo.box || activeBox || "default";
+      const path = arg.trim().replace(/^\/+/, "");
+      if (!path) {return { ok: false, error: "No file selected" };}
+      const encPath = path.split("/").map(encodeURIComponent).join("/");
+      const delRes = await fetch(`/api/files/${encPath}?box=${encodeURIComponent(box)}`, { method: "DELETE" }).catch(() => null);
+      if (!delRes || !delRes.ok) {return { ok: false, error: `Failed to delete ${path}` };}
+      const filesRes = await fetch(`/api/files?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      const histRes = await fetch(`/api/history?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      return {
+        ok: true,
+        deletedPath: path,
         files: Array.isArray(filesRes?.files) ? filesRes.files : st.repo.files,
         history: Array.isArray(histRes?.steps) ? histRes.steps : st.repo.history,
         currentStep: Number(histRes?.currentStep || st.repo.currentStep),
@@ -1411,23 +1507,44 @@ export function applyWaveActionResult(
             : `Mounted ${String(p.id || "c-dev")} (${Array.isArray(p.bins) ? p.bins.join(", ") : ""}) · ${String(p.totalFetchedBytes ?? 0)} B fetched from R2`,
         },
       };
-    case "repo.load":
+    case "repo.load": {
+      const nextBox = String(p.box || arg || st.repo.box);
+      const nextFiles = Array.isArray(p.files) ? (p.files as ReadonlyArray<RepoFileEntry>) : [];
+      const sameBox = nextBox === st.repo.box;
+      const curSelected = (st.repo.selectedPath || "").replace(/^\/+/, "");
+      const stillExists =
+        Boolean(curSelected) &&
+        nextFiles.some((f) => f.kind !== "dir" && f.path.replace(/^\/+/, "") === curSelected);
+      const keepActiveSelection = sameBox && (st.repo.editing || stillExists);
       return {
         ...st,
         repo: {
           ...st.repo,
-          box: String(p.box || arg || st.repo.box),
+          box: nextBox,
           loading: false,
           error: errStr,
-          files: Array.isArray(p.files) ? (p.files as ReadonlyArray<RepoFileEntry>) : [],
-          selectedPath: typeof p.selectedPath === "string" ? p.selectedPath : null,
-          fileContent: typeof p.fileContent === "string" ? p.fileContent : null,
-          draftContent: typeof p.fileContent === "string" ? p.fileContent : "",
-          editing: false,
+          files: nextFiles,
+          selectedPath: keepActiveSelection
+            ? st.repo.selectedPath
+            : typeof p.selectedPath === "string"
+              ? p.selectedPath
+              : null,
+          fileContent: keepActiveSelection
+            ? st.repo.fileContent
+            : typeof p.fileContent === "string"
+              ? p.fileContent
+              : null,
+          draftContent: keepActiveSelection
+            ? st.repo.draftContent
+            : typeof p.fileContent === "string"
+              ? p.fileContent
+              : "",
+          editing: keepActiveSelection ? st.repo.editing : false,
           history: Array.isArray(p.history) ? (p.history as ReadonlyArray<RepoHistoryStep>) : [],
           currentStep: Number(p.currentStep || 0),
         },
       };
+    }
     case "repo.open":
       return {
         ...st,
@@ -1474,6 +1591,48 @@ export function applyWaveActionResult(
           currentStep: Number(p.currentStep ?? st.repo.currentStep),
         },
       };
+    case "repo.rename":
+    case "repo.duplicate":
+      return {
+        ...st,
+        repo: {
+          ...st.repo,
+          saving: false,
+          error: errStr,
+          selectedPath: errStr ? st.repo.selectedPath : String(p.path || ""),
+          fileContent: errStr ? st.repo.fileContent : String(p.content ?? ""),
+          draftContent: errStr ? st.repo.draftContent : String(p.content ?? ""),
+          editing: false,
+          notice: errStr
+            ? null
+            : action === "repo.rename"
+              ? `Moved to /workspace/${String(p.path || "")}.`
+              : `Duplicated to /workspace/${String(p.path || "")}.`,
+          files: Array.isArray(p.files) ? (p.files as ReadonlyArray<RepoFileEntry>) : st.repo.files,
+          history: Array.isArray(p.history) ? (p.history as ReadonlyArray<RepoHistoryStep>) : st.repo.history,
+          currentStep: Number(p.currentStep ?? st.repo.currentStep),
+        },
+      };
+    case "repo.delete": {
+      const deletedPath = String(p.deletedPath || arg || "").replace(/^\/+/, "");
+      const wasSelected = (st.repo.selectedPath || "").replace(/^\/+/, "") === deletedPath;
+      return {
+        ...st,
+        repo: {
+          ...st.repo,
+          saving: false,
+          error: errStr,
+          selectedPath: !errStr && wasSelected ? null : st.repo.selectedPath,
+          fileContent: !errStr && wasSelected ? null : st.repo.fileContent,
+          draftContent: !errStr && wasSelected ? "" : st.repo.draftContent,
+          editing: !errStr && wasSelected ? false : st.repo.editing,
+          notice: errStr ? null : `Deleted /workspace/${deletedPath}.`,
+          files: Array.isArray(p.files) ? (p.files as ReadonlyArray<RepoFileEntry>) : st.repo.files,
+          history: Array.isArray(p.history) ? (p.history as ReadonlyArray<RepoHistoryStep>) : st.repo.history,
+          currentStep: Number(p.currentStep ?? st.repo.currentStep),
+        },
+      };
+    }
     case "repo.rewind":
       return {
         ...st,

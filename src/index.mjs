@@ -2414,7 +2414,22 @@ export class LinuxBox extends DurableObject {
     }
 
     if (url.pathname === "/_export" && request.method === "GET") {
-      return Response.json(await this.enqueue(async () => this.workspaceStore.exportBundle()));
+      return Response.json(
+        await this.enqueue(async () => {
+          if (this.workspaceStore.listFiles().length === 0 && this.boxName && this.boxName.startsWith("lab-")) {
+            const seedMap = buildLabSeedFiles(this.boxName);
+            if (seedMap) {
+              const enc = new TextEncoder();
+              const beforeMap = this.workspaceStore.captureMap();
+              for (const [relPath, text] of Object.entries(seedMap)) {
+                this.workspaceStore.putFile(`/${relPath.replace(/^\/+/, "")}`, enc.encode(text));
+              }
+              this.workspaceStore.commitStep("seed_repo", `seed ${this.boxName}`, "ALLOW", beforeMap);
+            }
+          }
+          return this.workspaceStore.exportBundle();
+        })
+      );
     }
 
     if (url.pathname === "/_import" && request.method === "POST") {
@@ -3689,7 +3704,9 @@ async function handlePreviewRoutes(request, env, url) {
   if (apiMatch && request.method === "GET") {
     const box = splitBoxRef(decodeURIComponent(apiMatch[1]));
     if (!box) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
-    const fileMap = await readBoxWorkspaceFileMap(env, box);
+    const target = await resolveAuthorizedBoxTarget(box, request, env);
+    if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+    const fileMap = await readBoxWorkspaceFileMap(env, target.box);
     return Response.json(buildBoxPreviewManifest({ boxName: box, fileMap, origin: url.origin }), {
       headers: { "cache-control": "no-store" },
     });
@@ -3699,7 +3716,9 @@ async function handlePreviewRoutes(request, env, url) {
     const box = splitBoxRef(decodeURIComponent(previewMatch[1]));
     const subpath = previewMatch[2] || "/";
     if (!box) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
-    const fileMap = await readBoxWorkspaceFileMap(env, box);
+    const target = await resolveAuthorizedBoxTarget(box, request, env);
+    if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+    const fileMap = await readBoxWorkspaceFileMap(env, target.box);
     return serveBoxLivePreview({ env, boxName: box, fileMap, request, subpath });
   }
   return null;
@@ -5487,7 +5506,41 @@ async function handleSporeWorkerFetch(request, env) {
         return Response.json({ ok: false, error: "Maximum 10 fork targets per call" }, { status: 400 });
       }
       try {
-        return Response.json(await forkWorkspace(env, sourceBox, targets));
+        const sourceTarget = await resolveAuthorizedBoxTarget(sourceBox, request, env);
+        if (!sourceTarget.ok) {
+          return Response.json(sourceTarget, { status: sourceTarget.status || 401 });
+        }
+        const identity = sourceTarget.identity || (await resolveIdentity(request, env).catch(() => null));
+        const callerEmail = identity?.authenticated && identity?.user?.email ? identity.user.email : null;
+        const primaryTarget = sanitizeBoxName(targets[0].box);
+        let ownerHandle = "spore";
+        let resolvedTargets = targets.map((item) => ({ ...item, box: sanitizeBoxName(item.box) }));
+        if (callerEmail) {
+          const prof = await callBoxRegistryRoute(
+            env,
+            "GET",
+            `/profile?email=${encodeURIComponent(callerEmail)}`
+          ).catch(() => null);
+          ownerHandle =
+            prof?.data?.profile?.handle ||
+            callerEmail.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-") ||
+            "spore";
+          resolvedTargets = await Promise.all(
+            resolvedTargets.map(async (item) => {
+              const created = await callBoxRegistry(env, "create", {
+                name: item.box,
+                visibility: "private",
+                isLab: false,
+                labTags: [`forked:${sourceBox}`],
+                identity,
+              }).catch(() => null);
+              const doName = created?.data?.box?.doName || item.box;
+              return { ...item, box: doName };
+            })
+          );
+        }
+        const forked = await forkWorkspace(env, sourceTarget.box, resolvedTargets);
+        return Response.json({ ...forked, target: primaryTarget, ownerHandle });
       } catch (error) {
         return Response.json({ ok: false, error: String(error?.message || error) }, { status: 500 });
       }

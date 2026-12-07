@@ -15,6 +15,7 @@ import {
 export interface RepoFileEntry {
   readonly path: string;
   readonly size: number;
+  readonly kind?: string;
   readonly mtime?: number;
 }
 
@@ -89,7 +90,7 @@ export interface RepoActions<M> {
   readonly onBackExplore: () => M;
   readonly onOpenProfile?: (handle: string) => M;
   readonly onOpenTerminal: (box: string) => M;
-  readonly onForkBox: (box: string) => M;
+  readonly onForkBox: (box: string, targetName?: string) => M;
   readonly onRefresh: (box: string) => M;
   readonly onSelectTab: (tab: RepoBrowserTab) => M;
   readonly onSelectFile: (path: string) => M;
@@ -98,6 +99,9 @@ export interface RepoActions<M> {
   readonly onSaveFile: () => M;
   readonly onNewFilePath: (v: string) => M;
   readonly onCreateFile: () => M;
+  readonly onRenameFile?: (fromPath: string, toPath: string) => M;
+  readonly onDuplicateFile?: (path: string) => M;
+  readonly onDeleteFile?: (path: string) => M;
   readonly onRewindStep: (step: number) => M;
   readonly onSealRepo: () => M;
   readonly onAskQuestionChange: (v: string) => M;

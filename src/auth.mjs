@@ -588,7 +588,7 @@ export async function buildOAuthStartResponse(request, env) {
     return new Response(
       `<!doctype html><meta charset="utf-8"><title>Sign in · spore (local dev)</title>
 <style>body{font-family:ui-monospace,SFMono-Regular,monospace;background:#070b08;color:#ecfdf2;display:grid;place-items:center;min-height:100vh;margin:0}
-.card{border:1px solid #1e3024;background:#0b120d;padding:24px;max-width:420px;width:90%}
+.card{box-sizing:border-box;border:1px solid #1e3024;background:#0b120d;padding:24px;max-width:420px;width:90%}
 input,button{font:inherit;width:100%;box-sizing:border-box;padding:10px;margin-top:10px}
 input{background:#070b08;border:1px solid #1e3024;color:#ecfdf2}
 button{background:#84ff4e;color:#070b08;border:0;font-weight:700;cursor:pointer}
@@ -609,7 +609,7 @@ p{color:#8aa391;font-size:13px;line-height:1.5}</style>
   return new Response(
     `<!doctype html><meta charset="utf-8"><title>Cloudflare OAuth Setup · spore</title>
 <style>body{font-family:ui-monospace,SFMono-Regular,monospace;background:#070b08;color:#ecfdf2;display:grid;place-items:center;min-height:100vh;margin:0}
-.card{border:1px solid #1e3024;background:#0b120d;padding:24px;max-width:520px;width:90%}
+.card{box-sizing:border-box;border:1px solid #1e3024;background:#0b120d;padding:24px;max-width:520px;width:90%}
 code{background:#122017;padding:2px 5px}a{color:#84ff4e}</style>
 <div class="card">
 <h2 style="margin:0 0 8px">Cloudflare OAuth not yet connected</h2>

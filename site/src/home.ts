@@ -2,7 +2,7 @@ import type * as Html from "effect/ui/html/Html";
 import { animatedSporeMark, appShell } from "./chrome";
 import type { AuthState, SavedBox, TopBarProps } from "./chrome";
 import type { ActiveLabId } from "./droplet";
-import { LAB_CATALOG, getCategoryLabel } from "./labs-catalog";
+import { LAB_CATALOG } from "./labs-catalog";
 import type { LabCatalogEntry } from "./labs-catalog";
 import {
   arrowRightIcon,
@@ -147,7 +147,7 @@ function renderFeaturedSporeCard<M>(
             .children("spore"),
           h.span.class("text-[var(--sp-control)] shrink-0").children("/"),
           h.a
-            .attr("href", `/labs/${encodeURIComponent(item.id)}`)
+            .attr("href", `/spore/${encodeURIComponent(item.id)}`)
             .class(
               "font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
             )
@@ -166,7 +166,7 @@ function renderFeaturedSporeCard<M>(
       h.div.class("flex items-center justify-between gap-3 text-xs text-[var(--sp-text-muted)]").children(
         h.span.class("inline-flex items-center gap-1.5 font-mono truncate").children(
           h.span.class("w-2 h-2 rounded-full bg-[var(--sp-accent-dot)] shrink-0").children(""),
-          h.span.class("truncate").children(getCategoryLabel(item.category))
+          h.span.class("truncate").children("linux-do")
         ),
         h.span.class("text-[var(--sp-text-muted)] opacity-50 group-hover:opacity-100 group-hover:text-[var(--sp-text)] group-hover:translate-x-0.5 transition-all shrink-0").children(
           arrowRightIcon(h)
@@ -303,13 +303,13 @@ function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
             )
           ),
         h.a
-          .attr("href", "/repo/lab-aigw")
+          .attr("href", "/spore/aigw")
           .class("group sp-surface p-5 no-underline hover:border-[var(--sp-control-hover)] hover:bg-[var(--sp-hover)]/40 transition-colors flex flex-col justify-between gap-3")
           .on(
             "click",
             (ev) => {
               if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-              return p.onOpenRepo("lab-aigw");
+              return p.onOpenLab("aigw");
             },
             { preventDefault: true }
           )
@@ -324,7 +324,7 @@ function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
               )
             ),
             h.span.class("inline-flex items-center gap-1 text-xs font-mono text-[var(--sp-text-muted)] group-hover:text-[var(--sp-text)]").children(
-              "Inspect /repo/lab-aigw",
+              "Inspect /spore/aigw",
               arrowRightIcon(h, "w-3 h-3")
             )
           ),
@@ -394,13 +394,13 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
   const officialFeatured = [...LAB_CATALOG].sort((a, b) => a.featuredRank - b.featuredRank).slice(0, 6);
 
   const leftRail = h.aside
-    .attr("aria-label", "Your boxes")
+    .attr("aria-label", "Your spores")
     .class("lg:col-span-4 flex flex-col gap-4 lg:sticky lg:top-20 self-start")
     .children(
       h.div.class("sp-surface p-4 flex flex-col gap-3.5").children(
         h.div.class("flex items-center justify-between gap-2").children(
           h.div.class("flex items-center gap-2 min-w-0").children(
-            h.h1.class("m-0 text-sm font-semibold tracking-tight text-[var(--sp-text)]").children("Your boxes"),
+            h.h1.class("m-0 text-sm font-semibold tracking-tight text-[var(--sp-text)]").children("Your spores"),
             h.span.class("px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums bg-[var(--sp-subtle)] text-[var(--sp-text-muted)]").children(
               String(p.boxes.length)
             )
@@ -417,7 +417,7 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
           ? h.input
               .id("input-dash-box-filter")
               .attr("type", "search")
-              .attr("placeholder", "Find a box…")
+              .attr("placeholder", "Find a spore…")
               .prop("value", p.boxFilter)
               .class("sp-input sp-input-sm w-full")
               .on("input", (ev) => p.onBoxFilter(ev.value))
@@ -425,7 +425,7 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
 
         p.boxes.length === 0
           ? h.div.class("rounded-lg border border-dashed border-[var(--sp-control)] p-4 flex flex-col gap-3 text-xs text-[var(--sp-text-subtle)]").children(
-              h.p.class("m-0 leading-relaxed").children("No saved boxes yet. Boot a blank Linux box in seconds or fork a community repo."),
+              h.p.class("m-0 leading-relaxed").children("No saved spores yet. Boot a blank Linux spore in seconds or fork one from Explore."),
               h.div.class("flex flex-wrap gap-2").children(
                 h.button
                   .attr("type", "button")
@@ -437,11 +437,11 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
                   .attr("type", "button")
                   .class("sp-btn sp-btn-ghost sp-btn-xs")
                   .on("click", p.onNewBox())
-                  .children("Custom template")
+                  .children("Choose runtime")
               )
             )
           : filteredBoxes.length === 0
-            ? h.div.class("py-5 text-center text-xs text-[var(--sp-text-muted)]").children("No boxes match that filter.")
+            ? h.div.class("py-5 text-center text-xs text-[var(--sp-text-muted)]").children("No spores match that filter.")
             : h.div.class("flex flex-col divide-y divide-[var(--sp-hairline)] max-h-[380px] overflow-y-auto -mx-1 px-1").children(
                 ...filteredBoxes.map((b) => {
                   const isPublic = b.visibility === "public";
@@ -532,7 +532,7 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
           .children(
             h.div.class("flex items-center gap-2 text-xs font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)]").children(
               terminalIcon(h, "w-3.5 h-3.5 text-[var(--sp-accent)]"),
-              h.span.children("Blank Linux box")
+              h.span.children("Blank Linux spore")
             ),
             h.span.class("text-xs text-[var(--sp-text-muted)]").children("Instant private DO terminal")
           ),
@@ -544,9 +544,9 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
           .children(
             h.div.class("flex items-center gap-2 text-xs font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)]").children(
               plusIcon(h, "w-3.5 h-3.5 text-[var(--sp-accent)]"),
-              h.span.children("New from starter")
+              h.span.children("Choose a runtime")
             ),
-            h.span.class("text-xs text-[var(--sp-text-muted)]").children("Dev, Data, MCP, or Git import")
+            h.span.class("text-xs text-[var(--sp-text-muted)]").children("Linux, V8, Mario VM, Circuit, or XNU")
           ),
         h.a
           .attr("href", "/demo")

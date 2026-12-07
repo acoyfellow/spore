@@ -539,10 +539,9 @@ export function renderPublicProfileView<M>(
     );
 
   const tabBar = h.div
-    .attr("role", "tablist")
     .class("flex items-center justify-between gap-2 border-b border-[var(--sp-hairline)]")
     .children(
-      h.div.class("flex items-center gap-1 overflow-x-auto").children(
+      h.div.class("sp-utabs border-b-0").attr("role", "tablist").attr("aria-label", "Profile sections").children(
         ...(
           [
             ["overview", "Overview", null],
@@ -557,17 +556,13 @@ export function renderPublicProfileView<M>(
             .attr("role", "tab")
             .attr("data-profile-tab", id)
             .attr("aria-selected", active ? "true" : "false")
-            .class(
-              active
-                ? "px-3.5 py-2.5 text-sm font-medium text-[var(--sp-text)] border-b-2 border-[var(--sp-ink-bg)] -mb-px cursor-pointer inline-flex items-center gap-2 shrink-0"
-                : "px-3.5 py-2.5 text-sm font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] border-b-2 border-transparent -mb-px cursor-pointer inline-flex items-center gap-2 shrink-0"
-            )
+            .class("sp-utab")
             .on("click", opts.onTabChange(id))
             .children(
-              label,
+              h.span.children(label),
               count !== null
                 ? h.span
-                    .class("px-1.5 py-0.5 rounded-full text-[11px] font-mono bg-[var(--sp-subtle)] text-[var(--sp-text-muted)]")
+                    .class("font-mono text-xs text-[var(--sp-text-muted)] tabular-nums")
                     .children(String(count))
                 : h.span.class("hidden").children("")
             );
