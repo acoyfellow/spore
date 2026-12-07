@@ -1027,7 +1027,6 @@ export function renderSporeShellView<M>(
     .attr("data-spore-shell", meta.boxName)
     .attr("style", "--sh-explorer-w: 252px; --sh-split-pct: 50%; --sh-term-h: 220px;")
     .onMount(SporeShellInteractionMount({}))
-    .onMount(SporeScoutMount({ box: meta.boxName }))
     .class("h-screen w-screen flex flex-col overflow-hidden bg-[var(--sp-canvas)] text-[var(--sp-text)]")
     .children(
       opts.eventsMount ?? h.span.class("hidden").children(""),
@@ -1320,6 +1319,7 @@ export function renderSporeShellView<M>(
 
       h.div
         .id("shell-scout-modal")
+        .onMount(SporeScoutMount({ box: meta.boxName }))
         .attr("role", "dialog")
         .attr("aria-modal", "true")
         .attr("aria-label", "Scout zero-inference QA report")

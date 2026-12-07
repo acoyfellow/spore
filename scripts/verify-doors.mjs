@@ -46,8 +46,8 @@ try {
   const apiRes = await fetch(`${BASE}/api`);
   assert.equal(apiRes.status, 200);
   const apiJson = await apiRes.json();
-  assert.equal(apiJson.doors.mcp.tools, 27);
-  console.log(`PASS  GET /api              27 operations, 5 doors`);
+  assert.equal(apiJson.doors.mcp.tools, 28);
+  console.log(`PASS  GET /api              28 operations, 5 doors`);
 
   const oaRes = await fetch(`${BASE}/openapi.json`);
   assert.equal(oaRes.status, 200);
@@ -57,10 +57,11 @@ try {
   assert.ok(oaJson.paths["/api/repo/mount"]);
   assert.ok(oaJson.paths["/api/semguard/check"]);
   assert.ok(oaJson.paths["/api/mcpfs/passport"]);
+  assert.ok(oaJson.paths["/api/scout"]);
   console.log(`PASS  GET /openapi.json     OpenAPI ${oaJson.openapi} (${Object.keys(oaJson.paths).length} paths)`);
 
   const listJson = await mcpCall("tools/list", {}, 1);
-  assert.equal(listJson.result.tools.length, 27);
+  assert.equal(listJson.result.tools.length, 28);
   const writeJson = await mcpCall(
     "tools/call",
     { name: "write_file", arguments: { path: "/door-parity.txt", content: `${TOKEN}\n` } },
