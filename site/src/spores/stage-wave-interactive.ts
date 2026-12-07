@@ -785,15 +785,17 @@ export async function runWaveActionAsync(
         fetch(`/api/history${q}`).then((r) => r.json()).catch(() => ({ ok: false, steps: [], currentStep: 0 })),
       ]);
       const files = Array.isArray(filesRes?.files) ? (filesRes.files as Array<RepoFileEntry>) : [];
+      const regularFiles = files.filter((f) => f && f.kind !== "dir" && typeof f.path === "string" && f.path.trim().length > 0);
       const preferred =
-        files.find((f) => /^\/?readme(\.md|\.txt)?$/i.test(f.path)) ||
-        files.find((f) => !f.path.includes(".spore/")) ||
-        files[0] ||
+        regularFiles.find((f) => /^\/?readme(\.md|\.txt)?$/i.test(f.path)) ||
+        regularFiles.find((f) => !f.path.includes(".spore/")) ||
+        regularFiles[0] ||
         null;
       const selectedPath: string | null = preferred ? preferred.path.replace(/^\/+/, "") : null;
       let fileContent: string | null = null;
       if (selectedPath) {
-        const res = await fetch(`/api/files/${encodeURIComponent(selectedPath)}${q}`).catch(() => null);
+        const encoded = selectedPath.split("/").map((seg) => encodeURIComponent(seg)).join("/");
+        const res = await fetch(`/api/files/${encoded}${q}`).catch(() => null);
         fileContent = res && res.ok ? await res.text() : null;
       }
       return {

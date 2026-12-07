@@ -122,7 +122,7 @@ export async function runLlmFsDemo({ env, prompt }) {
 }
 
 const TCC_SYSROOT_EXTRACT =
-  "([ -s /tmp/tcc/lib/libc.a ] && [ -f /tmp/tcc/include/alloca.h ] || (rm -rf /tmp/tcc && mkdir -p /tmp/tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /tmp/tcc lib include/stdio.h include/stdlib.h include/alloca.h include/string.h include/strings.h include/features.h include/bits include/stddef.h include/stdarg.h include/stdint.h include/stdbool.h include/limits.h include/ctype.h include/errno.h include/unistd.h include/fcntl.h include/math.h include/time.h include/signal.h include/sys)) && ln -sfn /tmp/tcc /opt/tcc";
+  "([ -s /tmp/tcc/lib/libc.a ] && [ -s /tmp/tcc/lib/crt1.o ] && [ -s /tmp/tcc/lib/crti.o ] && [ -s /tmp/tcc/lib/crtn.o ] && [ -s /tmp/tcc/lib/libtcc1.a ] && [ -f /tmp/tcc/include/alloca.h ] || (TMP_T=/tmp/.tcc-sysroot-$$ && rm -rf \"$TMP_T\" && mkdir -p \"$TMP_T\" && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C \"$TMP_T\" lib include/stdio.h include/stdlib.h include/alloca.h include/string.h include/strings.h include/features.h include/bits include/stddef.h include/stdarg.h include/stdint.h include/stdbool.h include/limits.h include/ctype.h include/errno.h include/unistd.h include/fcntl.h include/math.h include/time.h include/signal.h include/sys && rm -rf /tmp/tcc && mv \"$TMP_T\" /tmp/tcc)) && ln -sfn /tmp/tcc /opt/tcc";
 
 export const DEFAULT_TCC_SHADER_C = `#include <stdio.h>
 

@@ -48,9 +48,9 @@ export function renderOscilloscopeStage<M>(
               .class(
                 st.fault === f.id
                   ? f.danger
-                    ? "px-3 py-1.5 text-xs font-mono font-semibold bg-red-600 text-white cursor-pointer"
-                    : "px-3 py-1.5 text-xs font-mono font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
-                  : "px-3 py-1.5 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] cursor-pointer"
+                    ? "px-3 py-1.5 rounded-md text-xs font-mono font-medium bg-red-600 text-white cursor-pointer"
+                    : "sp-btn sp-btn-primary sp-btn-xs font-mono"
+                  : "sp-btn sp-btn-secondary sp-btn-xs font-mono"
               )
               .on("click", opts.onSelectFault(f.id))
               .children(f.label)

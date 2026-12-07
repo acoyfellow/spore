@@ -107,7 +107,7 @@ export const POLYGLOT_LANGUAGES = [
     runtime: "tcc + musl sysroot",
     binPath: "/opt/spore/tcc",
     source: "R2 lazy",
-    cmd: `([ -s /tmp/tcc/lib/libc.a ] || (rm -rf /tmp/tcc && mkdir -p /tmp/tcc && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C /tmp/tcc lib include/stdio.h include/stdlib.h include/string.h include/features.h include/bits)) && ln -sfn /tmp/tcc /opt/tcc && printf '#include <stdio.h>\\nint main(void){puts("hello from tcc arm64 c");return 0;}\\n' > /tmp/hello_poly.c && /opt/spore/tcc -static /tmp/hello_poly.c -o /tmp/hello_poly && /tmp/hello_poly`,
+    cmd: `([ -s /tmp/tcc/lib/libc.a ] && [ -s /tmp/tcc/lib/crt1.o ] && [ -s /tmp/tcc/lib/libtcc1.a ] || (TMP_T=/tmp/.tcc-sysroot-$$ && rm -rf "$TMP_T" && mkdir -p "$TMP_T" && tar -xzf /opt/spore/tcc-sysroot.tar.gz -C "$TMP_T" lib include/stdio.h include/stdlib.h include/string.h include/features.h include/bits && rm -rf /tmp/tcc && mv "$TMP_T" /tmp/tcc)) && ln -sfn /tmp/tcc /opt/tcc && printf '#include <stdio.h>\\nint main(void){puts("hello from tcc arm64 c");return 0;}\\n' > /tmp/hello_poly.c && /opt/spore/tcc -static /tmp/hello_poly.c -o /tmp/hello_poly && /tmp/hello_poly`,
     agentRole: "On-the-fly native ARM64 compilation inside the sandbox for hot loops, reproducers, and syscall probes.",
   },
   {

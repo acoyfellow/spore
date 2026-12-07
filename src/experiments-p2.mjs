@@ -67,9 +67,12 @@ export async function runPowerFailureMicroscope({ env, mode = "unsafe", cutCount
     }
 
     const tear = cleanMode === "unsafe";
-    const cuts = await Promise.all(
-      chosen.map(async (cutIndex, idx) => {
-        const probeBox = `fault-cut-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 5)}`;
+    const probeBox = `fault-cut-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    const stub = env.SPORE.get(env.SPORE.idFromName(probeBox));
+    const cuts = [];
+    try {
+      for (let idx = 0; idx < chosen.length; idx++) {
+        const cutIndex = chosen[idx];
         const entry = journal[cutIndex - 1] || {};
         const diskImage = replayFaultJournal(journal, cutIndex, { tearLastWrite: tear });
         if (tear && diskImage["/app.db"]) {
@@ -82,58 +85,57 @@ export async function runPowerFailureMicroscope({ env, mode = "unsafe", cutCount
             diskImage["/app.db"] = btoa(bin);
           }
         }
-        const stub = env.SPORE.get(env.SPORE.idFromName(probeBox));
-        try {
-          for (const [relPath, b64] of Object.entries(diskImage)) {
-            const clean = relPath.startsWith("/") ? relPath : `/${relPath}`;
-            const bin = atob(b64);
-            const bytes = new Uint8Array(bin.length);
-            for (let b = 0; b < bin.length; b++) {bytes[b] = bin.charCodeAt(b);}
-            await stub.fetch(
-              new Request(`https://spore.internal/files${clean}?box=${encodeURIComponent(probeBox)}`, {
-                method: "PUT",
-                body: bytes,
-              })
-            );
-          }
-          const probePrefix = cleanMode === "wal" ? "PRAGMA locking_mode=EXCLUSIVE; " : "";
-          const check = await execBox(
-            env,
-            probeBox,
-            `if [ ! -f /workspace/app.db ]; then echo "NO_DB"; else sqlite3 /workspace/app.db "${probePrefix}PRAGMA integrity_check;" 2>&1; echo "---ROWS---"; sqlite3 /workspace/app.db "${probePrefix}SELECT count(*) FROM ledger;" 2>&1; fi`,
-            10_000
+        const cutDir = `cut-${idx}`;
+        for (const [relPath, b64] of Object.entries(diskImage)) {
+          const clean = relPath.replace(/^\/+/, "");
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let b = 0; b < bin.length; b++) {bytes[b] = bin.charCodeAt(b);}
+          await stub.fetch(
+            new Request(`https://spore.internal/files/${cutDir}/${clean}?box=${encodeURIComponent(probeBox)}`, {
+              method: "PUT",
+              body: bytes,
+            })
           );
-          const out = String(check?.stdout || "").trim();
-          const [checkPart, rowsPart] = out.split("---ROWS---");
-          const checkLines = (checkPart || "").trim().split("\n").filter(Boolean);
-          const rowsLines = (rowsPart || "").trim().split("\n").filter(Boolean);
-          const integrity = checkLines.at(-1) || "unknown";
-          const rowNum = Number(rowsLines.at(-1));
-          const rows = Number.isFinite(rowNum) ? rowNum : 0;
-          const corrupt =
-            integrity !== "ok" &&
-            integrity !== "NO_DB" &&
-            (checkLines.length > 0 ||
-              /corrupt|malformed|not a database|disk image|error|never used|\*\*\* in database/i.test(
-                `${checkPart || ""} ${rowsPart || ""}`
-              ));
-          const status = corrupt ? "corrupt" : integrity === "ok" ? "intact" : "partial";
-          return {
-            cutIndex,
-            op: entry.op || "write",
-            path: entry.path || "/app.db",
-            offset: Number(entry.offset || 0),
-            byteLen: Number(entry.byteLen || 0),
-            torn: tear,
-            status,
-            integrity: integrity.slice(0, 120),
-            rows,
-          };
-        } finally {
-          await wipeBox(env, probeBox);
         }
-      })
-    );
+        const probePrefix = cleanMode === "wal" ? "PRAGMA locking_mode=EXCLUSIVE; " : "";
+        const dbPath = `/workspace/${cutDir}/app.db`;
+        const check = await execBox(
+          env,
+          probeBox,
+          `if [ ! -f ${dbPath} ]; then echo "NO_DB"; else sqlite3 ${dbPath} "${probePrefix}PRAGMA integrity_check;" 2>&1; echo "---ROWS---"; sqlite3 ${dbPath} "${probePrefix}SELECT count(*) FROM ledger;" 2>&1; fi`,
+          10_000
+        );
+        const out = String(check?.stdout || "").trim();
+        const [checkPart, rowsPart] = out.split("---ROWS---");
+        const checkLines = (checkPart || "").trim().split("\n").filter(Boolean);
+        const rowsLines = (rowsPart || "").trim().split("\n").filter(Boolean);
+        const integrity = checkLines.at(-1) || "unknown";
+        const rowNum = Number(rowsLines.at(-1));
+        const rows = Number.isFinite(rowNum) ? rowNum : 0;
+        const corrupt =
+          integrity !== "ok" &&
+          integrity !== "NO_DB" &&
+          (checkLines.length > 0 ||
+            /corrupt|malformed|not a database|disk image|error|never used|\*\*\* in database/i.test(
+              `${checkPart || ""} ${rowsPart || ""}`
+            ));
+        const status = corrupt ? "corrupt" : integrity === "ok" ? "intact" : "partial";
+        cuts.push({
+          cutIndex,
+          op: entry.op || "write",
+          path: entry.path || "/app.db",
+          offset: Number(entry.offset || 0),
+          byteLen: Number(entry.byteLen || 0),
+          torn: tear,
+          status,
+          integrity: integrity.slice(0, 120),
+          rows,
+        });
+      }
+    } finally {
+      await wipeBox(env, probeBox);
+    }
 
     const intact = cuts.filter((c) => c.status === "intact").length;
     const corrupt = cuts.filter((c) => c.status === "corrupt").length;

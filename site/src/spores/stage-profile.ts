@@ -1,3 +1,5 @@
+import { Effect } from "effect";
+import { Component, Mount } from "effect/ui";
 import type * as Html from "effect/ui/html/Html";
 import type { ActiveLabId } from "../droplet";
 import { LAB_CATALOG } from "../labs-catalog";
@@ -9,6 +11,7 @@ import {
   calendarIcon,
   checkIcon,
   chipIcon,
+  closeIcon,
   copyIcon,
   eyeIcon,
   forkIcon,
@@ -105,6 +108,21 @@ export const INITIAL_PROFILE_STATE: ProfilePageState = {
 
 const HTTPS_PREFIX = "https:" + String.fromCharCode(47, 47);
 const HTTP_PREFIX = "http:" + String.fromCharCode(47, 47);
+
+const ProfileModalEscMount = Mount.make("ProfileModalEscMount", { args: {} }, (node: HTMLElement) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const onKey = (ev: KeyboardEvent) => {
+        if (ev.key === "Escape") {
+          node.querySelector<HTMLButtonElement>("#btn-profile-modal-close")?.click();
+        }
+      };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    }),
+    (stop) => Effect.sync(stop)
+  ).pipe(Effect.as(Component.noop))
+);
 
 function initialsFor(name: string, handle: string): string {
   const src = (name || handle || "SP").trim();
@@ -267,128 +285,159 @@ export function renderPublicProfileView<M>(
 
   const joinedLabel = formatJoined(profile.createdAt);
 
-  const editForm = h.section
-    .attr("aria-label", "Edit profile form")
-    .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] p-4 flex flex-col gap-3")
-    .children(
-      h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
-        h.span.class("font-medium text-[var(--sp-text)]").children("Name"),
-        h.input
-          .id("profile-edit-name")
-          .attr("type", "text")
-          .attr("placeholder", "Your display name")
-          .prop("value", st.editDisplayName)
-          .class("sp-input w-full")
-          .on("input", (ev) => opts.onDisplayNameChange(ev.value))
-      ),
-      h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
-        h.div.class("flex items-center justify-between").children(
-          h.span.class("font-medium text-[var(--sp-text)]").children("Handle"),
-          h.span.class("font-mono text-[10px] text-[var(--sp-text-muted)]").children(`/${st.editHandle || profile.handle}`)
-        ),
-        h.input
-          .id("profile-edit-handle")
-          .attr("type", "text")
-          .attr("placeholder", "your-handle")
-          .prop("value", st.editHandle)
-          .class("sp-input w-full font-mono text-xs")
-          .on("input", (ev) => opts.onHandleChange(ev.value))
-      ),
-      h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
-        h.div.class("flex items-center justify-between").children(
-          h.span.class("font-medium text-[var(--sp-text)]").children("Bio"),
-          h.span.class("font-mono text-[10px] text-[var(--sp-text-muted)]").children(`${st.editBio.length}/280`)
-        ),
-        h.textarea
-          .id("profile-edit-bio")
-          .attr("rows", "3")
-          .attr("maxlength", "280")
-          .attr("placeholder", "Tell people what you build on Spore…")
-          .prop("value", st.editBio)
-          .class("sp-input w-full py-2 min-h-[76px]")
-          .on("input", (ev) => opts.onBioChange(ev.value))
-      ),
-      h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
-        h.span.class("font-medium text-[var(--sp-text)]").children("Company"),
-        h.input
-          .id("profile-edit-company")
-          .attr("type", "text")
-          .attr("placeholder", "Acme Corp")
-          .prop("value", st.editCompany)
-          .class("sp-input w-full")
-          .on("input", (ev) => opts.onCompanyChange(ev.value))
-      ),
-      h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
-        h.span.class("font-medium text-[var(--sp-text)]").children("Location"),
-        h.input
-          .id("profile-edit-location")
-          .attr("type", "text")
-          .attr("placeholder", "San Francisco, CA")
-          .prop("value", st.editLocation)
-          .class("sp-input w-full")
-          .on("input", (ev) => opts.onLocationChange(ev.value))
-      ),
-      h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
-        h.span.class("font-medium text-[var(--sp-text)]").children("Website"),
-        h.input
-          .id("profile-edit-website")
-          .attr("type", "url")
-          .attr("placeholder", `${HTTPS_PREFIX}example.com`)
-          .prop("value", st.editWebsite)
-          .class("sp-input w-full font-mono text-xs")
-          .on("input", (ev) => opts.onWebsiteChange(ev.value))
-      ),
-      h.div.class("grid grid-cols-2 gap-2").children(
-        h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
-          h.span.class("font-medium text-[var(--sp-text)]").children("GitHub"),
-          h.input
-            .id("profile-edit-github")
-            .attr("type", "text")
-            .attr("placeholder", "username")
-            .prop("value", st.editGithub)
-            .class("sp-input w-full font-mono text-xs")
-            .on("input", (ev) => opts.onGithubChange(ev.value))
-        ),
-        h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
-          h.span.class("font-medium text-[var(--sp-text)]").children("X"),
-          h.input
-            .id("profile-edit-x")
-            .attr("type", "text")
-            .attr("placeholder", "handle")
-            .prop("value", st.editXHandle)
-            .class("sp-input w-full font-mono text-xs")
-            .on("input", (ev) => opts.onXHandleChange(ev.value))
-        )
-      ),
-      h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
-        h.span.class("font-medium text-[var(--sp-text)]").children("Private Cell URL"),
-        h.input
-          .id("profile-edit-cell")
-          .attr("type", "url")
-          .attr("placeholder", `${HTTPS_PREFIX}spore.your-domain.com`)
-          .prop("value", st.editCellUrl)
-          .class("sp-input w-full font-mono text-xs")
-          .on("input", (ev) => opts.onCellUrlChange(ev.value))
-      ),
-      st.error
-        ? h.p.class("text-xs text-[var(--sp-danger)] m-0").children(st.error)
-        : h.span.class("hidden").children(""),
-      h.div.class("flex items-center gap-2 pt-1").children(
-        h.button
-          .attr("type", "button")
-          .id("btn-profile-save")
-          .attr("disabled", st.saving ? "true" : undefined)
-          .class("sp-btn sp-btn-primary sp-btn-sm flex-1")
-          .on("click", opts.onSaveProfile())
-          .children(st.saving ? "Saving…" : "Save"),
-        h.button
-          .attr("type", "button")
-          .id("btn-profile-cancel")
-          .class("sp-btn sp-btn-secondary sp-btn-sm")
-          .on("click", opts.onToggleEdit(false))
-          .children("Cancel")
-      )
-    );
+  const editProfileModal =
+    ownerMode && st.editing
+      ? h.div
+          .id("profile-edit-modal")
+          .attr("role", "dialog")
+          .attr("aria-modal", "true")
+          .attr("aria-label", "Edit profile")
+          .class("fixed inset-0 z-50 flex items-center justify-center p-4")
+          .onMount(ProfileModalEscMount({}))
+          .children(
+            h.div
+              .class("fixed inset-0 bg-black/50 backdrop-blur-[2px]")
+              .on("click", opts.onToggleEdit(false))
+              .children(""),
+            h.div
+              .class("relative z-10 w-full max-w-lg rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-base)] shadow-2xl overflow-hidden flex flex-col max-h-[88vh]")
+              .children(
+                h.div.class("px-4 py-3 border-b border-[var(--sp-hairline)] flex items-center justify-between gap-2 shrink-0").children(
+                  h.h2.class("text-sm font-semibold text-[var(--sp-text)] m-0").children("Edit profile"),
+                  h.button
+                    .attr("type", "button")
+                    .id("btn-profile-modal-close")
+                    .attr("aria-label", "Close edit profile modal")
+                    .class("inline-flex items-center justify-center min-w-7 min-h-7 p-1 rounded hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
+                    .on("click", opts.onToggleEdit(false))
+                    .children(closeIcon(h, "w-4 h-4"))
+                ),
+                h.div.class("p-4 flex flex-col gap-3.5 overflow-y-auto").children(
+                  h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
+                    h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
+                      h.span.class("font-medium text-[var(--sp-text)]").children("Name"),
+                      h.input
+                        .id("profile-edit-name")
+                        .attr("type", "text")
+                        .attr("placeholder", "Your display name")
+                        .prop("value", st.editDisplayName)
+                        .class("sp-input w-full")
+                        .on("input", (ev) => opts.onDisplayNameChange(ev.value))
+                    ),
+                    h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
+                      h.div.class("flex items-center justify-between").children(
+                        h.span.class("font-medium text-[var(--sp-text)]").children("Handle"),
+                        h.span.class("font-mono text-[10px] text-[var(--sp-text-muted)]").children(`/${st.editHandle || profile.handle}`)
+                      ),
+                      h.input
+                        .id("profile-edit-handle")
+                        .attr("type", "text")
+                        .attr("placeholder", "your-handle")
+                        .prop("value", st.editHandle)
+                        .class("sp-input w-full font-mono text-xs")
+                        .on("input", (ev) => opts.onHandleChange(ev.value))
+                    )
+                  ),
+                  h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
+                    h.div.class("flex items-center justify-between").children(
+                      h.span.class("font-medium text-[var(--sp-text)]").children("Bio"),
+                      h.span.class("font-mono text-[10px] text-[var(--sp-text-muted)]").children(`${st.editBio.length}/280`)
+                    ),
+                    h.textarea
+                      .id("profile-edit-bio")
+                      .attr("rows", "3")
+                      .attr("maxlength", "280")
+                      .attr("placeholder", "Tell people what you build on Spore…")
+                      .prop("value", st.editBio)
+                      .class("sp-input w-full py-2 min-h-[84px]")
+                      .on("input", (ev) => opts.onBioChange(ev.value))
+                  ),
+                  h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
+                    h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
+                      h.span.class("font-medium text-[var(--sp-text)]").children("Company"),
+                      h.input
+                        .id("profile-edit-company")
+                        .attr("type", "text")
+                        .attr("placeholder", "Acme Corp")
+                        .prop("value", st.editCompany)
+                        .class("sp-input w-full")
+                        .on("input", (ev) => opts.onCompanyChange(ev.value))
+                    ),
+                    h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
+                      h.span.class("font-medium text-[var(--sp-text)]").children("Location"),
+                      h.input
+                        .id("profile-edit-location")
+                        .attr("type", "text")
+                        .attr("placeholder", "San Francisco, CA")
+                        .prop("value", st.editLocation)
+                        .class("sp-input w-full")
+                        .on("input", (ev) => opts.onLocationChange(ev.value))
+                    )
+                  ),
+                  h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
+                    h.span.class("font-medium text-[var(--sp-text)]").children("Website"),
+                    h.input
+                      .id("profile-edit-website")
+                      .attr("type", "url")
+                      .attr("placeholder", `${HTTPS_PREFIX}example.com`)
+                      .prop("value", st.editWebsite)
+                      .class("sp-input w-full font-mono text-xs")
+                      .on("input", (ev) => opts.onWebsiteChange(ev.value))
+                  ),
+                  h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
+                    h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
+                      h.span.class("font-medium text-[var(--sp-text)]").children("GitHub"),
+                      h.input
+                        .id("profile-edit-github")
+                        .attr("type", "text")
+                        .attr("placeholder", "username")
+                        .prop("value", st.editGithub)
+                        .class("sp-input w-full font-mono text-xs")
+                        .on("input", (ev) => opts.onGithubChange(ev.value))
+                    ),
+                    h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
+                      h.span.class("font-medium text-[var(--sp-text)]").children("X"),
+                      h.input
+                        .id("profile-edit-x")
+                        .attr("type", "text")
+                        .attr("placeholder", "handle")
+                        .prop("value", st.editXHandle)
+                        .class("sp-input w-full font-mono text-xs")
+                        .on("input", (ev) => opts.onXHandleChange(ev.value))
+                    )
+                  ),
+                  h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
+                    h.span.class("font-medium text-[var(--sp-text)]").children("Private Cell URL"),
+                    h.input
+                      .id("profile-edit-cell")
+                      .attr("type", "url")
+                      .attr("placeholder", `${HTTPS_PREFIX}spore.your-domain.com`)
+                      .prop("value", st.editCellUrl)
+                      .class("sp-input w-full font-mono text-xs")
+                      .on("input", (ev) => opts.onCellUrlChange(ev.value))
+                  ),
+                  st.error
+                    ? h.p.class("text-xs text-[var(--sp-danger)] m-0").children(st.error)
+                    : h.span.class("hidden").children("")
+                ),
+                h.div.class("px-4 py-3 border-t border-[var(--sp-hairline)] flex items-center justify-end gap-2 shrink-0 bg-[var(--sp-base)]").children(
+                  h.button
+                    .attr("type", "button")
+                    .id("btn-profile-cancel")
+                    .class("sp-btn sp-btn-secondary sp-btn-sm")
+                    .on("click", opts.onToggleEdit(false))
+                    .children("Cancel"),
+                  h.button
+                    .attr("type", "button")
+                    .id("btn-profile-save")
+                    .attr("disabled", st.saving ? "true" : undefined)
+                    .class("sp-btn sp-btn-primary sp-btn-sm")
+                    .on("click", opts.onSaveProfile())
+                    .children(st.saving ? "Saving…" : "Save changes")
+                )
+              )
+          )
+      : h.span.class("hidden").children("");
 
   const sidebar = h.aside
     .attr("aria-label", "User profile")
@@ -411,9 +460,7 @@ export function renderPublicProfileView<M>(
         )
       ),
 
-      ownerMode && st.editing
-        ? editForm
-        : h.div.class("flex flex-col gap-3.5").children(
+      h.div.class("flex flex-col gap-3.5").children(
             profile.bio
               ? h.p.class("text-sm text-[var(--sp-text)] leading-relaxed m-0").children(profile.bio)
               : ownerMode
@@ -995,6 +1042,7 @@ export function renderPublicProfileView<M>(
 
   return h.div.key("profile-loaded").class("flex flex-col gap-6").children(
     publicPreviewBanner,
+    editProfileModal,
     h.div.class("grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start").children(
       sidebar,
       h.div.class("lg:col-span-9 min-w-0 flex flex-col gap-6").children(
