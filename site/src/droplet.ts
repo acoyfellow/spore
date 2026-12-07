@@ -1,3 +1,4 @@
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { appShell, sharedTopBar } from './chrome';
 import type { AuthState, SavedBox } from './chrome';
@@ -58,6 +59,20 @@ export interface BoxConsoleTab {
   readonly label: string;
 }
 export type StarterImageId = "blank" | "dev" | "data" | "mcp";
+export type SporeRuntimeId = "linux-do" | "v8-isolate" | "mario-vm" | "circuit-box" | "darwin-xnu";
+
+export const ZERO_CONTAINER_RUNTIMES: ReadonlyArray<{
+  readonly id: SporeRuntimeId;
+  readonly name: string;
+  readonly spec: string;
+  readonly detail: string;
+}> = [
+  { id: "linux-do", name: "Linux 7.3 DO", spec: "aarch64 · 21ms", detail: "Full Linux kernel, bash, qjs, jq, tcc, sqlite3" },
+  { id: "v8-isolate", name: "V8 Isolate", spec: "env.LOADER", detail: "Zero-egress Worker isolate with live worker.js preview" },
+  { id: "mario-vm", name: "Mario / BEAM", spec: "gas-metered", detail: "Deterministic bytecode VM with pause/resume snapshots" },
+  { id: "circuit-box", name: "Circuit Box", spec: "0 ULP DAG", detail: "Deterministic Float32 circuit with exact rewind" },
+  { id: "darwin-xnu", name: "Darwin 25.6 XNU", spec: "DO tether", detail: "Browser-tethered Darwin/XNU workspace relay" },
+];
 export type ActiveLabId =
   | "traces"
   | "v8sidecar"
@@ -202,6 +217,8 @@ export const STARTER_IMAGES: ReadonlyArray<StarterImage> = [
 ];
 
 export interface CreateBoxForm {
+  readonly runtime: SporeRuntimeId;
+  readonly visibility: "private" | "public";
   readonly image: StarterImageId;
   readonly name: string;
   readonly addonR2: boolean;
@@ -271,6 +288,8 @@ export interface SharedNavActions<M> {
 
 export interface CreateBoxProps<M> extends SharedNavActions<M> {
   readonly form: CreateBoxForm;
+  readonly onSelectRuntime: (runtime: SporeRuntimeId) => M;
+  readonly onSelectVisibility: (visibility: "private" | "public") => M;
   readonly onSelectImage: (image: StarterImageId) => M;
   readonly onToggleAddon: (key: "addonR2" | "addonCfDocs" | "addonRepo" | "addonWarm") => M;
   readonly onNameChange: (name: string) => M;
@@ -466,6 +485,7 @@ export interface LabsViewProps<M> extends SharedNavActions<M> {
   readonly repoActions: RepoActions<M>;
   readonly onShellAction: (action: string, arg?: string) => M;
   readonly onShellCopy: (key: string, text: string) => M;
+  readonly renderShellEventsMount?: (boxName: string) => View.Input<M, never>;
   readonly onWaveAction: (action: string, arg?: string) => M;
   readonly onWaveField: (field: string, value: string) => M;
 }
@@ -539,54 +559,94 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
                 )
             )
         : h.main
-            .class("max-w-3xl mx-auto px-5 sm:px-8 py-12 sm:py-16 flex flex-col gap-12")
+            .class("max-w-3xl mx-auto px-5 sm:px-8 py-12 sm:py-16 flex flex-col gap-10")
             .children(
               h.div
-                .class("flex flex-col gap-2")
+                .class("flex flex-col gap-1.5")
                 .children(
-                  h.h1.class("m-0 text-2xl sm:text-3xl font-semibold tracking-tight").children("Create a box"),
+                  h.h1.class("m-0 text-2xl sm:text-3xl font-semibold tracking-tight").children("Create a new spore"),
                   h.p
                     .class("m-0 text-sm text-[var(--sp-text-subtle)]")
-                    .children("A persistent Linux 7.3 server inside a Cloudflare Durable Object, private by default.")
+                    .children("One Durable Object = one live workspace + Git repository. Zero containers.")
                 ),
 
           h.section
-            .class("flex flex-col gap-3")
+            .class("flex flex-col gap-2.5")
             .children(
-              h.div.class("text-sm font-semibold text-[var(--sp-text)]").children("Zero-container runtimes"),
-              h.div.class("grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs").children(
-                h.div.class("p-4 rounded-xl border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] text-[var(--sp-accent)] flex flex-col gap-1").children(
-                  h.span.class("font-semibold").children("Linux 7.3 DO"),
-                  h.span.class("font-mono text-[11px] opacity-80").children("21ms · aarch64")
-                ),
-                h.a
-                  .attr("href", "/labs/xnu-edge")
-                  .class("sp-surface p-4 hover:border-[var(--sp-control)] flex flex-col gap-1 no-underline")
-                  .children(
-                    h.span.class("font-semibold text-[var(--sp-text)]").children("Darwin 25.6 XNU"),
-                    h.span.class("font-mono text-[11px] text-[var(--sp-text-muted)]").children("DO tether ↗")
-                  ),
-                h.a
-                  .attr("href", "/labs/v8sidecar")
-                  .class("sp-surface p-4 hover:border-[var(--sp-control)] flex flex-col gap-1 no-underline")
-                  .children(
-                    h.span.class("font-semibold text-[var(--sp-text)]").children("V8 Isolate"),
-                    h.span.class("font-mono text-[11px] text-[var(--sp-text-muted)]").children("env.LOADER ↗")
-                  ),
-                h.a
-                  .attr("href", "/labs/mariovm")
-                  .class("sp-surface p-4 hover:border-[var(--sp-control)] flex flex-col gap-1 no-underline")
-                  .children(
-                    h.span.class("font-semibold text-[var(--sp-text)]").children("Mario / BEAM"),
-                    h.span.class("font-mono text-[11px] text-[var(--sp-text-muted)]").children("gas-metered ↗")
-                  )
+              h.div.class("flex items-center justify-between gap-2").children(
+                h.span.class("text-sm font-semibold text-[var(--sp-text)]").children("Name & visibility"),
+                h.span.class("text-xs font-mono text-[var(--sp-text-muted)]").children(
+                  `/${p.auth.user?.handle || p.auth.user?.email?.split("@")[0] || "you"}/${p.form.name.trim() || "spore"}`
+                )
+              ),
+              h.div.class("flex flex-col sm:flex-row sm:items-center gap-3").children(
+                h.input
+                  .attrs({
+                    type: "text",
+                    id: "input-box-name",
+                    value: p.form.name,
+                    placeholder: "spore-a4c2",
+                  })
+                  .class("sp-input flex-1 font-mono text-sm")
+                  .on("input", (ev) => p.onNameChange(ev.value)),
+                h.div.class("inline-flex rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)] p-0.5 shrink-0").children(
+                  ...(
+                    [
+                      ["private", "Private"],
+                      ["public", "Public"],
+                    ] as const
+                  ).map(([vis, label]) => {
+                    const active = p.form.visibility === vis;
+                    return h.button
+                      .key(vis)
+                      .attr("type", "button")
+                      .attr("data-visibility", vis)
+                      .class(
+                        active
+                          ? "px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--sp-ink-bg)] text-[var(--sp-ink-fg)] cursor-pointer"
+                          : "px-3 py-1.5 rounded-md text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer"
+                      )
+                      .on("click", p.onSelectVisibility(vis))
+                      .children(label);
+                  })
+                )
               )
             ),
 
           h.section
             .class("flex flex-col gap-3")
             .children(
-              h.div.class("text-sm font-semibold text-[var(--sp-text)]").children("Choose an image"),
+              h.div.class("text-sm font-semibold text-[var(--sp-text)]").children("Runtime"),
+              h.div.class("grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs").children(
+                ...ZERO_CONTAINER_RUNTIMES.map((rt) => {
+                  const selected = p.form.runtime === rt.id;
+                  return h.button
+                    .key(rt.id)
+                    .attr("type", "button")
+                    .attr("data-runtime", rt.id)
+                    .class(
+                      selected
+                        ? "text-left p-4 rounded-xl border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] ring-1 ring-inset ring-[var(--sp-accent-border)] flex flex-col gap-1 cursor-pointer transition-colors"
+                        : "text-left sp-surface p-4 hover:border-[var(--sp-control-hover)] flex flex-col gap-1 cursor-pointer transition-colors"
+                    )
+                    .on("click", p.onSelectRuntime(rt.id))
+                    .children(
+                      h.div.class("flex items-center justify-between gap-2").children(
+                        h.span
+                          .class(selected ? "font-semibold text-[var(--sp-accent)]" : "font-semibold text-[var(--sp-text)]")
+                          .children(rt.name),
+                        h.span.class("font-mono text-[10px] text-[var(--sp-text-muted)]").children(rt.spec)
+                      ),
+                      h.span.class("text-[11px] text-[var(--sp-text-subtle)] leading-snug").children(rt.detail)
+                    );
+                })
+              )
+            ),
+
+          h.section
+            .class("flex flex-col gap-3")
+            .children(
+              h.div.class("text-sm font-semibold text-[var(--sp-text)]").children("Starter template"),
               h.div
                 .class("grid grid-cols-1 sm:grid-cols-2 gap-3")
                 .children(
@@ -598,20 +658,20 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
                       .attr("data-image", img.id)
                       .class(
                         selected
-                          ? "text-left p-4 border border-[#16a34a] dark:border-[#84ff4e] ring-1 ring-inset ring-[#16a34a] dark:ring-[#84ff4e] bg-white dark:bg-[#0e1711] flex flex-col gap-1 cursor-pointer transition-colors"
-                          : "text-left p-4 border border-[#cdd7c9] dark:border-[#1e3024] bg-white/70 dark:bg-[#0b120d] hover:border-[#16a34a]/60 dark:hover:border-[#84ff4e]/60 flex flex-col gap-1 cursor-pointer transition-colors"
+                          ? "text-left p-4 rounded-xl border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] ring-1 ring-inset ring-[var(--sp-accent-border)] flex flex-col gap-1 cursor-pointer transition-colors"
+                          : "text-left sp-surface p-4 hover:border-[var(--sp-control-hover)] flex flex-col gap-1 cursor-pointer transition-colors"
                       )
                       .on("click", p.onSelectImage(img.id))
                       .children(
                         h.div
                           .class("flex items-center justify-between")
                           .children(
-                            h.span.class("text-sm font-semibold").children(img.name),
+                            h.span.class("text-sm font-semibold text-[var(--sp-text)]").children(img.name),
                             selected
-                              ? h.span.class("text-[11px] font-semibold text-[#15803d] dark:text-[#84ff4e]").children("Selected")
+                              ? h.span.class("text-[11px] font-semibold text-[var(--sp-accent)]").children("Selected")
                               : h.span.children("")
                           ),
-                        h.span.class("text-xs text-[#4e6154] dark:text-[#8aa391]").children(img.spec)
+                        h.span.class("text-xs text-[var(--sp-text-subtle)]").children(img.spec)
                       );
                   })
                 )
@@ -620,7 +680,7 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
           h.section
             .class("flex flex-col gap-3")
             .children(
-              h.div.class("text-xs font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children("2. Add-ons"),
+              h.div.class("text-sm font-semibold text-[var(--sp-text)]").children("Mounts & add-ons"),
               h.div
                 .class("grid grid-cols-1 sm:grid-cols-2 gap-2.5")
                 .children(
@@ -631,44 +691,27 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
                       .attr("data-addon-check", a.key)
                       .class(
                         a.checked
-                          ? "text-left px-4 py-3 border border-[#16a34a] dark:border-[#84ff4e] bg-white dark:bg-[#0e1711] flex items-start gap-3 cursor-pointer"
-                          : "text-left px-4 py-3 border border-[#cdd7c9] dark:border-[#1e3024] bg-white/60 dark:bg-[#0b120d] hover:border-[#16a34a]/50 flex items-start gap-3 cursor-pointer"
+                          ? "text-left px-4 py-3 rounded-xl border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] flex items-start gap-3 cursor-pointer"
+                          : "text-left sp-surface px-4 py-3 hover:border-[var(--sp-control-hover)] flex items-start gap-3 cursor-pointer"
                       )
                       .on("click", p.onToggleAddon(a.key))
                       .children(
                         h.span
                           .class(
                             a.checked
-                              ? "mt-0.5 w-4 h-4 shrink-0 inline-flex items-center justify-center bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] text-[10px] font-bold"
-                              : "mt-0.5 w-4 h-4 shrink-0 inline-flex items-center justify-center border border-[#9cb0a3] dark:border-[#34503e]"
+                              ? "mt-0.5 w-4 h-4 shrink-0 rounded inline-flex items-center justify-center bg-[var(--sp-ink-bg)] text-[var(--sp-ink-fg)] text-[10px] font-bold"
+                              : "mt-0.5 w-4 h-4 shrink-0 rounded inline-flex items-center justify-center border border-[var(--sp-control)]"
                           )
                           .children(a.checked ? "✓" : ""),
                         h.div
                           .class("flex flex-col gap-0.5")
                           .children(
-                            h.span.class("text-xs font-semibold").children(a.title),
-                            h.span.class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children(a.detail)
+                            h.span.class("text-xs font-semibold text-[var(--sp-text)]").children(a.title),
+                            h.span.class("text-[11px] text-[var(--sp-text-subtle)]").children(a.detail)
                           )
                       )
                   )
                 )
-            ),
-
-          h.section
-            .class("flex flex-col gap-2.5")
-            .children(
-              h.div.class("text-xs font-semibold uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]").children("3. Hostname"),
-              h.input
-                .attrs({
-                  type: "text",
-                  id: "input-box-name",
-                  value: p.form.name,
-                  placeholder: "spore-a4c2",
-                })
-                .class(
-                  "max-w-sm px-3.5 py-2.5 text-sm border border-[#cdd7c9] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] outline-none focus:border-[#16a34a] dark:focus:border-[#84ff4e]"
-                )
-                .on("input", (ev) => p.onNameChange(ev.value))
             ),
 
           h.div
@@ -1292,11 +1335,11 @@ export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
       shell: p.shell,
       repo: p.waveHub.repo,
       repoActions: p.repoActions,
+      eventsMount: p.renderShellEventsMount ? p.renderShellEventsMount(boxName) : undefined,
       displayNode: h.div.class("p-5 sm:p-6 lg:p-8").children(renderActiveStage(p.activeLab)),
       onShellAction: p.onShellAction,
       onHome: p.onHome,
       onOpenOwner: p.onProfile || (() => p.onHome()),
-      onOpenBox: p.onSelectBox,
       onCopyText: p.onShellCopy,
     });
   }

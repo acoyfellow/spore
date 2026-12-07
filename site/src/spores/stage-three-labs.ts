@@ -322,7 +322,7 @@ export function renderThreeLabStage<M>(
     const boxes = [...new Set(mapNodes.filter((n) => n.kind === 'box').map((n) => str(n.ptyBox ?? n.box)))];
     const selected = st.swarmSelectedBox;
     return h.div.class('flex flex-col gap-3 min-w-0').children(
-      runButton('Refresh Live Swarm Map →'),
+      runButton("Sync Swarm Map →"),
       res
         ? h.div.class(`${NOTE} font-semibold`).children(
             `${str(res.boxCount)} live Durable Objects · ${str(res.totalFiles)} /workspace files · ${str(res.totalProcesses)} running processes`

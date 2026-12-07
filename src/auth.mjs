@@ -76,6 +76,54 @@ export function isAdminEmail(email, env) {
   return allowed.includes(normalized);
 }
 
+export function isPrivateMode(env) {
+  const raw = String(env?.SPORE_PRIVATE_MODE || "").trim().toLowerCase();
+  return raw === "1" || raw === "true" || raw === "yes" || raw === "on";
+}
+
+function parseCsvLower(raw) {
+  return String(raw || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+export function checkEmailAccessPolicy(email, env) {
+  const normalized = String(email || "").trim().toLowerCase();
+  const allowedEmails = parseCsvLower(env?.SPORE_ALLOWED_EMAILS);
+  const allowedDomains = parseCsvLower(env?.SPORE_ALLOWED_DOMAINS).map((d) => d.replace(/^@+/, ""));
+  if (allowedEmails.length === 0 && allowedDomains.length === 0) {
+    return { allow: true, code: "OK" };
+  }
+  if (!normalized || !normalized.includes("@")) {
+    return { allow: false, status: 403, code: "ACCESS_DENIED", error: "This private Spore cell requires an authorized account." };
+  }
+  if (isAdminEmail(normalized, env)) {
+    return { allow: true, code: "ADMIN" };
+  }
+  if (allowedEmails.length > 0 && allowedEmails.includes(normalized)) {
+    return { allow: true, code: "EMAIL_ALLOWLIST" };
+  }
+  const domain = normalized.slice(normalized.lastIndexOf("@") + 1);
+  if (allowedDomains.length > 0 && allowedDomains.includes(domain)) {
+    return { allow: true, code: "DOMAIN_ALLOWLIST" };
+  }
+  if (allowedDomains.length > 0 && allowedEmails.length === 0) {
+    return {
+      allow: false,
+      status: 403,
+      code: "ACCESS_DOMAIN_DENIED",
+      error: `Access to this private Spore cell is restricted to authorized domains.`,
+    };
+  }
+  return {
+    allow: false,
+    status: 403,
+    code: "ACCESS_EMAIL_DENIED",
+    error: "Your account is not on this private Spore cell's allowlist.",
+  };
+}
+
 export async function ownerScopeHash(seed) {
   const normalized = String(seed || "").trim().toLowerCase();
   const digest = await crypto.subtle.digest("SHA-256", ENC.encode(normalized));
@@ -332,6 +380,16 @@ export async function resolveIdentity(request, env) {
   if (sessionToken && secret) {
     const parsed = await verifyTokenPayload(sessionToken, secret);
     if (parsed && parsed.sub && parsed.email) {
+      const policy = checkEmailAccessPolicy(parsed.email, env);
+      if (!policy.allow) {
+        return {
+          ...baseInfo,
+          authenticated: false,
+          authMode: "denied",
+          accessDenied: policy,
+          user: null,
+        };
+      }
       return {
         ...baseInfo,
         authenticated: true,
@@ -345,6 +403,16 @@ export async function resolveIdentity(request, env) {
   if (accessJwt && cfg.accessConfigured) {
     const verified = await verifyCloudflareAccessJwt(accessJwt, env);
     if (verified) {
+      const policy = checkEmailAccessPolicy(verified.email, env);
+      if (!policy.allow) {
+        return {
+          ...baseInfo,
+          authenticated: false,
+          authMode: "denied",
+          accessDenied: policy,
+          user: null,
+        };
+      }
       return {
         ...baseInfo,
         authenticated: true,
@@ -357,6 +425,16 @@ export async function resolveIdentity(request, env) {
   if (!cfg.accessConfigured) {
     const accessEmail = (request.headers.get("cf-access-authenticated-user-email") || "").trim().toLowerCase();
     if (accessEmail && accessJwt) {
+      const policy = checkEmailAccessPolicy(accessEmail, env);
+      if (!policy.allow) {
+        return {
+          ...baseInfo,
+          authenticated: false,
+          authMode: "denied",
+          accessDenied: policy,
+          user: null,
+        };
+      }
       return {
         ...baseInfo,
         authenticated: true,
@@ -399,6 +477,13 @@ function decodeJwtPayloadUnsafe(jwt) {
 }
 
 export async function mintSessionResponse({ user, next = "/", request, env, json = false }) {
+  const policy = checkEmailAccessPolicy(user?.email, env);
+  if (!policy.allow) {
+    return Response.json(
+      { ok: false, code: policy.code, error: policy.error },
+      { status: policy.status || 403 }
+    );
+  }
   const secret = resolveSessionSecret(env, request);
   if (!secret) {
     return Response.json(
@@ -690,4 +775,63 @@ export function handleLogoutResponse(request) {
   }
   headers.set("location", "/");
   return new Response(null, { status: 302, headers });
+}
+
+const PRIVATE_MODE_AUTH_PATHS = new Set([
+  "/auth/login",
+  "/auth/callback",
+  "/auth/logout",
+  "/auth/dev-login",
+  "/api/auth/me",
+  "/favicon.svg",
+  "/favicon.ico",
+  "/favicon-32x32.png",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/manifest.webmanifest",
+]);
+
+export async function enforcePrivateModeGate(request, env) {
+  if (!isPrivateMode(env)) {return null;}
+  const url = new URL(request.url);
+  const p = url.pathname;
+  if (
+    PRIVATE_MODE_AUTH_PATHS.has(p) ||
+    p.startsWith("/assets/") ||
+    p.startsWith("/fonts/") ||
+    p.startsWith("/brand/")
+  ) {
+    return null;
+  }
+  const identity = await resolveIdentity(request, env);
+  if (identity.authenticated) {return null;}
+  if (identity.accessDenied) {
+    return Response.json(
+      { ok: false, code: identity.accessDenied.code, error: identity.accessDenied.error },
+      { status: 403, headers: { "cache-control": "no-store" } }
+    );
+  }
+  const isApiLike =
+    p.startsWith("/api/") ||
+    p === "/api" ||
+    p === "/mcp" ||
+    p.startsWith("/git/") ||
+    p === "/ws" ||
+    p.startsWith("/ws/") ||
+    p.startsWith("/preview/") ||
+    p.startsWith("/live/") ||
+    p === "/openapi.json";
+  if (isApiLike || request.method !== "GET") {
+    return Response.json(
+      {
+        ok: false,
+        code: "PRIVATE_CELL_AUTH_REQUIRED",
+        error: "This private Spore cell requires authentication.",
+        loginUrl: "/auth/login",
+      },
+      { status: 401, headers: { "cache-control": "no-store" } }
+    );
+  }
+  const next = `${url.pathname}${url.search}`;
+  return Response.redirect(`${url.origin}/auth/login?next=${encodeURIComponent(next)}`, 302);
 }

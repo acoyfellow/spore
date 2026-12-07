@@ -1,4 +1,4 @@
-const RESERVED_OWNERS = new Set([
+export const RESERVED_OWNERS = new Set([
   "api",
   "ws",
   "git",
@@ -21,13 +21,26 @@ const RESERVED_OWNERS = new Set([
   "demo",
   "explore",
   "new",
+  "account",
+  "preview",
   "cell",
   "offline",
   "spores",
   "workbench",
+  "openapi.json",
+  "robots.txt",
+  "sitemap.xml",
+  "llms.txt",
+  "manifest.webmanifest",
+  "favicon.svg",
+  "favicon.ico",
+  "favicon-32x32.png",
+  "icon-192.png",
+  "icon-512.png",
+  "og.png",
 ]);
 
-const CANONICAL_LAB_IDS = new Set([
+export const CANONICAL_LAB_IDS = new Set([
   "gui",
   "thesis",
   "timetravel",
@@ -90,6 +103,14 @@ const CANONICAL_LAB_IDS = new Set([
   "policy-circuit",
   "divergence",
 ]);
+
+export function parseCanonicalProfileRoute(pathname) {
+  const match = /^\/([a-z0-9][a-z0-9-]{1,31})\/?$/i.exec(String(pathname || ""));
+  if (!match) {return null;}
+  const handle = match[1].toLowerCase();
+  if (RESERVED_OWNERS.has(handle)) {return null;}
+  return { handle };
+}
 
 export function parseCanonicalOwnerRepoRoute(pathname) {
   const match = /^\/([a-z0-9][a-z0-9_-]{1,31})\/([a-z0-9][a-z0-9._-]{0,63})\/?$/i.exec(String(pathname || ""));

@@ -7,7 +7,6 @@ import {
   externalIcon,
   fileIcon,
   forkIcon,
-  refreshIcon,
   repoIcon,
   shieldCheckIcon,
   terminalIcon,
@@ -497,14 +496,7 @@ export function renderSporeWorkbenchView<M>(
                   : h.span.class("hidden").children("")
               )
           )
-        ),
-        h.button
-          .attr("type", "button")
-          .attr("aria-label", "Refresh repo files")
-          .attr("title", "Refresh repo files")
-          .class("inline-flex items-center justify-center w-7 h-7 rounded-md text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-hover)] cursor-pointer shrink-0")
-          .on("click", actions.onRefresh(box))
-          .children(refreshIcon(h, st.loading ? "w-3.5 h-3.5 animate-spin" : "w-3.5 h-3.5"))
+        )
       ),
       st.error
         ? h.div.class("mx-3 mt-3 p-2.5 rounded-lg text-xs bg-[var(--sp-danger-tint)] border border-[var(--sp-danger-border)] text-[var(--sp-danger)] shrink-0").children(

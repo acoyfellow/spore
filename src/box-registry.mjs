@@ -1,7 +1,7 @@
 import { ownerScopeHash } from "./auth.mjs";
 import { CellRegistryStore } from "./cell/deployer.mjs";
 import { isValidCellUrl } from "./cell/proxy.mjs";
-import { CommunityStore } from "./community.mjs";
+import { CommunityStore, SHOWCASE_PUBLIC_BOXES } from "./community.mjs";
 import { sanitizeRegistryBoxName } from "./core/primitives.mjs";
 
 export { sanitizeRegistryBoxName };
@@ -264,6 +264,19 @@ export class BoxRegistryStore {
       : Array.from(this.mem.values()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
+  listBoxesByOwnerEmail(email) {
+    const clean = String(email || "").trim().toLowerCase();
+    if (!clean) {return [];}
+    return this.sql
+      ? this.sql
+          .exec("SELECT * FROM box_registry WHERE lower(owner_email) = ? ORDER BY updated_at DESC", clean)
+          .toArray()
+          .map(rowToRecord)
+      : Array.from(this.mem.values())
+          .filter((r) => String(r.ownerEmail || "").toLowerCase() === clean)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
   async createBox({ name, image = "blank", visibility = "private", isLab = false, labTags = [], sharedWith = [], identity }) {
     if (!identity?.authenticated || !identity?.user) {
       return { ok: false, status: 401, code: "AUTH_REQUIRED", error: "Sign in with Cloudflare to create a box." };
@@ -477,27 +490,105 @@ function handleCellRoute({ request, url, cellRegistry }) {
   return registryJson({ ok: false, error: "Method not allowed" }, 405);
 }
 
-function handleProfileRoute({ request, url, communityStore }) {
+function handleProfileRoute({ request, url, boxRegistry, cellRegistry, communityStore }) {
   const method = String(request.method || "GET").toUpperCase();
   if (method === "GET") {
     const handle = url.searchParams.get("handle") || "";
     const email = url.searchParams.get("email") || "";
-    const profile = handle
+    const rawProfile = handle
       ? communityStore.getProfileByHandle(handle)
       : email
         ? communityStore.getProfileByEmail(email)
         : null;
-    return registryJson({ ok: true, found: Boolean(profile), profile });
+    if (!rawProfile) {
+      return registryJson({ ok: true, found: false, profile: null, boxes: [], starredBoxes: [] });
+    }
+    const cellRecord = cellRegistry && rawProfile.email ? cellRegistry.getCell(rawProfile.email) : null;
+    const profile = {
+      ...rawProfile,
+      cellUrl: rawProfile.cellUrl || cellRecord?.cellUrl || "",
+    };
+    const includeBoxes = url.searchParams.get("includeBoxes") === "1";
+    if (!includeBoxes || !boxRegistry) {
+      return registryJson({ ok: true, found: true, profile });
+    }
+    const includePrivate = url.searchParams.get("includePrivate") === "1";
+    const viewer = url.searchParams.get("viewer") || "";
+    const origin = url.searchParams.get("origin") || "";
+    const ownedRecords = boxRegistry
+      .listBoxesByOwnerEmail(profile.email)
+      .filter((r) => includePrivate || r.visibility === "public")
+      .map((r) => ({
+        ...serializePublicBox(r),
+        visibility: r.visibility,
+        ownerHandle: profile.handle,
+      }));
+    const ownedWithShowcase =
+      profile.handle === "spore"
+        ? [
+            ...ownedRecords,
+            ...SHOWCASE_PUBLIC_BOXES.filter((s) => !ownedRecords.some((r) => r.name === s.name)),
+          ]
+        : ownedRecords;
+    const ownedFeed = communityStore.buildFeed({
+      publicBoxes: ownedWithShowcase,
+      includeShowcase: false,
+      sort: "newest",
+      viewerEmail: viewer,
+      origin,
+    });
+    const starredNames = new Set(communityStore.listStarredBoxNames(profile.email));
+    let starredBoxes = [];
+    if (starredNames.size > 0) {
+      const publicRecords = boxRegistry.listPublicBoxes().map((r) => ({
+        ...serializePublicBox(r),
+        visibility: "public",
+        ownerHandle: communityStore.getProfileByEmail(r.ownerEmail)?.handle || "",
+      }));
+      const pool = [
+        ...publicRecords,
+        ...SHOWCASE_PUBLIC_BOXES.filter((s) => !publicRecords.some((r) => r.name === s.name)),
+      ].filter((b) => starredNames.has(b.name));
+      const starredFeed = communityStore.buildFeed({
+        publicBoxes: pool,
+        includeShowcase: false,
+        sort: "trending",
+        viewerEmail: viewer,
+        origin,
+      });
+      starredBoxes = starredFeed.items || [];
+    }
+    return registryJson({
+      ok: true,
+      found: true,
+      profile,
+      boxes: ownedFeed.items || [],
+      starredBoxes,
+    });
   }
   if (method === "PUT" || method === "POST") {
     return readRegistryJson(request).then((body) => {
+      if (body.ensure === true) {
+        const ensured = communityStore.ensureProfileForEmail({
+          email: body.email,
+          displayName: body.displayName,
+        });
+        if (!ensured.ok) {return registryJson(ensured, ensured.status || 400);}
+        return registryJson({ ok: true, profile: ensured.profile, created: ensured.created });
+      }
       const result = communityStore.upsertProfile({
         email: body.email,
         handle: body.handle,
         displayName: body.displayName,
         bio: body.bio,
+        location: body.location,
+        company: body.company,
         website: body.website,
+        github: body.github,
+        xHandle: body.xHandle,
         cellUrl: body.cellUrl,
+        pinned: body.pinned,
+        partial: Boolean(body.partial),
       });
       if (!result.ok) {return registryJson(result, result.status || 400);}
       return registryJson({ ok: true, profile: result.profile });
@@ -547,7 +638,7 @@ function handleFeedRoute({ url, boxRegistry, communityStore }) {
 
 export async function handleRegistrySocialRoute({ route, request, url, boxRegistry, cellRegistry, communityStore }) {
   if (route === "/cell") {return handleCellRoute({ request, url, cellRegistry });}
-  if (route === "/profile") {return handleProfileRoute({ request, url, communityStore });}
+  if (route === "/profile") {return handleProfileRoute({ request, url, boxRegistry, cellRegistry, communityStore });}
   if (route === "/star") {return handleStarRoute({ request, communityStore });}
   if (route === "/fork-event") {return handleForkEventRoute({ request, communityStore });}
   if (route === "/feed") {

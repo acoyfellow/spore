@@ -38,7 +38,11 @@ import { INITIAL_COMMUNITY_STATE } from './stage-community';
 import type { CommunityFeedState, CommunitySort, ExploreScope, FeedBoxItem } from './stage-community';
 import type { LabCategoryId } from '../labs-catalog';
 import { INITIAL_PROFILE_STATE } from './stage-profile';
-import type { ProfilePageState, PublicProfileData } from './stage-profile';
+import type {
+  ProfileBoxItem,
+  ProfilePageState,
+  PublicProfileData,
+} from './stage-profile';
 import { INITIAL_REPO_STATE } from './stage-repo';
 import type { RepoBrowserState, RepoBrowserTab, RepoFileEntry, RepoHistoryStep, RepoImprintCitation } from './stage-repo';
 import { checkBrowserOfflineCaps, OfflineWorkspaceStore } from "../offline-opfs";
@@ -222,37 +226,83 @@ export function applyWaveFieldChange(st: WaveHubState, field: string, value: str
     case "community.copiedBox":
       return { ...st, community: { ...st.community, copiedBox: value } };
     case "profile.tab":
-      return { ...st, profile: { ...st.profile, tab: value === "repositories" ? "repositories" : "overview" } };
-    case "profile.category":
       return {
         ...st,
         profile: {
           ...st.profile,
-          tab: "repositories",
-          category: value as LabCategoryId,
+          tab: value === "repositories" ? "repositories" : value === "starred" ? "starred" : "overview",
         },
       };
-    case "profile.editing":
+    case "profile.visFilter":
       return {
         ...st,
         profile: {
           ...st.profile,
-          editing: value === "1",
+          visibilityFilter: value === "public" ? "public" : value === "private" ? "private" : "all",
+        },
+      };
+    case "profile.sort":
+      return {
+        ...st,
+        profile: {
+          ...st.profile,
+          sort: value === "name" ? "name" : value === "stars" ? "stars" : "updated",
+        },
+      };
+    case "profile.previewPublic":
+      return {
+        ...st,
+        profile: {
+          ...st.profile,
+          previewPublic: value === "1",
+          editing: value === "1" ? false : st.profile.editing,
+          copiedLink: false,
+        },
+      };
+    case "profile.copiedLink":
+      return { ...st, profile: { ...st.profile, copiedLink: value === "1" } };
+    case "profile.editing": {
+      const opening = value === "1";
+      const cur = st.profile.profile;
+      return {
+        ...st,
+        profile: {
+          ...st.profile,
+          editing: opening,
           error: null,
           savedNotice: null,
-          editDisplayName: value === "1" ? (st.profile.profile?.displayName ?? st.profile.editDisplayName) : st.profile.editDisplayName,
-          editBio: value === "1" ? (st.profile.profile?.bio ?? st.profile.editBio) : st.profile.editBio,
-          editWebsite: value === "1" ? (st.profile.profile?.website ?? st.profile.editWebsite) : st.profile.editWebsite,
+          editHandle: opening ? (cur?.handle ?? st.profile.editHandle) : st.profile.editHandle,
+          editDisplayName: opening ? (cur?.displayName ?? st.profile.editDisplayName) : st.profile.editDisplayName,
+          editBio: opening ? (cur?.bio ?? st.profile.editBio) : st.profile.editBio,
+          editCompany: opening ? (cur?.company ?? st.profile.editCompany) : st.profile.editCompany,
+          editLocation: opening ? (cur?.location ?? st.profile.editLocation) : st.profile.editLocation,
+          editWebsite: opening ? (cur?.website ?? st.profile.editWebsite) : st.profile.editWebsite,
+          editGithub: opening ? (cur?.github ?? st.profile.editGithub) : st.profile.editGithub,
+          editXHandle: opening ? (cur?.xHandle ?? st.profile.editXHandle) : st.profile.editXHandle,
+          editCellUrl: opening ? (cur?.cellUrl ?? st.profile.editCellUrl) : st.profile.editCellUrl,
         },
       };
+    }
     case "profile.query":
       return { ...st, profile: { ...st.profile, query: value } };
+    case "profile.handle":
+      return { ...st, profile: { ...st.profile, editHandle: value } };
     case "profile.bio":
       return { ...st, profile: { ...st.profile, editBio: value } };
     case "profile.displayName":
       return { ...st, profile: { ...st.profile, editDisplayName: value } };
+    case "profile.company":
+      return { ...st, profile: { ...st.profile, editCompany: value } };
+    case "profile.location":
+      return { ...st, profile: { ...st.profile, editLocation: value } };
     case "profile.website":
       return { ...st, profile: { ...st.profile, editWebsite: value } };
+    case "profile.github":
+      return { ...st, profile: { ...st.profile, editGithub: value } };
+    case "profile.xHandle":
+      return { ...st, profile: { ...st.profile, editXHandle: value } };
+    case "profile.cellUrl":
+      return { ...st, profile: { ...st.profile, editCellUrl: value } };
     case "repo.tab":
       return { ...st, repo: { ...st.repo, tab: value as RepoBrowserTab, notice: null, error: null } };
     case "repo.toggleEdit":
@@ -403,9 +453,25 @@ export function markWaveBusy(st: WaveHubState, action: string, arg: string): Wav
     case "community.fork":
       return { ...st, community: { ...st.community, forkingBox: arg, error: null } };
     case "profile.load":
-      return { ...st, profile: { ...st.profile, loading: true, handle: arg || st.profile.handle, error: null, savedNotice: null } };
+      return {
+        ...st,
+        profile: {
+          ...st.profile,
+          loading: true,
+          handle: arg || st.profile.handle,
+          previewPublic: false,
+          copiedLink: false,
+          error: null,
+          savedNotice: null,
+        },
+      };
     case "profile.save":
       return { ...st, profile: { ...st.profile, saving: true, error: null, savedNotice: null } };
+    case "profile.togglePin":
+    case "profile.toggleVisibility": {
+      const boxName = arg.split(":")[0] || "";
+      return { ...st, profile: { ...st.profile, busyBox: boxName, error: null, savedNotice: null } };
+    }
     case "repo.load":
       return { ...st, repo: { ...st.repo, box: arg || st.repo.box, loading: true, error: null, notice: null, copiedClone: false } };
     case "repo.open":
@@ -626,12 +692,41 @@ export async function runWaveActionAsync(
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          handle: st.profile.handle,
+          handle: st.profile.editHandle.trim() || st.profile.handle,
           displayName: st.profile.editDisplayName,
           bio: st.profile.editBio,
+          company: st.profile.editCompany,
+          location: st.profile.editLocation,
           website: st.profile.editWebsite,
+          github: st.profile.editGithub,
+          xHandle: st.profile.editXHandle,
+          cellUrl: st.profile.editCellUrl,
         }),
       });
+    case "profile.togglePin": {
+      const cur = st.profile.profile;
+      if (!cur) {return { ok: false, error: "Profile not loaded" };}
+      const prev = cur.pinned || [];
+      const nextPinned = prev.includes(arg) ? prev.filter((x) => x !== arg) : [...prev, arg].slice(0, 6);
+      return fetchJsonSafe("/api/profile", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          handle: cur.handle,
+          pinned: nextPinned,
+          partial: true,
+        }),
+      });
+    }
+    case "profile.toggleVisibility": {
+      const [boxName, nextVis] = arg.split(":");
+      if (!boxName) {return { ok: false, error: "Box name is required" };}
+      return fetchJsonSafe(`/api/boxes/${encodeURIComponent(boxName)}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ visibility: nextVis === "public" ? "public" : "private" }),
+      });
+    }
     case "traces.refresh": {
       const box = arg || activeBox || "default";
       return fetchJsonSafe(`/api/traces?box=${encodeURIComponent(box)}&limit=40`);
@@ -1055,19 +1150,30 @@ export function applyWaveActionResult(
     case "profile.load": {
       const rawProf = (p.profile || null) as Record<string, unknown> | null;
       const boxes = Array.isArray(p.boxes)
-        ? (p.boxes as ReadonlyArray<FeedBoxItem>)
+        ? (p.boxes as ReadonlyArray<ProfileBoxItem>)
         : Array.isArray(rawProf?.boxes)
-          ? (rawProf.boxes as ReadonlyArray<FeedBoxItem>)
+          ? (rawProf.boxes as ReadonlyArray<ProfileBoxItem>)
           : [];
+      const starredBoxes = Array.isArray(p.starredBoxes)
+        ? (p.starredBoxes as ReadonlyArray<ProfileBoxItem>)
+        : [];
       const prof: PublicProfileData | null = rawProf
         ? {
             handle: String(rawProf.handle || st.profile.handle || ""),
             displayName: String(rawProf.displayName || rawProf.handle || ""),
             bio: String(rawProf.bio || ""),
+            location: String(rawProf.location || ""),
+            company: String(rawProf.company || ""),
             website: String(rawProf.website || ""),
+            github: String(rawProf.github || ""),
+            xHandle: String(rawProf.xHandle || ""),
             cellUrl: String(rawProf.cellUrl || ""),
+            pinned: Array.isArray(rawProf.pinned) ? rawProf.pinned.map(String) : [],
+            createdAt: String(rawProf.createdAt || ""),
+            updatedAt: String(rawProf.updatedAt || ""),
             isOwnProfile: Boolean(rawProf.isOwnProfile),
             boxes,
+            starredBoxes,
           }
         : null;
       return {
@@ -1075,26 +1181,45 @@ export function applyWaveActionResult(
         profile: {
           ...st.profile,
           loading: false,
+          handle: prof ? prof.handle : st.profile.handle,
           error: errStr,
           profile: prof,
+          editHandle: prof ? prof.handle : st.profile.editHandle,
           editDisplayName: prof ? prof.displayName : st.profile.editDisplayName,
           editBio: prof ? prof.bio : st.profile.editBio,
+          editCompany: prof ? prof.company : st.profile.editCompany,
+          editLocation: prof ? prof.location : st.profile.editLocation,
           editWebsite: prof ? prof.website : st.profile.editWebsite,
+          editGithub: prof ? prof.github : st.profile.editGithub,
+          editXHandle: prof ? prof.xHandle : st.profile.editXHandle,
+          editCellUrl: prof ? prof.cellUrl : st.profile.editCellUrl,
         },
       };
     }
-    case "profile.save": {
+    case "profile.save":
+    case "profile.togglePin": {
       const rawProf = (p.profile || null) as Record<string, unknown> | null;
       const prevBoxes = st.profile.profile?.boxes ?? [];
+      const prevStarred = st.profile.profile?.starredBoxes ?? [];
       const prof: PublicProfileData | null = rawProf
         ? {
             handle: String(rawProf.handle || st.profile.handle || ""),
             displayName: String(rawProf.displayName || rawProf.handle || ""),
             bio: String(rawProf.bio || ""),
+            location: String(rawProf.location || ""),
+            company: String(rawProf.company || ""),
             website: String(rawProf.website || ""),
+            github: String(rawProf.github || ""),
+            xHandle: String(rawProf.xHandle || ""),
             cellUrl: String(rawProf.cellUrl || ""),
+            pinned: Array.isArray(rawProf.pinned) ? rawProf.pinned.map(String) : [],
+            createdAt: String(rawProf.createdAt || st.profile.profile?.createdAt || ""),
+            updatedAt: String(rawProf.updatedAt || ""),
             isOwnProfile: Boolean(rawProf.isOwnProfile ?? true),
-            boxes: Array.isArray(rawProf.boxes) ? (rawProf.boxes as ReadonlyArray<FeedBoxItem>) : prevBoxes,
+            boxes: Array.isArray(rawProf.boxes) ? (rawProf.boxes as ReadonlyArray<ProfileBoxItem>) : prevBoxes,
+            starredBoxes: Array.isArray(rawProf.starredBoxes)
+              ? (rawProf.starredBoxes as ReadonlyArray<ProfileBoxItem>)
+              : prevStarred,
           }
         : st.profile.profile;
       return {
@@ -1102,10 +1227,33 @@ export function applyWaveActionResult(
         profile: {
           ...st.profile,
           saving: false,
-          editing: errStr ? st.profile.editing : false,
+          busyBox: null,
+          handle: prof ? prof.handle : st.profile.handle,
+          editing: action === "profile.save" ? (errStr ? st.profile.editing : false) : st.profile.editing,
           error: errStr,
           profile: prof,
-          savedNotice: errStr ? null : "Profile saved.",
+          savedNotice: errStr ? null : action === "profile.togglePin" ? "Pinned repositories updated." : "Profile saved.",
+        },
+      };
+    }
+    case "profile.toggleVisibility": {
+      const [boxName, nextVis] = arg.split(":");
+      const vis: "public" | "private" = nextVis === "public" ? "public" : "private";
+      const cur = st.profile.profile;
+      return {
+        ...st,
+        profile: {
+          ...st.profile,
+          busyBox: null,
+          error: errStr,
+          savedNotice: errStr ? null : `${boxName} is now ${vis}.`,
+          profile:
+            !errStr && cur
+              ? {
+                  ...cur,
+                  boxes: cur.boxes.map((b) => (b.name === boxName ? { ...b, visibility: vis } : b)),
+                }
+              : cur,
         },
       };
     }

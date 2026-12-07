@@ -43,7 +43,8 @@ export interface HomePageProps<M> {
   readonly onStar: (boxName: string) => M;
 }
 
-function handleFromEmail(email: string | undefined): string {
+function handleFromEmail(email: string | undefined, explicitHandle?: string): string {
+  if (explicitHandle) {return explicitHandle;}
   if (!email) {return "spore";}
   return email.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-") || "spore";
 }
@@ -74,7 +75,7 @@ function renderCommunityCard<M>(
               .children(item.ownerHandle),
             h.span.class("text-[var(--sp-control)] shrink-0").children("/"),
             h.a
-              .attr("href", `/repo/${encodeURIComponent(item.name)}`)
+              .attr("href", `/${encodeURIComponent(item.ownerHandle)}/${encodeURIComponent(item.name)}`)
               .class(
                 "font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
               )
@@ -383,7 +384,7 @@ function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
 }
 
 function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
-  const handle = handleFromEmail(p.auth.user?.email);
+  const handle = handleFromEmail(p.auth.user?.email, p.auth.user?.handle);
   const needle = p.boxFilter.trim().toLowerCase();
   const filteredBoxes = needle
     ? p.boxes.filter((b) => `${b.name} ${b.image} ${b.visibility ?? "private"}`.toLowerCase().includes(needle))
@@ -461,7 +462,7 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
                           h.span.class("text-[11px] font-mono text-[var(--sp-text-muted)] shrink-0").children(b.image)
                         ),
                       h.a
-                        .attr("href", `/repo/${encodeURIComponent(b.name)}`)
+                        .attr("href", `/${encodeURIComponent(handle)}/${encodeURIComponent(b.name)}`)
                         .attr("title", `Browse repo ${b.name}`)
                         .attr("aria-label", `Browse repo ${b.name}`)
                         .class("inline-flex items-center justify-center w-7 h-7 rounded-md text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-hover)] no-underline shrink-0")
@@ -483,7 +484,7 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
         h.div.class("flex items-center justify-between gap-2").children(
           h.span.class("text-[var(--sp-text-muted)]").children("Profile"),
           h.a
-            .attr("href", `/u/${encodeURIComponent(handle)}`)
+            .attr("href", `/${encodeURIComponent(handle)}`)
             .class("font-mono text-[var(--sp-text)] hover:text-[var(--sp-accent)] hover:underline no-underline truncate")
             .on(
               "click",

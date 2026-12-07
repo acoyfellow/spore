@@ -3,10 +3,10 @@ import { Component, Mount } from "effect/ui";
 import type { View } from "effect/ui";
 import type * as Html from "effect/ui/html/Html";
 import { animatedSporeMark } from "../chrome";
+import type { SavedBox } from "../chrome";
 import { attachEmbeddedPty } from "../pty-embed";
 import {
   checkIcon,
-  codeIcon,
   copyIcon,
   editIcon,
   externalIcon,
@@ -15,15 +15,22 @@ import {
   globeIcon,
   historyIcon,
   lockIcon,
-  panelRightIcon,
   plusIcon,
-  refreshIcon,
+  settingsIcon,
   shieldCheckIcon,
   terminalIcon,
 } from "./icons";
 import type { RepoActions, RepoBrowserState, SporeWorkbenchMeta } from "./stage-repo";
 
-export type SporeShellInspectorTab = "history" | "imprint" | "snapshots" | "traces" | "network" | "settings";
+export type SporeSettingsSection =
+  | "commands"
+  | "general"
+  | "doors"
+  | "collaborators"
+  | "history"
+  | "imprint"
+  | "snapshots"
+  | "traces";
 
 export type SporeShellStage =
   | { readonly kind: "display" }
@@ -32,8 +39,7 @@ export type SporeShellStage =
 
 export type SporeShellOverlay =
   | { readonly kind: "none" }
-  | { readonly kind: "palette"; readonly query: string }
-  | { readonly kind: "inspector"; readonly tab: SporeShellInspectorTab };
+  | { readonly kind: "modal"; readonly section: SporeSettingsSection; readonly query: string };
 
 export interface SporeShellPtyTab {
   readonly id: string;
@@ -45,6 +51,8 @@ export interface SporeShellState {
   readonly stage: SporeShellStage;
   readonly explorer: "closed" | "tree";
   readonly collapsedDirs: ReadonlyArray<string>;
+  readonly wsConnected: boolean;
+  readonly displayRev: number;
   readonly terminal: {
     readonly open: boolean;
     readonly height: "compact" | "tall";
@@ -61,6 +69,8 @@ export const INITIAL_SPORE_SHELL_STATE: SporeShellState = {
   stage: { kind: "display" },
   explorer: "closed",
   collapsedDirs: [],
+  wsConnected: false,
+  displayRev: 0,
   terminal: {
     open: false,
     height: "compact",
@@ -79,6 +89,23 @@ export function resetSporeShellForBox(box: string, prev?: SporeShellState): Spor
     activeBox: box,
     explorer: prev?.explorer ?? "closed",
   };
+}
+
+const VALID_SECTIONS = new Set<SporeSettingsSection>([
+  "commands",
+  "general",
+  "doors",
+  "collaborators",
+  "history",
+  "imprint",
+  "snapshots",
+  "traces",
+]);
+
+function toSection(raw: string, fallback: SporeSettingsSection = "commands"): SporeSettingsSection {
+  if (raw === "settings") {return "general";}
+  if (raw === "network") {return "doors";}
+  return VALID_SECTIONS.has(raw as SporeSettingsSection) ? (raw as SporeSettingsSection) : fallback;
 }
 
 export function reduceSporeShellState(
@@ -146,38 +173,47 @@ export function reduceSporeShellState(
     const activeTabId = st.terminal.activeTabId === arg ? remaining[remaining.length - 1].id : st.terminal.activeTabId;
     return { ...st, terminal: { ...st.terminal, tabs: remaining, activeTabId } };
   }
-  if (action === "toggle-palette") {
+  if (action === "toggle-palette" || action === "toggle-settings" || action === "toggle-inspector") {
+    if (st.overlay.kind === "modal") {
+      return { ...st, overlay: { kind: "none" } };
+    }
+    const sec = arg ? toSection(arg, "commands") : action === "toggle-settings" ? "general" : "commands";
+    return { ...st, overlay: { kind: "modal", section: sec, query: "" } };
+  }
+  if (action === "open-modal" || action === "open-inspector") {
     return {
       ...st,
-      overlay: st.overlay.kind === "palette" ? { kind: "none" } : { kind: "palette", query: "" },
+      overlay: {
+        kind: "modal",
+        section: toSection(arg, "general"),
+        query: st.overlay.kind === "modal" ? st.overlay.query : "",
+      },
     };
   }
   if (action === "palette-query") {
-    return { ...st, overlay: { kind: "palette", query: arg } };
-  }
-  if (action === "open-inspector") {
-    const valid: ReadonlyArray<SporeShellInspectorTab> = [
-      "history",
-      "imprint",
-      "snapshots",
-      "traces",
-      "network",
-      "settings",
-    ];
-    const tab = valid.includes(arg as SporeShellInspectorTab) ? (arg as SporeShellInspectorTab) : "history";
-    return { ...st, overlay: { kind: "inspector", tab } };
-  }
-  if (action === "toggle-inspector") {
-    if (st.overlay.kind === "inspector") {
-      return { ...st, overlay: { kind: "none" } };
-    }
-    return { ...st, overlay: { kind: "inspector", tab: "history" } };
+    return {
+      ...st,
+      overlay: {
+        kind: "modal",
+        section: arg.trim() ? "commands" : st.overlay.kind === "modal" ? st.overlay.section : "commands",
+        query: arg,
+      },
+    };
   }
   if (action === "close-overlay") {
     return { ...st, overlay: { kind: "none" } };
   }
   if (action === "copied") {
     return { ...st, copiedKey: arg || null };
+  }
+  if (action === "ws-connected") {
+    return { ...st, wsConnected: true };
+  }
+  if (action === "ws-disconnected") {
+    return { ...st, wsConnected: false };
+  }
+  if (action === "display-bump") {
+    return { ...st, displayRev: st.displayRev + 1 };
   }
   return st;
 }
@@ -264,7 +300,7 @@ const SporeShellInteractionMount = Mount.make("SporeShellInteractionMount", { ar
         const key = ev.key.toLowerCase();
         if ((ev.metaKey || ev.ctrlKey) && key === "k") {
           ev.preventDefault();
-          node.querySelector<HTMLButtonElement>("#btn-shell-palette")?.click();
+          node.querySelector<HTMLButtonElement>("#btn-shell-settings")?.click();
           return;
         }
         if (ev.ctrlKey && (ev.key === "`" || ev.code === "Backquote")) {
@@ -407,6 +443,30 @@ const SporeShellPtyMount = Mount.make(
     ).pipe(Effect.as(Component.noop))
 );
 
+export interface SporeSettingsHandlers<M> {
+  readonly boxMeta: SavedBox | null;
+  readonly shareEmailInput: string;
+  readonly shareBusy: boolean;
+  readonly shareError: string | null;
+  readonly onToggleVisibility?: (next: "private" | "public") => M;
+  readonly onShareEmailChange?: (email: string) => M;
+  readonly onInviteCollaborator?: () => M;
+  readonly onRemoveCollaborator?: (email: string) => M;
+  readonly onTakeSnapshot?: () => M;
+  readonly onDeleteSpore?: () => M;
+}
+
+const MODAL_NAV_ITEMS: ReadonlyArray<{ readonly id: SporeSettingsSection; readonly label: string }> = [
+  { id: "commands", label: "Commands" },
+  { id: "general", label: "General" },
+  { id: "doors", label: "Git & Doors" },
+  { id: "collaborators", label: "Collaborators" },
+  { id: "history", label: "History" },
+  { id: "imprint", label: "Imprint" },
+  { id: "snapshots", label: "Snapshots" },
+  { id: "traces", label: "Live Traces" },
+];
+
 export function renderSporeShellView<M>(
   h: Html.H<M>,
   opts: {
@@ -415,18 +475,22 @@ export function renderSporeShellView<M>(
     readonly repo: RepoBrowserState;
     readonly repoActions: RepoActions<M>;
     readonly displayNode: View.Input<M, never>;
+    readonly eventsMount?: View.Input<M, never>;
+    readonly settings?: SporeSettingsHandlers<M>;
     readonly onShellAction: (action: string, arg?: string) => M;
     readonly onHome: () => M;
     readonly onOpenOwner: (handle: string) => M;
-    readonly onOpenBox: (boxName: string) => M;
     readonly onCopyText: (key: string, text: string) => M;
   }
 ) {
-  const { meta, shell, repo, repoActions } = opts;
-  const origin = typeof window !== "undefined" ? window.location.origin : "https://spore.customer0.dev";
+  const { meta, shell, repo, repoActions, settings } = opts;
+  const origin =
+    typeof window !== "undefined"
+      ? window.location.origin
+      : "https:" + String.fromCharCode(47, 47) + "spore.customer0.dev";
   const cloneUrl = `${origin}/git/${encodeURIComponent(meta.boxName)}.git`;
   const liveUrl = `${origin}/live/${encodeURIComponent(meta.boxName)}/`;
-  const mcpUrl = `${origin}/mcp`;
+  const mcpUrl = `${origin}/mcp?box=${encodeURIComponent(meta.boxName)}`;
   const canonicalPath = `/${meta.ownerHandle}/${meta.displayName}`;
   const tree = buildNestedTree(repo.files);
   const firstFile =
@@ -436,6 +500,8 @@ export function renderSporeShellView<M>(
     "README.md";
   const activeFilePath = shell.stage.kind === "display" ? repo.selectedPath : shell.stage.path || firstFile;
   const activeTermTab = shell.terminal.tabs.find((t) => t.id === shell.terminal.activeTabId) || shell.terminal.tabs[0];
+  const canManage = Boolean(settings?.boxMeta?.canManage);
+  const currentVis = settings?.boxMeta?.visibility || "public";
 
   const renderTreeNodes = (nodes: ReadonlyArray<TreeNode>, depth: number): ReadonlyArray<View.Input<M, never>> => {
     const out: Array<View.Input<M, never>> = [];
@@ -574,21 +640,284 @@ export function renderSporeShellView<M>(
     { group: "View", label: `Side-by-side with ${activeFilePath || firstFile}`, hint: "Desktop", action: () => opts.onShellAction("stage-split", activeFilePath || firstFile) },
     { group: "Layout", label: shell.explorer === "tree" ? "Hide Explorer" : "Show Explorer", hint: "⌘B", action: () => opts.onShellAction("toggle-explorer") },
     { group: "Layout", label: shell.terminal.open ? "Hide Terminal dock" : "Open Terminal dock", hint: "⌃`", action: () => opts.onShellAction("toggle-terminal") },
-    { group: "Panel", label: "History & Rewind", hint: `step #${repo.currentStep}`, action: () => opts.onShellAction("open-inspector", "history") },
-    { group: "Panel", label: "Imprint & Grounded Ask", hint: repo.sealHash ? "sealed" : "unsealed", action: () => opts.onShellAction("open-inspector", "imprint") },
-    { group: "Panel", label: "Snapshots & State", hint: "DO SQLite", action: () => opts.onShellAction("open-inspector", "snapshots") },
-    { group: "Panel", label: "Traces & Warden", hint: "kwtel", action: () => opts.onShellAction("open-inspector", "traces") },
-    { group: "Panel", label: "Network & Endpoints", hint: "Git / MCP", action: () => opts.onShellAction("open-inspector", "network") },
-    { group: "Panel", label: "Settings & Full Console", hint: meta.boxName, action: () => opts.onShellAction("open-inspector", "settings") },
+    { group: "Settings", label: "General & visibility", hint: currentVis, action: () => opts.onShellAction("open-modal", "general") },
+    { group: "Settings", label: "Git & Front Doors", hint: "clone · MCP · WS", action: () => opts.onShellAction("open-modal", "doors") },
+    { group: "Settings", label: "Collaborators", hint: "Invite", action: () => opts.onShellAction("open-modal", "collaborators") },
+    { group: "Settings", label: "History & Rewind", hint: `step #${repo.currentStep}`, action: () => opts.onShellAction("open-modal", "history") },
+    { group: "Settings", label: "Imprint & Grounded Ask", hint: repo.sealHash ? "sealed" : "unsealed", action: () => opts.onShellAction("open-modal", "imprint") },
+    { group: "Settings", label: "Snapshots & RAM", hint: "DO SQLite", action: () => opts.onShellAction("open-modal", "snapshots") },
+    { group: "Settings", label: "Live Traces & Warden", hint: "kwtel", action: () => opts.onShellAction("open-modal", "traces") },
     { group: "Action", label: `Fork ${meta.displayName}`, hint: "Clone DO", action: () => repoActions.onForkBox(meta.boxName) },
     { group: "Action", label: "Copy git clone command", hint: "Git HTTP", action: () => repoActions.onCopyClone(`git clone ${cloneUrl}`) },
-    { group: "Action", label: "Open dedicated full console", hint: `/box/${meta.boxName}`, action: () => opts.onOpenBox(meta.boxName) },
   ];
 
-  const paletteQuery = shell.overlay.kind === "palette" ? shell.overlay.query.trim().toLowerCase() : "";
-  const filteredPalette = paletteQuery
-    ? paletteItems.filter((it) => `${it.group} ${it.label} ${it.hint}`.toLowerCase().includes(paletteQuery))
+  const modalOpen = shell.overlay.kind === "modal";
+  const modalSection: SporeSettingsSection = shell.overlay.kind === "modal" ? shell.overlay.section : "commands";
+  const modalQuery = shell.overlay.kind === "modal" ? shell.overlay.query : "";
+  const trimmedQuery = modalQuery.trim().toLowerCase();
+  const filteredCommands = trimmedQuery
+    ? paletteItems.filter((it) => `${it.group} ${it.label} ${it.hint}`.toLowerCase().includes(trimmedQuery))
     : paletteItems;
+
+  const copyRow = (key: string, label: string, value: string) =>
+    h.div
+      .key(key)
+      .class("p-3 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2")
+      .children(
+        h.div.class("flex flex-col gap-0.5 min-w-0").children(
+          h.span.class("text-[11px] font-medium text-[var(--sp-text-muted)]").children(label),
+          h.code.class("text-xs font-mono text-[var(--sp-text)] truncate").children(value)
+        ),
+        h.button
+          .attr("type", "button")
+          .class("sp-btn sp-btn-secondary sp-btn-xs shrink-0")
+          .on("click", opts.onCopyText(key, value))
+          .children(shell.copiedKey === key ? checkIcon(h, "w-3 h-3 text-[var(--sp-accent)]") : copyIcon(h, "w-3 h-3"), shell.copiedKey === key ? "Copied" : "Copy")
+      );
+
+  const renderModalBody = () => {
+    if (modalSection === "commands") {
+      return h.div.class("flex flex-col gap-0.5").children(
+        filteredCommands.length === 0
+          ? h.div.class("py-10 text-center text-xs text-[var(--sp-text-muted)]").children(`No commands or files matching "${modalQuery}".`)
+          : h.div.class("flex flex-col gap-0.5").children(
+              ...filteredCommands.slice(0, 18).map((it, idx) =>
+                h.button
+                  .key(`cmd-${idx}-${it.label}`)
+                  .attr("type", "button")
+                  .class("w-full px-3 py-2 rounded-lg text-left flex items-center justify-between gap-3 hover:bg-[var(--sp-hover)] cursor-pointer")
+                  .on("click", it.action())
+                  .children(
+                    h.div.class("flex items-center gap-2 min-w-0").children(
+                      h.span.class("text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--sp-subtle)] text-[var(--sp-text-muted)] shrink-0").children(it.group),
+                      h.span.class("text-xs font-mono text-[var(--sp-text)] truncate").children(it.label)
+                    ),
+                    h.span.class("text-[11px] font-mono text-[var(--sp-text-muted)] shrink-0").children(it.hint)
+                  )
+              )
+            )
+      );
+    }
+
+    if (modalSection === "general") {
+      return h.div.class("flex flex-col gap-4").children(
+        h.div.class("p-3.5 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-1.5").children(
+          h.div.class("flex items-center justify-between gap-2").children(
+            h.span.class("text-sm font-semibold text-[var(--sp-text)]").children(meta.title),
+            h.span.class("px-2 py-0.5 rounded-full text-[10px] font-mono border border-[var(--sp-hairline)] text-[var(--sp-text-muted)]").children(currentVis)
+          ),
+          h.p.class("m-0 text-xs text-[var(--sp-text-subtle)] leading-relaxed").children(meta.summary),
+          h.div.class("flex flex-wrap items-center gap-3 pt-1 text-[11px] font-mono text-[var(--sp-text-muted)]").children(
+            h.span.children(canonicalPath),
+            h.span.children(`DO: ${meta.boxName}`),
+            h.span.children(`${repo.files.length} files`),
+            h.span.children(`step #${repo.currentStep}`)
+          )
+        ),
+        canManage && settings?.onToggleVisibility
+          ? h.div.class("p-3.5 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-3").children(
+              h.div.class("flex flex-col gap-0.5").children(
+                h.span.class("text-xs font-semibold text-[var(--sp-text)]").children("Visibility"),
+                h.span.class("text-[11px] text-[var(--sp-text-subtle)]").children(
+                  currentVis === "public"
+                    ? "Visible on your public profile and /explore."
+                    : "Private — only you and invited collaborators can access."
+                )
+              ),
+              h.button
+                .attr("type", "button")
+                .id("btn-modal-toggle-visibility")
+                .class("sp-btn sp-btn-secondary sp-btn-xs shrink-0")
+                .on("click", settings.onToggleVisibility(currentVis === "public" ? "private" : "public"))
+                .children(currentVis === "public" ? "Make private" : "Make public")
+            )
+          : h.span.class("hidden").children(""),
+        h.div.class("flex flex-wrap items-center gap-2").children(
+          h.button
+            .attr("type", "button")
+            .class("sp-btn sp-btn-secondary sp-btn-xs")
+            .on("click", repoActions.onForkBox(meta.boxName))
+            .children(forkIcon(h, "w-3 h-3"), "Fork spore"),
+          h.a
+            .attr("href", liveUrl)
+            .attr("target", "_blank")
+            .attr("rel", "noreferrer")
+            .class("sp-btn sp-btn-secondary sp-btn-xs no-underline")
+            .children(externalIcon(h, "w-3 h-3"), "Open live preview"),
+          canManage && settings?.onDeleteSpore
+            ? h.button
+                .attr("type", "button")
+                .id("btn-modal-delete-spore")
+                .class("sp-btn sp-btn-ghost sp-btn-xs text-[var(--sp-danger)] ml-auto")
+                .on("click", settings.onDeleteSpore())
+                .children("Delete spore")
+            : h.span.class("hidden").children("")
+        )
+      );
+    }
+
+    if (modalSection === "doors") {
+      return h.div.class("flex flex-col gap-2.5").children(
+        copyRow("git-clone", "Git Smart HTTP (two-way clone & push)", `git clone ${cloneUrl}`),
+        copyRow("mcp-url", "MCP Streamable HTTP", mcpUrl),
+        copyRow("http-exec", "HTTP Exec API", `curl -sS -X POST "${origin}/api/exec?box=${encodeURIComponent(meta.boxName)}" -H "content-type: application/json" -d '{"cmd":"ls -la /workspace"}'`),
+        copyRow("live-url", "Live Rail Preview", liveUrl),
+        copyRow("ws-events", "Durable Object Live Events WebSocket", `${origin.replace(/^http/, "ws")}/ws/events?box=${encodeURIComponent(meta.boxName)}`)
+      );
+    }
+
+    if (modalSection === "collaborators") {
+      const shared = settings?.boxMeta?.sharedWith || [];
+      return h.div.class("flex flex-col gap-3").children(
+        h.p.class("m-0 text-xs text-[var(--sp-text-subtle)]").children(
+          canManage
+            ? "Invite teammates by email to access this private spore."
+            : "Only the spore owner can manage invited collaborators."
+        ),
+        canManage && settings?.onShareEmailChange && settings?.onInviteCollaborator
+          ? h.form
+              .class("flex items-center gap-2")
+              .on("submit", () => settings.onInviteCollaborator!(), { preventDefault: true })
+              .children(
+                h.input
+                  .attr("type", "email")
+                  .attr("placeholder", "teammate@company.com")
+                  .prop("value", settings.shareEmailInput)
+                  .on("input", (ev) => settings.onShareEmailChange!(ev.value))
+                  .class("sp-input flex-1 text-xs"),
+                h.button
+                  .attr("type", "submit")
+                  .attr("disabled", settings.shareBusy ? "true" : undefined)
+                  .class("sp-btn sp-btn-primary sp-btn-xs shrink-0")
+                  .children(settings.shareBusy ? "Inviting…" : "Invite")
+              )
+          : h.span.class("hidden").children(""),
+        settings?.shareError
+          ? h.p.class("m-0 text-xs text-[var(--sp-danger)]").children(settings.shareError)
+          : h.span.class("hidden").children(""),
+        shared.length === 0
+          ? h.div.class("p-4 rounded-xl border border-dashed border-[var(--sp-hairline)] text-xs text-[var(--sp-text-muted)] text-center").children("No collaborators invited yet.")
+          : h.div.class("rounded-xl border border-[var(--sp-hairline)] divide-y divide-[var(--sp-hairline)]").children(
+              ...shared.map((email) =>
+                h.div.key(email).class("px-3 py-2 flex items-center justify-between gap-2 text-xs").children(
+                  h.span.class("font-mono text-[var(--sp-text)] truncate").children(email),
+                  canManage && settings?.onRemoveCollaborator
+                    ? h.button
+                        .attr("type", "button")
+                        .class("sp-btn sp-btn-ghost sp-btn-xs text-[var(--sp-danger)]")
+                        .on("click", settings.onRemoveCollaborator(email))
+                        .children("Remove")
+                    : h.span.class("hidden").children("")
+                )
+              )
+            )
+      );
+    }
+
+    if (modalSection === "history") {
+      return h.div.class("flex flex-col gap-2.5").children(
+        h.div.class("flex items-center justify-between text-xs text-[var(--sp-text-muted)]").children(
+          h.span.children(`Current step: #${repo.currentStep}`),
+          h.span.class("font-mono").children(`${repo.history.length} commits`)
+        ),
+        repo.history.length === 0
+          ? h.div.class("py-8 text-center text-xs text-[var(--sp-text-muted)]").children("No workspace commits yet.")
+          : h.div.class("flex flex-col gap-2").children(
+              ...repo.history.slice(0, 20).map((step) =>
+                h.div
+                  .key(`step-${step.step}`)
+                  .class("p-3 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2")
+                  .children(
+                    h.div.class("flex flex-col gap-0.5 min-w-0").children(
+                      h.span.class("text-xs font-mono font-medium text-[var(--sp-text)] truncate").children(`#${step.step} · ${step.summary || step.kind}`),
+                      h.span.class("text-[11px] font-mono text-[var(--sp-text-muted)]").children(step.createdAt ? new Date(step.createdAt).toLocaleTimeString() : "")
+                    ),
+                    step.step < repo.currentStep
+                      ? h.button
+                          .attr("type", "button")
+                          .class("sp-btn sp-btn-secondary sp-btn-xs shrink-0")
+                          .on("click", repoActions.onRewindStep(step.step))
+                          .children(historyIcon(h, "w-3 h-3"), "Rewind")
+                      : h.span.class("text-[10px] font-mono text-[var(--sp-accent)] shrink-0").children("HEAD")
+                  )
+              )
+            )
+      );
+    }
+
+    if (modalSection === "imprint") {
+      return h.div.class("flex flex-col gap-3").children(
+        h.div.class("p-3 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2").children(
+          h.div.class("flex flex-col gap-0.5 min-w-0").children(
+            h.span.class("text-xs font-medium text-[var(--sp-text)]").children("Commit Imprint (SHA-256)"),
+            h.span.class("text-[11px] font-mono text-[var(--sp-text-muted)] truncate").children(repo.sealHash || "Not sealed yet")
+          ),
+          h.button
+            .attr("type", "button")
+            .class("sp-btn sp-btn-primary sp-btn-xs shrink-0")
+            .on("click", repoActions.onSealRepo())
+            .children(shieldCheckIcon(h, "w-3 h-3"), "Seal")
+        ),
+        h.form
+          .class("flex items-center gap-2")
+          .on("submit", () => repoActions.onAskSubmit(), { preventDefault: true })
+          .children(
+            h.input
+              .attr("type", "text")
+              .attr("placeholder", "Ask this sealed codebase…")
+              .prop("value", repo.askQuestion)
+              .on("input", (ev) => repoActions.onAskQuestionChange(ev.value))
+              .class("sp-input flex-1 text-xs"),
+            h.button.attr("type", "submit").class("sp-btn sp-btn-secondary sp-btn-xs shrink-0").children("Ask")
+          ),
+        repo.askAnswer
+          ? h.div.class("p-3 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)] text-xs text-[var(--sp-text)] leading-relaxed whitespace-pre-wrap").children(repo.askAnswer)
+          : h.span.class("hidden").children("")
+      );
+    }
+
+    if (modalSection === "snapshots") {
+      return h.div.class("flex flex-col gap-3").children(
+        h.div.class("p-3.5 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-3").children(
+          h.div.class("flex flex-col gap-0.5").children(
+            h.span.class("text-xs font-semibold text-[var(--sp-text)]").children("Durable Object RAM & Workspace Checkpoints"),
+            h.span.class("text-[11px] text-[var(--sp-text-subtle)]").children("SHA-256 verified compressed page-delta snapshots stored in DO SQLite.")
+          ),
+          settings?.onTakeSnapshot
+            ? h.button
+                .attr("type", "button")
+                .class("sp-btn sp-btn-primary sp-btn-xs shrink-0")
+                .on("click", settings.onTakeSnapshot())
+                .children("Save snapshot")
+            : h.span.class("hidden").children("")
+        ),
+        h.div.class("text-xs font-mono text-[var(--sp-text-muted)]").children(
+          `Workspace: ${repo.files.length} files · step #${repo.currentStep}`
+        )
+      );
+    }
+
+    return h.div.class("flex flex-col gap-3").children(
+      h.div.class("p-3.5 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-3").children(
+        h.div.class("flex items-center gap-2").children(
+          h.span
+            .class(
+              shell.wsConnected
+                ? "w-2 h-2 rounded-full bg-[var(--sp-accent-dot)]"
+                : "w-2 h-2 rounded-full bg-[var(--sp-text-muted)]"
+            )
+            .children(""),
+          h.span.class("text-xs font-medium text-[var(--sp-text)]").children(
+            shell.wsConnected ? "Live WebSocket stream connected to Durable Object" : "Connecting to Durable Object event stream…"
+          )
+        ),
+        h.span.class("text-[11px] font-mono text-[var(--sp-text-muted)]").children("kwtel + Warden")
+      ),
+      h.div.class("p-3 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] text-xs text-[var(--sp-text-subtle)] leading-relaxed").children(
+        "Every file write, exec, rewind, and snapshot pushes live updates over WebSocket with Ed25519 receipt verification and kernel IFC taint tracking."
+      )
+    );
+  };
 
   return h.div
     .attr("data-spore-shell", meta.boxName)
@@ -596,6 +925,8 @@ export function renderSporeShellView<M>(
     .onMount(SporeShellInteractionMount({}))
     .class("h-screen w-screen flex flex-col overflow-hidden bg-[var(--sp-canvas)] text-[var(--sp-text)]")
     .children(
+      opts.eventsMount ?? h.span.class("hidden").children(""),
+
       h.header
         .class("h-11 shrink-0 border-b border-[var(--sp-hairline)] bg-[var(--sp-base)] px-3 flex items-center justify-between gap-2")
         .children(
@@ -628,37 +959,33 @@ export function renderSporeShellView<M>(
                 fileIcon(h, "w-3.5 h-3.5 shrink-0 opacity-75"),
                 h.span.class("truncate").children(meta.displayName)
               ),
-            meta.badge
-              ? h.span.class("hidden xl:inline-flex items-center px-1.5 py-0.5 rounded-md border border-[var(--sp-hairline)] bg-[var(--sp-subtle)] text-[10px] font-mono text-[var(--sp-text-muted)] shrink-0").children(meta.badge)
+            currentVis === "private"
+              ? h.span.class("hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border border-[var(--sp-hairline)] text-[10px] text-[var(--sp-text-muted)] shrink-0").children(lockIcon(h, "w-2.5 h-2.5"), "Private")
               : h.span.class("hidden").children("")
           ),
 
           h.div.class("flex items-center gap-1.5 shrink-0").children(
             h.button
               .attr("type", "button")
-              .class("sp-btn sp-btn-ghost sp-btn-xs hidden lg:inline-flex")
+              .class("sp-btn sp-btn-ghost sp-btn-xs hidden sm:inline-flex")
               .on("click", repoActions.onForkBox(meta.boxName))
               .children(forkIcon(h, "w-3.5 h-3.5"), h.span.children("Fork")),
             h.button
               .attr("type", "button")
-              .id("btn-shell-palette")
-              .attr("title", "Command palette (⌘K)")
-              .class("sp-btn sp-btn-secondary sp-btn-xs font-mono")
-              .on("click", opts.onShellAction("toggle-palette"))
-              .children("⌘K"),
-            h.button
-              .attr("type", "button")
-              .id("btn-shell-drawer-toggle")
-              .attr("title", "Toggle side panel")
-              .attr("aria-label", "Toggle side panel")
-              .attr("aria-pressed", shell.overlay.kind === "inspector" ? "true" : "false")
+              .id("btn-shell-settings")
+              .attr("title", "Spore settings & command center (⌘K)")
+              .attr("aria-expanded", modalOpen ? "true" : "false")
               .class(
-                shell.overlay.kind === "inspector"
-                  ? "sp-btn sp-btn-secondary sp-btn-xs border-[var(--sp-accent-border)] text-[var(--sp-accent)]"
-                  : "sp-btn sp-btn-ghost sp-btn-xs"
+                modalOpen
+                  ? "sp-btn sp-btn-primary sp-btn-xs"
+                  : "sp-btn sp-btn-secondary sp-btn-xs"
               )
-              .on("click", opts.onShellAction("toggle-inspector"))
-              .children(panelRightIcon(h, "w-4 h-4"))
+              .on("click", opts.onShellAction("toggle-settings"))
+              .children(
+                settingsIcon(h, "w-3.5 h-3.5"),
+                h.span.children("Settings"),
+                h.kbd.class("hidden sm:inline font-mono text-[10px] opacity-65 ml-0.5").children("⌘K")
+              )
           )
         ),
 
@@ -672,20 +999,12 @@ export function renderSporeShellView<M>(
                   h.span.class("text-[11px] font-mono uppercase tracking-wider text-[var(--sp-text-muted)]").children(
                     repo.loading ? "Files…" : `Files (${repo.files.length})`
                   ),
-                  h.div.class("flex items-center gap-1").children(
-                    h.button
-                      .attr("type", "button")
-                      .attr("title", "Refresh workspace files")
-                      .class("p-1 rounded hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
-                      .on("click", repoActions.onRefresh(meta.boxName))
-                      .children(refreshIcon(h, "w-3 h-3")),
-                    h.button
-                      .attr("type", "button")
-                      .attr("title", "Hide explorer")
-                      .class("px-1.5 py-0.5 rounded hover:bg-[var(--sp-hover)] text-[11px] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
-                      .on("click", opts.onShellAction("toggle-explorer"))
-                      .children("×")
-                  )
+                  h.button
+                    .attr("type", "button")
+                    .attr("title", "Hide explorer")
+                    .class("px-1.5 py-0.5 rounded hover:bg-[var(--sp-hover)] text-[11px] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
+                    .on("click", opts.onShellAction("toggle-explorer"))
+                    .children("×")
                 ),
                 h.div.class("flex-1 overflow-y-auto py-1.5").children(
                   tree.length === 0
@@ -750,9 +1069,9 @@ export function renderSporeShellView<M>(
                         .attr("aria-valuenow", "50")
                         .attr("data-shell-resize", "split")
                         .attr("title", "Drag to resize · double-click to reset")
-                        .class("hidden lg:block w-1.5 shrink-0 cursor-col-resize bg-[var(--sp-hairline)] hover:bg-[var(--sp-accent-border)] data-[dragging=true]:bg-[var(--sp-accent)] transition-colors")
+                        .class("w-1.5 shrink-0 cursor-col-resize bg-[var(--sp-hairline)] hover:bg-[var(--sp-accent-border)] data-[dragging=true]:bg-[var(--sp-accent)] transition-colors hidden lg:block")
                         .children(""),
-                      h.div.class("flex-1 min-w-0 min-h-0 overflow-hidden").children(
+                      h.div.class("min-w-0 min-h-0 flex-1 overflow-hidden").children(
                         renderCodePane(shell.stage.path || firstFile)
                       )
                     )
@@ -762,9 +1081,9 @@ export function renderSporeShellView<M>(
             ? h.div
                 .attr("role", "separator")
                 .attr("aria-orientation", "horizontal")
-                .attr("aria-label", "Resize terminal")
+                .attr("aria-label", "Resize terminal dock")
                 .attr("aria-valuemin", "120")
-                .attr("aria-valuemax", "520")
+                .attr("aria-valuemax", "600")
                 .attr("aria-valuenow", "220")
                 .attr("data-shell-resize", "terminal")
                 .attr("title", "Drag to resize · double-click to reset")
@@ -774,31 +1093,30 @@ export function renderSporeShellView<M>(
 
           shell.terminal.open
             ? h.section
-                .attr("aria-label", "Terminal dock")
                 .attr("style", "height: var(--sh-term-h)")
-                .class("shrink-0 flex flex-col bg-[var(--sp-base)] overflow-hidden")
+                .class("shrink-0 bg-[#070b08] text-[#dcfce7] flex flex-col overflow-hidden")
                 .children(
-                  h.div.class("h-8 shrink-0 px-2.5 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2").children(
-                    h.div.class("flex items-center gap-1 overflow-x-auto min-w-0").children(
+                  h.div.class("h-8 shrink-0 px-2.5 border-b border-[#1b2b20] bg-[#0b120d] flex items-center justify-between gap-2").children(
+                    h.div.class("flex items-center gap-1 overflow-x-auto").children(
                       ...shell.terminal.tabs.map((tab) => {
                         const active = tab.id === activeTermTab.id;
                         return h.div
-                          .key(`sh-term-tab-${tab.id}`)
+                          .key(`ttab-${tab.id}`)
                           .class(
                             active
-                              ? "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--sp-base)] border border-[var(--sp-hairline)] text-[11px] font-mono text-[var(--sp-text)]"
-                              : "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-mono text-[var(--sp-text-muted)] hover:text-[var(--sp-text)]"
+                              ? "inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#15241a] text-[#84ff4e] text-[11px] font-mono"
+                              : "inline-flex items-center gap-1 px-2 py-0.5 rounded text-[#8aa391] hover:text-[#dcfce7] text-[11px] font-mono"
                           )
                           .children(
                             h.button
                               .attr("type", "button")
-                              .class("inline-flex items-center gap-1 cursor-pointer")
+                              .class("cursor-pointer")
                               .on("click", opts.onShellAction("terminal-select-tab", tab.id))
-                              .children(terminalIcon(h, "w-3 h-3"), h.span.children(tab.title)),
+                              .children(tab.title),
                             h.button
                               .attr("type", "button")
                               .attr("aria-label", `Close ${tab.title}`)
-                              .class("text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer leading-none")
+                              .class("opacity-60 hover:opacity-100 cursor-pointer")
                               .on("click", opts.onShellAction("terminal-close-tab", tab.id))
                               .children("×")
                           );
@@ -806,346 +1124,135 @@ export function renderSporeShellView<M>(
                       h.button
                         .attr("type", "button")
                         .attr("title", "New terminal tab")
-                        .class("inline-flex items-center justify-center w-6 h-6 rounded-md text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-hover)] cursor-pointer")
+                        .class("px-1.5 py-0.5 rounded text-[#8aa391] hover:text-[#dcfce7] hover:bg-[#15241a] text-xs cursor-pointer")
                         .on("click", opts.onShellAction("terminal-new-tab"))
-                        .children(plusIcon(h, "w-3 h-3"))
+                        .children("+")
                     ),
-                    h.div.class("flex items-center gap-1 text-[11px] font-mono text-[var(--sp-text-muted)] shrink-0").children(
+                    h.div.class("flex items-center gap-1 shrink-0").children(
                       h.button
                         .attr("type", "button")
                         .attr("data-shell-term-preset", shell.terminal.height === "tall" ? "compact" : "tall")
-                        .class("px-1.5 py-0.5 rounded hover:bg-[var(--sp-hover)] cursor-pointer")
+                        .class("px-1.5 py-0.5 rounded text-[11px] font-mono text-[#8aa391] hover:text-[#dcfce7] cursor-pointer")
                         .on("click", opts.onShellAction("terminal-height", shell.terminal.height === "tall" ? "compact" : "tall"))
-                        .children(shell.terminal.height === "tall" ? "Compact" : "Expand"),
+                        .children(shell.terminal.height === "tall" ? "Compact" : "Tall"),
                       h.button
                         .attr("type", "button")
-                        .class("px-1.5 py-0.5 rounded hover:bg-[var(--sp-hover)] cursor-pointer")
+                        .class("px-1.5 py-0.5 rounded text-xs text-[#8aa391] hover:text-[#dcfce7] cursor-pointer")
                         .on("click", opts.onShellAction("toggle-terminal"))
-                        .children("Hide")
+                        .children("×")
                     )
                   ),
-                  h.div
-                    .key(`sh-pty-host-${meta.boxName}-${activeTermTab.id}`)
-                    .class("flex-1 min-h-0 w-full overflow-hidden bg-[var(--sp-base)]")
-                    .onMount(SporeShellPtyMount({ box: meta.boxName, tabId: activeTermTab.id }))
-                    .children("")
+                  h.div.class("flex-1 min-h-0 relative").children(
+                    ...shell.terminal.tabs.map((tab) =>
+                      h.div
+                        .key(`pty-${meta.boxName}-${tab.id}`)
+                        .class(tab.id === activeTermTab.id ? "absolute inset-0 p-1.5" : "hidden")
+                        .onMount(SporeShellPtyMount({ box: meta.boxName, tabId: tab.id }))
+                        .children("")
+                    )
+                  )
                 )
             : h.span.class("hidden").children("")
         )
       ),
 
-      h.footer
-        .class("h-7 shrink-0 border-t border-[var(--sp-hairline)] bg-[var(--sp-surface)] px-3 flex items-center justify-between gap-3 text-[11px] font-mono text-[var(--sp-text-muted)]")
-        .children(
-          h.div.class("flex items-center gap-3 min-w-0").children(
-            h.button
-              .attr("type", "button")
-              .id("btn-shell-terminal-toggle")
+      h.footer.class("h-7 shrink-0 border-t border-[var(--sp-hairline)] bg-[var(--sp-base)] px-3 flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--sp-text-muted)]").children(
+        h.div.class("flex items-center gap-3 min-w-0").children(
+          h.button
+            .attr("type", "button")
+            .id("btn-shell-terminal-toggle")
+            .attr("title", "Toggle terminal dock (⌃`)")
+            .class(
+              shell.terminal.open
+                ? "inline-flex items-center gap-1.5 text-[var(--sp-accent)] font-medium cursor-pointer"
+                : "inline-flex items-center gap-1.5 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer"
+            )
+            .on("click", opts.onShellAction("toggle-terminal"))
+            .children(terminalIcon(h, "w-3 h-3"), h.span.children("Terminal")),
+          h.span.class("inline-flex items-center gap-1.5").children(
+            h.span
               .class(
-                shell.terminal.open
-                  ? "inline-flex items-center gap-1.5 text-[var(--sp-text)] font-medium cursor-pointer"
-                  : "inline-flex items-center gap-1.5 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer"
+                shell.wsConnected
+                  ? "w-1.5 h-1.5 rounded-full bg-[var(--sp-accent-dot)]"
+                  : "w-1.5 h-1.5 rounded-full bg-[var(--sp-text-muted)]"
               )
-              .on("click", opts.onShellAction("toggle-terminal"))
-              .children(
-                terminalIcon(h, "w-3 h-3"),
-                h.span.children(`Terminal (${shell.terminal.tabs.length})`),
-                h.span.class("hidden sm:inline opacity-60").children("⌃`")
-              ),
-            repo.notice
-              ? h.span.class("hidden md:inline text-[var(--sp-accent)] truncate").children(repo.notice)
-              : repo.error
-                ? h.span.class("hidden md:inline text-[var(--sp-danger)] truncate").children(repo.error)
-                : h.span.class("hidden").children("")
-          ),
-          h.div.class("flex items-center gap-3 shrink-0 tabular-nums").children(
-            h.button
-              .attr("type", "button")
-              .class("hover:text-[var(--sp-text)] cursor-pointer")
-              .on("click", opts.onShellAction("toggle-explorer"))
-              .children(`${repo.files.length} files`),
-            h.button
-              .attr("type", "button")
-              .class("hover:text-[var(--sp-text)] cursor-pointer")
-              .on("click", opts.onShellAction("open-inspector", "history"))
-              .children(`step #${repo.currentStep}`),
-            h.button
-              .attr("type", "button")
-              .class("inline-flex items-center gap-1 text-[var(--sp-accent)] cursor-pointer")
-              .on("click", opts.onShellAction("open-inspector", "traces"))
-              .children(
-                h.span.class("w-1.5 h-1.5 rounded-full bg-[var(--sp-accent-dot)]").children(""),
-                h.span.children("Warden")
-              )
+              .children(""),
+            h.span.class("hidden sm:inline").children(shell.wsConnected ? "Live" : "Syncing")
           )
         ),
+        h.div.class("flex items-center gap-3 shrink-0").children(
+          h.span.class("hidden md:inline tabular-nums").children(`${repo.files.length} files · step #${repo.currentStep}`),
+          h.span.class("inline-flex items-center gap-1 text-[var(--sp-text-subtle)]").children(
+            shieldCheckIcon(h, "w-3 h-3 text-[var(--sp-accent)]"),
+            h.span.class("hidden sm:inline").children("Warden")
+          )
+        )
+      ),
 
-      shell.overlay.kind === "palette"
+      modalOpen
         ? h.div
+            .id("shell-command-modal")
             .attr("role", "dialog")
             .attr("aria-modal", "true")
-            .attr("aria-label", "Command palette")
-            .class("fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-start justify-center pt-[12vh] px-4")
+            .attr("aria-label", "Spore settings and command center")
+            .class("fixed inset-0 z-50 flex items-start justify-center p-3 sm:pt-16")
             .children(
-              h.div.class("fixed inset-0").on("click", opts.onShellAction("close-overlay")).children(""),
-              h.div.class("relative z-10 w-full max-w-lg rounded-xl border border-[var(--sp-control)] bg-[var(--sp-base)] shadow-2xl overflow-hidden flex flex-col").children(
-                h.div.class("px-3.5 py-2.5 border-b border-[var(--sp-hairline)] flex items-center gap-2").children(
-                  codeIcon(h, "w-4 h-4 text-[var(--sp-text-muted)]"),
-                  h.input
-                    .attr("type", "search")
-                    .attr("autofocus", "true")
-                    .attr("placeholder", "Jump to file, open panel, or run action…")
-                    .prop("value", shell.overlay.query)
-                    .on("input", (ev) => opts.onShellAction("palette-query", ev.value))
-                    .class("flex-1 bg-transparent border-0 text-sm text-[var(--sp-text)] focus:outline-none"),
-                  h.button
-                    .attr("type", "button")
-                    .id("btn-shell-close-overlay")
-                    .class("text-[11px] font-mono px-1.5 py-0.5 rounded bg-[var(--sp-subtle)] text-[var(--sp-text-muted)] cursor-pointer")
-                    .on("click", opts.onShellAction("close-overlay"))
-                    .children("ESC")
-                ),
-                h.div.class("max-h-[340px] overflow-y-auto py-1.5").children(
-                  filteredPalette.length === 0
-                    ? h.div.class("px-4 py-8 text-center text-xs text-[var(--sp-text-muted)]").children("No matching files or actions.")
-                    : h.div.class("flex flex-col").children(
-                        ...filteredPalette.map((item, idx) =>
-                          h.button
-                            .key(`pal-${idx}`)
-                            .attr("type", "button")
-                            .class("w-full text-left px-3.5 py-2 flex items-center justify-between gap-3 hover:bg-[var(--sp-hover)] cursor-pointer text-xs")
-                            .on("click", item.action())
-                            .children(
-                              h.div.class("flex items-center gap-2 min-w-0").children(
-                                h.span.class("text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-[var(--sp-subtle)] text-[var(--sp-text-muted)] shrink-0").children(item.group),
-                                h.span.class("font-mono text-[var(--sp-text)] truncate").children(item.label)
-                              ),
-                              h.span.class("text-[11px] text-[var(--sp-text-muted)] shrink-0").children(item.hint)
-                            )
-                        )
-                      )
-                )
-              )
-            )
-        : shell.overlay.kind === "inspector"
-          ? h.div
-              .attr("role", "dialog")
-              .attr("aria-modal", "true")
-              .attr("aria-label", "Details panel")
-              .class("fixed inset-0 z-50 bg-black/35 backdrop-blur-[1px] flex justify-end")
-              .children(
-                h.div.class("flex-1").on("click", opts.onShellAction("close-overlay")).children(""),
-                h.aside.class("relative z-10 w-full max-w-[440px] h-full bg-[var(--sp-base)] border-l border-[var(--sp-control)] shadow-2xl flex flex-col overflow-hidden").children(
-                  h.div.class("h-11 shrink-0 px-4 border-b border-[var(--sp-hairline)] flex items-center justify-between gap-2").children(
-                    h.div.class("flex items-center gap-2 min-w-0").children(
-                      panelRightIcon(h, "w-3.5 h-3.5 text-[var(--sp-text-muted)] shrink-0"),
-                      h.span.class("text-xs font-mono font-medium text-[var(--sp-text)] truncate").children(canonicalPath)
-                    ),
+              h.div
+                .attr("aria-hidden", "true")
+                .class("fixed inset-0 bg-black/45 backdrop-blur-[2px]")
+                .on("click", opts.onShellAction("close-overlay"))
+                .children(""),
+              h.div
+                .class("relative z-10 w-full max-w-3xl h-[540px] max-h-[82vh] rounded-2xl border border-[var(--sp-hairline)] bg-[var(--sp-base)] shadow-2xl overflow-hidden flex flex-col")
+                .children(
+                  h.div.class("h-12 shrink-0 px-3.5 border-b border-[var(--sp-hairline)] flex items-center gap-2.5").children(
+                    settingsIcon(h, "w-4 h-4 text-[var(--sp-text-muted)] shrink-0"),
+                    h.input
+                      .id("input-shell-command")
+                      .attr("type", "search")
+                      .attr("autofocus", "true")
+                      .attr("placeholder", `Search files, commands, or settings for ${meta.displayName}…`)
+                      .prop("value", modalQuery)
+                      .on("input", (ev) => opts.onShellAction("palette-query", ev.value))
+                      .class("flex-1 bg-transparent text-sm text-[var(--sp-text)] focus:outline-none"),
                     h.button
                       .attr("type", "button")
                       .id("btn-shell-close-overlay")
-                      .attr("aria-label", "Close panel")
-                      .class("text-sm leading-none px-2 py-1 rounded hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
+                      .class("sp-btn sp-btn-ghost sp-btn-xs font-mono text-[11px]")
                       .on("click", opts.onShellAction("close-overlay"))
-                      .children("×")
+                      .children("ESC")
                   ),
-                  h.div.class("shrink-0 px-3 py-2 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center gap-1 overflow-x-auto").children(
-                    ...(
-                      [
-                        { id: "history", label: "History" },
-                        { id: "imprint", label: "Imprint" },
-                        { id: "snapshots", label: "Snapshots" },
-                        { id: "traces", label: "Traces" },
-                        { id: "network", label: "Network" },
-                        { id: "settings", label: "Settings" },
-                      ] as const
-                    ).map((t) => {
-                      const active = shell.overlay.kind === "inspector" && shell.overlay.tab === t.id;
-                      return h.button
-                        .key(`insp-${t.id}`)
-                        .attr("type", "button")
-                        .class(
-                          active
-                            ? "px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--sp-base)] text-[var(--sp-text)] border border-[var(--sp-hairline)] cursor-pointer shrink-0"
-                            : "px-2.5 py-1 rounded-md text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer shrink-0"
-                        )
-                        .on("click", opts.onShellAction("open-inspector", t.id))
-                        .children(t.label);
-                    })
-                  ),
-                  h.div.class("flex-1 overflow-y-auto p-4 flex flex-col gap-3").children(
-                    shell.overlay.tab === "history"
-                      ? h.div.class("flex flex-col gap-2.5").children(
-                          h.div.class("flex items-center justify-between").children(
-                            h.span.class("text-xs font-medium text-[var(--sp-text)]").children("Workspace commits"),
-                            h.span.class("text-[11px] font-mono text-[var(--sp-text-muted)]").children(`step #${repo.currentStep}`)
-                          ),
-                          repo.history.length === 0
-                            ? h.div.class("p-4 rounded-xl border border-dashed border-[var(--sp-hairline)] text-xs text-[var(--sp-text-muted)]").children(
-                                "No commits recorded yet. Edit a file or run a command to create step #1."
-                              )
-                            : h.div.class("flex flex-col gap-2").children(
-                                ...repo.history.map((step) =>
-                                  h.div
-                                    .key(`hist-${step.step}`)
-                                    .class("p-3 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2")
-                                    .children(
-                                      h.div.class("min-w-0").children(
-                                        h.div.class("flex items-center gap-1.5 text-xs font-mono text-[var(--sp-text)]").children(
-                                          historyIcon(h, "w-3.5 h-3.5 text-[var(--sp-text-muted)] shrink-0"),
-                                          h.span.class("font-semibold").children(`#${step.step}`),
-                                          h.span.class("truncate text-[var(--sp-text-subtle)]").children(step.summary || step.kind || "commit")
-                                        )
-                                      ),
-                                      h.button
-                                        .attr("type", "button")
-                                        .class("sp-btn sp-btn-secondary sp-btn-xs shrink-0")
-                                        .on("click", repoActions.onRewindStep(step.step))
-                                        .children("Rewind")
-                                    )
-                                )
-                              )
-                        )
-                      : shell.overlay.tab === "imprint"
-                        ? h.div.class("flex flex-col gap-3").children(
-                            h.div.class("p-3 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2").children(
-                              h.div.class("min-w-0").children(
-                                h.div.class("flex items-center gap-1.5 text-xs font-semibold text-[var(--sp-text)]").children(
-                                  shieldCheckIcon(h, "w-4 h-4 text-[var(--sp-accent)] shrink-0"),
-                                  h.span.children(repo.sealHash ? "Sealed commit imprint" : "Not sealed yet")
-                                ),
-                                h.div.class("text-[11px] font-mono text-[var(--sp-text-muted)] truncate mt-0.5").children(
-                                  repo.sealHash ? `${repo.sealHash.slice(0, 24)}… · ${repo.sealFileCount} files` : "Generate a SHA-256 content-addressed seal"
-                                )
-                              ),
-                              h.button
-                                .attr("type", "button")
-                                .class("sp-btn sp-btn-primary sp-btn-xs shrink-0")
-                                .on("click", repoActions.onSealRepo())
-                                .children("Seal")
-                            ),
-                            h.form
-                              .class("flex flex-col gap-2")
-                              .on("submit", () => repoActions.onAskSubmit(), { preventDefault: true })
-                              .children(
-                                h.label.class("text-xs font-medium text-[var(--sp-text)]").children("Ask grounded question"),
-                                h.div.class("flex gap-1.5").children(
-                                  h.input
-                                    .attr("type", "text")
-                                    .attr("placeholder", "What does this workspace compute?")
-                                    .prop("value", repo.askQuestion)
-                                    .on("input", (ev) => repoActions.onAskQuestionChange(ev.value))
-                                    .class("sp-input sp-input-sm flex-1 text-xs"),
-                                  h.button.attr("type", "submit").class("sp-btn sp-btn-secondary sp-btn-xs shrink-0").children("Ask")
-                                )
-                              ),
-                            repo.askAnswer
-                              ? h.div.class("p-3 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-2 text-xs").children(
-                                  h.div.class("text-[var(--sp-text)] leading-relaxed").children(repo.askAnswer),
-                                  ...repo.askCitations.map((c, idx) =>
-                                    h.button
-                                      .key(`cit-${idx}`)
-                                      .attr("type", "button")
-                                      .class("text-left font-mono text-[11px] text-[var(--sp-accent)] hover:underline cursor-pointer truncate")
-                                      .on("click", opts.onShellAction("select-file", c.path))
-                                      .children(`${c.path}:${c.line} — ${c.text}`)
-                                  )
-                                )
-                              : h.span.class("hidden").children("")
-                          )
-                        : shell.overlay.tab === "snapshots"
-                          ? h.div.class("flex flex-col gap-3").children(
-                              h.div.class("p-3.5 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-2").children(
-                                h.div.class("text-xs font-semibold text-[var(--sp-text)]").children("Durable Object State"),
-                                h.div.class("text-xs text-[var(--sp-text-subtle)] leading-relaxed").children(
-                                  `Every edit and shell command in ${meta.boxName} checkpoints /workspace into DO SQLite. Use History to rewind files or open the full console for dirty-page RAM snapshots.`
-                                ),
-                                h.div.class("flex flex-wrap gap-2 pt-1").children(
-                                  h.button
-                                    .attr("type", "button")
-                                    .class("sp-btn sp-btn-primary sp-btn-xs")
-                                    .on("click", opts.onOpenBox(meta.boxName))
-                                    .children(terminalIcon(h, "w-3.5 h-3.5"), h.span.children("Open full console")),
-                                  h.button
-                                    .attr("type", "button")
-                                    .class("sp-btn sp-btn-secondary sp-btn-xs")
-                                    .on("click", repoActions.onForkBox(meta.boxName))
-                                    .children(forkIcon(h, "w-3.5 h-3.5"), h.span.children("Fork box"))
-                                )
-                              )
+                  h.div.class("flex-1 min-h-0 flex flex-col sm:flex-row overflow-hidden").children(
+                    h.nav
+                      .attr("aria-label", "Spore settings sections")
+                      .class("sm:w-44 shrink-0 border-b sm:border-b-0 sm:border-r border-[var(--sp-hairline)] bg-[var(--sp-surface)] p-2 flex sm:flex-col gap-1 overflow-x-auto")
+                      .children(
+                        ...MODAL_NAV_ITEMS.map((item) => {
+                          const active = modalSection === item.id;
+                          return h.button
+                            .key(`mnav-${item.id}`)
+                            .attr("type", "button")
+                            .attr("data-modal-section", item.id)
+                            .class(
+                              active
+                                ? "px-2.5 py-1.5 rounded-lg text-left text-xs font-medium bg-[var(--sp-ink-bg)] text-[var(--sp-ink-fg)] cursor-pointer shrink-0"
+                                : "px-2.5 py-1.5 rounded-lg text-left text-xs text-[var(--sp-text-subtle)] hover:bg-[var(--sp-hover)] hover:text-[var(--sp-text)] cursor-pointer shrink-0"
                             )
-                          : shell.overlay.tab === "traces"
-                            ? h.div.class("flex flex-col gap-3").children(
-                                h.div.class("p-3.5 rounded-xl border border-[var(--sp-accent-border)] bg-[var(--sp-accent-bg)] flex items-center gap-2 text-xs text-[var(--sp-accent)]").children(
-                                  lockIcon(h, "w-4 h-4 shrink-0"),
-                                  h.span.children("Sundog Warden active · default-deny outbound network · zero containers")
-                                ),
-                                h.div.class("text-xs text-[var(--sp-text-subtle)] leading-relaxed").children(
-                                  "Syscall telemetry, taint heatmaps, and kwtel receipts are recorded per execution inside the Durable Object."
-                                ),
-                                h.button
-                                  .attr("type", "button")
-                                  .class("sp-btn sp-btn-secondary sp-btn-xs self-start")
-                                  .on("click", opts.onOpenBox(meta.boxName))
-                                  .children("Inspect live traces in full console")
-                              )
-                            : shell.overlay.tab === "network"
-                              ? h.div.class("flex flex-col gap-3").children(
-                                  ...(
-                                    [
-                                      { key: "git", label: "Git Smart HTTP", value: `git clone ${cloneUrl}` },
-                                      { key: "live", label: "Live Preview URL", value: liveUrl },
-                                      { key: "mcp", label: "MCP Endpoint", value: mcpUrl },
-                                      { key: "canon", label: "Canonical Spore URL", value: `${origin}${canonicalPath}` },
-                                    ] as const
-                                  ).map((row) =>
-                                    h.div
-                                      .key(`net-${row.key}`)
-                                      .class("p-3 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-1.5")
-                                      .children(
-                                        h.div.class("flex items-center justify-between gap-2").children(
-                                          h.span.class("text-[11px] font-mono text-[var(--sp-text-muted)]").children(row.label),
-                                          h.button
-                                            .attr("type", "button")
-                                            .class("sp-btn sp-btn-ghost sp-btn-xs")
-                                            .on("click", opts.onCopyText(row.key, row.value))
-                                            .children(
-                                              shell.copiedKey === row.key ? checkIcon(h, "w-3 h-3 text-[var(--sp-accent)]") : copyIcon(h, "w-3 h-3"),
-                                              h.span.children(shell.copiedKey === row.key ? "Copied" : "Copy")
-                                            )
-                                        ),
-                                        h.code.class("text-[11px] font-mono text-[var(--sp-text)] break-all").children(row.value)
-                                      )
-                                  )
-                                )
-                              : h.div.class("flex flex-col gap-3").children(
-                                  h.div.class("p-3.5 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-2 text-xs").children(
-                                    h.div.class("font-semibold text-[var(--sp-text)]").children(meta.title),
-                                    h.div.class("text-[var(--sp-text-subtle)] leading-relaxed").children(meta.summary),
-                                    h.div.class("grid grid-cols-2 gap-2 pt-2 font-mono text-[11px]").children(
-                                      h.span.class("text-[var(--sp-text-muted)]").children("Box ID"),
-                                      h.span.class("text-[var(--sp-text)] truncate").children(meta.boxName),
-                                      h.span.class("text-[var(--sp-text-muted)]").children("Canonical URL"),
-                                      h.span.class("text-[var(--sp-text)] truncate").children(canonicalPath)
-                                    )
-                                  ),
-                                  h.div.class("flex flex-wrap gap-2").children(
-                                    h.a
-                                      .attr("href", liveUrl)
-                                      .attr("target", "_blank")
-                                      .attr("rel", "noreferrer")
-                                      .class("sp-btn sp-btn-secondary sp-btn-xs")
-                                      .children(globeIcon(h, "w-3.5 h-3.5"), h.span.children("Open /live preview"), externalIcon(h, "w-3 h-3")),
-                                    h.button
-                                      .attr("type", "button")
-                                      .class("sp-btn sp-btn-secondary sp-btn-xs")
-                                      .on("click", opts.onOpenBox(meta.boxName))
-                                      .children(terminalIcon(h, "w-3.5 h-3.5"), h.span.children("Open full console"))
-                                  )
-                                )
+                            .on("click", opts.onShellAction("open-modal", item.id))
+                            .children(item.label);
+                        })
+                      ),
+                    h.div.class("flex-1 min-w-0 overflow-y-auto p-4").children(renderModalBody())
+                  ),
+                  h.div.class("h-9 shrink-0 px-3.5 border-t border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between text-[11px] font-mono text-[var(--sp-text-muted)]").children(
+                    h.span.class("truncate").children(`${canonicalPath} · ${meta.boxName}`),
+                    h.span.class("inline-flex items-center gap-1.5 shrink-0").children(
+                      globeIcon(h, "w-3 h-3"),
+                      h.span.children("⌘K settings · ⌘B files · ⌃` terminal")
+                    )
                   )
                 )
-              )
-          : h.span.class("hidden").children("")
+            )
+        : h.span.class("hidden").children("")
     );
 }

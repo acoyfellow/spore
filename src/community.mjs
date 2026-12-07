@@ -5,6 +5,7 @@ const URL_PREFIX_HTTP = `http:${SLASH}${SLASH}`;
 const URL_PREFIX_HTTPS = `https:${SLASH}${SLASH}`;
 const HANDLE_MAX = 32;
 const HANDLE_PATTERN = /^[a-z0-9][a-z0-9-]{1,31}$/;
+const MAX_PINNED = 6;
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS profiles (
@@ -14,6 +15,12 @@ const SCHEMA = [
     bio TEXT,
     website TEXT,
     cell_url TEXT,
+    location TEXT,
+    company TEXT,
+    github TEXT,
+    x_handle TEXT,
+    pinned_json TEXT,
+    created_at TEXT,
     updated_at TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS stars (
@@ -29,6 +36,15 @@ const SCHEMA = [
     actor_handle TEXT,
     created_at TEXT
   )`,
+];
+
+const PROFILE_EXTRA_COLUMNS = [
+  "ALTER TABLE profiles ADD COLUMN location TEXT",
+  "ALTER TABLE profiles ADD COLUMN company TEXT",
+  "ALTER TABLE profiles ADD COLUMN github TEXT",
+  "ALTER TABLE profiles ADD COLUMN x_handle TEXT",
+  "ALTER TABLE profiles ADD COLUMN pinned_json TEXT",
+  "ALTER TABLE profiles ADD COLUMN created_at TEXT",
 ];
 
 const SPORE_EMAIL = "spore@customer0.dev";
@@ -88,8 +104,15 @@ export const DEFAULT_SPORE_PROFILE = Object.freeze({
   email: SPORE_EMAIL,
   displayName: "Spore Core",
   bio: "Zero-container programmable Durable Objects · Linux 7.3 aarch64 · Pure Effect · Native Git Smart HTTP",
+  location: "Cloudflare Edge",
+  company: "Spore",
   website: SPORE_ORIGIN,
+  github: "acoyfellow/spore",
+  xHandle: "",
   cellUrl: SPORE_ORIGIN,
+  pinned: [],
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
 });
 
 export function sanitizeHandle(raw) {
@@ -135,6 +158,51 @@ function cleanUrl(raw) {
   return value.slice(0, 512);
 }
 
+function cleanTextField(raw, maxLen) {
+  return String(raw ?? "").trim().slice(0, maxLen);
+}
+
+function cleanSocialHandle(raw, hostPrefixes) {
+  let value = String(raw ?? "").trim();
+  if (!value) {return "";}
+  for (const prefix of hostPrefixes) {
+    if (value.toLowerCase().startsWith(prefix)) {
+      value = value.slice(prefix.length);
+    }
+  }
+  value = value.replace(/^@+/, "").replace(/^\/+|\/+$/g, "");
+  return value.replaceAll(/[^a-zA-Z0-9._/-]/g, "").slice(0, 64);
+}
+
+function cleanPinnedList(raw) {
+  const arr = Array.isArray(raw) ? raw : [];
+  const out = [];
+  const seen = new Set();
+  for (const item of arr) {
+    const clean = normalizeBoxName(item);
+    if (!clean || seen.has(clean)) {continue;}
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= MAX_PINNED) {break;}
+  }
+  return out;
+}
+
+function parsePinnedJson(raw) {
+  if (Array.isArray(raw)) {return cleanPinnedList(raw);}
+  try {
+    return cleanPinnedList(JSON.parse(String(raw || "[]")));
+  } catch {
+    return [];
+  }
+}
+
+export function stripProfileEmail(profile) {
+  if (!profile || typeof profile !== "object") {return null;}
+  const { email: _omitted, ...publicFields } = profile;
+  return publicFields;
+}
+
 function rowToProfile(row) {
   if (!row) {return null;}
   return {
@@ -142,8 +210,14 @@ function rowToProfile(row) {
     email: String(row.email),
     displayName: row.display_name ? String(row.display_name) : "",
     bio: row.bio ? String(row.bio) : "",
+    location: row.location ? String(row.location) : "",
+    company: row.company ? String(row.company) : "",
     website: row.website ? String(row.website) : "",
+    github: row.github ? String(row.github) : "",
+    xHandle: row.x_handle ? String(row.x_handle) : "",
     cellUrl: row.cell_url ? String(row.cell_url) : "",
+    pinned: parsePinnedJson(row.pinned_json),
+    createdAt: row.created_at ? String(row.created_at) : row.updated_at ? String(row.updated_at) : "",
     updatedAt: row.updated_at ? String(row.updated_at) : "",
   };
 }
@@ -205,6 +279,12 @@ export class CommunityStore {
     this.sql = sql;
     this.now = options.now ?? (() => new Date().toISOString());
     for (const statement of SCHEMA) {this.sql.exec(statement);}
+    for (const alter of PROFILE_EXTRA_COLUMNS) {
+      try {
+        this.sql.exec(alter);
+      } catch {
+      }
+    }
   }
 
   rows(query, ...bindings) {
@@ -215,12 +295,12 @@ export class CommunityStore {
     const clean = sanitizeHandle(handle);
     if (!clean) {return null;}
     const [row] = this.rows(
-      "SELECT handle, email, display_name, bio, website, cell_url, updated_at FROM profiles WHERE handle = ?",
+      "SELECT handle, email, display_name, bio, location, company, website, github, x_handle, cell_url, pinned_json, created_at, updated_at FROM profiles WHERE handle = ?",
       clean
     );
     const profile = rowToProfile(row);
     if (profile) {return profile;}
-    if (clean === DEFAULT_SPORE_PROFILE.handle) {return { ...DEFAULT_SPORE_PROFILE };}
+    if (clean === DEFAULT_SPORE_PROFILE.handle) {return { ...DEFAULT_SPORE_PROFILE, pinned: [] };}
     return null;
   }
 
@@ -228,13 +308,46 @@ export class CommunityStore {
     const clean = normalizeEmail(email);
     if (!clean) {return null;}
     const [row] = this.rows(
-      "SELECT handle, email, display_name, bio, website, cell_url, updated_at FROM profiles WHERE email = ?",
+      "SELECT handle, email, display_name, bio, location, company, website, github, x_handle, cell_url, pinned_json, created_at, updated_at FROM profiles WHERE email = ?",
       clean
     );
     return rowToProfile(row);
   }
 
-  upsertProfile({ email, handle, displayName, bio, website, cellUrl } = {}) {
+  ensureProfileForEmail({ email, displayName } = {}) {
+    const cleanEmail = normalizeEmail(email);
+    if (!cleanEmail) {
+      return { ok: false, status: 400, code: "INVALID_EMAIL", error: "A valid email address is required." };
+    }
+    const existing = this.getProfileByEmail(cleanEmail);
+    if (existing) {return { ok: true, profile: existing, created: false };}
+    const base = deriveDefaultHandle(cleanEmail) || "user";
+    let candidate = base;
+    for (let suffix = 2; suffix < 100; suffix += 1) {
+      const holder = this.getProfileByHandle(candidate);
+      if (!holder) {break;}
+      const trimmedBase = base.slice(0, Math.max(2, HANDLE_MAX - String(suffix).length - 1));
+      candidate = sanitizeHandle(`${trimmedBase}-${suffix}`) || `user-${suffix}`;
+    }
+    const created = this.upsertProfile({
+      email: cleanEmail,
+      handle: candidate,
+      displayName: cleanTextField(displayName, 64) || candidate,
+    });
+    if (!created.ok) {return created;}
+    return { ok: true, profile: created.profile, created: true };
+  }
+
+  listStarredBoxNames(email) {
+    const clean = normalizeEmail(email);
+    if (!clean) {return [];}
+    return this.rows(
+      "SELECT box_name FROM stars WHERE user_email = ? ORDER BY created_at DESC, box_name ASC",
+      clean
+    ).map((row) => String(row.box_name));
+  }
+
+  upsertProfile({ email, handle, displayName, bio, location, company, website, github, xHandle, cellUrl, pinned, partial = false } = {}) {
     const cleanEmail = normalizeEmail(email);
     if (!cleanEmail) {
       return { ok: false, status: 400, code: "INVALID_EMAIL", error: "A valid email address is required." };
@@ -252,38 +365,85 @@ export class CommunityStore {
     if (holder && holder.email !== cleanEmail) {
       return { ok: false, status: 409, code: "HANDLE_TAKEN", error: `@${cleanHandle} is already taken.` };
     }
+    const existing = this.getProfileByEmail(cleanEmail);
     const updatedAt = String(this.now());
-    const display = String(displayName ?? "").trim().slice(0, 64) || cleanHandle;
+    const createdAt = existing?.createdAt || updatedAt;
+    const keep = partial && existing;
+    const display =
+      displayName !== undefined
+        ? cleanTextField(displayName, 64) || cleanHandle
+        : keep
+          ? existing.displayName || cleanHandle
+          : cleanHandle;
     const record = {
       handle: cleanHandle,
       email: cleanEmail,
       displayName: display,
-      bio: String(bio ?? "").trim().slice(0, 280),
-      website: cleanUrl(website),
-      cellUrl: cleanUrl(cellUrl),
+      bio: bio !== undefined ? cleanTextField(bio, 280) : keep ? existing.bio || "" : "",
+      location: location !== undefined ? cleanTextField(location, 80) : keep ? existing.location || "" : "",
+      company: company !== undefined ? cleanTextField(company, 80) : keep ? existing.company || "" : "",
+      website: website !== undefined ? cleanUrl(website) : keep ? existing.website || "" : "",
+      github:
+        github !== undefined
+          ? cleanSocialHandle(github, [
+              `${URL_PREFIX_HTTPS}github.com/`,
+              `${URL_PREFIX_HTTP}github.com/`,
+              "github.com/",
+            ])
+          : keep
+            ? existing.github || ""
+            : "",
+      xHandle:
+        xHandle !== undefined
+          ? cleanSocialHandle(xHandle, [
+              `${URL_PREFIX_HTTPS}x.com/`,
+              `${URL_PREFIX_HTTP}x.com/`,
+              `${URL_PREFIX_HTTPS}twitter.com/`,
+              `${URL_PREFIX_HTTP}twitter.com/`,
+              "x.com/",
+              "twitter.com/",
+            ])
+          : keep
+            ? existing.xHandle || ""
+            : "",
+      cellUrl: cellUrl !== undefined ? cleanUrl(cellUrl) : keep ? existing.cellUrl || "" : "",
+      pinnedJson: JSON.stringify(
+        pinned !== undefined ? cleanPinnedList(pinned) : existing?.pinned || []
+      ),
+      createdAt,
       updatedAt,
     };
-    const existing = this.getProfileByEmail(cleanEmail);
     if (existing) {
       this.sql.exec(
-        "UPDATE profiles SET handle = ?, display_name = ?, bio = ?, website = ?, cell_url = ?, updated_at = ? WHERE email = ?",
+        "UPDATE profiles SET handle = ?, display_name = ?, bio = ?, location = ?, company = ?, website = ?, github = ?, x_handle = ?, cell_url = ?, pinned_json = ?, updated_at = ? WHERE email = ?",
         record.handle,
         record.displayName,
         record.bio,
+        record.location,
+        record.company,
         record.website,
+        record.github,
+        record.xHandle,
         record.cellUrl,
+        record.pinnedJson,
         updatedAt,
         cleanEmail
       );
     } else {
       this.sql.exec(
-        "INSERT INTO profiles (handle, email, display_name, bio, website, cell_url, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO profiles (handle, email, display_name, bio, location, company, website, github, x_handle, cell_url, pinned_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         record.handle,
         record.email,
         record.displayName,
         record.bio,
+        record.location,
+        record.company,
         record.website,
+        record.github,
+        record.xHandle,
         record.cellUrl,
+        record.pinnedJson,
+        createdAt,
         updatedAt
       );
     }

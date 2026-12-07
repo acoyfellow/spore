@@ -16,7 +16,7 @@ import type { HomeFeedTab } from './home';
 import { INITIAL_AUTH_STATE, appShell, sharedTopBar } from './chrome';
 import type { AuthState, SavedBox } from './chrome';
 import { INITIAL_BOX_STATUS, STARTER_IMAGES, renderBoxView, renderCreateBox, renderLabsView } from './droplet';
-import type { ActiveLabId, BoxStatus, BoxTab, CreateBoxForm, SnapshotItem, StarterImageId } from './droplet';
+import type { ActiveLabId, BoxStatus, BoxTab, CreateBoxForm, SnapshotItem, SporeRuntimeId, StarterImageId } from './droplet';
 import { INITIAL_CRASH_STATE, INITIAL_REGRET_STATE, INITIAL_TOOLSHED_STATE } from './stages';
 import type { CrashStageState, RegretStageState, ToolShedStageState } from './stages';
 import { INITIAL_DETONATE_STATE, INITIAL_FAULT_STATE, INITIAL_HEISEN_STATE, INITIAL_SPLIT_STATE, INITIAL_VALKEY_STATE } from './stages-unhinged';
@@ -59,6 +59,8 @@ import { INITIAL_WAVE_HUB_STATE, applyWaveActionResult, applyWaveFieldChange, ma
 import type { WaveHubState } from './spores/stage-wave-interactive';
 import { renderCommunityFeedView } from "./spores/stage-community";
 import { renderPublicProfileView } from "./spores/stage-profile";
+import { renderAccountView } from "./spores/stage-account";
+import { attachSporeEventsSocket } from "./spores/spore-events";
 import type { RepoActions } from "./spores/stage-repo";
 import {
   reduceSporeShellState,
@@ -103,7 +105,7 @@ const removeBoxFromList = (boxes: ReadonlyArray<SavedBox>, name: string): Array<
 const Theme = Schema.Literals(["light", "dark"]);
 type Theme = typeof Theme.Type;
 
-const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs", "explore", "profile", "repo", "cell", "offline", "admin", "demo", "sketch"]);
+const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs", "explore", "profile", "account", "repo", "cell", "offline", "admin", "demo", "sketch"]);
 type PageKind = typeof PageKind.Type;
 
 const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
@@ -435,6 +437,8 @@ const AppMessage = UiSchema.TaggedEnum({
   SwitcherQueryChanged: { query: Schema.String },
   SwitchedBox: { name: Schema.String },
   LaunchedFromDocs: { id: Schema.String, cmd: Schema.NullOr(Schema.String) },
+  FormRuntimeSelected: { runtime: Schema.Literals(["linux-do", "v8-isolate", "mario-vm", "circuit-box", "darwin-xnu"]) },
+  FormVisibilitySelected: { visibility: Schema.Literals(["private", "public"]) },
   FormImageSelected: { image: StarterImageSchema },
   FormAddonToggled: { key: Schema.Literals(["addonR2", "addonCfDocs", "addonRepo", "addonWarm"]) },
   FormNameChanged: { name: Schema.String },
@@ -609,7 +613,14 @@ const AppMessage = UiSchema.TaggedEnum({
   HomeFeedTabSelected: { tab: Schema.Literals(["community", "starred", "official"]) },
   HomeBoxFilterChanged: { query: Schema.String },
   NavigatedProfile: { handle: Schema.String },
-  NavigatedRepo: { box: Schema.String },
+  NavigatedAccount: {},
+  NavigatedRepo: { box: Schema.String, owner: Schema.optional(Schema.NullOr(Schema.String)) },
+  SporeLiveEventReceived: {
+    box: Schema.String,
+    eventType: Schema.String,
+    path: Schema.String,
+    step: Schema.Number,
+  },
   ShellActionTriggered: { action: Schema.String, arg: Schema.String },
   ShellCopyClicked: { key: Schema.String, text: Schema.String },
   NavigatedCell: {},
@@ -723,6 +734,9 @@ const parseRoute = (
   if (clean === "/new") {
     return { page: "new", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
   }
+  if (clean === "/account") {
+    return { page: "account", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
+  }
   if (clean === "/explore" || clean === "/feed") {
     return { page: "explore", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
   }
@@ -763,9 +777,7 @@ const parseRoute = (
   }
   if (clean.startsWith("/box/")) {
     const name = decodeURIComponent(clean.slice("/box/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
-    const qTab = params.get("tab");
-    const tab: BoxTab = qTab === "resources" || qTab === "settings" ? qTab : "console";
-    if (name) {return { page: "box", docSlug: "install", box: name, tab, lab: null, owner: null };}
+    if (name) {return { page: "repo", docSlug: "install", box: name, tab: "console", lab: null, owner: null };}
   }
   if (clean.startsWith("/spore/")) {
     const slug = decodeURIComponent(clean.slice("/spore/".length));
@@ -789,11 +801,23 @@ const parseRoute = (
       }
       return { page: "repo", docSlug: "install", box: cleanBox, tab: "console", lab: null, owner: "spore" };
     }
-    return { page: "box", docSlug: "install", box: cleanBox || slug, tab: "console", lab: null, owner: "spore" };
+    return { page: "repo", docSlug: "install", box: cleanBox || slug, tab: "console", lab: null, owner: "spore" };
   }
   const ghMatch = /^\/([a-z0-9][a-z0-9_-]{1,31})\/([a-z0-9][a-z0-9._-]{0,63})$/i.exec(clean);
   if (ghMatch) {
     return { page: "repo", docSlug: "install", box: ghMatch[2], tab: "console", lab: null, owner: ghMatch[1] };
+  }
+  const singleProfileMatch = /^\/([a-z0-9][a-z0-9_-]{1,31})$/i.exec(clean);
+  if (singleProfileMatch) {
+    const reserved = new Set([
+      "api", "auth", "box", "boxes", "brand", "cell", "demo", "docs", "explore", "feed",
+      "git", "health", "lab", "labs", "live", "mcp", "new", "offline", "p", "pi",
+      "preview", "repo", "sketch", "admin", "u", "ws", "account",
+    ]);
+    const candidate = singleProfileMatch[1].toLowerCase();
+    if (!reserved.has(candidate)) {
+      return { page: "profile", docSlug: "install", box: candidate, tab: "console", lab: null, owner: null };
+    }
   }
   return { page: "home", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
 };
@@ -837,12 +861,16 @@ const syncDocumentTitle = (
     document.title = "Shell Sketchboard — spore";
     return;
   }
+  if (page === "account") {
+    document.title = "Account — spore";
+    return;
+  }
   if (page === "profile" && box) {
     document.title = `@${box} — spore`;
     return;
   }
   if (page === "repo" && box) {
-    document.title = `${box} · Repo — spore`;
+    document.title = `${box} — spore`;
     return;
   }
   if (page === "labs") {
@@ -860,24 +888,26 @@ const pushRouteUrl = (
   page: PageKind,
   docSlug: DocSlug,
   box: string | null,
-  lab: ActiveLabId | null = null
+  lab: ActiveLabId | null = null,
+  owner: string | null = null
 ) => {
   try {
     let target = "/";
     if (page === "docs") {target = docPathFromSlug(docSlug);}
     else if (page === "new") {target = "/new";}
+    else if (page === "account") {target = "/account";}
     else if (page === "explore") {target = "/explore";}
     else if (page === "cell") {target = "/cell";}
     else if (page === "offline") {target = "/offline";}
     else if (page === "admin") {target = "/admin";}
     else if (page === "demo") {target = "/demo";}
     else if (page === "sketch") {target = "/sketch";}
-    else if (page === "profile" && box) {target = `/u/${encodeURIComponent(box)}`;}
-    else if (page === "repo" && box) {target = `/repo/${encodeURIComponent(box)}`;}
-    else if (page === "labs") {target = lab ? `/spore/${encodeURIComponent(lab)}` : "/labs";}
-    else if (page === "box" && box) {target = `/box/${encodeURIComponent(box)}`;}
+    else if (page === "profile" && box) {target = `/${encodeURIComponent(box)}`;}
+    else if (page === "repo" && box) {target = `/${encodeURIComponent(owner || "spore")}/${encodeURIComponent(box)}`;}
+    else if (page === "labs") {target = lab ? `/spore/${encodeURIComponent(lab)}` : "/explore";}
+    else if (page === "box" && box) {target = `/${encodeURIComponent(owner || "spore")}/${encodeURIComponent(box)}`;}
     if (location.pathname + location.search !== target) {
-      history.pushState({ page, docSlug, box, lab }, "", target);
+      history.pushState({ page, docSlug, box, lab, owner }, "", target);
       if (typeof window !== "undefined") {
         window.scrollTo({ top: 0, left: 0, behavior: "instant" });
       }
@@ -1444,15 +1474,22 @@ const LoadBoxMetaCmd = Command.make("LoadBoxMetaCmd", { args: { box: Schema.Stri
 
 const CreateBoxServerCmd = Command.make(
   "CreateBoxServerCmd",
-  { args: { name: Schema.String, image: StarterImageSchema } },
-  ({ name, image }) =>
+  {
+    args: {
+      name: Schema.String,
+      image: StarterImageSchema,
+      runtime: Schema.Literals(["linux-do", "v8-isolate", "mario-vm", "circuit-box", "darwin-xnu"]),
+      visibility: Schema.Literals(["private", "public"]),
+    },
+  },
+  ({ name, image, runtime, visibility }) =>
     Effect.promise(async () => {
       try {
         const res = await fetch("/api/boxes", {
           method: "POST",
           credentials: "same-origin",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ name, image, visibility: "private" }),
+          body: JSON.stringify({ name, image, runtime, visibility }),
         });
         const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
         return AppMessage.BoxCreatedServer({ payload: { ok: res.ok, status: res.status, ...data } });
@@ -1978,11 +2015,12 @@ const PushUrl = Command.make(
       docSlug: DocSlugSchema,
       box: Schema.NullOr(Schema.String),
       lab: Schema.optional(Schema.NullOr(ActiveLabSchema)),
+      owner: Schema.optional(Schema.NullOr(Schema.String)),
     },
   },
-  ({ page, docSlug, box, lab }) =>
+  ({ page, docSlug, box, lab, owner }) =>
     Effect.sync(() => {
-      pushRouteUrl(page, docSlug, box, lab ?? null);
+      pushRouteUrl(page, docSlug, box, lab ?? null, owner ?? null);
       return Component.noop;
     })
 );
@@ -2397,6 +2435,30 @@ const SporeTerminal = Mount.makeStream(
     )
 );
 
+const SporeEventsMount = Mount.makeStream(
+  "SporeEventsMount",
+  { args: { box: Schema.String } },
+  (_node: HTMLElement, args) =>
+    Stream.callback<AppMessage>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() =>
+          attachSporeEventsSocket(args.box, (ev) => {
+            Queue.offerUnsafe(
+              queue,
+              AppMessage.SporeLiveEventReceived({
+                box: ev.box,
+                eventType: ev.type,
+                path: ev.path ?? "",
+                step: typeof ev.step === "number" ? ev.step : -1,
+              })
+            );
+          })
+        ),
+        (detach) => Effect.sync(detach)
+      ).pipe(Effect.andThen(Effect.never))
+    )
+);
+
 const SporeApp = Html.component({
   name: "SporeApp",
   props: AppProps,
@@ -2464,6 +2526,8 @@ const SporeApp = Html.component({
       v8sidecar: INITIAL_V8SIDECAR_STATE,
       waveHub: INITIAL_WAVE_HUB_STATE,
       createForm: {
+        runtime: "linux-do",
+        visibility: "private",
         image: "blank",
         name: randomBoxName(),
         addonR2: false,
@@ -2599,20 +2663,32 @@ const SporeApp = Html.component({
             RunWaveActionCmd.make({ action: "cell.load", arg: "", waveHub: hub, activeBox: null })
           );
     }
+    if ($.props.initialPage === "account") {
+      const handle =
+        initialAuth.user?.handle ||
+        initialAuth.user?.email?.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-") ||
+        "";
+      if (handle) {
+        const hub = markWaveBusy(INITIAL_WAVE_HUB_STATE, "profile.load", handle);
+        const next = base.set({ ...base.model, waveHub: hub });
+        const cmd = RunWaveActionCmd.make({ action: "profile.load", arg: handle, waveHub: hub, activeBox: null });
+        return hydratedAuth ? next.run(cmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd);
+      }
+      return hydratedAuth ? base : base.run(LoadAuthAndBoxesCmd.make({}));
+    }
     if ($.props.initialPage === "profile" && $.props.initialBox) {
-      const hub = INITIAL_WAVE_HUB_STATE;
-      return hydratedAuth
-        ? base.run(RunWaveActionCmd.make({ action: "profile.load", arg: $.props.initialBox, waveHub: hub, activeBox: null }))
-        : base.run(
-            LoadAuthAndBoxesCmd.make({}),
-            RunWaveActionCmd.make({ action: "profile.load", arg: $.props.initialBox, waveHub: hub, activeBox: null })
-          );
+      const hub = markWaveBusy(INITIAL_WAVE_HUB_STATE, "profile.load", $.props.initialBox);
+      const next = base.set({ ...base.model, waveHub: hub });
+      const cmd = RunWaveActionCmd.make({ action: "profile.load", arg: $.props.initialBox, waveHub: hub, activeBox: null });
+      return hydratedAuth ? next.run(cmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd);
     }
     if ($.props.initialPage === "repo" && $.props.initialBox) {
       const hub = markWaveBusy(INITIAL_WAVE_HUB_STATE, "repo.load", $.props.initialBox);
       const next = base.set({ ...base.model, waveHub: hub });
       const cmd = RunWaveActionCmd.make({ action: "repo.load", arg: $.props.initialBox, waveHub: hub, activeBox: $.props.initialBox });
-      return hydratedAuth ? next.run(cmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd);
+      return hydratedAuth
+        ? next.run(cmd, LoadBoxMetaCmd.make({ box: $.props.initialBox }))
+        : next.run(LoadAuthAndBoxesCmd.make({}), LoadBoxMetaCmd.make({ box: $.props.initialBox }), cmd);
     }
     if ($.props.initialPage === "home") {
       const hub = INITIAL_WAVE_HUB_STATE;
@@ -2640,6 +2716,8 @@ const SporeApp = Html.component({
           switcherOpen: false,
           switcherQuery: "",
           createForm: {
+            runtime: "linux-do",
+            visibility: "private",
             image: "blank",
             name: randomBoxName(),
             addonR2: false,
@@ -2675,11 +2753,19 @@ const SporeApp = Html.component({
           accessRole: "owner",
           createdAt: new Date().toISOString(),
         };
+        const authUser = ($.model.auth as AuthState).user;
+        const ownerHandle =
+          authUser?.handle ||
+          authUser?.email?.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-") ||
+          "spore";
         const boxes = upsertBoxInList($.model.boxes as ReadonlyArray<SavedBox>, optimistic);
+        const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "repo.load", name);
         return $.set({
           ...$.model,
-          page: "box",
+          page: "repo",
           box: name,
+          repoOwner: ownerHandle,
+          shell: resetSporeShellForBox(name, $.model.shell as SporeShellState),
           boxes,
           boxMeta: optimistic,
           boxAccessError: null,
@@ -2691,10 +2777,11 @@ const SporeApp = Html.component({
           sessionEpoch: $.model.sessionEpoch + 1,
           bootMs: null,
           boxStatus: INITIAL_BOX_STATUS,
+          waveHub: nextHub,
         }).run(
-          CreateBoxServerCmd.make({ name, image: "blank" }),
-          PushUrl.make({ page: "box", docSlug: "install", box: name }),
-          LoadBoxStatusCmd.make({ box: name })
+          CreateBoxServerCmd.make({ name, image: "blank", runtime: "linux-do", visibility: "private" }),
+          PushUrl.make({ page: "repo", docSlug: "install", box: name, owner: ownerHandle }),
+          RunWaveActionCmd.make({ action: "repo.load", arg: name, waveHub: nextHub, activeBox: name })
         );
       },
       HistoryPopped: ({ page, docSlug, box, tab, lab }) => {
@@ -2789,10 +2876,20 @@ const SporeApp = Html.component({
       SwitchedBox: ({ name }) => {
         const boxes = $.model.boxes as ReadonlyArray<SavedBox>;
         const found = boxes.find((b) => b.name === name) || null;
+        const authUser = ($.model.auth as AuthState).user;
+        const ownerHandle =
+          (found?.canManage
+            ? authUser?.handle || authUser?.email?.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-")
+            : null) ||
+          $.model.repoOwner ||
+          "spore";
+        const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "repo.load", name);
         return $.set({
           ...$.model,
-          page: "box",
+          page: "repo",
           box: name,
+          repoOwner: ownerHandle,
+          shell: resetSporeShellForBox(name, $.model.shell as SporeShellState),
           boxMeta: found,
           boxAccessError: null,
           image: found?.image || "blank",
@@ -2803,29 +2900,38 @@ const SporeApp = Html.component({
           sessionEpoch: $.model.sessionEpoch + 1,
           bootMs: null,
           boxStatus: INITIAL_BOX_STATUS,
+          waveHub: nextHub,
         }).run(
-          PushUrl.make({ page: "box", docSlug: "install", box: name }),
+          PushUrl.make({ page: "repo", docSlug: "install", box: name, owner: ownerHandle }),
           LoadBoxMetaCmd.make({ box: name }),
-          LoadBoxStatusCmd.make({ box: name })
+          RunWaveActionCmd.make({ action: "repo.load", arg: name, waveHub: nextHub, activeBox: name })
         );
       },
       LaunchedFromDocs: ({ id, cmd }) => {
         const targetBox = id || randomBoxName();
+        const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "repo.load", targetBox);
         return $.set({
           ...$.model,
-          page: "box",
+          page: "repo",
           box: targetBox,
+          repoOwner: "spore",
+          shell: resetSporeShellForBox(targetBox, $.model.shell as SporeShellState),
           boxMeta: null,
           boxAccessError: null,
           tab: "console",
           pendingCmd: cmd,
           sessionEpoch: $.model.sessionEpoch + 1,
+          waveHub: nextHub,
         }).run(
-          PushUrl.make({ page: "box", docSlug: "install", box: targetBox }),
+          PushUrl.make({ page: "repo", docSlug: "install", box: targetBox, owner: "spore" }),
           LoadBoxMetaCmd.make({ box: targetBox }),
-          LoadBoxStatusCmd.make({ box: targetBox })
+          RunWaveActionCmd.make({ action: "repo.load", arg: targetBox, waveHub: nextHub, activeBox: targetBox })
         );
       },
+      FormRuntimeSelected: ({ runtime }) =>
+        $.set({ ...$.model, createForm: { ...($.model.createForm as CreateBoxForm), runtime } }),
+      FormVisibilitySelected: ({ visibility }) =>
+        $.set({ ...$.model, createForm: { ...($.model.createForm as CreateBoxForm), visibility } }),
       FormImageSelected: ({ image }) =>
         $.set({ ...$.model, createForm: { ...($.model.createForm as CreateBoxForm), image } }),
       FormAddonToggled: ({ key }) => {
@@ -2843,19 +2949,25 @@ const SporeApp = Html.component({
         const f = $.model.createForm as CreateBoxForm;
         const cleanName = f.name.trim().toLowerCase().replaceAll(/[^a-z0-9._-]/g, "") || randomBoxName();
         const img = STARTER_IMAGES.find((i) => i.id === f.image) || STARTER_IMAGES[0];
+        const ownerHandle =
+          auth.user?.handle ||
+          auth.user?.email?.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-") ||
+          "spore";
         const optimistic: SavedBox = {
           name: cleanName,
           image: f.image,
-          visibility: "private",
+          visibility: f.visibility,
           canManage: true,
           accessRole: "owner",
           createdAt: new Date().toISOString(),
         };
         const boxes = upsertBoxInList($.model.boxes as ReadonlyArray<SavedBox>, optimistic);
+        const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "repo.load", cleanName);
         return $.set({
           ...$.model,
-          page: "box",
+          page: "repo",
           box: cleanName,
+          repoOwner: ownerHandle,
           boxes,
           boxMeta: optimistic,
           boxAccessError: null,
@@ -2865,9 +2977,16 @@ const SporeApp = Html.component({
           sessionEpoch: $.model.sessionEpoch + 1,
           bootMs: null,
           boxStatus: INITIAL_BOX_STATUS,
+          waveHub: nextHub,
+          shell: resetSporeShellForBox(cleanName),
         }).run(
-          CreateBoxServerCmd.make({ name: cleanName, image: f.image }),
-          PushUrl.make({ page: "box", docSlug: "install", box: cleanName }),
+          CreateBoxServerCmd.make({
+            name: cleanName,
+            image: f.image,
+            runtime: f.runtime,
+            visibility: f.visibility,
+          }),
+          PushUrl.make({ page: "repo", docSlug: "install", box: cleanName }),
           ProvisionNewBoxAddonsCmd.make({
             box: cleanName,
             addonR2: f.addonR2,
@@ -2875,6 +2994,7 @@ const SporeApp = Html.component({
             addonRepo: f.addonRepo,
             addonWarm: f.addonWarm,
           }),
+          RunWaveActionCmd.make({ action: "repo.load", arg: cleanName, waveHub: nextHub, activeBox: cleanName }),
           LoadBoxStatusCmd.make({ box: cleanName })
         );
       },
@@ -4578,20 +4698,65 @@ const SporeApp = Html.component({
           RunWaveActionCmd.make({ action: "profile.load", arg: handle, waveHub: nextHub, activeBox: null })
         );
       },
-      NavigatedRepo: ({ box }) => {
+      NavigatedAccount: () => {
+        const authUser = ($.model.auth as AuthState).user;
+        const handle =
+          authUser?.handle ||
+          authUser?.email?.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-") ||
+          "";
+        if (handle) {
+          const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "profile.load", handle);
+          return $.set({ ...$.model, page: "account", box: null, switcherOpen: false, waveHub: nextHub }).run(
+            PushUrl.make({ page: "account", docSlug: "install", box: null }),
+            RunWaveActionCmd.make({ action: "profile.load", arg: handle, waveHub: nextHub, activeBox: null })
+          );
+        }
+        return $.set({ ...$.model, page: "account", box: null, switcherOpen: false }).run(
+          PushUrl.make({ page: "account", docSlug: "install", box: null })
+        );
+      },
+      NavigatedRepo: ({ box, owner }) => {
+        const boxes = $.model.boxes as ReadonlyArray<SavedBox>;
+        const found = boxes.find((b) => b.name === box) || null;
+        const authUser = ($.model.auth as AuthState).user;
+        const resolvedOwner =
+          owner ||
+          (found?.canManage
+            ? authUser?.handle || authUser?.email?.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-")
+            : null) ||
+          "spore";
         const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "repo.load", box);
         return $.set({
           ...$.model,
           page: "repo",
           box,
-          repoOwner: "spore",
+          boxMeta: found,
+          repoOwner: resolvedOwner,
           shell: resetSporeShellForBox(box, $.model.shell as SporeShellState),
           switcherOpen: false,
           waveHub: nextHub,
         }).run(
-          PushUrl.make({ page: "repo", docSlug: "install", box }),
+          PushUrl.make({ page: "repo", docSlug: "install", box, owner: resolvedOwner }),
+          LoadBoxMetaCmd.make({ box }),
           RunWaveActionCmd.make({ action: "repo.load", arg: box, waveHub: nextHub, activeBox: box })
         );
+      },
+      SporeLiveEventReceived: ({ box, eventType }) => {
+        const curShell = $.model.shell as SporeShellState;
+        if (eventType === "connected") {
+          return $.set({ ...$.model, shell: reduceSporeShellState(curShell, "ws-connected") });
+        }
+        if (eventType === "disconnected") {
+          return $.set({ ...$.model, shell: reduceSporeShellState(curShell, "ws-disconnected") });
+        }
+        if (eventType === "files_changed" || eventType === "step_changed" || eventType === "snapshot_changed") {
+          const bumped = reduceSporeShellState(curShell, "display-bump");
+          const curHub = $.model.waveHub as WaveHubState;
+          return $.set({ ...$.model, shell: bumped }).run(
+            RunWaveActionCmd.make({ action: "repo.load", arg: box, waveHub: curHub, activeBox: box })
+          );
+        }
+        return $;
       },
       ShellActionTriggered: ({ action, arg }) => {
         const curHub = $.model.waveHub as WaveHubState;
@@ -4736,6 +4901,20 @@ const SporeApp = Html.component({
       WaveActionDone: ({ action, arg, payload }) => {
         const p = (payload || {}) as Record<string, unknown>;
         const nextHub = applyWaveActionResult($.model.waveHub as WaveHubState, action, arg, p);
+        if (action === "profile.save" && p.ok && p.profile && typeof p.profile === "object") {
+          const savedHandle = String((p.profile as Record<string, unknown>).handle || "");
+          const auth = $.model.auth as AuthState;
+          const nextAuth =
+            savedHandle && auth.user && savedHandle !== "spore"
+              ? { ...auth, user: { ...auth.user, handle: savedHandle } }
+              : auth;
+          if (savedHandle && $.model.page === "profile" && savedHandle !== $.model.box) {
+            return $.set({ ...$.model, auth: nextAuth, box: savedHandle, waveHub: nextHub }).run(
+              PushUrl.make({ page: "profile", docSlug: "install", box: savedHandle })
+            );
+          }
+          return $.set({ ...$.model, auth: nextAuth, waveHub: nextHub });
+        }
         if (action === "community.fork" && p.ok && typeof p.target === "string") {
           return $.set({
             ...$.model,
@@ -4771,6 +4950,7 @@ const SporeApp = Html.component({
       onExplore: () => AppMessage.NavigatedExplore(),
       onCell: () => AppMessage.NavigatedCell(),
       onProfile: (handle: string) => AppMessage.NavigatedProfile({ handle }),
+      onAccount: () => AppMessage.NavigatedAccount(),
       onToggleTheme: () => AppMessage.ToggledTheme(),
     };
 
@@ -4859,6 +5039,8 @@ const SporeApp = Html.component({
           ? renderCreateBox(h, {
               ...sharedNav,
               form: typed.createForm,
+              onSelectRuntime: (runtime: SporeRuntimeId) => AppMessage.FormRuntimeSelected({ runtime }),
+              onSelectVisibility: (visibility: "private" | "public") => AppMessage.FormVisibilitySelected({ visibility }),
               onSelectImage: (image: StarterImageId) => AppMessage.FormImageSelected({ image }),
               onToggleAddon: (key) => AppMessage.FormAddonToggled({ key }),
               onNameChange: (name: string) => AppMessage.FormNameChanged({ name }),
@@ -5063,6 +5245,12 @@ const SporeApp = Html.component({
                 repoActions,
                 onShellAction: (action: string, arg = "") => AppMessage.ShellActionTriggered({ action, arg }),
                 onShellCopy: (key: string, text: string) => AppMessage.ShellCopyClicked({ key, text }),
+                renderShellEventsMount: (boxName: string) =>
+                  h.span
+                    .key(`lab-events-${boxName}`)
+                    .class("hidden")
+                    .onMount(SporeEventsMount({ box: boxName }))
+                    .children(""),
                 onWaveAction: (action: string, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
                 onWaveField: (field: string, value: string) => AppMessage.WaveFieldChanged({ field, value }),
               })
@@ -5088,58 +5276,108 @@ const SporeApp = Html.component({
                     },
                   })
                 )
+            : typed.page === "account"
+              ? appShell(
+                  h,
+                  { nav: { ...sharedNav, activeBox: null, activeNav: "account" }, showFooter: true },
+                  renderAccountView(h, {
+                    auth: typed.auth,
+                    profile: typed.waveHub.profile,
+                    onFieldChange: (field, value) => AppMessage.WaveFieldChanged({ field: `profile.${field}`, value }),
+                    onSaveProfile: () => AppMessage.WaveActionTriggered({ action: "profile.save", arg: "" }),
+                    onOpenPublicProfile: (handle) => AppMessage.NavigatedProfile({ handle }),
+                    onOpenDocs: () => AppMessage.NavigatedDoc({ slug: "cell" }),
+                    onSignOut: () => AppMessage.LogoutClicked(),
+                  })
+                )
             : typed.page === "repo"
-              ? renderSporeShellView(h, {
-                  meta: {
-                    ownerHandle: typed.repoOwner || "spore",
-                    displayName: typed.box || typed.waveHub.repo.box || "workspace",
-                    boxName: typed.box || typed.waveHub.repo.box || "default",
-                    title: `${typed.repoOwner || "spore"}/${typed.box || typed.waveHub.repo.box || "workspace"}`,
-                    summary: "Live Linux 7.3 Durable Object workspace with nested files, Git Smart HTTP, multi-tab PTY, and commit imprint.",
-                    badge: "Durable Object",
-                  },
-                  shell: typed.shell,
-                  repo: typed.waveHub.repo,
-                  repoActions,
-                  displayNode: h.div.class("h-full w-full flex flex-col bg-[var(--sp-base)]").children(
-                    h.div.class("h-9 shrink-0 px-3 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2 text-xs font-mono text-[var(--sp-text-muted)]").children(
-                      h.span.class("truncate").children(`/preview/${typed.box || typed.waveHub.repo.box || "default"}`),
-                      h.a
-                        .attr("href", `/preview/${encodeURIComponent(typed.box || typed.waveHub.repo.box || "default")}`)
-                        .attr("target", "_blank")
-                        .attr("rel", "noreferrer")
-                        .class("text-[var(--sp-accent)] hover:underline shrink-0")
-                        .children("Open ↗")
+              ? (() => {
+                  const activeBox = typed.box || typed.waveHub.repo.box || "default";
+                  return renderSporeShellView(h, {
+                    meta: {
+                      ownerHandle: typed.repoOwner || "spore",
+                      displayName: activeBox,
+                      boxName: activeBox,
+                      title: `${typed.repoOwner || "spore"}/${activeBox}`,
+                      summary: "Live Durable Object workspace with nested files, Git Smart HTTP, multi-tab PTY, and commit imprint.",
+                      badge: "Durable Object",
+                    },
+                    shell: typed.shell,
+                    repo: typed.waveHub.repo,
+                    repoActions,
+                    eventsMount: h.span
+                      .key(`events-${activeBox}`)
+                      .class("hidden")
+                      .onMount(SporeEventsMount({ box: activeBox }))
+                      .children(""),
+                    settings: {
+                      boxMeta: typed.boxMeta,
+                      shareEmailInput: typed.shareEmailInput,
+                      shareBusy: typed.shareBusy,
+                      shareError: typed.shareError,
+                      onToggleVisibility: (nextVis) => AppMessage.BoxVisibilityClicked({ visibility: nextVis }),
+                      onShareEmailChange: (value) => AppMessage.ShareEmailChanged({ value }),
+                      onInviteCollaborator: () => AppMessage.ShareEmailAdded(),
+                      onRemoveCollaborator: (email) => AppMessage.ShareEmailRemoved({ email }),
+                      onTakeSnapshot: () => AppMessage.SnapshotTakeClicked(),
+                      onDeleteSpore: () => AppMessage.DestroyedBox(),
+                    },
+                    displayNode: h.div.class("h-full w-full flex flex-col bg-[var(--sp-base)]").children(
+                      h.div.class("h-9 shrink-0 px-3 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2 text-xs font-mono text-[var(--sp-text-muted)]").children(
+                        h.span.class("truncate").children(`/preview/${activeBox}`),
+                        h.a
+                          .attr("href", `/preview/${encodeURIComponent(activeBox)}`)
+                          .attr("target", "_blank")
+                          .attr("rel", "noreferrer")
+                          .class("text-[var(--sp-accent)] hover:underline shrink-0")
+                          .children("Open ↗")
+                      ),
+                      h.iframe
+                        .key(`preview-${activeBox}-${typed.shell.displayRev}`)
+                        .attr("src", `/preview/${encodeURIComponent(activeBox)}?rev=${typed.shell.displayRev}`)
+                        .attr("title", `Live preview for ${activeBox}`)
+                        .class("flex-1 w-full border-0 bg-[var(--sp-base)]")
+                        .children("")
                     ),
-                    h.iframe
-                      .attr("src", `/preview/${encodeURIComponent(typed.box || typed.waveHub.repo.box || "default")}`)
-                      .attr("title", `Live preview for ${typed.box || "workspace"}`)
-                      .class("flex-1 w-full border-0 bg-[var(--sp-base)]")
-                      .children("")
-                  ),
-                  onShellAction: (action, arg = "") => AppMessage.ShellActionTriggered({ action, arg }),
-                  onHome: () => AppMessage.NavigatedHome(),
-                  onOpenOwner: (handle) => AppMessage.NavigatedProfile({ handle }),
-                  onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
-                  onCopyText: (key, text) => AppMessage.ShellCopyClicked({ key, text }),
-                })
+                    onShellAction: (action, arg = "") => AppMessage.ShellActionTriggered({ action, arg }),
+                    onHome: () => AppMessage.NavigatedHome(),
+                    onOpenOwner: (handle) => AppMessage.NavigatedProfile({ handle }),
+                    onCopyText: (key, text) => AppMessage.ShellCopyClicked({ key, text }),
+                  });
+                })()
             : typed.page === "profile"
               ? appShell(
                   h,
                   { nav: { ...sharedNav, activeBox: null, activeNav: "profile" }, showFooter: true },
                   renderPublicProfileView(h, typed.waveHub.profile, {
                     onTabChange: (tab) => AppMessage.WaveFieldChanged({ field: "profile.tab", value: tab }),
-                    onCategoryChange: (cat) => AppMessage.WaveFieldChanged({ field: "profile.category", value: cat }),
                     onQueryChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.query", value: v }),
+                    onVisibilityFilterChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.visFilter", value: v }),
+                    onSortChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.sort", value: v }),
+                    onTogglePreviewPublic: (preview) =>
+                      AppMessage.WaveFieldChanged({ field: "profile.previewPublic", value: preview ? "1" : "0" }),
                     onToggleEdit: (editing) => AppMessage.WaveFieldChanged({ field: "profile.editing", value: editing ? "1" : "0" }),
-                    onBioChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.bio", value: v }),
+                    onHandleChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.handle", value: v }),
                     onDisplayNameChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.displayName", value: v }),
+                    onBioChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.bio", value: v }),
+                    onCompanyChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.company", value: v }),
+                    onLocationChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.location", value: v }),
                     onWebsiteChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.website", value: v }),
+                    onGithubChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.github", value: v }),
+                    onXHandleChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.xHandle", value: v }),
+                    onCellUrlChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.cellUrl", value: v }),
                     onSaveProfile: () => AppMessage.WaveActionTriggered({ action: "profile.save", arg: "" }),
-                    onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
+                    onCopyProfileLink: (handle) => {
+                      const origin = typeof location !== "undefined" ? location.origin : "";
+                      navigator.clipboard?.writeText(`${origin}/${encodeURIComponent(handle)}`).catch(() => {});
+                      return AppMessage.WaveFieldChanged({ field: "profile.copiedLink", value: "1" });
+                    },
+                    onTogglePin: (boxName) => AppMessage.WaveActionTriggered({ action: "profile.togglePin", arg: boxName }),
+                    onToggleBoxVisibility: (boxName, nextVis) =>
+                      AppMessage.WaveActionTriggered({ action: "profile.toggleVisibility", arg: `${boxName}:${nextVis}` }),
+                    onNewBox: () => AppMessage.NavigatedNew(),
                     onOpenRepo: (boxName) => AppMessage.NavigatedRepo({ box: boxName }),
                     onOpenLab: (id) => AppMessage.SelectedLab({ lab: id }),
-                    onForkBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
                     onStarBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.star", arg: boxName }),
                     onBackToExplore: () => AppMessage.NavigatedExplore(),
                   })

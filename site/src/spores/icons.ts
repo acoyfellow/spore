@@ -174,3 +174,64 @@ export function panelRightIcon<M>(h: Html.H<M>, cls = "w-4 h-4 shrink-0") {
     h.path.attrs({ d: "M10.25 2.5v11" })
   );
 }
+
+export function eyeIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M1.75 8s2.25-4 6.25-4 6.25 4 6.25 4-2.25 4-6.25 4-6.25-4-6.25-4Z" }),
+    h.circle.attrs({ cx: "8", cy: "8", r: "1.75" })
+  );
+}
+
+export function mapPinIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-muted)]") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M12.5 6.75c0 3.5-4.5 7.25-4.5 7.25s-4.5-3.75-4.5-7.25a4.5 4.5 0 1 1 9 0Z" }),
+    h.circle.attrs({ cx: "8", cy: "6.75", r: "1.5" })
+  );
+}
+
+export function buildingIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-muted)]") {
+  return svgBase(h, cls).children(
+    h.rect.attrs({ x: "3", y: "2", width: "10", height: "12", rx: "1" }),
+    h.path.attrs({ d: "M6 5h1M9 5h1M6 8h1M9 8h1M6.5 14v-2.5h3V14" })
+  );
+}
+
+export function calendarIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-muted)]") {
+  return svgBase(h, cls).children(
+    h.rect.attrs({ x: "2.25", y: "3.25", width: "11.5", height: "10.5", rx: "1.5" }),
+    h.path.attrs({ d: "M5.25 2v2.5M10.75 2v2.5M2.25 6.75h11.5" })
+  );
+}
+
+export function pinIcon<M>(h: Html.H<M>, filled = false, cls = "w-3.5 h-3.5 shrink-0") {
+  return h.svg
+    .attrs({
+      viewBox: "0 0 16 16",
+      fill: filled ? "currentColor" : "none",
+      stroke: "currentColor",
+      "stroke-width": "1.5",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      class: cls,
+      "aria-hidden": "true",
+    })
+    .children(
+      h.path.attrs({ d: "M9.8 2.2 13.8 6.2 12.2 7.8 11 7.2 8.2 10 8.8 11.8 7.5 13 5 10.5 2.2 13.8 5.5 11 3 8.5 4.2 7.2 6 7.8 8.8 5 8.2 3.8 9.8 2.2Z" })
+    );
+}
+
+export function atSignIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-muted)]") {
+  return svgBase(h, cls).children(
+    h.circle.attrs({ cx: "8", cy: "8", r: "2.5" }),
+    h.path.attrs({ d: "M10.5 8v.75a1.75 1.75 0 0 0 3.5 0V8a6 6 0 1 0-2.4 4.8" })
+  );
+}
+
+export function settingsIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.circle.attrs({ cx: "8", cy: "8", r: "2.25" }),
+    h.path.attrs({
+      d: "M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.58 3.58l1.06 1.06M11.36 11.36l1.06 1.06M12.42 3.58l-1.06 1.06M4.64 11.36l-1.06 1.06",
+    })
+  );
+}

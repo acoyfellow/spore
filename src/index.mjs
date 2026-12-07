@@ -28,6 +28,7 @@ import { HibernateSnapshotStore } from "./hibernate-snapshot.mjs";
 import { runSwarm } from "./swarm.mjs";
 import { buildDoorsDiscovery, buildOpenApiSpec } from "./core/openapi.mjs";
 import { handleWsUpgrade } from "./doors/ws-ssh.mjs";
+import { BoxEventsHub } from "./doors/ws-events.mjs";
 import {
   appendPtyReplay,
   buildPtyEnv,
@@ -58,7 +59,7 @@ import {
 import { ANALYTICS_SCHEMA, getAnalyticsSummary, recordSporeEvent } from "./analytics.mjs";
 import { buildAdminOverview, checkAdminAccess, readRegistryAdminSnapshot } from "./admin.mjs";
 import { runVerifiedPipeline } from "./verified-run.mjs";
-import { parseCanonicalOwnerRepoRoute } from "./spores/canonical-route.mjs";
+import { parseCanonicalOwnerRepoRoute, parseCanonicalProfileRoute } from "./spores/canonical-route.mjs";
 import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
 import { buildTraceAnalyticsReport, runTraceToolsShowcase } from "./trace-tools.mjs";
 import { evalInV8Loader, runV8SidecarLab } from "./v8-sidecar.mjs";
@@ -112,13 +113,16 @@ import { SPORES } from "./spores.mjs";
 import {
   buildOAuthStartResponse,
   checkSporeAuth,
+  enforcePrivateModeGate,
   handleDevLogin,
   handleLogoutResponse,
   handleOAuthCallback,
   injectBootPayloadIntoHtml,
+  isPrivateMode,
   resolveIdentity,
   resolveScopedBoxName,
 } from "./auth.mjs";
+import { deriveDefaultHandle, sanitizeHandle, stripProfileEmail } from "./community.mjs";
 import {
   BoxRegistryStore,
   canManageBox,
@@ -141,6 +145,7 @@ import {
 import { isValidCellUrl, proxyRequestToUserCell } from "./cell/proxy.mjs";
 import { handleGitInfoRefs, handleGitReceivePack, handleGitUploadPack } from "./git-smart-http.mjs";
 import { buildLabSeedFiles } from "./spores/lab-seed-files.mjs";
+import { buildRuntimeStarterFiles } from "./spores/runtime-seed-files.mjs";
 import { runSporeThesisLab } from "./thesis-lab.mjs";
 import { FaultDiskFs } from "./fault-disk-fs.mjs";
 import { SwarmFs } from "./swarm-fs.mjs";
@@ -211,6 +216,7 @@ export class LinuxBox extends DurableObject {
     this.netProxy = new NetProxyStore(ctx.storage.sql);
     this.snapshotStore = new HibernateSnapshotStore(ctx.storage.sql);
     this.railWsHub = new RailWsHub();
+    this.eventsHub = new BoxEventsHub();
     this.tracer = new BoxTracer({ env: this.env, sql: ctx.storage.sql, boxId: this.boxName });
     this.bootPromise = null;
     this.bootedAt = null;
@@ -1344,6 +1350,21 @@ export class LinuxBox extends DurableObject {
     if (url.pathname === "/ws/display") {
       return this.handleDisplayWebSocket(request, url);
     }
+    if (url.pathname === "/ws/events") {
+      if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") {
+        return Response.json({ ok: false, error: "WebSocket upgrade required on /ws/events" }, { status: 426 });
+      }
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      server.accept();
+      const stats = this.workspaceStore.stats();
+      this.eventsHub.attach(server, {
+        box: this.boxName,
+        step: this.workspaceStore.currentStep(),
+        files: stats.files,
+      });
+      return new Response(null, { status: 101, webSocket: client });
+    }
     if (url.pathname === "/rail/ws") {
       if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") {
         return Response.json({ ok: false, error: "WebSocket upgrade required on /live/:box/__rail_ws" }, { status: 426 });
@@ -2238,6 +2259,11 @@ export class LinuxBox extends DurableObject {
         dirtyPages: Number(result?.dirtyPages || 0),
         bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
       });
+      this.eventsHub.broadcast({
+        type: "snapshot_changed",
+        box: this.boxName,
+        step: this.workspaceStore.currentStep(),
+      });
       return Response.json(result);
     }
 
@@ -2375,6 +2401,11 @@ export class LinuxBox extends DurableObject {
           const rewound = this.workspaceStore.rewindTo(targetStep);
           await this.flushGuestFsCache();
           return rewound;
+        });
+        this.eventsHub.broadcast({
+          type: "step_changed",
+          box: this.boxName,
+          step: this.workspaceStore.currentStep(),
         });
         return Response.json({ ok: true, ...result });
       } catch (error) {
@@ -2834,6 +2865,12 @@ export class LinuxBox extends DurableObject {
           dirtyPages: this.workspaceStore.stats().files,
           bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
         });
+        this.eventsHub.broadcast({
+          type: "files_changed",
+          box: this.boxName,
+          path: rel,
+          step: out?.step ?? this.workspaceStore.currentStep(),
+        });
         return Response.json({ ok: true, ...out });
       }
       if (request.method === "DELETE") {
@@ -2843,6 +2880,13 @@ export class LinuxBox extends DurableObject {
           const rec = this.workspaceStore.commitStep("delete_file", rel, "ALLOW", beforeMap);
           await this.flushGuestFsCache();
           return { deleted, step: rec.step, diff: rec.diff };
+        });
+        this.eventsHub.broadcast({
+          type: "files_changed",
+          box: this.boxName,
+          path: rel,
+          deleted: true,
+          step: out?.step ?? this.workspaceStore.currentStep(),
         });
         return Response.json({ ok: true, ...out });
       }
@@ -3562,29 +3606,65 @@ async function handleCommunityRoutes(request, env, url) {
   }
   const profileMatch = url.pathname.match(/^\/api\/profiles\/([^/]+)$/);
   if (profileMatch && request.method === "GET") {
-    const handle = decodeURIComponent(profileMatch[1]);
-    const [reg, identity] = await Promise.all([
-      callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(handle)}`),
-      resolveIdentity(request, env),
-    ]);
+    const rawHandle = decodeURIComponent(profileMatch[1]);
+    const cleanHandle = sanitizeHandle(rawHandle) || rawHandle.trim().toLowerCase();
+    const identity = await resolveIdentity(request, env);
     const viewerEmail = identity?.user?.email || "";
     const adminGate = checkAdminAccess({ request, identity, env });
-    const profile = reg.data?.profile || null;
-    const isOwnProfile = Boolean(
-      profile &&
-        ((viewerEmail && profile.email && viewerEmail.toLowerCase() === String(profile.email).toLowerCase()) ||
-          (String(profile.handle || "").toLowerCase() === "spore" && adminGate.allow))
-    );
-    let boxes = [];
-    if (profile?.handle) {
-      const params = new URLSearchParams({ q: "", sort: "trending", viewer: viewerEmail, origin: url.origin });
-      const feed = await callBoxRegistryRoute(env, "GET", `/feed?${params.toString()}`);
-      const items = Array.isArray(feed.data?.items) ? feed.data.items : Array.isArray(feed.data?.boxes) ? feed.data.boxes : [];
-      boxes = items.filter((item) => String(item.ownerHandle || "").toLowerCase() === String(profile.handle || "").toLowerCase());
+
+    const probe = await callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(cleanHandle)}`);
+    let rawProfile = probe.data?.profile || null;
+
+    if (!rawProfile && identity?.authenticated && viewerEmail) {
+      const ownByEmail = await callBoxRegistryRoute(env, "GET", `/profile?email=${encodeURIComponent(viewerEmail)}`);
+      const existingOwn = ownByEmail.data?.profile || null;
+      const derived = deriveDefaultHandle(viewerEmail);
+      if (!existingOwn && derived && derived === cleanHandle) {
+        const ensured = await callBoxRegistryRoute(env, "POST", "/profile", {
+          ensure: true,
+          email: viewerEmail,
+          displayName: identity.user?.name || derived,
+        });
+        rawProfile = ensured.data?.profile || null;
+      }
     }
+
+    if (!rawProfile) {
+      return Response.json(
+        { ok: true, found: false, profile: null, boxes: [], starredBoxes: [] },
+        { status: 200, headers: { "cache-control": "no-store" } }
+      );
+    }
+
+    const isOwnProfile = Boolean(
+      (viewerEmail && rawProfile.email && viewerEmail.toLowerCase() === String(rawProfile.email).toLowerCase()) ||
+        (String(rawProfile.handle || "").toLowerCase() === "spore" && adminGate.allow)
+    );
+    const params = new URLSearchParams({
+      handle: rawProfile.handle,
+      includeBoxes: "1",
+      includePrivate: isOwnProfile ? "1" : "0",
+      viewer: viewerEmail,
+      origin: url.origin,
+    });
+    const full = await callBoxRegistryRoute(env, "GET", `/profile?${params.toString()}`);
+    const fullProfile = full.data?.profile || rawProfile;
+    const safeProfile = { ...stripProfileEmail(fullProfile), isOwnProfile };
+    const boxes = Array.isArray(full.data?.boxes)
+      ? full.data.boxes.map((item) => {
+          const { ownerEmail: _hidden, ...rest } = item;
+          return rest;
+        })
+      : [];
+    const starredBoxes = Array.isArray(full.data?.starredBoxes)
+      ? full.data.starredBoxes.map((item) => {
+          const { ownerEmail: _hidden, ...rest } = item;
+          return rest;
+        })
+      : [];
     return Response.json(
-      { ...reg.data, profile: profile ? { ...profile, isOwnProfile } : null, boxes },
-      { status: reg.status, headers: { "cache-control": "no-store" } }
+      { ok: true, found: true, profile: safeProfile, boxes, starredBoxes },
+      { status: 200, headers: { "cache-control": "no-store" } }
     );
   }
   if (url.pathname === "/api/profile" && request.method === "PUT") {
@@ -3595,7 +3675,7 @@ async function handleCommunityRoutes(request, env, url) {
     const effectiveEmail = targetHandle === "spore" && adminGate.allow ? "spore@customer0.dev" : identity?.user?.email || "";
     if (!effectiveEmail) {return unauthorizedJson();}
     const reg = await callBoxRegistryRoute(env, "PUT", "/profile", { ...body, email: effectiveEmail });
-    const savedProfile = reg.data?.profile ? { ...reg.data.profile, isOwnProfile: true } : null;
+    const savedProfile = reg.data?.profile ? { ...stripProfileEmail(reg.data.profile), isOwnProfile: true } : null;
     return Response.json(
       savedProfile ? { ...reg.data, profile: savedProfile } : reg.data,
       { status: reg.status }
@@ -4081,6 +4161,8 @@ export default {
 };
 
 async function handleSporeWorkerFetch(request, env) {
+    const privateGate = await enforcePrivateModeGate(request, env);
+    if (privateGate) {return privateGate;}
     const url = new URL(request.url);
     const controlPlane = await handleControlPlaneRoutes(request, env, url);
     if (controlPlane) {return controlPlane;}
@@ -4108,9 +4190,23 @@ async function handleSporeWorkerFetch(request, env) {
       return handleDevLogin(request, env);
     }
     if (url.pathname === "/api/auth/me" && request.method === "GET") {
-      return Response.json(await resolveIdentity(request, env), {
-        headers: { "cache-control": "no-store" },
-      });
+      const identity = await resolveIdentity(request, env);
+      if (identity?.authenticated && identity?.user?.email) {
+        const ensured = await callBoxRegistryRoute(env, "POST", "/profile", {
+          ensure: true,
+          email: identity.user.email,
+          displayName: identity.user.name || "",
+        });
+        const handle = ensured.data?.profile?.handle || deriveDefaultHandle(identity.user.email) || "";
+        return Response.json(
+          { ...identity, privateMode: isPrivateMode(env), user: { ...identity.user, handle } },
+          { headers: { "cache-control": "no-store" } }
+        );
+      }
+      return Response.json(
+        { ...identity, privateMode: isPrivateMode(env) },
+        { headers: { "cache-control": "no-store" } }
+      );
     }
     if (url.pathname === "/api/boxes" && request.method === "GET") {
       const identity = await resolveIdentity(request, env);
@@ -4120,16 +4216,44 @@ async function handleSporeWorkerFetch(request, env) {
     if (url.pathname === "/api/boxes" && request.method === "POST") {
       const identity = await resolveIdentity(request, env);
       const body = await request.json().catch(() => ({}));
+      const runtime = normalizeRuntimeId(body.runtime);
+      const baseTags = Array.isArray(body.labTags) ? body.labTags.filter(Boolean) : [];
+      const runtimeTag = `runtime:${runtime}`;
+      const mergedTags = baseTags.some((t) => String(t).startsWith("runtime:"))
+        ? baseTags
+        : [...baseTags, runtimeTag];
       const reg = await callBoxRegistry(env, "create", {
         name: body.name,
         image: body.image,
         visibility: body.visibility || "private",
         isLab: Boolean(body.isLab),
-        labTags: body.labTags,
+        labTags: mergedTags,
         sharedWith: body.sharedWith,
         identity,
       });
-      return Response.json(reg.data, { status: reg.status });
+      if (reg.ok && !reg.data?.existed && reg.data?.box?.doName && env.SPORE) {
+        const doName = reg.data.box.doName;
+        const starterFiles = buildRuntimeStarterFiles({
+          name: reg.data.box.name || body.name,
+          runtime,
+          image: reg.data.box.image || body.image || "blank",
+        });
+        const targetStub = env.SPORE.get(env.SPORE.idFromName(doName));
+        const internalOrigin = ["https:", "", "spore.internal"].join("/");
+        for (const [relPath, content] of Object.entries(starterFiles)) {
+          await targetStub.fetch(
+            new Request(`${internalOrigin}/files/${encodeURIComponent(relPath)}?box=${encodeURIComponent(doName)}`, {
+              method: "PUT",
+              headers: { "content-type": "text/plain; charset=utf-8", "x-spore-box": doName },
+              body: content,
+            })
+          );
+        }
+      }
+      return Response.json(
+        reg.data?.box ? { ...reg.data, box: { ...reg.data.box, runtime } } : reg.data,
+        { status: reg.status }
+      );
     }
     if (url.pathname.startsWith("/api/boxes/")) {
       const boxParam = decodeURIComponent(url.pathname.slice("/api/boxes/".length)).replace(/\/+$/, "");
@@ -4235,6 +4359,8 @@ async function handleSporeWorkerFetch(request, env) {
         url.pathname.startsWith("/u/") ||
         url.pathname === "/explore" ||
         url.pathname === "/explore/" ||
+        url.pathname === "/account" ||
+        url.pathname === "/account/" ||
         url.pathname === "/demo" ||
         url.pathname === "/demo/" ||
         url.pathname === "/sketch" ||
@@ -4290,6 +4416,25 @@ async function handleSporeWorkerFetch(request, env) {
     if (request.method === "GET" && env.ASSETS && parseCanonicalOwnerRepoRoute(url.pathname)) {
       const hydrated = await serveHydratedSpaHtml(request, env, url);
       if (hydrated.status !== 404) {return hydrated;}
+    }
+    const canonicalProfile = request.method === "GET" && env.ASSETS ? parseCanonicalProfileRoute(url.pathname) : null;
+    if (canonicalProfile) {
+      const h = canonicalProfile.handle;
+      let exists = h === "spore";
+      if (!exists) {
+        const probe = await callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(h)}`);
+        exists = Boolean(probe.data?.found && probe.data?.profile);
+      }
+      if (!exists) {
+        const id = await resolveIdentity(request, env);
+        if (id?.authenticated && id?.user?.email && deriveDefaultHandle(id.user.email) === h) {
+          exists = true;
+        }
+      }
+      if (exists) {
+        const hydrated = await serveHydratedSpaHtml(request, env, url);
+        if (hydrated.status !== 404) {return hydrated;}
+      }
     }
     if (url.pathname === "/bench") {
       return new Response(renderBenchHtml(url.origin), {
@@ -4501,6 +4646,14 @@ async function handleSporeWorkerFetch(request, env) {
         actor: target.identity?.role || "anon",
         detail: String(request.cf?.colo || "local"),
       });
+      const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+      return stub.fetch(request);
+    }
+    if (url.pathname === "/ws/events") {
+      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env);
+      if (!target.ok) {
+        return Response.json(target, { status: target.status || 401 });
+      }
       const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
       return stub.fetch(request);
     }

@@ -303,12 +303,22 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
           code: `npm run dev\n# opens http:${String.fromCharCode(47, 47)}127.0.0.1:8787 with full DO SQLite + R2 emulation`,
         }),
         h.div
-          .class("border-t border-[var(--sp-hairline)] pt-6 flex flex-col gap-2")
+          .class("border-t border-[var(--sp-hairline)] pt-6 flex flex-col gap-4")
           .children(
-            h.h3.class("text-sm font-semibold text-[var(--sp-text)] m-0").children("Locking down your deployment"),
+            h.h3.class("text-base font-semibold text-[var(--sp-text)] m-0").children("Own your own private GitHub (zero central hub)"),
             h.p.class("text-sm text-[var(--sp-text-subtle)] m-0").children(
-              "Put Cloudflare Access in front of your Worker domain, or set SPORE_AUTH_TOKEN before routing to env.SPORE. Because all 5 front doors go through one Worker entrypoint, one auth check protects Browser, HTTP, MCP, CLI, and WebSocket SSH."
-            )
+              "You never need to connect your fork to spore.customer0.dev or any shared network. Your Durable Objects, R2 bucket, Git repos, and sessions live 100% inside your own Cloudflare account. Pick the access posture that fits your solo setup or company:"
+            ),
+            codeBlock(h, p, {
+              key: "install-private-solo",
+              label: "Private solo cell (only your email, blocks all anonymous access)",
+              code: `npx wrangler secret put SPORE_SESSION_SECRET\nnpx wrangler secret put SPORE_PRIVATE_MODE       # set to: 1\nnpx wrangler secret put SPORE_ALLOWED_EMAILS     # set to: you@example.com\nnpx wrangler secret put SPORE_ADMIN_EMAILS       # set to: you@example.com\nnpx wrangler secret put SPORE_AUTH_TOKEN         # optional bearer token for CLI / MCP / Git`,
+            }),
+            codeBlock(h, p, {
+              key: "install-private-company",
+              label: "Private company cell (Cloudflare Zero Trust Access + domain allowlist)",
+              code: `# 1. Attach Cloudflare Access (Zero Trust -> Access -> Applications) to your Worker hostname\n# 2. Enforce domain lockdown in the Worker across all 5 front doors:\nnpx wrangler secret put SPORE_PRIVATE_MODE       # set to: 1\nnpx wrangler secret put SPORE_ALLOWED_DOMAINS    # set to: acme.com\nnpx wrangler secret put SPORE_ADMIN_EMAILS       # set to: ops@acme.com\n# Every teammate gets isolated DO scoping via Cf-Access-Authenticated-User-Email automatically.`,
+            })
           )
       );
   }

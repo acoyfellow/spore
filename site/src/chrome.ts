@@ -7,6 +7,7 @@ export interface AuthUser {
   readonly sub: string;
   readonly email: string;
   readonly name: string;
+  readonly handle?: string;
   readonly role: "admin" | "user";
   readonly isAdmin: boolean;
   readonly provider: string;
@@ -97,7 +98,7 @@ export interface TopBarProps<M> {
   readonly boxes: ReadonlyArray<SavedBox>;
   readonly switcherOpen: boolean;
   readonly switcherQuery: string;
-  readonly activeNav: "home" | "box" | "new" | "labs" | "docs" | "explore" | "profile" | "cell" | "offline" | "demo";
+  readonly activeNav: "home" | "box" | "new" | "labs" | "docs" | "explore" | "profile" | "account" | "cell" | "offline" | "demo";
   readonly onHome: () => M;
   readonly onToggleSwitcher: () => M;
   readonly onCloseSwitcher: () => M;
@@ -111,6 +112,7 @@ export interface TopBarProps<M> {
   readonly onLabs?: () => M;
   readonly onCell?: () => M;
   readonly onProfile?: (handle: string) => M;
+  readonly onAccount?: () => M;
   readonly onToggleTheme: () => M;
   readonly fullBleed?: boolean;
 }
@@ -172,7 +174,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                   h.span
                     .class("truncate")
                     .children(
-                      p.activeBox || `Boxes (${p.boxes.length})`
+                      p.activeBox || `Spores (${p.boxes.length})`
                     ),
                   h.span.class("text-[var(--sp-text-muted)] shrink-0").children("▾")
                 )
@@ -263,7 +265,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                               .id("btn-menu-create-box")
                               .class("sp-btn sp-btn-primary sp-btn-xs")
                               .on("click", p.onNewBox())
-                              .children("+ Create box"),
+                              .children("+ New spore"),
                             h.button
                               .attr("type", "button")
                               .id("btn-auth-signout")
@@ -278,10 +280,22 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                               ? h.button
                                   .attr("type", "button")
                                   .class("truncate hover:text-[var(--sp-text)] cursor-pointer text-left")
-                                  .on("click", p.onProfile(p.auth.user.email.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-")))
+                                  .on(
+                                    "click",
+                                    p.onProfile(
+                                      p.auth.user.handle ||
+                                        p.auth.user.email.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-")
+                                    )
+                                  )
                                   .children(p.auth.user.email)
                               : h.span.class("truncate").children(p.auth.user?.email || "Signed in"),
-                            h.span.class("shrink-0 font-mono").children(p.auth.user?.isAdmin ? "admin" : "private")
+                            p.onAccount
+                              ? h.button
+                                  .attr("type", "button")
+                                  .class("shrink-0 font-mono hover:text-[var(--sp-text)] cursor-pointer")
+                                  .on("click", p.onAccount())
+                                  .children("Account")
+                              : h.span.class("shrink-0 font-mono").children(p.auth.user?.isAdmin ? "admin" : "private")
                           ),
                       ]
                     : [
@@ -362,11 +376,31 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
               { preventDefault: true }
             )
             .children("Docs"),
+          p.auth.authenticated && p.onAccount
+            ? h.a
+                .attr("href", "/account")
+                .class(
+                  p.activeNav === "account"
+                    ? "hidden md:inline-flex items-center text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
+                    : "hidden md:inline-flex items-center text-[13.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
+                )
+                .on(
+                  "click",
+                  (ev) => {
+                    if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                    return p.onAccount!();
+                  },
+                  { preventDefault: true }
+                )
+                .children("Account")
+            : h.span.class("hidden").children(""),
           p.auth.authenticated && p.onProfile && p.auth.user?.email
             ? (() => {
-                const handle = p.auth.user.email.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-");
+                const handle =
+                  p.auth.user.handle ||
+                  p.auth.user.email.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-");
                 return h.a
-                  .attr("href", `/u/${encodeURIComponent(handle)}`)
+                  .attr("href", `/${encodeURIComponent(handle)}`)
                   .class(
                     p.activeNav === "profile"
                       ? "hidden md:inline-flex items-center text-xs font-mono font-medium text-[var(--sp-text)] no-underline"
@@ -391,8 +425,8 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                   .class("sp-btn sp-btn-primary sp-btn-sm")
                   .on("click", p.onNewBox())
                   .children(
-                    h.span.class("sm:hidden").children("+ Box"),
-                    h.span.class("hidden sm:inline").children("New box")
+                    h.span.class("sm:hidden").children("+ Spore"),
+                    h.span.class("hidden sm:inline").children("New spore")
                   )
               : h.span.children("")
             : h.a
