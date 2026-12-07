@@ -316,7 +316,6 @@ export interface BoxViewProps<M> extends SharedNavActions<M> {
     consoleTab: BoxConsoleTab
   ) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
   readonly renderBoxDisplay: (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
-  readonly renderPiStage?: (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
   readonly onSelectConsole: (id: string) => M;
   readonly onAddConsole: () => M;
   readonly onCloseConsole: (id: string) => M;
@@ -851,20 +850,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                     .attr("aria-label", "Add console")
                     .class("sp-btn sp-btn-secondary sp-btn-xs w-8 px-0 font-mono")
                     .on("click", p.onAddConsole())
-                    .children("+"),
-                  p.renderPiStage
-                    ? h.button
-                        .id("btn-box-pi-tab")
-                        .attr("type", "button")
-                        .attr("title", "Native pi coding agent backed by Durable Object SQLite & Linux 7.3")
-                        .class(
-                          p.activeConsoleId === "pi"
-                            ? "sp-btn sp-btn-primary sp-btn-xs font-mono shrink-0"
-                            : "sp-btn sp-btn-secondary sp-btn-xs font-mono shrink-0"
-                        )
-                        .on("click", p.onSelectConsole("pi"))
-                        .children("Pi")
-                    : h.span.class("hidden").children("")
+                    .children("+")
                 ),
 
                 h.div.class("shrink-0 flex items-center gap-1.5 pl-2 border-l border-[var(--sp-hairline)]").children(
@@ -945,12 +931,6 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                     .class(!p.boxDisplayOpen && p.activeConsoleId === c.id ? "w-full h-full flex flex-col" : "hidden")
                     .children(p.renderExtraConsole(h, c))
                 ),
-                p.renderPiStage && !p.boxDisplayOpen && p.activeConsoleId === "pi"
-                  ? h.div
-                      .key("box-pi-pane")
-                      .class("w-full h-full flex flex-col border border-[var(--sp-hairline)] rounded-lg overflow-hidden")
-                      .children(p.renderPiStage(h))
-                  : h.span.class("hidden").children(""),
                 h.div
                   .key("box-display-pane")
                   .class(p.boxDisplayOpen ? "w-full h-full flex flex-col bg-[#070b08] text-[#ecfdf2] border border-[#1e3024]" : "hidden")
@@ -986,9 +966,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
 
             h.footer
               .class(
-                p.activeConsoleId === "pi"
-                  ? "hidden"
-                  : "spore-safe-bottom shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 px-2 sm:px-4 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] bg-white/90 dark:bg-[#0b120d] text-[11px] text-[#4e6154] dark:text-[#6f8978]"
+                "spore-safe-bottom shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 px-2 sm:px-4 py-1.5 border-t border-[#dce3d8] dark:border-[#1e3024] bg-white/90 dark:bg-[#0b120d] text-[11px] text-[#4e6154] dark:text-[#6f8978]"
               )
               .children(
                 h.div

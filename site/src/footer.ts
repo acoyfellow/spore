@@ -1,5 +1,3 @@
-import { Effect } from "effect";
-import { Component, Mount } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 const DRAGON_BODY: ReadonlyArray<readonly [number, number]> = [
@@ -28,34 +26,6 @@ const FIRE: ReadonlyArray<readonly [number, number, string]> = [
   [50, 2, "f4 hot"], [52, 6, "f4"], [56, 4, "f4"],
 ];
 
-const peekAmount = (peek: HTMLElement) => {
-  const box = peek.getBoundingClientRect();
-  const shown = Math.min(1, Math.max(0, (window.innerHeight - box.bottom + 40) / (box.height + 40)));
-  const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
-  return atEnd ? 1 : shown;
-};
-
-const PeekAstronaut = Mount.make("PeekAstronaut", {}, (node: HTMLElement) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const refresh = () => {
-        const amt = peekAmount(node);
-        node.style.setProperty("--peek", String(amt));
-        if (amt >= 0.98) {node.classList.add("settled");}
-        else {node.classList.remove("settled");}
-      };
-      window.addEventListener("scroll", refresh, { passive: true });
-      window.addEventListener("resize", refresh);
-      refresh();
-      return () => {
-        window.removeEventListener("scroll", refresh);
-        window.removeEventListener("resize", refresh);
-      };
-    }),
-    (stop) => Effect.sync(stop)
-  ).pipe(Effect.as(Component.noop))
-);
-
 const px = <M>(h: Html.H<M>, x: number, y: number, cls?: string) =>
   h
     .el("rect")
@@ -70,8 +40,8 @@ const cloudflareLogo = <M>(h: Html.H<M>) =>
     .el("svg")
     .attrs({
       viewBox: "0 0 341 156",
-      width: "46",
-      height: "21",
+      width: "40",
+      height: "18",
       role: "img",
       "aria-label": "Cloudflare",
       class: "block flex-none",
@@ -134,78 +104,51 @@ const dragon = <M>(h: Html.H<M>) =>
 
 export const siteFooter = <M>(h: Html.H<M>) =>
   h.footer
-    .class("relative mt-24 sm:mt-32 pt-8 pb-10 border-t border-[var(--sp-hairline)]")
+    .class("relative mt-16 sm:mt-24 pt-6 pb-8 border-t border-[var(--sp-hairline)]")
     .children(
       h.div
-        .attr("aria-hidden", "true")
-        .class("peek")
-        .onMount(PeekAstronaut())
-        .children(
-          h.img
-            .attrs({
-              src: "/brand/astronaut-peek.webp",
-              alt: "",
-              width: "400",
-              height: "362",
-              loading: "lazy",
-            })
-            .class("astronaut")
-        ),
-      h.div
-        .class("flex flex-col gap-5")
+        .class("flex flex-wrap items-center justify-between gap-4")
         .children(
           h.div
-            .class("flex flex-wrap items-center justify-between gap-4")
+            .class("flex items-center gap-3")
             .children(
-              h.div
-                .class("flex items-center gap-3.5 max-w-md")
+              cloudflareLogo(h),
+              h.p
+                .class("m-0 text-xs text-[var(--sp-text-subtle)]")
                 .children(
-                  cloudflareLogo(h),
-                  h.p
-                    .class("m-0 text-xs text-[var(--sp-text-subtle)] leading-relaxed")
-                    .children(
-                      warningIcon(h),
-                      h.strong
-                        .class("font-semibold text-[var(--sp-text)]")
-                        .children("OSS experiment, not officially endorsed by Cloudflare."),
-                      " Here be dragons.",
-                      dragon(h)
-                    )
-                ),
-              h.div
-                .class("flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--sp-text-subtle)]")
-                .children(
-                  h.a
-                    .attr("href", "/explore")
-                    .class("hover:text-[var(--sp-text)] no-underline transition-colors")
-                    .children("Explore"),
-                  h.a
-                    .attr("href", "/u/spore")
-                    .class("hover:text-[var(--sp-text)] no-underline transition-colors")
-                    .children("@spore"),
-                  h.a
-                    .attr("href", "/docs")
-                    .class("hover:text-[var(--sp-text)] no-underline transition-colors")
-                    .children("Docs"),
-                  h.a
-                    .attr("href", "/openapi.json")
-                    .class("hover:text-[var(--sp-text)] no-underline transition-colors")
-                    .children("OpenAPI"),
-                  h.a
-                    .attr("href", "https://github.com/acoyfellow/spore")
-                    .attr("target", "_blank")
-                    .attr("rel", "noopener noreferrer")
-                    .class("hover:text-[var(--sp-text)] no-underline transition-colors")
-                    .children("GitHub")
+                  warningIcon(h),
+                  h.strong
+                    .class("font-medium text-[var(--sp-text)]")
+                    .children("Experimental OSS"),
+                  " · unofficial",
+                  dragon(h)
                 )
             ),
           h.div
-            .class(
-              "flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--sp-text-muted)]"
-            )
+            .class("flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--sp-text-subtle)]")
             .children(
-              h.span.children("Public demo · fork & self-host on Cloudflare Workers"),
-              h.span.children("Built on Durable Objects · MIT")
+              h.a
+                .attr("href", "/explore")
+                .class("hover:text-[var(--sp-text)] no-underline transition-colors")
+                .children("Explore"),
+              h.a
+                .attr("href", "/u/spore")
+                .class("hover:text-[var(--sp-text)] no-underline transition-colors")
+                .children("@spore"),
+              h.a
+                .attr("href", "/docs")
+                .class("hover:text-[var(--sp-text)] no-underline transition-colors")
+                .children("Docs"),
+              h.a
+                .attr("href", "/openapi.json")
+                .class("hover:text-[var(--sp-text)] no-underline transition-colors")
+                .children("OpenAPI"),
+              h.a
+                .attr("href", "https://github.com/acoyfellow/spore")
+                .attr("target", "_blank")
+                .attr("rel", "noopener noreferrer")
+                .class("hover:text-[var(--sp-text)] no-underline transition-colors")
+                .children("GitHub")
             )
         )
     );

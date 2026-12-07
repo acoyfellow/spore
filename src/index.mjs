@@ -141,7 +141,6 @@ import {
 import { isValidCellUrl, proxyRequestToUserCell } from "./cell/proxy.mjs";
 import { handleGitInfoRefs, handleGitReceivePack, handleGitUploadPack } from "./git-smart-http.mjs";
 import { buildLabSeedFiles } from "./spores/lab-seed-files.mjs";
-import { DEFAULT_PI_MODEL, PI_MODELS, PI_PROVIDER_ID, SporePiSession } from "./pi-session.mjs";
 import { runSporeThesisLab } from "./thesis-lab.mjs";
 import { FaultDiskFs } from "./fault-disk-fs.mjs";
 import { SwarmFs } from "./swarm-fs.mjs";
@@ -1335,76 +1334,12 @@ export class LinuxBox extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  getPiSession() {
-    if (!this.piSession) {
-      this.piSession = new SporePiSession({
-        storage: this.ctx.storage,
-        sql: this.ctx.storage.sql,
-        env: this.env,
-        box: {
-          boxName: this.boxName,
-          workspaceStore: this.workspaceStore,
-          workspaceFs: this.workspaceFs,
-          warden: this.warden,
-          tracer: this.tracer,
-          kwWarden: this.kwWarden,
-          snapshotStore: this.snapshotStore,
-          flushGuestFsCache: () => this.flushGuestFsCache(),
-          execShell: (cmd, opts = {}) =>
-            this.runTransactionalSubprocess("/bin/sh", ["-c", cmd], {
-              outerCmd: cmd,
-              stepKind: "pi_bash",
-              stepSummary: cmd,
-              wardenAction: "ALLOW",
-              cwd: opts.cwd || "/workspace",
-            }),
-        },
-      });
-    }
-    return this.piSession;
-  }
-
   async fetch(request) {
     const url = new URL(request.url);
     const headerBox = request.headers.get("x-spore-box");
     this.getR2Fs(url.searchParams.get("box") || headerBox);
     if (url.pathname === "/ws/pty") {
       return this.handlePtyWebSocket(request, url);
-    }
-    if (url.pathname === "/ws/pi") {
-      return this.getPiSession().handleWebSocket(request, url);
-    }
-    if (url.pathname === "/pi/turns" && request.method === "GET") {
-      const pi = this.getPiSession();
-      return Response.json({
-        ok: true,
-        box: this.boxName,
-        model: pi.modelId,
-        models: PI_MODELS,
-        turns: pi.listTurns(100),
-      });
-    }
-    if (url.pathname === "/pi/turn" && request.method === "POST") {
-      const body = await request.json().catch(() => ({}));
-      const result = await this.getPiSession().runTurn({
-        prompt: body.prompt,
-        model: body.model,
-        steer: Boolean(body.steer),
-      });
-      return Response.json(result, { status: result.ok ? 200 : 400 });
-    }
-    if (url.pathname === "/pi/fork-turn" && request.method === "POST") {
-      const body = await request.json().catch(() => ({}));
-      const result = await this.getPiSession().forkTurn({
-        turnIndex: body.turnIndex,
-        targetBox: body.targetBox,
-      });
-      return Response.json(result, { status: result.ok ? 200 : 400 });
-    }
-    if (url.pathname === "/pi/seed-fork" && request.method === "POST") {
-      const body = await request.json().catch(() => ({}));
-      const checkpoint = this.getPiSession().seedForkNote(body);
-      return Response.json({ ok: true, checkpoint });
     }
     if (url.pathname === "/ws/display") {
       return this.handleDisplayWebSocket(request, url);
@@ -4196,41 +4131,6 @@ async function handleSporeWorkerFetch(request, env) {
       });
       return Response.json(reg.data, { status: reg.status });
     }
-    if (url.pathname === "/api/pi/info" && request.method === "GET") {
-      return Response.json(
-        {
-          ok: true,
-          provider: PI_PROVIDER_ID,
-          defaultModel: DEFAULT_PI_MODEL,
-          models: PI_MODELS,
-          aiBound: Boolean(env.AI),
-          durable: true,
-          zeroContainers: true,
-        },
-        { headers: { "cache-control": "no-store" } }
-      );
-    }
-    const piBoxMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/pi\/(turn|fork-turn|turns)$/);
-    if (piBoxMatch) {
-      const boxParam = decodeURIComponent(piBoxMatch[1]);
-      const action = piBoxMatch[2];
-      const target = await resolveAuthorizedBoxTarget(boxParam, request, env);
-      if (!target.ok) {
-        return Response.json(target, { status: target.status || 401 });
-      }
-      const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
-      const internalOrigin = ["https:", "", "spore.internal"].join("/");
-      const headers = new Headers(request.headers);
-      headers.set("x-spore-box", target.box);
-      const bodyText = request.method === "POST" ? await request.text() : undefined;
-      return stub.fetch(
-        new Request(`${internalOrigin}/pi/${action}?box=${encodeURIComponent(target.box)}`, {
-          method: request.method,
-          headers,
-          body: bodyText,
-        })
-      );
-    }
     if (url.pathname.startsWith("/api/boxes/")) {
       const boxParam = decodeURIComponent(url.pathname.slice("/api/boxes/".length)).replace(/\/+$/, "");
       const identity = await resolveIdentity(request, env);
@@ -4337,8 +4237,6 @@ async function handleSporeWorkerFetch(request, env) {
         url.pathname === "/explore/" ||
         url.pathname === "/demo" ||
         url.pathname === "/demo/" ||
-        url.pathname === "/pi" ||
-        url.pathname === "/pi/" ||
         url.pathname === "/sketch" ||
         url.pathname === "/sketch/" ||
         url.pathname === "/cell" ||
@@ -4575,24 +4473,6 @@ async function handleSporeWorkerFetch(request, env) {
         status: result.status,
         headers: { "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" },
       });
-    }
-    if (url.pathname === "/ws/pi") {
-      const boxName = url.searchParams.get("box") || url.searchParams.get("room") || "pi-home";
-      const target = await resolveAuthorizedBoxTarget(boxName, request, env);
-      if (!target.ok) {
-        return Response.json(target, { status: target.status || 401 });
-      }
-      recordSporeEvent(env, {
-        event: "pi_connect",
-        target: target.box,
-        outcome: "ok",
-        actor: target.identity?.role || "anon",
-        detail: String(request.cf?.colo || "local"),
-      });
-      const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
-      const fwdUrl = new URL(request.url);
-      fwdUrl.searchParams.set("box", target.box);
-      return stub.fetch(new Request(fwdUrl.toString(), request));
     }
     if (url.pathname === "/ws/pty") {
       const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env);

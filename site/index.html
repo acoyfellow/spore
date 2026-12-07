@@ -43,9 +43,6 @@
 <meta name="twitter:image" content="https://spore.customer0.dev/og.png">
 <meta name="twitter:creator" content="@acoyfellow">
 <script>
-  if (!globalThis.process) {
-    globalThis.process = { env: {}, platform: 'browser', cwd: () => '/', on() {}, off() {}, removeListener() {}, once() {}, nextTick: (fn) => Promise.resolve().then(fn) };
-  }
   try {
     const saved = localStorage.getItem('spore-theme');
     const prefersDark = matchMedia('(prefers-color-scheme: dark)').matches;

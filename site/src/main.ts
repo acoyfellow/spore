@@ -68,10 +68,6 @@ import {
 import type { SporeShellState } from "./spores/spore-shell";
 import { INITIAL_SKETCH_STATE, reduceSketchState, renderSketchPage } from "./sketch";
 import type { SketchState } from "./sketch";
-import { attachPiTerminal, getPiController } from "./pi-embed";
-import type { PiUiSnapshot } from "./pi-embed";
-import { INITIAL_PI_STAGE_STATE, renderPiStageView, syncPiControllerAppearance } from "./spores/stage-pi";
-import type { PiStageState } from "./spores/stage-pi";
 import { resolveLabBoxName } from "./labs-catalog";
 import { installPwaViewportHygiene } from "./pwa-viewport";
 import { attachDisplayCanvas } from "./display-embed";
@@ -107,7 +103,7 @@ const removeBoxFromList = (boxes: ReadonlyArray<SavedBox>, name: string): Array<
 const Theme = Schema.Literals(["light", "dark"]);
 type Theme = typeof Theme.Type;
 
-const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs", "explore", "profile", "repo", "cell", "offline", "admin", "demo", "sketch", "pi"]);
+const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs", "explore", "profile", "repo", "cell", "offline", "admin", "demo", "sketch"]);
 type PageKind = typeof PageKind.Type;
 
 const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
@@ -301,7 +297,6 @@ const AppModel = Schema.Struct({
   sketch: Schema.Unknown,
   shell: Schema.Unknown,
   repoOwner: Schema.NullOr(Schema.String),
-  pi: Schema.Unknown,
   homeFeedTab: Schema.Literals(["community", "starred", "official"]),
   homeBoxFilter: Schema.String,
 });
@@ -408,7 +403,6 @@ type AppModel = Omit<
   readonly sketch: SketchState;
   readonly shell: SporeShellState;
   readonly repoOwner: string | null;
-  readonly pi: PiStageState;
   readonly homeFeedTab: HomeFeedTab;
   readonly homeBoxFilter: string;
 };
@@ -612,20 +606,6 @@ const AppMessage = UiSchema.TaggedEnum({
   NavigatedExplore: {},
   NavigatedDemo: {},
   SketchAction: { action: Schema.String, arg: Schema.String },
-  NavigatedPi: { box: Schema.NullOr(Schema.String) },
-  PiSnapshotUpdated: { snapshot: Schema.Unknown },
-  PiPromptChanged: { value: Schema.String },
-  PiPromptSent: { text: Schema.String, mountId: Schema.String },
-  PiAbortClicked: { mountId: Schema.String },
-  PiModelChanged: { model: Schema.String, mountId: Schema.String },
-  PiSkinChanged: { skin: Schema.Literals(["spore", "paper", "dusk", "phosphor"]), mountId: Schema.String },
-  PiFontChanged: { font: Schema.Literals(["mono", "sans", "serif"]), mountId: Schema.String },
-  PiFontSizeChanged: { size: Schema.Number, mountId: Schema.String },
-  PiShareUrlClicked: { mountId: Schema.String },
-  PiCopyDeepLinkClicked: { kind: Schema.Literals(["text", "block"]), mountId: Schema.String },
-  PiAskSelectionClicked: { text: Schema.String, mountId: Schema.String },
-  PiForkTurnClicked: { box: Schema.String, turnIndex: Schema.Number },
-  PiForkTurnDone: { payload: Schema.Unknown },
   HomeFeedTabSelected: { tab: Schema.Literals(["community", "starred", "official"]) },
   HomeBoxFilterChanged: { query: Schema.String },
   NavigatedProfile: { handle: Schema.String },
@@ -761,10 +741,6 @@ const parseRoute = (
   if (clean === "/sketch") {
     return { page: "sketch", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
   }
-  if (clean === "/pi") {
-    const qBox = (params.get("box") || "pi-home").replaceAll(/[^a-zA-Z0-9._-]/g, "") || "pi-home";
-    return { page: "pi", docSlug: "install", box: qBox, tab: "console", lab: null, owner: null };
-  }
   if (clean.startsWith("/u/")) {
     const handle = decodeURIComponent(clean.slice("/u/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
     if (handle) {return { page: "profile", docSlug: "install", box: handle, tab: "console", lab: null, owner: null };}
@@ -861,10 +837,6 @@ const syncDocumentTitle = (
     document.title = "Shell Sketchboard — spore";
     return;
   }
-  if (page === "pi") {
-    document.title = `pi · ${box || "pi-home"} — spore`;
-    return;
-  }
   if (page === "profile" && box) {
     document.title = `@${box} — spore`;
     return;
@@ -900,7 +872,6 @@ const pushRouteUrl = (
     else if (page === "admin") {target = "/admin";}
     else if (page === "demo") {target = "/demo";}
     else if (page === "sketch") {target = "/sketch";}
-    else if (page === "pi") {target = box && box !== "pi-home" ? `/pi?box=${encodeURIComponent(box)}` : "/pi";}
     else if (page === "profile" && box) {target = `/u/${encodeURIComponent(box)}`;}
     else if (page === "repo" && box) {target = `/repo/${encodeURIComponent(box)}`;}
     else if (page === "labs") {target = lab ? `/spore/${encodeURIComponent(lab)}` : "/labs";}
@@ -2392,73 +2363,6 @@ const RunWaveActionCmd = Command.make(
     })
 );
 
-const ForkPiTurnCmd = Command.make(
-  "ForkPiTurnCmd",
-  { args: { box: Schema.String, turnIndex: Schema.Number } },
-  ({ box, turnIndex }) =>
-    Effect.promise(async () => {
-      const res = await fetch(`/api/boxes/${encodeURIComponent(box)}/pi/fork-turn`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ turnIndex }),
-      });
-      const payload = await res.json().catch(() => ({ ok: false, error: "Fork failed" }));
-      return AppMessage.PiForkTurnDone({ payload });
-    })
-);
-
-const PiControlCmd = Command.make(
-  "PiControlCmd",
-  { args: { mountId: Schema.String, action: Schema.String, arg: Schema.String } },
-  ({ mountId, action, arg }) =>
-    Effect.promise(async () => {
-      const ctrl = getPiController(mountId);
-      if (!ctrl) {return Component.noop;}
-      if (action === "send") {ctrl.sendPrompt(arg);}
-      else if (action === "abort") {ctrl.abort();}
-      else if (action === "model") {ctrl.setModel(arg);}
-      else if (action === "share") {await ctrl.shareUrl();}
-      else if (action === "deeplink") {await ctrl.copyDeepLink(arg === "block" ? "block" : "text");}
-      return Component.noop;
-    })
-);
-
-const PiCloudtermStream = Mount.makeStream(
-  "PiCloudtermStream",
-  {
-    args: {
-      id: Schema.String,
-      box: Schema.String,
-      room: Schema.String,
-      skin: Schema.Literals(["spore", "paper", "dusk", "phosphor"]),
-      font: Schema.Literals(["mono", "sans", "serif"]),
-      fontSize: Schema.Number,
-    },
-  },
-  (node: HTMLElement, args) =>
-    Stream.callback<AppMessage>((queue) =>
-      Effect.acquireRelease(
-        Effect.sync(() =>
-          attachPiTerminal(node, {
-            id: args.id,
-            box: args.box,
-            room: args.room,
-            initialSkin: args.skin,
-            initialFont: args.font,
-            initialFontSize: args.fontSize,
-            onSnapshot: (snapshot) => {
-              Queue.offerUnsafe(queue, AppMessage.PiSnapshotUpdated({ snapshot }));
-            },
-            onForkRequest: (turnIndex) => {
-              Queue.offerUnsafe(queue, AppMessage.PiForkTurnClicked({ box: args.box, turnIndex }));
-            },
-          })
-        ),
-        (detach) => Effect.sync(detach)
-      ).pipe(Effect.andThen(Effect.never))
-    )
-);
-
 const SporeTerminal = Mount.makeStream(
   "SporeTerminal",
   {
@@ -2535,10 +2439,7 @@ const SporeApp = Html.component({
       bootMs: null,
       resetFeedback: null,
       drawerTab: null,
-      activeConsoleId:
-        typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "pi"
-          ? "pi"
-          : "c1",
+      activeConsoleId: "c1",
       nextConsoleSeq: 2,
       boxDisplayOpen: false,
       boxDisplayBusy: false,
@@ -2603,14 +2504,6 @@ const SporeApp = Html.component({
         $.props.initialLab ? resolveLabBoxName($.props.initialLab) : $.props.initialBox || ""
       ),
       repoOwner: $.props.initialOwner,
-      pi: {
-        ...INITIAL_PI_STAGE_STATE,
-        box: $.props.initialBox || "pi-home",
-        room:
-          (typeof window !== "undefined"
-            ? new URLSearchParams(window.location.search).get("room")
-            : null) || "lobby",
-      },
       homeFeedTab: "official",
       homeBoxFilter: "",
     });
@@ -4658,91 +4551,6 @@ const SporeApp = Html.component({
       },
       SketchAction: ({ action, arg }) =>
         $.set({ ...$.model, sketch: reduceSketchState($.model.sketch as SketchState, action, arg) }),
-      NavigatedPi: ({ box }) => {
-        const targetBox = box || $.model.box || "pi-home";
-        const curPi = $.model.pi as PiStageState;
-        return $.set({
-          ...$.model,
-          page: "pi",
-          box: targetBox,
-          switcherOpen: false,
-          pi: { ...curPi, box: targetBox, lastForkedBox: null, lastForkedUrl: null, forkError: null },
-        }).run(PushUrl.make({ page: "pi", docSlug: "install", box: targetBox }));
-      },
-      PiSnapshotUpdated: ({ snapshot }) => {
-        const curPi = $.model.pi as PiStageState;
-        return $.set({ ...$.model, pi: { ...curPi, snapshot: snapshot as PiUiSnapshot } });
-      },
-      PiPromptChanged: ({ value }) => {
-        const curPi = $.model.pi as PiStageState;
-        return $.set({ ...$.model, pi: { ...curPi, promptDraft: value } });
-      },
-      PiPromptSent: ({ text, mountId }) => {
-        const curPi = $.model.pi as PiStageState;
-        const clean = text.trim();
-        if (!clean) {return $.set($.model);}
-        return $.set({ ...$.model, pi: { ...curPi, promptDraft: "" } }).run(
-          PiControlCmd.make({ mountId, action: "send", arg: clean })
-        );
-      },
-      PiAbortClicked: ({ mountId }) =>
-        $.set($.model).run(PiControlCmd.make({ mountId, action: "abort", arg: "" })),
-      PiModelChanged: ({ model, mountId }) =>
-        $.set($.model).run(PiControlCmd.make({ mountId, action: "model", arg: model })),
-      PiSkinChanged: ({ skin, mountId }) => {
-        const curPi = $.model.pi as PiStageState;
-        syncPiControllerAppearance(mountId, skin, curPi.font, curPi.fontSize);
-        return $.set({ ...$.model, pi: { ...curPi, skin } });
-      },
-      PiFontChanged: ({ font, mountId }) => {
-        const curPi = $.model.pi as PiStageState;
-        syncPiControllerAppearance(mountId, curPi.skin, font, curPi.fontSize);
-        return $.set({ ...$.model, pi: { ...curPi, font } });
-      },
-      PiFontSizeChanged: ({ size, mountId }) => {
-        const curPi = $.model.pi as PiStageState;
-        const clamped = Math.max(10, Math.min(22, size));
-        syncPiControllerAppearance(mountId, curPi.skin, curPi.font, clamped);
-        return $.set({ ...$.model, pi: { ...curPi, fontSize: clamped } });
-      },
-      PiShareUrlClicked: ({ mountId }) =>
-        $.set($.model).run(PiControlCmd.make({ mountId, action: "share", arg: "" })),
-      PiCopyDeepLinkClicked: ({ kind, mountId }) =>
-        $.set($.model).run(PiControlCmd.make({ mountId, action: "deeplink", arg: kind })),
-      PiAskSelectionClicked: ({ text, mountId }) => {
-        const curPi = $.model.pi as PiStageState;
-        const prompt = `Explain this output: ${text}`;
-        return $.set({ ...$.model, pi: { ...curPi, promptDraft: "" } }).run(
-          PiControlCmd.make({ mountId, action: "send", arg: prompt })
-        );
-      },
-      PiForkTurnClicked: ({ box, turnIndex }) => {
-        const curPi = $.model.pi as PiStageState;
-        return $.set({
-          ...$.model,
-          pi: { ...curPi, forkingTurn: turnIndex, forkError: null, lastForkedBox: null, lastForkedUrl: null },
-        }).run(ForkPiTurnCmd.make({ box, turnIndex }));
-      },
-      PiForkTurnDone: ({ payload }) => {
-        const curPi = $.model.pi as PiStageState;
-        const p = payload as Record<string, unknown>;
-        if (!p?.ok) {
-          return $.set({
-            ...$.model,
-            pi: { ...curPi, forkingTurn: null, forkError: String(p?.error || "Fork failed") },
-          });
-        }
-        return $.set({
-          ...$.model,
-          pi: {
-            ...curPi,
-            forkingTurn: null,
-            forkError: null,
-            lastForkedBox: String(p.targetBox || ""),
-            lastForkedUrl: String(p.url || p.piUrl || ""),
-          },
-        });
-      },
       NavigatedDemo: () => {
         const cur = $.model.demo as DemoPageState;
         const shouldRun = !cur.result && !cur.running;
@@ -5360,56 +5168,6 @@ const SporeApp = Html.component({
                     (field, value) => AppMessage.WaveFieldChanged({ field, value })
                   )
                 )
-            : typed.page === "pi"
-              ? h.div
-                  .class("h-screen w-screen flex flex-col overflow-hidden bg-[var(--sp-canvas)] text-[var(--sp-text)]")
-                  .children(
-                    sharedTopBar(h, { ...sharedNav, activeBox: typed.box || "pi-home", activeNav: "box", fullBleed: true }),
-                    renderPiStageView(h, typed.pi, {
-                      box: typed.box || "pi-home",
-                      standalone: true,
-                      terminalNode: h.div
-                        .key(`pi-standalone-${typed.box || "pi-home"}-${typed.pi.room}`)
-                        .id("pi-cloudterm-host")
-                        .class("flex-1 min-h-[280px] w-full overflow-hidden p-2")
-                        .attr(
-                          "style",
-                          typed.pi.skin === "paper"
-                            ? "background: #faf8f4"
-                            : typed.pi.skin === "dusk"
-                              ? "background: #121629"
-                              : typed.pi.skin === "phosphor"
-                                ? "background: #090e12"
-                                : "background: #070b08"
-                        )
-                        .onMount(
-                          PiCloudtermStream({
-                            id: `pi-page:${typed.box || "pi-home"}`,
-                            box: typed.box || "pi-home",
-                            room: typed.pi.room,
-                            skin: typed.pi.skin,
-                            font: typed.pi.font,
-                            fontSize: typed.pi.fontSize,
-                          })
-                        )
-                        .children(""),
-                      actions: {
-                        onSnapshot: (snapshot) => AppMessage.PiSnapshotUpdated({ snapshot }),
-                        onPromptInput: (value) => AppMessage.PiPromptChanged({ value }),
-                        onSendPrompt: (text) => AppMessage.PiPromptSent({ text, mountId: `pi-page:${typed.box || "pi-home"}` }),
-                        onAbort: () => AppMessage.PiAbortClicked({ mountId: `pi-page:${typed.box || "pi-home"}` }),
-                        onModelChange: (model) => AppMessage.PiModelChanged({ model, mountId: `pi-page:${typed.box || "pi-home"}` }),
-                        onSkinChange: (skin) => AppMessage.PiSkinChanged({ skin, mountId: `pi-page:${typed.box || "pi-home"}` }),
-                        onFontChange: (font) => AppMessage.PiFontChanged({ font, mountId: `pi-page:${typed.box || "pi-home"}` }),
-                        onFontSizeChange: (size) => AppMessage.PiFontSizeChanged({ size, mountId: `pi-page:${typed.box || "pi-home"}` }),
-                        onShareUrl: () => AppMessage.PiShareUrlClicked({ mountId: `pi-page:${typed.box || "pi-home"}` }),
-                        onCopyDeepLink: (kind) => AppMessage.PiCopyDeepLinkClicked({ kind, mountId: `pi-page:${typed.box || "pi-home"}` }),
-                        onAskSelection: (text) => AppMessage.PiAskSelectionClicked({ text, mountId: `pi-page:${typed.box || "pi-home"}` }),
-                        onForkTurn: (turnIndex) => AppMessage.PiForkTurnClicked({ box: typed.box || "pi-home", turnIndex }),
-                        onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
-                      },
-                    })
-                  )
             : typed.page === "sketch"
               ? renderSketchPage(h, typed.sketch, {
                   onAction: (action, arg = "") => AppMessage.SketchAction({ action, arg }),
@@ -5508,50 +5266,6 @@ const SporeApp = Html.component({
                         .key(`box-display-${typed.box}-${typed.boxDisplayEpoch}`)
                         .class("w-full")
                         .onMount(DisplayCanvasMount({ box: typed.box!, epoch: typed.boxDisplayEpoch })),
-                    renderPiStage: (h2) =>
-                      renderPiStageView(h2, typed.pi, {
-                        box: typed.box!,
-                        terminalNode: h2.div
-                          .key(`pi-box-${typed.box}-${typed.pi.room}`)
-                          .id("pi-cloudterm-host")
-                          .class("flex-1 min-h-[260px] w-full overflow-hidden p-2")
-                          .attr(
-                            "style",
-                            typed.pi.skin === "paper"
-                              ? "background: #faf8f4"
-                              : typed.pi.skin === "dusk"
-                                ? "background: #121629"
-                                : typed.pi.skin === "phosphor"
-                                  ? "background: #090e12"
-                                  : "background: #070b08"
-                          )
-                          .onMount(
-                            PiCloudtermStream({
-                              id: `pi-box:${typed.box}`,
-                              box: typed.box!,
-                              room: typed.pi.room,
-                              skin: typed.pi.skin,
-                              font: typed.pi.font,
-                              fontSize: typed.pi.fontSize,
-                            })
-                          )
-                          .children(""),
-                        actions: {
-                          onSnapshot: (snapshot) => AppMessage.PiSnapshotUpdated({ snapshot }),
-                          onPromptInput: (value) => AppMessage.PiPromptChanged({ value }),
-                          onSendPrompt: (text) => AppMessage.PiPromptSent({ text, mountId: `pi-box:${typed.box}` }),
-                          onAbort: () => AppMessage.PiAbortClicked({ mountId: `pi-box:${typed.box}` }),
-                          onModelChange: (model) => AppMessage.PiModelChanged({ model, mountId: `pi-box:${typed.box}` }),
-                          onSkinChange: (skin) => AppMessage.PiSkinChanged({ skin, mountId: `pi-box:${typed.box}` }),
-                          onFontChange: (font) => AppMessage.PiFontChanged({ font, mountId: `pi-box:${typed.box}` }),
-                          onFontSizeChange: (size) => AppMessage.PiFontSizeChanged({ size, mountId: `pi-box:${typed.box}` }),
-                          onShareUrl: () => AppMessage.PiShareUrlClicked({ mountId: `pi-box:${typed.box}` }),
-                          onCopyDeepLink: (kind) => AppMessage.PiCopyDeepLinkClicked({ kind, mountId: `pi-box:${typed.box}` }),
-                          onAskSelection: (text) => AppMessage.PiAskSelectionClicked({ text, mountId: `pi-box:${typed.box}` }),
-                          onForkTurn: (turnIndex) => AppMessage.PiForkTurnClicked({ box: typed.box!, turnIndex }),
-                          onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
-                        },
-                      }),
                     onSelectConsole: (id: string) => AppMessage.ConsoleSelected({ id }),
                     onAddConsole: () => AppMessage.ConsoleAdded(),
                     onCloseConsole: (id: string) => AppMessage.ConsoleClosed({ id }),
