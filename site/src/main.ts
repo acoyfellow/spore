@@ -2628,6 +2628,19 @@ const SporeApp = Html.component({
       }
     }
     if ($.props.initialPage === "admin") {
+      const isLoopback =
+        typeof location !== "undefined" &&
+        (location.hostname === "127.0.0.1" || location.hostname === "localhost");
+      const authState = base.model.auth as { authenticated?: boolean };
+      if (hydratedAuth && !authState.authenticated && !isLoopback) {
+        const lockedAdmin: AdminState = {
+          ...INITIAL_ADMIN_STATE,
+          loading: false,
+          status: 401,
+          error: "Sign in with a Spore administrator account to view this read-only usage panel.",
+        };
+        return base.set({ ...base.model, admin: lockedAdmin });
+      }
       const nextAdmin: AdminState = { ...INITIAL_ADMIN_STATE, loading: true, error: null };
       const next = base.set({ ...base.model, admin: nextAdmin });
       return hydratedAuth
