@@ -95,7 +95,7 @@ export function renderV8SidecarStage<M>(
                 .attr("type", "button")
                 .class(
                   st.preset === pr.id
-                    ? "px-2.5 py-1 text-xs font-mono font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
+                    ? "px-2.5 py-1 text-xs font-mono font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
                     : "px-2.5 py-1 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] cursor-pointer"
                 )
                 .on("click", opts.onPreset(pr.id, pr.code))
@@ -106,11 +106,12 @@ export function renderV8SidecarStage<M>(
             .id("btn-v8-run")
             .attr("type", "button")
             .attr("disabled", st.running ? "true" : undefined)
-            .class("px-4 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
+            .class("px-4 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
             .on("click", opts.onRun())
             .children(st.running ? "Running V8 + QuickJS…" : "Run in /mnt/v8 Sidecar →")
         ),
         h.textarea
+          .attr("aria-label", "v8 code input")
           .id("v8-code-input")
           .attr("rows", "6")
           .prop("value", st.code)

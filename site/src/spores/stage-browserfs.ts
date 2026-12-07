@@ -53,6 +53,7 @@ export function renderBrowserFsStage<M>(
           .on("submit", () => opts.onRun(), { preventDefault: true })
           .children(
             h.input
+              .attr("aria-label", "browserfs url input")
               .id("browserfs-url-input")
               .attr("type", "url")
               .prop("value", st.url)
@@ -64,7 +65,7 @@ export function renderBrowserFsStage<M>(
               .id("btn-browserfs-run")
               .attr("type", "submit")
               .attr("disabled", st.running ? "true" : undefined)
-              .class("px-4 py-2 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
+              .class("px-4 py-2 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
               .children(st.running ? "Mounting /mnt/browser…" : "Mount & Pipe in Linux 7.3 →")
           ),
         h.div.class("flex flex-wrap items-center gap-1.5 text-[11px] font-mono").children(
@@ -76,7 +77,7 @@ export function renderBrowserFsStage<M>(
             h.button
               .key(`bfs-${presetUrl}`)
               .attr("type", "button")
-              .class("px-2 py-0.5 border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] cursor-pointer")
+              .class("inline-flex items-center min-h-6 px-2 py-0.5 border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] cursor-pointer")
               .on("click", opts.onRun(presetUrl))
               .children(presetUrl.replace(HTTPS_P, ""))
           )

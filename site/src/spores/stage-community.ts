@@ -107,14 +107,14 @@ export function renderCommunityFeedView<M>(
               repoIcon(h),
               h.button
                 .attr("type", "button")
-                .class("relative z-10 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer truncate shrink-0")
+                .class("relative z-10 inline-flex items-center min-h-6 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer truncate shrink-0")
                 .on("click", opts.onOpenProfile(item.ownerHandle))
                 .children(item.ownerHandle),
               h.span.class("text-[var(--sp-control)] shrink-0").children("/"),
               h.a
                 .attr("href", `/${encodeURIComponent(item.ownerHandle)}/${encodeURIComponent(item.name)}`)
                 .class(
-                  "font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
+                  "inline-flex items-center min-h-6 font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
                 )
                 .on(
                   "click",
@@ -172,14 +172,14 @@ export function renderCommunityFeedView<M>(
               repoIcon(h),
               h.button
                 .attr("type", "button")
-                .class("relative z-10 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer shrink-0")
+                .class("relative z-10 inline-flex items-center min-h-6 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer shrink-0")
                 .on("click", opts.onOpenProfile("spore"))
                 .children("spore"),
               h.span.class("text-[var(--sp-control)] shrink-0").children("/"),
               h.a
                 .attr("href", `/spore/${encodeURIComponent(item.id)}`)
                 .class(
-                  "font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
+                  "inline-flex items-center min-h-6 font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
                 )
                 .on(
                   "click",
@@ -272,6 +272,7 @@ export function renderCommunityFeedView<M>(
           h.input
             .id("community-search")
             .attr("type", "search")
+            .attr("aria-label", "Search repositories")
             .attr("placeholder", "Search repositories…")
             .prop("value", st.query)
             .on("input", (ev) => opts.onQuery(ev.value))
@@ -316,7 +317,7 @@ export function renderCommunityFeedView<M>(
             st.scope === "all" && !st.query.trim()
               ? h.button
                   .attr("type", "button")
-                  .class("text-xs text-[var(--sp-accent)] hover:underline cursor-pointer font-mono inline-flex items-center gap-1")
+                  .class("min-h-6 py-0.5 text-xs text-[var(--sp-accent)] hover:underline cursor-pointer font-mono inline-flex items-center gap-1")
                   .on("click", opts.onScope("spore"))
                   .children(`All ${LAB_CATALOG.length}`, arrowRightIcon(h, "w-3 h-3"))
               : h.span.class("font-mono text-xs text-[var(--sp-text-muted)] tabular-nums").children(`${visibleSpore.length}`)

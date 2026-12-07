@@ -76,7 +76,7 @@ export function renderSynthStage<M>(
                 .attr("type", "button")
                 .class(
                   st.preset === pr.id
-                    ? "px-2.5 py-1 text-xs font-mono font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
+                    ? "px-2.5 py-1 text-xs font-mono font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
                     : "px-2.5 py-1 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] cursor-pointer"
                 )
                 .on("click", opts.onSelectPreset(pr.id, pr.expr))
@@ -88,7 +88,7 @@ export function renderSynthStage<M>(
             .attr("type", "button")
             .attr("disabled", st.running ? "true" : undefined)
             .class(
-              "px-4 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer"
+              "px-4 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer"
             )
             .on("click", opts.onRun())
             .children(st.running ? "Compiling C DSP…" : "Compile & Synthesize WAV →")
@@ -99,6 +99,7 @@ export function renderSynthStage<M>(
             .class("text-[11px] font-mono uppercase tracking-wider text-[#4e6154] dark:text-[#8aa391]")
             .children("C Sample Expression (vars: t @ 8kHz, sec in seconds, sin/cos/fmod)"),
           h.input
+            .attr("aria-label", "synth expr input")
             .id("synth-expr-input")
             .attr("type", "text")
             .prop("value", st.expr)
@@ -125,7 +126,7 @@ export function renderSynthStage<M>(
                 h.div
                   .key(`pk-${idx}`)
                   .attr("style", `height:${Math.max(8, Math.min(100, Math.round((pk / 128) * 100)))}%`)
-                  .class("flex-1 bg-[#16a34a] dark:bg-[#84ff4e]")
+                  .class("flex-1 bg-[#15803d] dark:bg-[#84ff4e]")
               )
             ),
             h.audio

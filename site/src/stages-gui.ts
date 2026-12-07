@@ -147,7 +147,7 @@ export function renderGuiLabStage<M>(
                 .attr("disabled", state.busy ? "true" : undefined)
                 .on("click", opts.onLaunch(state.appId))
                 .class(
-                  "px-2.5 py-1 text-[11px] font-mono font-semibold bg-[#15803d] hover:bg-[#166534] dark:bg-[#22c55e] dark:hover:bg-[#16a34a] text-white dark:text-[#041108] disabled:opacity-50 cursor-pointer"
+                  "px-2.5 py-1 text-[11px] font-mono font-semibold bg-[#15803d] hover:bg-[#166534] dark:bg-[#22c55e] dark:hover:bg-[#15803d] text-white dark:text-[#041108] disabled:opacity-50 cursor-pointer"
                 )
                 .children(state.busy ? "Compiling…" : state.running ? "Recompile" : "Boot OS"),
               state.running
@@ -172,7 +172,7 @@ export function renderGuiLabStage<M>(
                 .attr("type", "button")
                 .id("btn-gui-toggle-src")
                 .on("click", opts.onToggleSource())
-                .class("text-[10px] underline text-[#15803d] dark:text-[#84ff4e] cursor-pointer")
+                .class("inline-flex items-center min-h-6 text-[10px] underline text-[#15803d] dark:text-[#84ff4e] cursor-pointer")
                 .children(state.showSource ? "Show Chat" : "Inspect C Source")
             ),
 
@@ -231,6 +231,7 @@ export function renderGuiLabStage<M>(
                 .on("submit", () => opts.onEvolve(), { preventDefault: true })
                 .children(
                   h.input
+                    .attr("aria-label", "Ask Spore to build, retheme, or modify the live C app")
                     .id("gui-prompt-input")
                     .attr("type", "text")
                     .attr("placeholder", "Ask Spore to build, retheme, or modify the live C app...")
@@ -244,7 +245,7 @@ export function renderGuiLabStage<M>(
                     .attr("type", "submit")
                     .attr("disabled", state.busy ? "true" : undefined)
                     .class(
-                      "shrink-0 px-3 py-1.5 text-xs font-mono font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                      "shrink-0 px-3 py-1.5 text-xs font-mono font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 disabled:opacity-50 cursor-pointer"
                     )
                     .children("Evolve")
                 )
@@ -275,7 +276,7 @@ export function renderGuiLabStage<M>(
                         .attr("type", "button")
                         .on("click", opts.onLaunch("invaders"))
                         .class(
-                          "px-3.5 py-2 text-xs font-mono font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
+                          "px-3.5 py-2 text-xs font-mono font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
                         )
                         .children("Launch Space Invaders in C"),
                       h.button

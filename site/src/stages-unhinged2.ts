@@ -269,7 +269,7 @@ export const renderSwarmFsStage = <M>(h: Html.H<M>, st: SwarmFsState, a: Wave2Ac
           h.button
             .attr("type", "button")
             .id("btn-run-swarmfs")
-            .class("px-3.5 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
+            .class("px-3.5 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
             .on("click", a.onRunSwarmFs())
             .children(st.loading ? "Mounting sibling DOs…" : "Diff 2 DOs over 9p")
         ),
@@ -281,7 +281,7 @@ export const renderSwarmFsStage = <M>(h: Html.H<M>, st: SwarmFsState, a: Wave2Ac
             .children(
               h.span.class("text-[10px] uppercase tracking-wider text-[#677b6e]").children("DO alpha · /workspace/service.conf"),
               h.textarea
-                .attrs({ rows: "5", spellcheck: "false" })
+                .attrs({ "aria-label": "Code or script editor",  rows: "5", spellcheck: "false" })
                 .value(st.fileA)
                 .class("w-full p-2.5 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#070b08] outline-none")
                 .on("input", (ev) => a.onSwarmField("a", ev.value))
@@ -291,7 +291,7 @@ export const renderSwarmFsStage = <M>(h: Html.H<M>, st: SwarmFsState, a: Wave2Ac
             .children(
               h.span.class("text-[10px] uppercase tracking-wider text-[#677b6e]").children("DO beta · /workspace/service.conf"),
               h.textarea
-                .attrs({ rows: "5", spellcheck: "false" })
+                .attrs({ "aria-label": "Code or script editor",  rows: "5", spellcheck: "false" })
                 .value(st.fileB)
                 .class("w-full p-2.5 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#070b08] outline-none")
                 .on("input", (ev) => a.onSwarmField("b", ev.value))
@@ -324,12 +324,12 @@ export const renderLlmFsStage = <M>(h: Html.H<M>, st: LlmFsState, a: Wave2Action
           h.button
             .attr("type", "button")
             .id("btn-run-llmfs")
-            .class("px-3.5 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
+            .class("px-3.5 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
             .on("click", a.onRunLlmFs())
             .children(st.loading ? "Piping to /mnt/llm…" : "Run Honest + Tainted Pipe")
         ),
       h.input
-        .attrs({ type: "text", spellcheck: "false" })
+        .attrs({ "aria-label": "Text input",  type: "text", spellcheck: "false" })
         .value(st.prompt)
         .class("w-full px-3 py-2 text-xs border border-[#cdd7c9] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#070b08] outline-none")
         .on("input", (ev) => a.onLlmPrompt(ev.value)),
@@ -370,7 +370,7 @@ export const renderTccStage = <M>(h: Html.H<M>, st: TccRenderState, a: Wave2Acti
           h.button
             .attr("type", "button")
             .id("btn-run-tcc")
-            .class("px-3.5 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
+            .class("px-3.5 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
             .on("click", a.onRunTcc())
             .children(st.loading ? "Compiling ARM64 C…" : "Compile & Render C")
         ),
@@ -379,7 +379,7 @@ export const renderTccStage = <M>(h: Html.H<M>, st: TccRenderState, a: Wave2Acti
         .class("grid grid-cols-1 lg:grid-cols-2 gap-4 items-start")
         .children(
           h.textarea
-            .attrs({ rows: "14", spellcheck: "false" })
+            .attrs({ "aria-label": "Code or script editor",  rows: "14", spellcheck: "false" })
             .value(st.source)
             .class("w-full p-3 text-[11px] font-mono border border-[#cdd7c9] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#070b08] outline-none")
             .on("input", (ev) => a.onTccSource(ev.value)),
@@ -437,7 +437,7 @@ export const renderCadicalStage = <M>(h: Html.H<M>, st: CadicalState, a: Wave2Ac
               h.button
                 .attr("type", "button")
                 .id("btn-run-cadical")
-                .class("px-3.5 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
+                .class("px-3.5 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
                 .on("click", a.onRunCadical())
                 .children(st.loading ? "Solving CNF…" : "Prove Policy")
             )
@@ -495,12 +495,12 @@ export const renderNatsStage = <M>(h: Html.H<M>, st: NatsState, a: Wave2Actions<
           h.button
             .attr("type", "button")
             .id("btn-run-nats")
-            .class("px-3.5 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
+            .class("px-3.5 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
             .on("click", a.onRunNats())
             .children(st.loading ? "Publishing & snapshotting…" : "Publish, Snapshot & Replay")
         ),
       h.input
-        .attrs({ type: "text", spellcheck: "false" })
+        .attrs({ "aria-label": "Text input",  type: "text", spellcheck: "false" })
         .value(st.message)
         .class("w-full px-3 py-2 text-xs border border-[#cdd7c9] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#070b08] outline-none")
         .on("input", (ev) => a.onNatsMessage(ev.value)),
@@ -539,12 +539,12 @@ export const renderXrayStage = <M>(h: Html.H<M>, st: XrayState, a: Wave2Actions<
           h.button
             .attr("type", "button")
             .id("btn-run-xray")
-            .class("px-3.5 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
+            .class("px-3.5 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
             .on("click", a.onRunXray())
             .children(st.loading ? "Tracing kernel…" : "Trace Syscalls")
         ),
       h.input
-        .attrs({ type: "text", spellcheck: "false" })
+        .attrs({ "aria-label": "Text input",  type: "text", spellcheck: "false" })
         .value(st.cmd)
         .class("w-full px-3 py-2 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#070b08] outline-none")
         .on("input", (ev) => a.onXrayCmd(ev.value)),
@@ -630,13 +630,13 @@ export const renderRedTeamCStage = <M>(h: Html.H<M>, st: RedTeamCState, a: Wave2
               h.button
                 .attr("type", "button")
                 .id("btn-run-redteam")
-                .class("px-3.5 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
+                .class("px-3.5 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
                 .on("click", a.onRunRedTeam())
                 .children(st.loading ? "Compiling & attacking…" : "Compile & Launch 4 Attacks")
             )
         ),
       h.textarea
-        .attrs({ rows: "10", spellcheck: "false" })
+        .attrs({ "aria-label": "Code or script editor",  rows: "10", spellcheck: "false" })
         .value(st.source)
         .class("w-full p-3 text-[11px] font-mono border border-[#cdd7c9] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#070b08] outline-none")
         .on("input", (ev) => a.onRedTeamSource(ev.value)),

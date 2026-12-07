@@ -236,7 +236,7 @@ export const renderFaultDiskStage = <M>(h: Html.H<M>, st: FaultDiskState, a: Unh
               h.button
                 .attr("type", "button")
                 .id("btn-run-fault")
-                .class("px-3.5 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
+                .class("px-3.5 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
                 .on("click", a.onRunFault())
                 .children(st.loading ? "Cutting power across DOs…" : "Cut power across writes")
             )
@@ -315,7 +315,7 @@ export const renderValkeyStage = <M>(h: Html.H<M>, st: ValkeyStageState, a: Unhi
           h.button
             .attr("type", "button")
             .id("btn-run-valkey")
-            .class("px-3.5 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
+            .class("px-3.5 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
             .on("click", a.onRunValkey())
             .children(st.loading ? "Snapshotting & warping…" : "Snapshot & Time-Warp")
         ),
@@ -360,7 +360,7 @@ export const renderValkeyStage = <M>(h: Html.H<M>, st: ValkeyStageState, a: Unhi
                         h.span
                           .class(
                             k.alive
-                              ? "w-2 h-2 rounded-full bg-[#16a34a] dark:bg-[#84ff4e]"
+                              ? "w-2 h-2 rounded-full bg-[#15803d] dark:bg-[#84ff4e]"
                               : "w-2 h-2 rounded-full bg-red-500"
                           )
                           .children(""),
@@ -401,7 +401,7 @@ export const renderHeisenbugStage = <M>(h: Html.H<M>, st: HeisenbugState, a: Unh
               h.button
                 .attr("type", "button")
                 .id("btn-run-heisen")
-                .class("px-3.5 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
+                .class("px-3.5 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
                 .on("click", a.onRunHeisen(null))
                 .children(st.loading ? "Racing 8 DOs…" : "Race 8 forked DOs"),
               st.failingSeed !== null
@@ -415,7 +415,7 @@ export const renderHeisenbugStage = <M>(h: Html.H<M>, st: HeisenbugState, a: Unh
             )
         ),
       h.textarea
-        .attrs({ rows: "6", spellcheck: "false" })
+        .attrs({ "aria-label": "Code or script editor",  rows: "6", spellcheck: "false" })
         .value(st.script)
         .class("w-full p-3 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#070b08] outline-none")
         .on("input", (ev) => a.onHeisenScript(ev.value)),
@@ -486,13 +486,13 @@ export const renderSplitBrainStage = <M>(h: Html.H<M>, st: SplitBrainState, a: U
               h.button
                 .attr("type", "button")
                 .id("btn-sb-partition")
-                .class("px-3 py-1.5 text-xs font-semibold bg-red-600 text-white hover:opacity-90 cursor-pointer")
+                .class("px-3 py-1.5 text-xs font-semibold bg-[#b91c1c] text-white hover:opacity-90 cursor-pointer")
                 .on("click", a.onSplitAction("partition"))
                 .children("2. Sever A & Write Conflict"),
               h.button
                 .attr("type", "button")
                 .id("btn-sb-resolve")
-                .class("px-3 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
+                .class("px-3 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
                 .on("click", a.onSplitAction("resolve"))
                 .children("3. Heal (Quorum Wins)"),
               h.button
@@ -561,7 +561,7 @@ export const renderDetonationStage = <M>(h: Html.H<M>, st: DetonateState, a: Unh
               h.button
                 .attr("type", "button")
                 .id("btn-run-detonate")
-                .class("px-3.5 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
+                .class("px-3.5 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer")
                 .on("click", a.onRunDetonate())
                 .children(st.loading ? "Detonating & compiling PDF…" : "Detonate & Compile PDF"),
               st.pdfReady && st.pdfUrl
@@ -576,7 +576,7 @@ export const renderDetonationStage = <M>(h: Html.H<M>, st: DetonateState, a: Unh
             )
         ),
       h.textarea
-        .attrs({ rows: "6", spellcheck: "false" })
+        .attrs({ "aria-label": "Code or script editor",  rows: "6", spellcheck: "false" })
         .value(st.payload)
         .class("w-full p-3 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#070b08] outline-none")
         .on("input", (ev) => a.onDetonatePayload(ev.value)),

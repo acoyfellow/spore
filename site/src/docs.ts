@@ -1,101 +1,121 @@
+import { Effect } from "effect";
+import { Component, Mount } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 export type DocSlug =
   | "install"
+  | "concepts"
+  | "cell"
   | "mcp"
   | "api"
+  | "git"
+  | "bindings"
   | "storage"
   | "network"
   | "snapshots"
   | "swarms"
-  | "git"
-  | "cell"
-  | "bindings"
+  | "limits"
   | "gvx";
 
-export const DOC_PAGES: ReadonlyArray<{
+export interface DocPageMeta {
   readonly slug: DocSlug;
   readonly path: string;
   readonly label: string;
   readonly title: string;
   readonly summary: string;
-}> = [
+}
+
+export const DOC_PAGES: ReadonlyArray<DocPageMeta> = [
   {
     slug: "install",
     path: "/docs",
-    label: "Install",
-    title: "Install on your own Cloudflare account",
-    summary: "Fork spore and deploy your own Linux 7.3 Durable Objects in two minutes.",
+    label: "Quickstart",
+    title: "Quickstart",
+    summary: "Start a running Spore in 60 seconds, call it over HTTP, Git, or MCP, or deploy your own Private Cell to Cloudflare.",
+  },
+  {
+    slug: "concepts",
+    path: "/docs/concepts",
+    label: "Concepts",
+    title: "Core concepts",
+    summary: "Every Spore term defined once: Spore, the five doors, Private Cell, snapshots, and kernel taint enforcement.",
+  },
+  {
+    slug: "cell",
+    path: "/docs/cell",
+    label: "Self-host & Cell",
+    title: "Self-host & Private Cell",
+    summary: "Deploy a standalone Spore Worker in your own Cloudflare account with zero central hub required, plus offline browser mode.",
   },
   {
     slug: "mcp",
     path: "/docs/mcp",
     label: "MCP & Agents",
-    title: "Hand this to your agent (MCP)",
-    summary: "One Streamable HTTP MCP URL gives any AI agent 27 tools inside an isolated Linux 7.3 box, including semguard Datalog gates and Plan 9 /mnt/mcp.",
+    title: "MCP & AI agents",
+    summary: "Connect Claude Code, Cursor, or any MCP client to 27 sandbox tools, Plan 9 /mnt/mcp, and semguard Datalog gates.",
   },
   {
     slug: "api",
     path: "/docs/api",
-    label: "HTTP & SSH",
-    title: "HTTP API, OpenAPI & WebSocket SSH",
-    summary: "Call the same sandbox from curl, any HTTP client, CLI, or interactive WebSocket shell.",
+    label: "HTTP, CLI & PTY",
+    title: "HTTP API, OpenAPI & PTY",
+    summary: "Control the same Durable Object over REST, OpenAPI 3.1, WebSocket PTY, or the CLI.",
+  },
+  {
+    slug: "git",
+    path: "/docs/git",
+    label: "Git & Profiles",
+    title: "Git Smart HTTP & public profiles",
+    summary: "Clone and push directly to any running Spore over /git/:box.git, browse files in the Workbench, and share at /:username.",
+  },
+  {
+    slug: "bindings",
+    path: "/docs/bindings",
+    label: "Plan 9 Bindings",
+    title: "Cloudflare bindings as Plan 9 files",
+    summary: "Workflows, Vectorize, Queues, R2, Email, AI Gateway, KV, Browser Rendering, and Worker Loaders mounted as plain files.",
   },
   {
     slug: "storage",
     path: "/docs/storage",
     label: "Storage & R2",
-    title: "SQLite, lazy 9p, pre-warm & writable R2",
-    summary: "Choose per box between lazy-on-demand, pre-warmed local cache, and direct read/write R2.",
+    title: "SQLite, lazy 9p & writable R2",
+    summary: "Durable /workspace in DO SQLite, lazy /opt/spore toolchains, zero-clone /repo mounts, and read/write /mnt/r2.",
   },
   {
     slug: "network",
     path: "/docs/network",
     label: "Networking",
     title: "Safe-by-default outbound networking",
-    summary: "Deny-by-default host allowlist, host-side secret injection, taint cutoff, and SQLite replay.",
+    summary: "Deny-by-default host allowlists, host-side secret injection, automatic taint cutoff, and SQLite replay.",
   },
   {
     slug: "snapshots",
     path: "/docs/snapshots",
-    label: "Snapshots",
-    title: "Snapshots, rewind & page-delta checkpoints",
-    summary: "Rewind workspace steps or save compressed SHA-256 verified RAM page deltas to DO SQLite.",
+    label: "Snapshots & Rewind",
+    title: "Snapshots, rewind & RAM deltas",
+    summary: "Rewind /workspace to any prior step or checkpoint 4 KiB RAM page deltas with SHA-256 verification.",
   },
   {
     slug: "swarms",
     path: "/docs/swarms",
-    label: "Swarms",
+    label: "Swarms & Forks",
     title: "Parallel Durable Object swarms",
-    summary: "Fan out 1–8 child Durable Objects in parallel, diff first syscall divergence, and pick the clean winner.",
+    summary: "Fork 1–8 isolated child Durable Objects in parallel, pinpoint first syscall divergence, and keep the cleanest run.",
   },
   {
-    slug: "git",
-    path: "/docs/git",
-    label: "Git & Community",
-    title: "git clone, git push & public profiles",
-    summary: "Spore is a decentralized GitHub alternative. Clone and push real Git onto a live box, then share it from /explore and /u/:handle.",
-  },
-  {
-    slug: "cell",
-    path: "/docs/cell",
-    label: "Cell & Offline",
-    title: "1-click spore-cell & in-browser /offline",
-    summary: "Deploy a spore-cell into your own Cloudflare account with one OAuth click, then keep working in the browser tab when the network drops.",
-  },
-  {
-    slug: "bindings",
-    path: "/docs/bindings",
-    label: "Binding Labs",
-    title: "Every non-Container binding as a Plan 9 file",
-    summary: "Workflows, Vectorize, Queues, Pipelines, Email, AI Gateway, KV, Browser Rendering, and Worker Loaders each land as files inside the box, with zero containers.",
+    slug: "limits",
+    path: "/docs/limits",
+    label: "Limits & Errors",
+    title: "Limits, defaults & error codes",
+    summary: "Exact memory ceilings, execution timeouts, bundle budgets, and how to handle every Spore error cleanly.",
   },
   {
     slug: "gvx",
     path: "/docs/gvx",
-    label: "gvx & Analytics",
-    title: "Local gvx Bridge (HVF) & Analytics Engine",
-    summary: "Run heavy Linux workloads locally with gVisor on Apple Silicon HVF using the same Spore contract, and query live Cloudflare Analytics Engine metrics.",
+    label: "Local gvx & Analytics",
+    title: "Local gvx bridge (HVF) & Analytics",
+    summary: "Run multi-GB Linux workloads locally on Apple Silicon HVF with the same Spore contract and query Analytics Engine.",
   },
 ];
 
@@ -111,14 +131,18 @@ export const docSlugFromPath = (pathname: string): DocSlug | null => {
   return found ? found.slug : null;
 };
 
+const HTTPS_P = "https:" + String.fromCharCode(47, 47);
+const HTTP_P = "http:" + String.fromCharCode(47, 47);
+
 export const agentHandoffText = (origin: string) => `# Spore Sandbox — Agent Handoff
 
-You have access to a fast, isolated Linux 7.3 (aarch64 Wasm) sandbox running in a Cloudflare Durable Object via MCP.
+You have access to an isolated Linux 7.3 (aarch64 Wasm) Spore running in a Cloudflare Durable Object via MCP.
 
+Docs Index: ${origin}/llms.txt
 MCP Endpoint: ${origin}/mcp?box=agent-work
 OpenAPI Spec: ${origin}/openapi.json
 
-What you can run inside this box:
+What you can run inside this Spore:
 - Shell & Unix tools: sh, busybox, jq, qjs (QuickJS), sqlite3
 - Languages & compilers (/opt/spore): micropython, tcc+musl (tcc -run + static C), esbuild, rg, semguard (Datalog)
 - Data, Daemons & Solvers: mlr, valkey-server/cli (Redis), nats-server/nats, typst (PDF), cadical (SAT), opa
@@ -132,7 +156,6 @@ What you can run inside this box:
 Safety & isolation rules:
 - Use ?box=<task-name> to keep each task in its own isolated Durable Object.
 - Use exec with shadow=true to dry-run risky commands, or semguardGate=true to enforce .semguard/rules Datalog files and auto-rollback on violations.
-- Call semguard_check to run whole-program Datalog checks (semguard.leostera.dev) on /workspace or /repo.
 - Outbound internet is denied by default. Call net_policy + net_fetch to access allowlisted HTTPS domains (host injects secrets; kw_warden cuts off network automatically on sensitive file taint).
 - Use snapshot_save / snapshot_restore to checkpoint VM RAM to DO SQLite.
 - Use swarm or race to fan out parallel child Durable Objects and compare results + syscall divergence.
@@ -157,7 +180,7 @@ const MCP_GROUPS = [
     tools: [
       ["mount_repo", "repo, ref?", "Lazy-mount any public GitHub repo at /repo (0 bytes until read)"],
       ["repo_diff", "(none)", "Inspect copy-on-write edits against /repo"],
-      ["list_spores", "(none)", "List all 15 spore stacks and starter commands"],
+      ["list_spores", "(none)", "List all starter stacks and commands"],
       ["bins_status", "(none)", "Inspect /opt/spore lazy R2 binaries & fetch stats"],
       ["warm_bins", "bins[]?", "Pre-warm chosen /opt/spore binaries eagerly into cache"],
       ["r2_status", "(none)", "Inspect files & stats on the writable /mnt/r2 mount"],
@@ -169,7 +192,7 @@ const MCP_GROUPS = [
   {
     title: "Safe Networking & Snapshots",
     tools: [
-      ["net_policy", "enabled?, allow?, addAllow?, replayOnly?", "Inspect or configure this box's outbound domain allowlist"],
+      ["net_policy", "enabled?, allow?, addAllow?, replayOnly?", "Inspect or configure this Spore's outbound domain allowlist"],
       ["net_fetch", "url, method?, body?, useReplay?", "Fetch an allowlisted https:// URL through the DO host proxy"],
       ["snapshot_save", "windowMiB?, full?", "Save compressed 4 KiB page-delta VM RAM checkpoint to DO SQLite"],
       ["snapshot_restore", "generation?", "Verify SHA-256 chunks and restore a saved VM RAM checkpoint"],
@@ -179,10 +202,11 @@ const MCP_GROUPS = [
     title: "Swarms, Receipts & Guardrails",
     tools: [
       ["swarm", "workers[{id,cmd,role?}]", "Fan out 1–8 parallel child Durable Objects + first syscall divergence diff"],
-      ["fork", "to, cmd?", "Clone this box into a new child Durable Object"],
+      ["fork", "to, cmd?", "Clone this Spore into a new child Durable Object"],
       ["race", "candidates[], expectedStdout?", "Race competing candidates across forked DOs and grade by kernel trace"],
       ["receipts", "verify?", "Read or cryptographically verify Ed25519 hash-chained receipts"],
-      ["semguard_check", "root?, timeoutMs?", "Run whole-program semguard Datalog checks (semguard.leostera.dev) inside Linux 7.3"],
+      ["semguard_check", "root?, timeoutMs?", "Run whole-program semguard Datalog checks inside Linux 7.3"],
+      ["scout_check", "subpath?, preferBrowser?", "Run zero-inference deterministic frontend QA (runtime, layout overflow, WCAG 2.2 AA) on this Spore's live preview"],
       ["amber", "action, token?, decision?", "Drive durable Amber dq.wasm approval gates"],
     ],
   },
@@ -206,9 +230,10 @@ const REST_ROUTES = [
   ["GET/POST", "/api/history & /api/rewind", "Inspect or roll back /workspace step snapshots"],
   ["GET", "/api/runtimes", "List all 5 zero-container runtimes (linux-do, darwin-xnu, v8-isolate, mario-vm, circuit-box)"],
   ["GET/POST", "/mnt/oracle/first-divergence", "Pinpoint first circuit or kwtel syscall divergence & verify replay grounding"],
-  ["GET", "/repo/:box", "Browse workspace files, edit, rewind history, and query sealed Commit Imprints"],
+  ["GET", "/ws/pty?box=NAME", "Live interactive PTY WebSocket for the Workbench terminal dock"],
+  ["GET", "/ws/events?box=NAME", "Live Durable Object push events (files, history, preview updates)"],
   ["POST", "/api/reset?box=NAME&wipe=1", "Reboot VM (and optionally wipe /workspace)"],
-  ["GET", "/ws?box=NAME", "Interactive WebSocket shell (JSON frames or &format=raw)"],
+  ["POST", "/api/scout?box=NAME", "Run zero-inference deterministic frontend QA (Grade A-F, runtime, overflow, WCAG 2.2 AA) on the live preview"],
   ["GET", "/openapi.json", "Full machine-generated OpenAPI 3.1 schema"],
 ] as const;
 
@@ -220,6 +245,50 @@ export interface DocsProps<M> {
   readonly onLaunchSpore: (id: string, cmd?: string) => M;
 }
 
+const DocsSearchMount = Mount.make("DocsSearchMount", { args: {} }, (node: HTMLElement) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const input = node.querySelector<HTMLInputElement>("#docs-sidebar-search");
+      if (!input) {return () => {};}
+      const filterLinks = () => {
+        const needle = input.value.trim().toLowerCase();
+        const groups = node.querySelectorAll<HTMLElement>("[data-doc-group]");
+        for (const group of groups) {
+          let visibleCount = 0;
+          const items = group.querySelectorAll<HTMLElement>("[data-doc-tab]");
+          for (const item of items) {
+            const haystack = (item.getAttribute("data-doc-search") || item.textContent || "").toLowerCase();
+            const show = !needle || haystack.includes(needle);
+            item.style.display = show ? "" : "none";
+            if (show) {visibleCount += 1;}
+          }
+          group.style.display = visibleCount > 0 ? "" : "none";
+        }
+      };
+      const onKey = (ev: KeyboardEvent) => {
+        if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
+          const target = ev.target as HTMLElement | null;
+          if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {return;}
+          ev.preventDefault();
+          input.focus();
+          input.select();
+        } else if (ev.key === "Escape" && document.activeElement === input) {
+          input.value = "";
+          filterLinks();
+          input.blur();
+        }
+      };
+      input.addEventListener("input", filterLinks);
+      window.addEventListener("keydown", onKey);
+      return () => {
+        input.removeEventListener("input", filterLinks);
+        window.removeEventListener("keydown", onKey);
+      };
+    }),
+    (stop) => Effect.sync(stop)
+  ).pipe(Effect.as(Component.noop))
+);
+
 const codeBlock = <M>(
   h: Html.H<M>,
   p: DocsProps<M>,
@@ -230,7 +299,7 @@ const codeBlock = <M>(
     .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] overflow-hidden")
     .children(
       h.div
-        .class("flex items-center justify-between gap-4 px-4 py-2.5 border-b border-[var(--sp-hairline)] bg-[var(--sp-subtle)]/50 text-xs")
+        .class("flex items-center justify-between gap-4 px-4 py-2 border-b border-[var(--sp-hairline)] bg-[var(--sp-subtle)]/50 text-xs")
         .children(
           h.span.class("font-medium text-[var(--sp-text)]").children(opts.label),
           h.button
@@ -238,8 +307,8 @@ const codeBlock = <M>(
             .attr("data-copy-doc", opts.key)
             .class(
               isCopied
-                ? "sp-btn sp-btn-ghost sp-btn-xs text-[var(--sp-accent)]"
-                : "sp-btn sp-btn-ghost sp-btn-xs"
+                ? "sp-btn sp-btn-ghost sp-btn-xs min-h-6 text-[var(--sp-accent)]"
+                : "sp-btn sp-btn-ghost sp-btn-xs min-h-6"
             )
             .on("click", p.onCopyText(opts.key, opts.code))
             .children(isCopied ? "Copied ✓" : "Copy")
@@ -252,32 +321,171 @@ const codeBlock = <M>(
     );
 };
 
+const calloutBox = <M>(
+  h: Html.H<M>,
+  title: string,
+  body: string,
+  tone: "note" | "warn" = "note"
+) =>
+  h.div
+    .class(
+      tone === "warn"
+        ? "rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed flex flex-col gap-1"
+        : "rounded-xl border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] px-4 py-3 text-xs leading-relaxed flex flex-col gap-1"
+    )
+    .children(
+      h.span
+        .class(
+          tone === "warn"
+            ? "font-semibold text-amber-800 dark:text-amber-200"
+            : "font-semibold text-[var(--sp-accent)]"
+        )
+        .children(title),
+      h.span.class("text-[var(--sp-text-subtle)]").children(body)
+    );
+
+const sectionHeading = <M>(h: Html.H<M>, id: string, title: string) =>
+  h.h2
+    .id(id)
+    .class("text-lg font-semibold tracking-tight text-[var(--sp-text)] m-0 pt-2 scroll-mt-24")
+    .children(title);
+
+const kvTable = <M>(
+  h: Html.H<M>,
+  headers: readonly [string, string],
+  rows: ReadonlyArray<readonly [string, string]>
+) =>
+  h.div
+    .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] overflow-hidden")
+    .children(
+      h.div
+        .class("px-4 py-2 border-b border-[var(--sp-hairline)] bg-[var(--sp-subtle)]/50 grid grid-cols-12 gap-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--sp-text-muted)]")
+        .children(
+          h.span.class("col-span-4").children(headers[0]),
+          h.span.class("col-span-8").children(headers[1])
+        ),
+      h.div.class("divide-y divide-[var(--sp-hairline)]").children(
+        ...rows.map(([k, v]) =>
+          h.div
+            .key(k)
+            .class("px-4 py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs")
+            .children(
+              h.span.class("sm:col-span-4 font-mono font-medium text-[var(--sp-text)]").children(k),
+              h.span.class("sm:col-span-8 text-[var(--sp-text-subtle)]").children(v)
+            )
+        )
+      )
+    );
+
+const buildDocMarkdown = (meta: DocPageMeta, origin: string): string => {
+  const sections = (DOC_ON_THIS_PAGE[meta.slug] || []).map((s) => `- ${s.label}`).join("\n");
+  if (meta.slug === "install") {
+    return [
+      `# ${meta.title}`,
+      "",
+      meta.summary,
+      "",
+      `Docs index: ${origin}/llms.txt`,
+      `OpenAPI spec: ${origin}/openapi.json`,
+      `MCP endpoint: ${origin}/mcp?box=demo`,
+      "",
+      "## 1. Run your first command",
+      "```sh",
+      `curl -sS -X POST "${origin}/api/exec?box=quickstart" -H "content-type: application/json" -d '{"cmd":"uname -a && ls /workspace"}'`,
+      "```",
+      "",
+      "## 2. Clone and push over Git Smart HTTP",
+      "```sh",
+      `git clone ${origin}/git/quickstart.git`,
+      "```",
+      "",
+      "## 3. Connect an AI agent (MCP)",
+      "```sh",
+      `claude mcp add --transport http spore "${origin}/mcp?box=quickstart"`,
+      "```",
+      "",
+      "## 4. Self-host on your own Cloudflare account",
+      "```sh",
+      `git clone ${HTTPS_P}github.com/acoyfellow/spore.git && cd spore`,
+      "npm install && npm run site:build",
+      "npx wrangler r2 bucket create spore-bins",
+      "npx wrangler deploy",
+      "```",
+    ].join("\n");
+  }
+  return [
+    `# ${meta.title}`,
+    "",
+    meta.summary,
+    "",
+    `Canonical URL: ${origin}${meta.path}`,
+    `Full docs index: ${origin}/llms.txt`,
+    "",
+    "## Sections",
+    sections,
+  ].join("\n");
+};
+
 const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
   if (p.slug === "install") {
     return h.div
       .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
-        h.p
-          .class("text-[var(--sp-text-subtle)] m-0")
-          .children(
-            "Spore is an open-source, zero-container Durable Object compute platform and a decentralized GitHub alternative built in pure Effect (effect/ui). Every repo is a live Linux 7.3 aarch64 Durable Object with SQLite persistence, Alarms, V8 Dynamic Worker Loaders (env.LOADER), parallel DO forking, Plan 9 projections of every non-Container binding, native git clone and git push, public /u/:handle profiles, /explore, and 1-click user-owned spore-cell deployment."
-          ),
-        h.p
-          .class("text-[var(--sp-text-subtle)] m-0")
-          .children(
-            "Deploy straight to your own Cloudflare account. One click auto-provisions the SQLite Durable Object and R2 bucket (requires Cloudflare Workers Paid for the 8 MB Wasm bundle + SQLite DOs)."
-          ),
+        h.p.class("text-[var(--sp-text-subtle)] m-0").children(
+          "A Spore is a repository that is already running inside a Cloudflare Durable Object — zero containers, sub-100ms boot, and five unified doors to the exact same filesystem and kernel."
+        ),
+
+        sectionHeading(h, "qs-start", "1. Start a Spore"),
+        h.p.class("text-[var(--sp-text-subtle)] m-0").children(
+          "Create a Spore from the browser at /new (choose Linux 7.3, Darwin XNU tether, V8 Isolate, Mario VM, or Circuit Box) — or address any box name directly over HTTP, Git, or MCP and its Durable Object provisions automatically on first touch."
+        ),
+        kvTable(
+          h,
+          ["Property", "Default"],
+          [
+            ["Kernel & OS", "Linux 7.3 aarch64 Wasm inside a Cloudflare Durable Object (0 containers)"],
+            ["Runtimes", "5 built-in: linux-do, darwin-xnu, v8-isolate, mario-vm, circuit-box"],
+            ["Pre-installed", "busybox, jq, qjs, sqlite3 + 23 lazy /opt/spore tools (tcc, micropython, esbuild, rg, semguard, valkey, nats, typst, cadical)"],
+            ["Persistence", "/workspace persisted in DO SQLite; every mutation creates a rewindable step"],
+            ["Outbound network", "Denied by default (-EPERM); opt-in per-Spore HTTPS allowlist with kw_warden taint cutoff"],
+          ]
+        ),
+
+        sectionHeading(h, "qs-use", "2. Use it through any door"),
+        codeBlock(h, p, {
+          key: "qs-doors-sh",
+          label: "Shell, Git, and MCP against the exact same Spore",
+          code: `# 1. Run a command over HTTP\ncurl -sS -X POST "${origin}/api/exec?box=quickstart" \\\n  -H "content-type: application/json" \\\n  -d '{"cmd":"echo hello-spore > /workspace/hello.txt && uname -srm"}'\n\n# 2. Clone that same Spore as a real Git repository\ngit clone ${origin}/git/quickstart.git\n\n# 3. Hand the same Spore to Claude Code or Cursor over MCP\nclaude mcp add --transport http spore "${origin}/mcp?box=quickstart"`,
+        }),
+        calloutBox(
+          h,
+          "Exec timeout & network defaults",
+          "Commands time out after 15 seconds by default (up to 30 seconds via timeoutMs). Raw sockets from inside Linux return -EPERM unless you configure an outbound allowlist with POST /api/net/policy.",
+          "note"
+        ),
+
+        sectionHeading(h, "qs-code", "3. From code (TypeScript)"),
+        codeBlock(h, p, {
+          key: "qs-ts",
+          label: "Create files and run verified commands with fetch()",
+          code: `const BASE = "${origin}";\n\nawait fetch(\`\${BASE}/api/files/app.py?box=quickstart\`, {\n  method: "PUT",\n  body: "print(6 * 7)\\n",\n});\n\nconst res = await fetch(\`\${BASE}/api/exec?box=quickstart\`, {\n  method: "POST",\n  headers: { "content-type": "application/json" },\n  body: JSON.stringify({ cmd: "micropython /workspace/app.py" }),\n});\nconst { stdout, exitCode, receipt } = await res.json();\nconsole.log({ stdout, exitCode, receiptHash: receipt.entryHash });`,
+        }),
+
+        sectionHeading(h, "qs-selfhost", "4. Self-host your own Private Cell (zero central hub)"),
+        h.p.class("text-[var(--sp-text-subtle)] m-0").children(
+          "You never need to depend on spore.customer0.dev. Fork the repo and deploy straight to your own Cloudflare account so every Durable Object, R2 bucket, Git repo, and session lives inside your perimeter."
+        ),
         h.div
           .class("flex items-center gap-4 flex-wrap p-4 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)]")
           .children(
             h.a
-              .attr("href", "https:" + String.fromCharCode(47, 47) + "deploy.workers.cloudflare.com/?url=https:" + String.fromCharCode(47, 47) + "github.com/acoyfellow/spore")
+              .attr("href", `${HTTPS_P}deploy.workers.cloudflare.com/?url=${HTTPS_P}github.com/acoyfellow/spore`)
               .attr("target", "_blank")
               .attr("rel", "noopener noreferrer")
               .class("inline-flex items-center hover:opacity-90 transition-opacity")
               .children(
                 h.img.attrs({
-                  src: "https:" + String.fromCharCode(47, 47) + "deploy.workers.cloudflare.com/button",
+                  src: `${HTTPS_P}deploy.workers.cloudflare.com/button`,
                   alt: "Deploy to Cloudflare",
                   height: "32",
                   class: "h-8 w-auto",
@@ -285,41 +493,107 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
               ),
             h.span
               .class("text-xs text-[var(--sp-text-subtle)]")
-              .children("Empty R2 bucket works immediately — /opt/spore falls back to GitHub Releases automatically.")
+              .children("Requires Workers Paid for SQLite Durable Objects. Empty R2 buckets work immediately — /opt/spore falls back to GitHub Releases.")
           ),
         codeBlock(h, p, {
           key: "install-deploy",
-          label: "1. Clone, build, create the R2 bucket, and deploy",
-          code: `git clone https:${String.fromCharCode(47, 47)}github.com/acoyfellow/spore\ncd spore\nnpm install\nnpm run site:build\nnpx wrangler r2 bucket create spore-bins\nnpm run deploy`,
+          label: "Clone, build, and deploy to Cloudflare",
+          code: `git clone ${HTTPS_P}github.com/acoyfellow/spore\ncd spore\nnpm install && npm run site:build\nnpx wrangler r2 bucket create spore-bins\nnpx wrangler deploy`,
         }),
         codeBlock(h, p, {
-          key: "install-bins",
-          label: "2. Optional: seed the 23 lazy /opt/spore binaries into your R2 bucket",
-          code: `node scripts/sync-bins-to-r2.mjs`,
-        }),
-        codeBlock(h, p, {
-          key: "install-dev",
-          label: "3. Run locally with Wrangler",
-          code: `npm run dev\n# opens http:${String.fromCharCode(47, 47)}127.0.0.1:8787 with full DO SQLite + R2 emulation`,
-        }),
-        h.div
-          .class("border-t border-[var(--sp-hairline)] pt-6 flex flex-col gap-4")
-          .children(
-            h.h3.class("text-base font-semibold text-[var(--sp-text)] m-0").children("Own your own private GitHub (zero central hub)"),
-            h.p.class("text-sm text-[var(--sp-text-subtle)] m-0").children(
-              "You never need to connect your fork to spore.customer0.dev or any shared network. Your Durable Objects, R2 bucket, Git repos, and sessions live 100% inside your own Cloudflare account. Pick the access posture that fits your solo setup or company:"
-            ),
-            codeBlock(h, p, {
-              key: "install-private-solo",
-              label: "Private solo cell (only your email, blocks all anonymous access)",
-              code: `npx wrangler secret put SPORE_SESSION_SECRET\nnpx wrangler secret put SPORE_PRIVATE_MODE       # set to: 1\nnpx wrangler secret put SPORE_ALLOWED_EMAILS     # set to: you@example.com\nnpx wrangler secret put SPORE_ADMIN_EMAILS       # set to: you@example.com\nnpx wrangler secret put SPORE_AUTH_TOKEN         # optional bearer token for CLI / MCP / Git`,
-            }),
-            codeBlock(h, p, {
-              key: "install-private-company",
-              label: "Private company cell (Cloudflare Zero Trust Access + domain allowlist)",
-              code: `# 1. Attach Cloudflare Access (Zero Trust -> Access -> Applications) to your Worker hostname\n# 2. Enforce domain lockdown in the Worker across all 5 front doors:\nnpx wrangler secret put SPORE_PRIVATE_MODE       # set to: 1\nnpx wrangler secret put SPORE_ALLOWED_DOMAINS    # set to: acme.com\nnpx wrangler secret put SPORE_ADMIN_EMAILS       # set to: ops@acme.com\n# Every teammate gets isolated DO scoping via Cf-Access-Authenticated-User-Email automatically.`,
-            })
-          )
+          key: "install-private-company",
+          label: "Lock down for solo or company private use",
+          code: `npx wrangler secret put SPORE_SESSION_SECRET\nnpx wrangler secret put SPORE_PRIVATE_MODE       # set to: 1\nnpx wrangler secret put SPORE_ALLOWED_DOMAINS    # e.g. acme.com (or SPORE_ALLOWED_EMAILS)\nnpx wrangler secret put SPORE_AUTH_TOKEN         # optional bearer token for CLI / MCP / Git`,
+        })
+      );
+  }
+
+  if (p.slug === "concepts") {
+    return h.div
+      .class("flex flex-col gap-6 text-sm leading-relaxed")
+      .children(
+        h.p.class("text-[var(--sp-text-subtle)] m-0").children(
+          "Spore collapses repository hosting, compute sandboxes, and live previews into one primitive. Every word below means exactly one thing across the UI, CLI, MCP, and API."
+        ),
+        sectionHeading(h, "concepts-vocab", "Vocabulary"),
+        kvTable(
+          h,
+          ["Term", "What it means in Spore"],
+          [
+            ["Spore", "One unified primitive: a Git repository that is already running inside a Durable Object. Repo = Box = Spore."],
+            ["Door", "One of 5 interfaces into the exact same Spore state: Browser PTY, Git Smart HTTP, Streamable HTTP MCP, HTTP REST, and Plan 9 /mnt/*."],
+            ["Workbench", "The unified UI at /:username/:repo combining the live Display stage, resizable file explorer, direct syntax-highlighted code editor, live split preview, and multi-tab DO terminal."],
+            ["Private Cell", "Your own standalone Spore deployment in your Cloudflare account. Works solo or behind Cloudflare Access with zero central hub."],
+            ["Snapshot & Rewind", "Two layers of time travel: automatic per-step /workspace file history (/api/rewind) and SHA-256 verified 4 KiB RAM page deltas (/api/snapshot/*)."],
+            ["Taint & kw_warden", "A monotonic information-flow lattice (SECRET_ENV, UNTRUSTED_WEB, UNTRUSTED_MAIL) checked synchronously in the kernel before connect() or fenced /mnt/mcp writes."],
+            ["Receipt", "An Ed25519 hash-chained execution record binding command, exit code, workspace tree hash, and kernel trace summary."],
+          ]
+        ),
+        sectionHeading(h, "concepts-runtimes", "Five zero-container runtimes"),
+        kvTable(
+          h,
+          ["Runtime ID", "Best for"],
+          [
+            ["linux-do", "Full Linux 7.3 aarch64 Wasm inside a Durable Object with /workspace, /opt/spore, and Plan 9 mounts."],
+            ["v8-isolate", "Zero-egress Cloudflare Worker Loader isolates (env.LOADER) for instant JS/TS live previews and API endpoints."],
+            ["mario-vm", "Deterministic bytecode VM with exact gas metering and freeze/resume across DO eviction."],
+            ["circuit-box", "Bit-exact Float32 verification circuits with zero-ULP fork, rewind, and UNSAT policy proofs."],
+            ["darwin-xnu", "Browser-tethered Darwin 25.6 / xnu-edge dual-kernel verification paired with a Linux DO."],
+          ]
+        ),
+        sectionHeading(h, "concepts-map", "Mapping familiar tools to Spore"),
+        kvTable(
+          h,
+          ["Traditional stack", "In Spore"],
+          [
+            ["GitHub repo + Codespace + Preview deploy", "One Spore at /:username/:repo (clone, edit, run, and live-preview the same DO)"],
+            ["Docker container sandbox", "A 64 MiB Linux 7.3 Durable Object (~40–100ms cold boot, 0 containers)"],
+            ["CI runner + artifact store", "Parallel DO swarm (/api/swarm) + Ed25519 receipt chain + R2"],
+            ["Local dotfiles / API secrets in .env", "Host-side net_policy headers that never enter Linux guest memory"],
+          ]
+        )
+      );
+  }
+
+  if (p.slug === "limits") {
+    return h.div
+      .class("flex flex-col gap-6 text-sm leading-relaxed")
+      .children(
+        h.p.class("text-[var(--sp-text-subtle)] m-0").children(
+          "Spore runs strictly without containers on Cloudflare Durable Objects. Knowing these exact bounds up front prevents surprises when building agents or workloads."
+        ),
+        sectionHeading(h, "limits-table", "Runtime & platform limits"),
+        kvTable(
+          h,
+          ["Limit", "Value & behavior"],
+          [
+            ["Guest RAM (linux-do)", "64 MiB per Durable Object with jit: false; binaries must be static aarch64-linux-musl."],
+            ["DO isolate memory", "128 MiB Cloudflare Durable Object isolate ceiling. Fan out heavy parallel work across separate DOs (<= 2–4 concurrent cold boots per request)."],
+            ["Exec timeout", "Default 15,000 ms; configurable via timeoutMs up to 30,000 ms per /api/exec call."],
+            ["Workspace history", "Retains the latest 25 rewindable steps per Spore in DO SQLite; older steps are pruned safely without wiping current files."],
+            ["Worker bundle cap", "Stays under Cloudflare's 10 MiB gzip limit by lazy-loading /opt/spore binaries from R2 on first exec."],
+            ["Outbound networking", "Raw guest sockets are blocked (-EPERM). Allowlisted HTTPS requests go through /api/net/fetch; private IPs, localhost, and metadata hosts are always refused."],
+            ["Code editor highlight cap", "Instant O(N) highlighting up to 180,000 characters; larger files fall back cleanly to plain text editing with zero UI lag."],
+          ]
+        ),
+        sectionHeading(h, "limits-errors", "Common errors & fixes"),
+        kvTable(
+          h,
+          ["Error / Status", "Cause & exact fix"],
+          [
+            ["401 Unauthorized", "The Spore is private or SPORE_PRIVATE_MODE=1 is set. Sign in via /auth/login or pass Authorization: Bearer <SPORE_AUTH_TOKEN>."],
+            ["403 TAINT_CUTOFF / -EPERM", "kw_warden observed sensitive file access (e.g. .dev.vars) and automatically fenced outbound network or /mnt/mcp writes. Start a clean Spore or mint a scoped passport."],
+            ["404 File not found", "Requested path does not exist in /workspace or points to a directory rather than a file. Call GET /api/files?box=<name> to inspect paths."],
+            ["504 / Exec timed out", "Command exceeded timeoutMs (default 15s). Pass a higher timeoutMs (up to 30000) or warm /opt/spore binaries first via POST /api/bins/warm."],
+            ["Needs > 64 MiB RAM / JIT", "Run on the local Apple Silicon gvx bridge (see /docs/gvx) which exposes the exact same /api/exec contract with multi-GB RAM."],
+          ]
+        ),
+        calloutBox(
+          h,
+          "Zero-container invariant",
+          "Spore intentionally forbids Cloudflare Containers, Docker, and spawning workerd directly. Every runtime runs natively on Workers, Durable Objects, R2, and env.LOADER.",
+          "warn"
+        )
       );
   }
 
@@ -328,15 +602,16 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
     return h.div
       .class("flex flex-col gap-8 text-sm leading-relaxed")
       .children(
+        sectionHeading(h, "mcp-handoff", "Agent handoff prompt"),
         codeBlock(h, p, {
           key: "agent-handoff",
           label: "Copy & paste straight into your agent",
           code: handoff,
         }),
+        sectionHeading(h, "mcp-clients", "Client setup"),
         h.div
           .class("flex flex-col gap-4")
           .children(
-            h.h2.class("text-xs font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)] m-0").children("Client setup"),
             codeBlock(h, p, {
               key: "mcp-claude",
               label: "Claude Code",
@@ -349,48 +624,33 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
             }),
             codeBlock(h, p, {
               key: "mcp-mcpfs",
-              label: "Plan 9 mcpfs inside Linux (/mnt/mcp — peer DO or cloudflare/mcp)",
-              code: `ls /mnt/mcp/peer/tools/\necho '{"cmd":"uname -srm && echo hello-from-sibling-DO"}' > /mnt/mcp/peer/tools/exec/call\ncat /mnt/mcp/peer/tools/exec/last.txt | jq -r '.stdout'\n\n# Mount Cloudflare Docs MCP (or mcp.cloudflare.com with a host-only Bearer header):\nspore mcpfs mount cfdocs https:${String.fromCharCode(47, 47)}docs.mcp.cloudflare.com/mcp`,
+              label: "Plan 9 mcpfs inside Linux (/mnt/mcp)",
+              code: `ls /mnt/mcp/peer/tools/\necho '{"cmd":"uname -srm && echo hello-from-sibling-DO"}' > /mnt/mcp/peer/tools/exec/call\ncat /mnt/mcp/peer/tools/exec/last.txt | jq -r '.stdout'\n\n# Mount any remote HTTPS MCP server with host-only headers:\nspore mcpfs mount cfdocs ${HTTPS_P}docs.mcp.cloudflare.com/mcp`,
             })
           ),
+        sectionHeading(h, "mcp-semguard", "Whole-program Datalog gates (semguard)"),
         h.div
           .class("flex flex-col gap-3 p-4 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)]")
           .children(
             h.div
               .class("flex flex-wrap items-center justify-between gap-2")
               .children(
-                h.span.class("text-xs font-semibold uppercase tracking-[0.08em] text-[var(--sp-accent)]").children("Whole-Program Datalog Gates (semguard)"),
-                h.div
-                  .class("flex items-center gap-3 text-xs font-mono")
-                  .children(
-                    h.a
-                      .attr("href", ["https:", "", "semguard.leostera.dev", ""].join("/"))
-                      .attr("target", "_blank")
-                      .attr("rel", "noreferrer")
-                      .class("underline underline-offset-2 text-[var(--sp-text)] hover:text-[var(--sp-accent)]")
-                      .children("semguard.leostera.dev ↗"),
-                    h.a
-                      .attr("href", ["https:", "", "github.com", "leostera", "semguard"].join("/"))
-                      .attr("target", "_blank")
-                      .attr("rel", "noreferrer")
-                      .class("underline underline-offset-2 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)]")
-                      .children("leostera/semguard ↗"),
-                    h.a
-                      .attr("href", "/labs/semguard")
-                      .class("underline underline-offset-2 text-[var(--sp-accent)]")
-                      .children("Run live →")
-                  )
+                h.span.class("text-xs font-semibold uppercase tracking-[0.08em] text-[var(--sp-accent)]").children("Architectural invariants on every edit"),
+                h.a
+                  .attr("href", "/spore/semguard")
+                  .class("inline-flex items-center min-h-6 text-xs font-mono underline underline-offset-2 text-[var(--sp-accent)]")
+                  .children("Run live →")
               ),
             h.p
               .class("text-xs text-[var(--sp-text-subtle)] m-0")
               .children(
-                "Call semguard_check on /workspace or /repo, or pass semguardGate: true to exec so architectural Datalog rules automatically roll back bad agent edits before they commit. Spore also dogfoods semguard on its own repo via semguard.toml and npm run semguard."
+                "Call semguard_check on /workspace or /repo, or pass semguardGate: true to exec so Datalog rules automatically roll back policy violations before they commit."
               )
           ),
+        sectionHeading(h, "mcp-tools", "All 28 MCP tools"),
         h.div
-          .class("flex flex-col gap-6 pt-4 border-t border-[var(--sp-hairline)]")
+          .class("flex flex-col gap-6")
           .children(
-            h.h2.class("text-xs font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)] m-0").children("All 27 MCP tools"),
             ...MCP_GROUPS.map((group) =>
               h.div
                 .key(group.title)
@@ -421,16 +681,19 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
     return h.div
       .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
+        sectionHeading(h, "api-exec", "Execute commands over HTTP"),
         codeBlock(h, p, {
           key: "api-exec",
-          label: "Run a command over HTTP",
-          code: `curl -sS -X POST "${origin}/api/exec?box=my-box" \\\n  -H "content-type: application/json" \\\n  -d '{"cmd":"micropython -c \\"print(6*7)\\""}'`,
+          label: "POST /api/exec",
+          code: `curl -sS -X POST "${origin}/api/exec?box=my-spore" \\\n  -H "content-type: application/json" \\\n  -d '{"cmd":"micropython -c \\"print(6*7)\\""}'`,
         }),
+        sectionHeading(h, "api-pty", "WebSocket PTY & CLI"),
         codeBlock(h, p, {
           key: "api-ssh",
           label: "Interactive shell over WebSocket / CLI",
-          code: `node bin/spore.mjs ssh my-box --url ${origin}\n# or raw newline-delimited WebSocket:\n# ${origin.replace(/^http/, "ws")}/ws?box=my-box&format=raw`,
+          code: `node bin/spore.mjs ssh my-spore --url ${origin}\n# or raw newline-delimited WebSocket:\n# ${origin.replace(/^http/, "ws")}/ws?box=my-spore&format=raw`,
         }),
+        sectionHeading(h, "api-routes", "HTTP & WebSocket routes"),
         h.div
           .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
           .children(
@@ -457,8 +720,9 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
       .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
         h.p.class("text-[var(--sp-text-subtle)] m-0").children(
-          "Lazy 9p is the default because the Worker bundle stays under Cloudflare's 10 MB gzipped cap, so static toolchains and Git repos stay out of the bundle and fetch 0 bytes until touched. You can also opt into eager pre-warming and direct read/write R2 storage."
+          "Lazy 9p keeps the Worker bundle under Cloudflare's 10 MiB gzip limit: static toolchains and Git repos stay out of the bundle and fetch 0 bytes until read. You can also pre-warm binaries eagerly or mount writable R2."
         ),
+        sectionHeading(h, "storage-mounts", "Filesystem mounts"),
         h.div
           .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
           .children(
@@ -479,23 +743,12 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
                 )
             )
           ),
+        sectionHeading(h, "storage-warm", "Pre-warm binaries & write to /mnt/r2"),
         codeBlock(h, p, {
           key: "storage-warm",
-          label: "Pre-warm binaries eagerly & write straight to /mnt/r2",
+          label: "Warm /opt/spore & write straight to /mnt/r2",
           code: `curl -sS -X POST "${origin}/api/bins/warm?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"bins":["micropython","rg"]}'\n\ncurl -sS -X POST "${origin}/api/exec?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"cmd":"echo hello r2 > /mnt/r2/note.txt && cat /mnt/r2/note.txt"}'`,
-        }),
-        h.a
-          .attr("href", "/spore/r2-mount")
-          .class("text-xs font-medium text-[var(--sp-text)] hover:text-[var(--sp-accent)] underline underline-offset-4")
-          .on(
-            "click",
-            (ev) => {
-              if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-              return p.onLaunchSpore("r2-mount");
-            },
-            { preventDefault: true }
-          )
-          .children("Try the live /mnt/r2 & warm-bins dogfood →")
+        })
       );
   }
 
@@ -504,43 +757,25 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
       .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
         h.p.class("text-[var(--sp-text-subtle)] m-0").children(
-          "Raw outbound sockets from Linux are blocked inside the kernel (-EPERM) so untrusted code cannot silently exfiltrate data. When a box actually needs HTTP access, opt in through the DO host capability proxy."
+          "Raw outbound sockets from Linux are blocked inside the kernel (-EPERM) so untrusted code cannot silently exfiltrate data. When a Spore needs HTTP access, opt in through the DO host capability proxy."
         ),
-        h.div
-          .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
-          .children(
-            ...[
-              ["Deny by default", "Every box starts with enabled=false and an empty allowlist. Private IPs, localhost, and cloud metadata IPs are always blocked."],
-              ["Host-side secret injection", "API credentials live on the DO host policy and are attached only for matching allowlisted hosts — never placed inside Linux."],
-              ["kw_warden taint kill-switch", "If the kernel guard sees sensitive file access (.dev.vars, .env), outbound proxy calls cut off immediately (TAINT_CUTOFF)."],
-              ["SQLite record & replay", "GET responses are cached in DO SQLite so tests and agents can replay runs offline with zero live network calls."],
-            ].map(([k, v]) =>
-              h.div
-                .key(k)
-                .class("px-4 py-3 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs")
-                .children(
-                  h.span.class("sm:col-span-4 font-semibold text-[var(--sp-text)]").children(k),
-                  h.span.class("sm:col-span-8 text-[var(--sp-text-subtle)]").children(v)
-                )
-            )
-          ),
+        sectionHeading(h, "net-model", "Security model"),
+        kvTable(
+          h,
+          ["Control", "Behavior"],
+          [
+            ["Deny by default", "Every Spore starts with enabled=false and an empty allowlist. Private IPs, localhost, and cloud metadata IPs are always blocked."],
+            ["Host-side secret injection", "API credentials live on the DO host policy and are attached only for matching allowlisted hosts — never placed inside Linux."],
+            ["kw_warden taint kill-switch", "If the kernel guard sees sensitive file access (.dev.vars, .env), outbound proxy calls cut off immediately (TAINT_CUTOFF)."],
+            ["SQLite record & replay", "GET responses are cached in DO SQLite so tests and agents can replay runs offline with zero live network calls."],
+          ]
+        ),
+        sectionHeading(h, "net-example", "Allowlist a domain"),
         codeBlock(h, p, {
           key: "net-example",
-          label: "Allowlist a domain and fetch through the capability proxy",
-          code: `curl -sS -X POST "${origin}/api/net/policy?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"enabled":true,"allow":["api.github.com"]}'\n\ncurl -sS -X POST "${origin}/api/net/fetch?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"url":"https:${String.fromCharCode(47, 47)}api.github.com/repos/acoyfellow/spore"}'`,
-        }),
-        h.a
-          .attr("href", "/spore/net-proxy")
-          .class("text-xs font-medium text-[var(--sp-text)] hover:text-[var(--sp-accent)] underline underline-offset-4")
-          .on(
-            "click",
-            (ev) => {
-              if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-              return p.onLaunchSpore("net-proxy", "spore net demo");
-            },
-            { preventDefault: true }
-          )
-          .children("Run the live safe-proxy dogfood →")
+          label: "Configure host allowlist & fetch",
+          code: `curl -sS -X POST "${origin}/api/net/policy?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"enabled":true,"allow":["api.github.com"]}'\n\ncurl -sS -X POST "${origin}/api/net/fetch?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"url":"${HTTPS_P}api.github.com/repos/acoyfellow/spore"}'`,
+        })
       );
   }
 
@@ -549,49 +784,45 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
       .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
         h.p.class("text-[var(--sp-text-subtle)] m-0").children(
-          "Spore gives you two layers of time travel: automatic per-command /workspace file history (/api/history + /api/rewind), and compressed 4 KiB page-delta VM RAM checkpoints stored in DO SQLite chunks with full SHA-256 verification."
+          "Spore provides two layers of time travel: automatic per-command /workspace file history (/api/history + /api/rewind), and compressed 4 KiB page-delta VM RAM checkpoints stored in DO SQLite chunks with SHA-256 verification."
         ),
+        sectionHeading(h, "snap-ram", "Save & verify a VM RAM checkpoint"),
         codeBlock(h, p, {
           key: "snap-example",
-          label: "Save and verify a compressed VM RAM checkpoint",
+          label: "Checkpoint & restore RAM page deltas",
           code: `curl -sS -X POST "${origin}/api/snapshot/save?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"windowMiB":4}'\n\ncurl -sS -X POST "${origin}/api/snapshot/restore?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{}'`,
         }),
-        h.a
-          .attr("href", "/spore/snapshot")
-          .class("text-xs font-medium text-[var(--sp-text)] hover:text-[var(--sp-accent)] underline underline-offset-4")
-          .on(
-            "click",
-            (ev) => {
-              if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-              return p.onLaunchSpore("snapshot", "spore snap demo");
-            },
-            { preventDefault: true }
-          )
-          .children("Run the live snapshot checkpoint dogfood →")
+        sectionHeading(h, "snap-rewind", "Rewind /workspace steps"),
+        codeBlock(h, p, {
+          key: "snap-rewind-code",
+          label: "Inspect history & roll back cleanly",
+          code: `curl -sS "${origin}/api/history?box=demo"\ncurl -sS -X POST "${origin}/api/rewind?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"step":2}'`,
+        })
       );
   }
 
   if (p.slug === "gvx") {
-    const httpPrefix = "http:" + String.fromCharCode(47, 47);
     return h.div
       .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
         h.p.class("text-[var(--sp-text-subtle)] m-0").children(
-          "Spore edge runs pure Linux 7.3 inside Durable Objects with zero containers (64 MiB guest RAM, ~40ms cold boot). When a task needs multi-GB RAM locally, the gvx bridge exposes the identical /api/exec, Claim-Before-Act grounding gate, and semguard rollback contract on Apple Silicon HVF."
+          "Spore edge runs Linux 7.3 inside Durable Objects with 64 MiB guest RAM and ~40ms cold boot. When a workload needs multi-GB RAM locally, the gvx bridge exposes the identical /api/exec, grounding gate, and semguard rollback contract on Apple Silicon HVF."
         ),
+        sectionHeading(h, "gvx-bridge", "Start the local Apple Silicon HVF bridge"),
         codeBlock(h, p, {
           key: "gvx-start",
-          label: "1. Start & verify the local gvx bridge (Apple Silicon HVF, 0 Docker)",
+          label: "1. Start & verify gvx bridge (0 Docker)",
           code: `node scripts/gvx-spore-bridge.mjs --port 8945\nnode scripts/verify-gvx-bridge.mjs`,
         }),
         codeBlock(h, p, {
           key: "gvx-exec",
-          label: "2. Same Spore HTTP contract on local gVisor HVF",
-          code: `curl -sS ${httpPrefix}127.0.0.1:8945/api\ncurl -sS -X POST ${httpPrefix}127.0.0.1:8945/api/exec \\\n  -H "content-type: application/json" \\\n  -d '{"cmd":"uname -a && nproc"}'`,
+          label: "2. Call the same Spore HTTP contract locally",
+          code: `curl -sS ${HTTP_P}127.0.0.1:8945/api\ncurl -sS -X POST ${HTTP_P}127.0.0.1:8945/api/exec \\\n  -H "content-type: application/json" \\\n  -d '{"cmd":"uname -a && nproc"}'`,
         }),
+        sectionHeading(h, "gvx-analytics", "Cloudflare Analytics Engine (spore_events)"),
         codeBlock(h, p, {
           key: "analytics-sql",
-          label: "3. Live Cloudflare Workers Analytics Engine (spore_events)",
+          label: "Query live telemetry SQL",
           code: `curl -sS ${origin}/api/analytics/summary\n\nSELECT blob1 AS event, blob2 AS target, blob3 AS outcome,\n       COUNT() AS events, ROUND(AVG(double1), 1) AS avg_ms\nFROM spore_events\nWHERE timestamp >= NOW() - INTERVAL '24' HOUR\nGROUP BY event, target, outcome\nORDER BY events DESC`,
         })
       );
@@ -602,66 +833,39 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
       .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
         h.p.class("text-[var(--sp-text-subtle)] m-0").children(
-          "Every box is a Git remote. The Worker answers Git Smart HTTP v1 on /git/<box>.git and reads and writes the object store straight from /workspace inside DO SQLite. There is no separate Git server, no shared volume, and no container."
+          "Every Spore is a real Git remote. The Worker speaks Git Smart HTTP v1 on /git/<box>.git and reads and writes blobs, trees, and commits directly against /workspace inside DO SQLite."
         ),
+        sectionHeading(h, "git-flow", "Clone & push directly to a Durable Object"),
         codeBlock(h, p, {
           key: "git-clone",
-          label: "1. Clone a live box",
+          label: "1. Clone a live Spore",
           code: `git clone ${origin}/git/demo.git\ncd demo\ngit log --oneline`,
         }),
         codeBlock(h, p, {
           key: "git-push",
-          label: "2. Commit and push back into DO SQLite",
+          label: "2. Commit and push straight into DO SQLite",
           code: `echo "hello from a Durable Object" > hello.txt\ngit add hello.txt\ngit commit -m "write straight into DO SQLite"\ngit push origin main`,
         }),
-        h.div
-          .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
-          .children(
-            ...[
-              ["GET", "/git/<box>.git/info/refs", "Advertises refs/heads/main for git-upload-pack or git-receive-pack."],
-              ["POST", "/git/<box>.git/git-upload-pack", "Builds blobs, trees, and a commit from /workspace, deflates them with zlib, and returns a PACK v2 stream."],
-              ["POST", "/git/<box>.git/git-receive-pack", "Parses ref updates, validates the incoming packfile, and reports unpack ok for each ref."],
-            ].map(([method, path, note]) =>
-              h.div
-                .key(method + path)
-                .class("px-4 py-3 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs")
-                .children(
-                  h.div
-                    .class("sm:col-span-5 flex items-baseline gap-2.5")
-                    .children(
-                      h.span.class("text-[10px] font-mono font-semibold text-[var(--sp-accent)] w-12 shrink-0").children(method),
-                      h.code.class("font-mono text-[var(--sp-text)] break-all").children(path)
-                    ),
-                  h.span.class("sm:col-span-7 text-[var(--sp-text-subtle)]").children(note)
-                )
-            )
-          ),
-        h.div
-          .class("flex flex-col gap-4 pt-4 border-t border-[var(--sp-hairline)]")
-          .children(
-            h.h2.class("text-xs font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)] m-0").children("Share it: /explore & /u/:handle"),
-            h.div
-              .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
-              .children(
-                ...[
-                  ["/repo/<box>", "Web Git Repo Browser for any box: browse the /workspace file tree, read or edit code inline into DO SQLite, inspect commit/step history with 1-click rewind, and query the SHA-256 commit imprint."],
-                  ["/explore", "Unified feed of @spore interactive repos and community boxes. Search, sort by trending, newest, or most forked, star a box, open its web repo, and fork it into your own box in one click."],
-                  ["/u/:handle", "GitHub-style public profile. Shows avatar, display name, bio, website, inline profile editor for owners, pinned repos, and filterable repository list."],
-                  ["/box/<name>", "Box drawer holds the same clone URL, so a fork, a star, and a Git remote always point at the same live object."],
-                ].map(([route, note]) =>
-                  h.div
-                    .key(route)
-                    .class("px-4 py-3 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs")
-                    .children(
-                      h.code.class("sm:col-span-3 font-mono font-semibold text-[var(--sp-text)]").children(route),
-                      h.span.class("sm:col-span-9 text-[var(--sp-text-subtle)]").children(note)
-                    )
-                )
-              ),
-            h.p.class("text-xs text-[var(--sp-text-subtle)] m-0").children(
-              "Stars, forks, and profiles are rows in DO SQLite, so a handle keeps the same boxes and the same Git history across evictions. Handles come from the signed-in email and stay editable."
-            )
-          )
+        sectionHeading(h, "git-endpoints", "Git Smart HTTP endpoints"),
+        kvTable(
+          h,
+          ["Endpoint", "Behavior"],
+          [
+            ["GET /git/<box>.git/info/refs", "Advertises refs/heads/main for git-upload-pack and git-receive-pack."],
+            ["POST /git/<box>.git/git-upload-pack", "Builds blobs, trees, and commits from /workspace and streams a PACK v2 archive."],
+            ["POST /git/<box>.git/git-receive-pack", "Validates incoming packfile, unpacks commits straight into /workspace, and pushes live WS updates."],
+          ]
+        ),
+        sectionHeading(h, "git-routes", "Workbench & public profiles"),
+        kvTable(
+          h,
+          ["Route", "What it shows"],
+          [
+            ["/:username/:repo", "Unified Spore Workbench: live Display stage, resizable file explorer, direct syntax-highlighted code editor, live split preview, and multi-tab DO terminal."],
+            ["/explore", "Unified discovery feed of @spore runtimes and community Spores. Search, sort, star, and fork in one click."],
+            ["/:username", "Public profile with avatar, bio modal editor for owners, pinned Spores, stars, and filterable repository list."],
+          ]
+        )
       );
   }
 
@@ -670,53 +874,41 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
       .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
         h.p.class("text-[var(--sp-text-subtle)] m-0").children(
-          "Spore stays a thin control plane. /cell asks the signed-in user for progressive OAuth scopes, then generates and deploys a spore-cell Worker with its own SQLite Durable Object into that user's Cloudflare account. Box state, R2 objects, and analytics then live in that account, not in a shared multi-tenant silo."
+          "A Private Cell is your own standalone Spore deployment inside your Cloudflare account. Your Durable Objects, R2 buckets, Git repositories, and user sessions stay 100% inside your account with zero central hub required."
         ),
-        h.div
-          .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
-          .children(
-            ...[
-              ["durable_objects", "Core. SQLite-backed LinuxBox cells in your account. This binding cannot be turned off."],
-              ["r2", "Bucket for /opt/spore binaries, snapshots, and workspace blobs."],
-              ["analytics_engine", "Append-only dataset for cell telemetry and receipts."],
-              ["ai", "Workers AI inference from inside the cell."],
-              ["worker_loaders", "env.LOADER dynamic isolates with globalOutbound: null."],
-              ["workflows", "Durable multi-step jobs with a human waitForEvent gate."],
-              ["vectorize", "Vector index for retrieval over cell documents."],
-              ["queues", "Producer and consumer queue for deferred cell work."],
-              ["browser_rendering", "Headless browser sessions driven by the cell."],
-              ["pipelines", "Stream ingestion pipeline for cell output."],
-              ["email_routing", "Outbound email delivery from the cell."],
-              ["ai_gateway", "Gateway-routed model calls with caching and logs."],
-              ["kv", "Low-latency key/value namespace for cell config."],
-            ].map(([id, note]) =>
-              h.div
-                .key(id)
-                .class("px-4 py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs")
-                .children(
-                  h.code.class("sm:col-span-4 font-mono font-semibold text-[var(--sp-text)]").children(id),
-                  h.span.class("sm:col-span-8 text-[var(--sp-text-subtle)]").children(note)
-                )
-            )
-          ),
+        sectionHeading(h, "cell-deploy", "1. Deploy standalone to your Cloudflare account"),
         codeBlock(h, p, {
-          key: "cell-wrangler",
-          label: "Generated config shape (durable_objects + r2 + ai)",
-          code: `{\n  "name": "spore-cell",\n  "main": "worker.mjs",\n  "compatibility_date": "2026-11-01",\n  "durable_objects": { "bindings": [{ "name": "LINUX_BOX", "class_name": "LinuxBox" }] },\n  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LinuxBox"] }],\n  "r2_buckets": [{ "binding": "SPORE_R2", "bucket_name": "spore-cell-r2" }],\n  "ai": { "binding": "SPORE_AI" },\n  "vars": { "SPORE_ENABLED_BINDINGS": "durable_objects,r2,ai" }\n}`,
+          key: "cell-deploy-cmd",
+          label: "Standalone Private Cell setup",
+          code: `git clone ${HTTPS_P}github.com/acoyfellow/spore.git && cd spore\nnpm install && npm run site:build\nnpx wrangler secret put SPORE_SESSION_SECRET\nnpx wrangler secret put SPORE_PRIVATE_MODE        # set to: 1\nnpx wrangler secret put SPORE_ALLOWED_DOMAINS     # e.g. yourcompany.com\nnpx wrangler deploy`,
         }),
-        h.div
-          .class("flex flex-col gap-4 pt-4 border-t border-[var(--sp-hairline)]")
-          .children(
-            h.h2.class("text-xs font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)] m-0").children("/offline: the box in your tab"),
-            h.p.class("text-xs text-[var(--sp-text-subtle)] m-0").children(
-              "/offline boots a local shell in the browser tab and keeps files in OPFS, with a localStorage fallback when OPFS is not available. Nothing leaves the tab until you press Sync to cell."
-            ),
-            codeBlock(h, p, {
-              key: "offline-shell",
-              label: "Local shell, zero network round trips",
-              code: `help\nuname\necho "note from the tab" > note.txt\nls\ncat note.txt\nwc note.txt`,
-            })
-          )
+        h.div.class("flex items-center gap-3 flex-wrap").children(
+          h.a
+            .attr("href", "/cell")
+            .class("sp-btn sp-btn-primary sp-btn-sm no-underline")
+            .children("Open Private Cell configurator →")
+        ),
+        sectionHeading(h, "cell-bindings", "Optional Cloudflare bindings"),
+        kvTable(
+          h,
+          ["Binding", "Purpose"],
+          [
+            ["durable_objects", "Core (always on). SQLite-backed Linux 7.3 Durable Objects in your account."],
+            ["r2", "Bucket for /opt/spore binaries, snapshots, and /mnt/r2 storage."],
+            ["ai", "Workers AI inference and embeddings without third-party API keys."],
+            ["worker_loaders", "Zero-egress env.LOADER isolates for live previews and JS/TS offload."],
+            ["analytics_engine", "Append-only dataset for execution metrics and receipts."],
+          ]
+        ),
+        sectionHeading(h, "cell-offline", "Offline browser workspace (/offline)"),
+        h.p.class("text-xs text-[var(--sp-text-subtle)] m-0").children(
+          "/offline boots a local shell right in the browser tab and keeps files in OPFS (with localStorage fallback). Nothing leaves your browser until you sync."
+        ),
+        codeBlock(h, p, {
+          key: "offline-shell",
+          label: "Local tab shell (0 network round trips)",
+          code: `help\nuname\necho "note from the tab" > note.txt\nls\ncat note.txt\nwc note.txt`,
+        })
       );
   }
 
@@ -725,40 +917,35 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
       .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
         h.p.class("text-[var(--sp-text-subtle)] m-0").children(
-          "Spore treats every non-Container Cloudflare binding as a file tree. Each @spore interactive repo mounts the binding inside Linux 7.3, runs real work against it, and returns a receipt. No container is scheduled at any step."
+          "Spore projects Cloudflare bindings as plain files inside Linux 7.3 so any Unix tool or AI agent can read, pipe, and verify them without SDK glue or containers."
         ),
+        sectionHeading(h, "bindings-catalog", "Binding projections"),
         h.div
           .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
           .children(
             ...[
-              ["workflows", "Cloudflare Workflows", "Parallel DO fork pipeline with a semguard grading step and a waitForEvent human merge gate that survives eviction."],
-              ["memfs", "Vectorize + Workers AI", "Write a document, embed it, then query across past workspaces and receipts. Results land in /workspace/mem/query_result.json."],
-              ["queues", "Queues + dead-letter", "Enqueue work that wakes a hibernated box. A dead-letter entry carries its RAM snapshot id, so replay starts from the exact state."],
-              ["browserfs", "Browser Rendering", "Snapshot, markdown, and screenshot of a page blitted onto /dev/fb0 with an UNTRUSTED_WEB kernel taint."],
-              ["iceberg", "Pipelines + R2 lake", "Trace export into a partitioned R2 lake, then fleet-wide taint reachability queries."],
-              ["mailfs", "Email Routing", "Per-box inbox at /workspace/mail/inbox with UNTRUSTED_MAIL taint and a kw_warden gate on outbound send_email."],
-              ["aigw", "AI Gateway + KV", "Gateway-routed model calls with cost caps and logs, plus a content-addressed KV cache for compiled static ELFs."],
-              ["v8sidecar", "Worker Loader", "Ephemeral V8 isolates through env.LOADER with globalOutbound: null, mounted at /mnt/v8."],
-              ["grovefs", "GroveFS ledger", "Content-addressed blob ledger so parallel forks dedupe files and graft the winning diff back into the parent box."],
-              ["deterministic", "Replay", "Seeded RNG and a frozen clock make each kwtel receipt bit-for-bit replayable."],
-              ["dual-verify", "cadical + semguard", "One proof gate that combines a CNF SAT verdict with a Datalog verdict and signs both."],
-              ["apk-path", "Static package path", "Verified static Alpine aarch64 packages land in /opt/spore with SHA-256 checks and R2 caching."],
-              ["qjs-snap", "QuickJS state", "KB-scale JS continuations in qjs, measured against 64 MiB Linux RAM page deltas."],
-              ["ifc-verify", "IFC lattice", "kw_warden moves from one taint boolean to a label lattice: UNTRUSTED_WEB, UNTRUSTED_MAIL, SECRET_ENV, PRIVILEGED_MCP."],
+              ["workflows", "Cloudflare Workflows", "Parallel DO fork pipeline with semguard grading and a waitForEvent human merge gate."],
+              ["memfs", "Vectorize + Workers AI", "Write, embed, and query across workspaces; results land in /workspace/mem/query_result.json."],
+              ["queues", "Queues + DLQ", "Enqueue work that wakes a hibernated Spore; dead-letter entries carry RAM snapshot IDs for replay."],
+              ["browserfs", "Browser Rendering", "Headless Chromium snapshot, markdown, and screenshot blitted onto /dev/fb0 with UNTRUSTED_WEB taint."],
+              ["iceberg", "Pipelines + R2 Lake", "Export traces into partitioned R2 tables for fleet-wide taint reachability queries."],
+              ["mailfs", "Email Routing", "Per-Spore inbox at /workspace/mail/inbox with UNTRUSTED_MAIL taint and kw_warden outbound gate."],
+              ["aigw", "AI Gateway + KV", "Gateway-routed model calls plus content-addressed KV caching for compiled static ELFs."],
+              ["v8sidecar", "Worker Loader", "Zero-egress V8 isolates through env.LOADER mounted at /mnt/v8."],
             ].map(([lab, binding, note]) =>
               h.div
                 .key(lab)
                 .class("px-4 py-3 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs")
                 .children(
-                  h.code.class("sm:col-span-3 font-mono font-semibold text-[var(--sp-text)]").children(lab),
+                  h.a
+                    .attr("href", `/spore/${lab}`)
+                    .class("sm:col-span-3 font-mono font-semibold text-[var(--sp-text)] hover:text-[var(--sp-accent)] no-underline")
+                    .children(lab),
                   h.span.class("sm:col-span-3 text-[var(--sp-accent)] font-medium").children(binding),
                   h.span.class("sm:col-span-6 text-[var(--sp-text-subtle)]").children(note)
                 )
             )
-          ),
-        h.p.class("text-xs text-[var(--sp-text-subtle)] m-0").children(
-          "Every repo obeys the same limits: 64 MiB guest RAM, jit: false, static aarch64-linux-musl binaries, and no container in the path."
-        )
+          )
       );
   }
 
@@ -766,25 +953,20 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
     .class("flex flex-col gap-6 text-sm leading-relaxed")
     .children(
       h.p.class("text-[var(--sp-text-subtle)] m-0").children(
-        "Every Durable Object is cheap to clone. POST /api/swarm forks your /workspace into 1–8 isolated child Durable Objects in parallel, executes each worker inside its own Linux 7.3 kernel, computes first syscall/file divergence against the cleanest passing baseline, and tears down the forks automatically."
+        "Every Durable Object is cheap to clone. POST /api/swarm forks your /workspace into 1–8 isolated child Durable Objects in parallel, executes each worker inside its own Linux 7.3 kernel, pinpoints first syscall divergence against the cleanest passing run, and tears down the forks automatically."
       ),
+      sectionHeading(h, "swarm-fanout", "Fan out parallel child Durable Objects"),
       codeBlock(h, p, {
         key: "swarm-example",
-        label: "Fan out 3 parallel child Durable Objects",
+        label: "POST /api/swarm",
         code: `curl -sS -X POST "${origin}/api/swarm?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{\n    "workers": [\n      { "id": "fast", "cmd": "qjs -e '\''console.log(42)'\''" },\n      { "id": "jq", "cmd": "echo 42" },\n      { "id": "mutant", "cmd": "cat /workspace/.dev.vars" }\n    ]\n  }'`,
       }),
-      h.a
-        .attr("href", "/spore/swarm")
-        .class("text-xs font-medium text-[var(--sp-text)] hover:text-[var(--sp-accent)] underline underline-offset-4")
-        .on(
-          "click",
-          (ev) => {
-            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-            return p.onLaunchSpore("swarm", "spore swarm");
-          },
-          { preventDefault: true }
-        )
-        .children("Run the live 3-DO swarm dogfood →")
+      sectionHeading(h, "swarm-fork", "Fork one Spore into another"),
+      codeBlock(h, p, {
+        key: "swarm-fork-code",
+        label: "POST /api/fork",
+        code: `curl -sS -X POST "${origin}/api/fork?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"to":"demo-experiment"}'`,
+      })
     );
 };
 
@@ -792,42 +974,106 @@ const DOC_SIDEBAR_GROUPS: ReadonlyArray<{
   readonly title: string;
   readonly slugs: ReadonlyArray<DocSlug>;
 }> = [
-  { title: "Getting Started", slugs: ["install", "cell"] },
-  { title: "Front Doors & APIs", slugs: ["mcp", "api", "git"] },
-  { title: "Runtime & Storage", slugs: ["storage", "snapshots", "swarms", "bindings"] },
-  { title: "Security & Local", slugs: ["network", "gvx"] },
+  { title: "Get started", slugs: ["install", "concepts", "cell"] },
+  { title: "Five Doors", slugs: ["mcp", "api", "git", "bindings"] },
+  { title: "Operations", slugs: ["storage", "network", "snapshots", "swarms"] },
+  { title: "Reference", slugs: ["limits", "gvx"] },
 ];
 
-const DOC_ON_THIS_PAGE: Readonly<Record<DocSlug, ReadonlyArray<string>>> = {
-  install: ["Deploy to Cloudflare", "Seed /opt/spore binaries", "Run locally"],
-  mcp: ["Claude / Cursor MCP", "Plan 9 /mnt/mcp", "27 built-in MCP tools", "semguard Datalog gate"],
-  api: ["HTTP endpoints", "OpenAPI 3.1.0", "WebSocket SSH & PTY", "CLI usage"],
-  storage: ["Filesystem mounts", "Lazy /opt/spore binaries", "Writable /mnt/r2"],
-  network: ["Host allowlist", "Secret injection", "Taint cutoff & replay"],
-  snapshots: ["Workspace rewind", "Page-delta RAM checkpoints", "SHA-256 verification"],
-  swarms: ["Parallel child DOs", "First-divergence diffing", "Live 3-DO dogfood"],
-  git: ["Clone & push over HTTP", "Web repo browser (/repo)", "Public profiles (/u)"],
-  cell: ["1-click spore-cell", "Offline OPFS workspace", "Sync on reconnect"],
-  bindings: ["Durable Objects", "R2 & Worker Loader", "Browser Run & AI"],
-  gvx: ["Apple Silicon HVF bridge", "Identical /api/exec contract", "Analytics Engine SQL"],
+const DOC_ON_THIS_PAGE: Readonly<Record<DocSlug, ReadonlyArray<{ readonly id: string; readonly label: string }>>> = {
+  install: [
+    { id: "qs-start", label: "1. Start a Spore" },
+    { id: "qs-use", label: "2. Use it through any door" },
+    { id: "qs-code", label: "3. From code (TypeScript)" },
+    { id: "qs-selfhost", label: "4. Self-host Private Cell" },
+  ],
+  concepts: [
+    { id: "concepts-vocab", label: "Vocabulary" },
+    { id: "concepts-runtimes", label: "Five runtimes" },
+    { id: "concepts-map", label: "Mapping familiar tools" },
+  ],
+  cell: [
+    { id: "cell-deploy", label: "1. Deploy standalone" },
+    { id: "cell-bindings", label: "Optional bindings" },
+    { id: "cell-offline", label: "Offline workspace" },
+  ],
+  mcp: [
+    { id: "mcp-handoff", label: "Agent handoff prompt" },
+    { id: "mcp-clients", label: "Client setup" },
+    { id: "mcp-semguard", label: "semguard Datalog gates" },
+    { id: "mcp-tools", label: "All 27 MCP tools" },
+  ],
+  api: [
+    { id: "api-exec", label: "Execute over HTTP" },
+    { id: "api-pty", label: "WebSocket PTY & CLI" },
+    { id: "api-routes", label: "All HTTP routes" },
+  ],
+  git: [
+    { id: "git-flow", label: "Clone & push" },
+    { id: "git-endpoints", label: "Smart HTTP endpoints" },
+    { id: "git-routes", label: "Workbench & profiles" },
+  ],
+  bindings: [{ id: "bindings-catalog", label: "Binding projections" }],
+  storage: [
+    { id: "storage-mounts", label: "Filesystem mounts" },
+    { id: "storage-warm", label: "Warm binaries & /mnt/r2" },
+  ],
+  network: [
+    { id: "net-model", label: "Security model" },
+    { id: "net-example", label: "Allowlist a domain" },
+  ],
+  snapshots: [
+    { id: "snap-ram", label: "RAM page deltas" },
+    { id: "snap-rewind", label: "Workspace rewind" },
+  ],
+  swarms: [
+    { id: "swarm-fanout", label: "Parallel child DOs" },
+    { id: "swarm-fork", label: "Fork a Spore" },
+  ],
+  limits: [
+    { id: "limits-table", label: "Runtime & platform limits" },
+    { id: "limits-errors", label: "Common errors & fixes" },
+  ],
+  gvx: [
+    { id: "gvx-bridge", label: "Local HVF bridge" },
+    { id: "gvx-analytics", label: "Analytics Engine SQL" },
+  ],
 };
 
 const DOC_RELATED_LABS: Readonly<Record<DocSlug, ReadonlyArray<{ readonly label: string; readonly href: string }>>> = {
-  install: [{ label: "Time-Travel Engine", href: "/labs/circuit" }, { label: "World 3D Rewind", href: "/labs/world3d" }],
-  mcp: [{ label: "Agent Firewall", href: "/labs/policy-circuit" }, { label: "Tool Passports", href: "/labs/passport" }],
-  api: [{ label: "Kernel 3D", href: "/labs/kernel3d" }, { label: "Bug Finder Oracle", href: "/labs/divergence" }],
-  storage: [{ label: "Swarm 3D Map", href: "/labs/swarm3d" }, { label: "Power-Failure Journal", href: "/labs/fault" }],
-  network: [{ label: "Agent Firewall", href: "/labs/policy-circuit" }, { label: "Heist-OS CTF", href: "/labs/heist-os" }],
-  snapshots: [{ label: "World 3D Rewind", href: "/labs/world3d" }, { label: "Universes 3D", href: "/labs/universes" }],
-  swarms: [{ label: "Swarm 3D Map", href: "/labs/swarm3d" }, { label: "Bug Finder Oracle", href: "/labs/divergence" }],
-  git: [{ label: "Explore public boxes", href: "/explore" }, { label: "Bug Finder Oracle", href: "/labs/divergence" }],
-  cell: [{ label: "Offline OPFS", href: "/labs/offline" }, { label: "spore-cell", href: "/labs/cell" }],
-  bindings: [{ label: "Linux + Darwin XNU", href: "/labs/xnu-edge" }, { label: "Gaussian Splat 3D", href: "/labs/splat" }],
-  gvx: [{ label: "Kernel 3D", href: "/labs/kernel3d" }, { label: "Time-Travel Engine", href: "/labs/circuit" }],
+  install: [{ label: "Mario Bytecode VM", href: "/spore/mariovm" }, { label: "World 3D Rewind", href: "/spore/world3d" }],
+  concepts: [{ label: "Time-Travel Circuit", href: "/spore/circuit" }, { label: "Kernel 3D", href: "/spore/kernel3d" }],
+  cell: [{ label: "Private Cell Configurator", href: "/cell" }, { label: "Offline OPFS", href: "/offline" }],
+  mcp: [{ label: "Agent Firewall", href: "/spore/policy-circuit" }, { label: "Tool Passports", href: "/spore/passport" }],
+  api: [{ label: "Kernel 3D", href: "/spore/kernel3d" }, { label: "Bug Finder Oracle", href: "/spore/divergence" }],
+  git: [{ label: "Explore Spores", href: "/explore" }, { label: "AI Gateway Cache", href: "/spore/aigw" }],
+  bindings: [{ label: "Workflows", href: "/spore/workflows" }, { label: "Vectorize MemFS", href: "/spore/memfs" }],
+  storage: [{ label: "Swarm 3D Map", href: "/spore/swarm3d" }, { label: "Power-Failure Journal", href: "/spore/fault" }],
+  network: [{ label: "Agent Firewall", href: "/spore/policy-circuit" }, { label: "Heist-OS CTF", href: "/spore/heist-os" }],
+  snapshots: [{ label: "World 3D Rewind", href: "/spore/world3d" }, { label: "Universes 3D", href: "/spore/universes" }],
+  swarms: [{ label: "Swarm 3D Map", href: "/spore/swarm3d" }, { label: "Heisenbug Roulette", href: "/spore/heisen" }],
+  limits: [{ label: "Killjoy Crash Test", href: "/spore/killjoy" }, { label: "Local gvx Bridge", href: "/docs/gvx" }],
+  gvx: [{ label: "Kernel 3D", href: "/spore/kernel3d" }, { label: "Gaussian Splat 3D", href: "/spore/splat" }],
+};
+
+const DOC_NEXT_CARDS: Readonly<Record<DocSlug, ReadonlyArray<DocSlug>>> = {
+  install: ["concepts", "mcp", "git", "cell"],
+  concepts: ["mcp", "git", "network", "limits"],
+  cell: ["network", "storage", "limits", "api"],
+  mcp: ["network", "bindings", "swarms", "limits"],
+  api: ["mcp", "git", "snapshots", "limits"],
+  git: ["install", "snapshots", "swarms", "cell"],
+  bindings: ["storage", "network", "mcp", "limits"],
+  storage: ["snapshots", "bindings", "cell", "limits"],
+  network: ["mcp", "limits", "concepts", "cell"],
+  snapshots: ["swarms", "storage", "limits", "concepts"],
+  swarms: ["snapshots", "network", "limits", "api"],
+  limits: ["gvx", "network", "storage", "cell"],
+  gvx: ["limits", "api", "swarms", "install"],
 };
 
 export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
-  const origin = typeof location !== "undefined" ? location.origin : "https:" + String.fromCharCode(47, 47) + "spore.customer0.dev";
+  const origin = typeof location !== "undefined" ? location.origin : `${HTTPS_P}spore.customer0.dev`;
   const idx = DOC_PAGES.findIndex((d) => d.slug === p.slug);
   const current = DOC_PAGES[idx] || DOC_PAGES[0];
   const prev = idx > 0 ? DOC_PAGES[idx - 1] : null;
@@ -837,10 +1083,53 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
     DOC_SIDEBAR_GROUPS.find((g) => g.slugs.includes(current.slug))?.title || "Documentation";
   const onThisPage = DOC_ON_THIS_PAGE[current.slug] || [];
   const relatedLabs = DOC_RELATED_LABS[current.slug] || [];
+  const nextCards = (DOC_NEXT_CARDS[current.slug] || [])
+    .map((s) => pageBySlug.get(s))
+    .filter((d): d is DocPageMeta => Boolean(d));
+  const pageCopyKey = `doc-page-md:${current.slug}`;
+  const pageMdCopied = p.copiedKey === pageCopyKey;
 
   return h.div
-    .class("flex flex-col gap-8")
+    .class("flex flex-col gap-6")
+    .onMount(DocsSearchMount({}))
     .children(
+      h.div
+        .id("docs-agent-index-bar")
+        .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs")
+        .children(
+          h.div.class("flex flex-wrap items-center gap-2 text-[var(--sp-text-subtle)]").children(
+            h.span.class("font-semibold text-[var(--sp-text)]").children("Docs for AI agents:"),
+            h.span.children("Fetch the complete index at"),
+            h.a
+              .attr("href", "/llms.txt")
+              .attr("target", "_blank")
+              .attr("rel", "noreferrer")
+              .class("inline-flex items-center min-h-6 px-1 font-mono text-[var(--sp-accent)] hover:underline")
+              .children("/llms.txt")
+          ),
+          h.div.class("flex items-center gap-2 font-mono text-[11px]").children(
+            h.a
+              .attr("href", "/openapi.json")
+              .attr("target", "_blank")
+              .attr("rel", "noreferrer")
+              .class("inline-flex items-center min-h-6 px-1 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
+              .children("/openapi.json"),
+            h.span.class("text-[var(--sp-text-muted)]").children("·"),
+            h.a
+              .attr("href", "/docs/mcp")
+              .class("inline-flex items-center min-h-6 px-1 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
+              .on(
+                "click",
+                (ev) => {
+                  if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                  return p.onNavigateDoc("mcp");
+                },
+                { preventDefault: true }
+              )
+              .children("/mcp")
+          )
+        ),
+
       h.div.class("lg:hidden").children(
         h.label.attr("for", "docs-mobile-select").class("sr-only").children("Select documentation page"),
         h.select
@@ -874,51 +1163,76 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
       h.div.class("flex items-start gap-8 lg:gap-10 min-w-0").children(
         h.aside
           .attr("aria-label", "Documentation sidebar")
-          .class("hidden lg:flex flex-col gap-6 w-[224px] shrink-0 sticky top-20 self-start pr-5 border-r border-[var(--sp-hairline)] max-h-[calc(100vh-6rem)] overflow-y-auto")
+          .class("hidden lg:flex flex-col gap-5 w-[232px] shrink-0 sticky top-20 self-start pr-5 border-r border-[var(--sp-hairline)] max-h-[calc(100vh-6rem)] overflow-y-auto")
           .children(
+            h.div.class("relative").children(
+              h.label.attr("for", "docs-sidebar-search").class("sr-only").children("Search documentation"),
+              h.input
+                .id("docs-sidebar-search")
+                .attr("type", "search")
+                .attr("placeholder", "Search docs… (⌘K)")
+                .class("sp-input w-full text-xs py-1.5")
+            ),
             ...DOC_SIDEBAR_GROUPS.map((group) =>
-              h.div.key(group.title).class("flex flex-col gap-1").children(
-                h.span
-                  .class("px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)]")
-                  .children(group.title),
-                ...group.slugs.map((slug) => {
-                  const page = pageBySlug.get(slug);
-                  if (!page) {return h.span.class("hidden").children("");}
-                  const active = page.slug === current.slug;
-                  return h.a
-                    .key(page.slug)
-                    .attr("href", page.path)
-                    .attr("data-doc-tab", page.slug)
-                    .attr("aria-current", active ? "page" : undefined)
-                    .class(
-                      active
-                        ? "px-3 py-2 rounded-lg text-[13.5px] font-medium bg-[var(--sp-ink-bg)] text-[var(--sp-ink-fg)] no-underline transition-colors"
-                        : "px-3 py-2 rounded-lg text-[13.5px] font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-subtle)] no-underline transition-colors"
-                    )
-                    .on(
-                      "click",
-                      (ev) => {
-                        if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                        return p.onNavigateDoc(page.slug);
-                      },
-                      { preventDefault: true }
-                    )
-                    .children(page.label);
-                })
-              )
+              h.div
+                .key(group.title)
+                .attr("data-doc-group", group.title)
+                .class("flex flex-col gap-1")
+                .children(
+                  h.span
+                    .class("px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)]")
+                    .children(group.title),
+                  ...group.slugs.map((slug) => {
+                    const page = pageBySlug.get(slug);
+                    if (!page) {return h.span.class("hidden").children("");}
+                    const active = page.slug === current.slug;
+                    return h.a
+                      .key(page.slug)
+                      .attr("href", page.path)
+                      .attr("data-doc-tab", page.slug)
+                      .attr("data-doc-search", `${page.label} ${page.title} ${page.summary}`)
+                      .attr("aria-current", active ? "page" : undefined)
+                      .class(
+                        active
+                          ? "px-3 py-2 min-h-8 inline-flex items-center rounded-lg text-[13.5px] font-medium bg-[var(--sp-ink-bg)] text-[var(--sp-ink-fg)] no-underline transition-colors"
+                          : "px-3 py-2 min-h-8 inline-flex items-center rounded-lg text-[13.5px] font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-subtle)] no-underline transition-colors"
+                      )
+                      .on(
+                        "click",
+                        (ev) => {
+                          if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                          return p.onNavigateDoc(page.slug);
+                        },
+                        { preventDefault: true }
+                      )
+                      .children(page.label);
+                  })
+                )
             )
           ),
 
         h.article.class("flex-1 min-w-0 max-w-[740px] flex flex-col gap-8").children(
-          h.section.class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] p-6 flex flex-col gap-2.5").children(
-            h.div.class("flex items-center gap-2 text-xs text-[var(--sp-text-muted)]").children(
-              h.a
-                .attr("href", "/docs")
-                .class("hover:text-[var(--sp-text)] no-underline")
-                .on("click", () => p.onNavigateDoc("install"), { preventDefault: true })
-                .children("Docs"),
-              h.span.children("/"),
-              h.span.class("text-[var(--sp-accent)] font-medium").children(currentGroup)
+          h.section.class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] p-6 flex flex-col gap-3").children(
+            h.div.class("flex flex-wrap items-center justify-between gap-2").children(
+              h.div.class("flex items-center gap-2 text-xs text-[var(--sp-text-subtle)]").children(
+                h.a
+                  .attr("href", "/docs")
+                  .class("inline-flex items-center min-h-6 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
+                  .on("click", () => p.onNavigateDoc("install"), { preventDefault: true })
+                  .children("Docs"),
+                h.span.children("/"),
+                h.span.class("text-[var(--sp-accent)] font-medium").children(currentGroup)
+              ),
+              h.button
+                .attr("type", "button")
+                .id("btn-doc-copy-page")
+                .class(
+                  pageMdCopied
+                    ? "sp-btn sp-btn-secondary sp-btn-xs text-[var(--sp-accent)] border-[var(--sp-accent-border)]"
+                    : "sp-btn sp-btn-secondary sp-btn-xs"
+                )
+                .on("click", p.onCopyText(pageCopyKey, buildDocMarkdown(current, origin)))
+                .children(pageMdCopied ? "Copied Markdown ✓" : "Copy page")
             ),
             h.h1
               .class("text-2xl sm:text-3xl font-semibold tracking-tight leading-tight text-[var(--sp-text)] m-0")
@@ -930,8 +1244,34 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
 
           renderPageBody(h, p, origin),
 
+          nextCards.length > 0
+            ? h.section.class("pt-6 border-t border-[var(--sp-hairline)] flex flex-col gap-3").children(
+                h.h2.class("text-sm font-semibold text-[var(--sp-text)] m-0").children("Next"),
+                h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
+                  ...nextCards.map((card) =>
+                    h.a
+                      .key(`next-${card.slug}`)
+                      .attr("href", card.path)
+                      .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] hover:border-[var(--sp-control-hover)] p-4 flex flex-col gap-1 no-underline transition-colors")
+                      .on(
+                        "click",
+                        (ev) => {
+                          if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                          return p.onNavigateDoc(card.slug);
+                        },
+                        { preventDefault: true }
+                      )
+                      .children(
+                        h.span.class("text-sm font-medium text-[var(--sp-text)]").children(`${card.label} →`),
+                        h.span.class("text-xs text-[var(--sp-text-subtle)] leading-relaxed").children(card.summary)
+                      )
+                  )
+                )
+              )
+            : h.span.class("hidden").children(""),
+
           h.nav
-            .class("pt-6 border-t border-[var(--sp-hairline)] flex items-center justify-between gap-4 text-sm")
+            .class("pt-4 border-t border-[var(--sp-hairline)] flex items-center justify-between gap-4 text-sm")
             .children(
               prev
                 ? h.a
@@ -963,7 +1303,7 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
                 : h.a
                     .attr("href", "/explore")
                     .class("sp-btn sp-btn-primary sp-btn-sm no-underline")
-                    .children("Explore repos →")
+                    .children("Explore Spores →")
             )
         ),
 
@@ -975,12 +1315,16 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
               h.span
                 .class("text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)]")
                 .children("On this page"),
-              ...onThisPage.map((heading) =>
-                h.span.key(heading).class("text-xs text-[var(--sp-text-subtle)] leading-snug").children(heading)
+              ...onThisPage.map((sec) =>
+                h.a
+                  .key(sec.id)
+                  .attr("href", `#${sec.id}`)
+                  .class("inline-flex items-center min-h-6 text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] leading-snug no-underline")
+                  .children(sec.label)
               )
             ),
             relatedLabs.length > 0
-              ? h.div.class("flex flex-col gap-2 pt-4 border-t border-[var(--sp-hairline)]").children(
+              ? h.div.class("flex flex-col gap-1.5 pt-4 border-t border-[var(--sp-hairline)]").children(
                   h.span
                     .class("text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--sp-text-muted)]")
                     .children("Try it live"),
@@ -988,7 +1332,7 @@ export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
                     h.a
                       .key(labLink.href)
                       .attr("href", labLink.href)
-                      .class("text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-accent)] no-underline")
+                      .class("inline-flex items-center min-h-6 text-xs font-medium text-[var(--sp-accent)] hover:underline no-underline")
                       .children(`${labLink.label} →`)
                   )
                 )

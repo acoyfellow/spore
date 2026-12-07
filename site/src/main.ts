@@ -177,6 +177,7 @@ const LabCategorySchema = Schema.Literals(["all", "latest", "pty", "security", "
 const LabSortSchema = Schema.Literals(["latest", "featured", "az", "fast"]);
 const DocSlugSchema = Schema.Literals([
   "install",
+  "concepts",
   "mcp",
   "api",
   "storage",
@@ -186,6 +187,7 @@ const DocSlugSchema = Schema.Literals([
   "git",
   "cell",
   "bindings",
+  "limits",
   "gvx",
 ]);
 
@@ -2633,7 +2635,15 @@ const SporeApp = Html.component({
         : next.run(LoadAuthAndBoxesCmd.make({}), LoadAdminOverviewCmd.make({}));
     }
     if ($.props.initialPage === "demo") {
-      const nextDemo: DemoPageState = { ...INITIAL_DEMO_STATE, running: true, error: null };
+      const sp = typeof location !== "undefined" ? new URLSearchParams(location.search) : null;
+      const initMode: "normal" | "redteam" = sp?.get("mode") === "redteam" ? "redteam" : "normal";
+      const nextDemo: DemoPageState = {
+        ...INITIAL_DEMO_STATE,
+        mode: initMode,
+        task: DEMO_DEFAULT_TASKS[initMode],
+        running: true,
+        error: null,
+      };
       const next = base.set({ ...base.model, demo: nextDemo });
       const cmd = RunDemoVerifiedCmd.make({ task: nextDemo.task, runMode: nextDemo.mode });
       return hydratedAuth ? next.run(cmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd);
@@ -4850,6 +4860,15 @@ const SporeApp = Html.component({
         const cur = $.model.demo as DemoPageState;
         const isDefault = cur.task.trim() === "" || cur.task === DEMO_DEFAULT_TASKS.normal || cur.task === DEMO_DEFAULT_TASKS.redteam;
         const nextTask = isDefault ? DEMO_DEFAULT_TASKS[mode] : cur.task;
+        if (typeof history !== "undefined" && typeof location !== "undefined") {
+          const url = new URL(location.href);
+          if (mode === "redteam") {
+            url.searchParams.set("mode", "redteam");
+          } else {
+            url.searchParams.delete("mode");
+          }
+          history.replaceState(null, "", url.pathname + url.search);
+        }
         const nextDemo: DemoPageState = { ...cur, mode, task: nextTask, running: true, error: null, copiedKey: null };
         return $.set({ ...$.model, demo: nextDemo }).run(RunDemoVerifiedCmd.make({ task: nextTask, runMode: mode }));
       },
@@ -5384,7 +5403,7 @@ const SporeApp = Html.component({
                       ),
                       h.iframe
                         .key(`preview-${activeBox}-${typed.shell.displayRev}`)
-                        .attr("src", `/preview/${encodeURIComponent(activeBox)}?rev=${typed.shell.displayRev}`)
+                        .attr("src", `/preview/${encodeURIComponent(activeBox)}?rev=${typed.shell.displayRev}&scout=1`)
                         .attr("title", `Live preview for ${activeBox}`)
                         .class("flex-1 w-full border-0 bg-[var(--sp-base)]")
                         .children("")

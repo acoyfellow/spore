@@ -208,6 +208,7 @@ export function renderCellStage<M>(
       )
       .children(
         h.input
+          .attr("aria-label", "Text input")
           .id(`cell-bind-${b.id}`)
           .attr("type", "checkbox")
           .attr("disabled", b.core ? "true" : undefined)

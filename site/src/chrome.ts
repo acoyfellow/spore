@@ -144,7 +144,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
             : h.span.class("hidden").children(""),
           h.a
             .attr("href", "/")
-            .class("relative z-40 flex items-center gap-2 text-[15px] font-semibold tracking-tight no-underline text-[var(--sp-text)] shrink-0")
+            .class("relative z-40 inline-flex items-center min-h-7 py-1 gap-2 text-[15px] font-semibold tracking-tight no-underline text-[var(--sp-text)] shrink-0")
             .on(
               "click",
               (ev) => {
@@ -205,7 +205,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                           .class("p-3 border-b border-[var(--sp-hairline)]")
                           .children(
                             h.input
-                              .attrs({
+                              .attrs({ "aria-label": "input box switcher filter", 
                                 type: "search",
                                 id: "input-box-switcher-filter",
                                 placeholder: `Search ${p.boxes.length} box${p.boxes.length === 1 ? "" : "es"}…`,
@@ -329,8 +329,8 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                 .attr("href", "/explore")
                 .class(
                   p.activeNav === "explore" || p.activeNav === "labs"
-                    ? "text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
-                    : "text-[13.5px] font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
+                    ? "inline-flex items-center min-h-7 py-1 text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
+                    : "inline-flex items-center min-h-7 py-1 text-[13.5px] font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
                 )
                 .on(
                   "click",
@@ -347,8 +347,8 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                 .attr("href", "/demo")
                 .class(
                   p.activeNav === "demo"
-                    ? "text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
-                    : "text-[13.5px] font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
+                    ? "inline-flex items-center min-h-7 py-1 text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
+                    : "inline-flex items-center min-h-7 py-1 text-[13.5px] font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
                 )
                 .on(
                   "click",
@@ -364,8 +364,8 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
             .attr("href", "/docs")
             .class(
               p.activeNav === "docs"
-                ? "text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
-                : "text-[13.5px] font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
+                ? "inline-flex items-center min-h-7 py-1 text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
+                : "inline-flex items-center min-h-7 py-1 text-[13.5px] font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
             )
             .on(
               "click",
@@ -381,8 +381,8 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                 .attr("href", "/account")
                 .class(
                   p.activeNav === "account"
-                    ? "hidden md:inline-flex items-center text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
-                    : "hidden md:inline-flex items-center text-[13.5px] font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
+                    ? "hidden md:inline-flex items-center min-h-7 py-1 text-[13.5px] font-medium text-[var(--sp-text)] no-underline"
+                    : "hidden md:inline-flex items-center min-h-7 py-1 text-[13.5px] font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline transition-colors"
                 )
                 .on(
                   "click",

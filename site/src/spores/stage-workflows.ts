@@ -95,7 +95,7 @@ export function renderWorkflowsStage<M>(
           .id("btn-workflows-start")
           .attr("type", "button")
           .attr("disabled", st.running ? "true" : undefined)
-          .class("px-4 py-2 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
+          .class("px-4 py-2 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
           .on("click", opts.onStart())
           .children(st.running ? "Driving Workflow…" : "Start Durable Workflow →")
       ),
@@ -149,7 +149,7 @@ export function renderWorkflowsStage<M>(
                       .id("btn-workflows-approve")
                       .attr("type", "button")
                       .attr("disabled", st.running ? "true" : undefined)
-                      .class("px-3.5 py-2 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
+                      .class("px-3.5 py-2 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
                       .on("click", opts.onApprove())
                       .children("Approve & Merge"),
                     h.button

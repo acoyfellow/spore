@@ -1,0 +1,161 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  auditStaticHtmlDeterministic,
+  buildScoutReport,
+  computeScoutGrade,
+  decodeExportedFileMap,
+  injectPreviewScoutSensor,
+  runSporeScoutCheck,
+} from "../src/scout-engine.mjs";
+import { parseRailConfig, probeCandidatePreview } from "../src/rail-gate.mjs";
+import { handleMcpRequest } from "../src/mcp.mjs";
+
+test("computeScoutGrade assigns grades A-F deterministically without LLM calls", () => {
+  assert.equal(computeScoutGrade([]).grade, "A");
+  assert.equal(computeScoutGrade([]).score, 100);
+  assert.equal(
+    computeScoutGrade([{ severity: "medium", category: "a11y" }]).grade,
+    "B"
+  );
+  assert.equal(
+    computeScoutGrade([
+      { severity: "medium", category: "a11y" },
+      { severity: "medium", category: "a11y" },
+      { severity: "medium", category: "a11y" },
+    ]).grade,
+    "C"
+  );
+  assert.equal(
+    computeScoutGrade([{ severity: "high", category: "a11y" }]).grade,
+    "D"
+  );
+  assert.equal(
+    computeScoutGrade([{ severity: "high", category: "runtime" }]).grade,
+    "F"
+  );
+});
+
+test("auditStaticHtmlDeterministic gives clean HTML grade A and catches real a11y/HTML bugs", () => {
+  const cleanHtml = `<!doctype html><html lang="en"><head><title>Clean</title></head><body><label for="q">Search</label><input id="q" type="search"><img src="/a.png" alt="Logo"><button type="button">Go</button></body></html>`;
+  const cleanFindings = auditStaticHtmlDeterministic(cleanHtml);
+  assert.equal(cleanFindings.length, 0);
+
+  const buggyHtml = `<html><head></head><body><input id="bad-in" type="text"><img src="/x.png"><button id="empty-btn"></button></body></html>`;
+  const buggyFindings = auditStaticHtmlDeterministic(buggyHtml);
+  const rules = new Set(buggyFindings.map((f) => f.rule));
+  assert.ok(rules.has("wcag-3.1.1-html-lang"));
+  assert.ok(rules.has("wcag-2.4.2-page-title"));
+  assert.ok(rules.has("wcag-1.3.1-form-label"));
+  assert.ok(rules.has("wcag-1.1.1-img-alt"));
+  assert.ok(rules.has("wcag-4.1.2-button-name"));
+
+  const report = buildScoutReport(buggyFindings, { box: "buggy-app" });
+  assert.equal(report.ok, true);
+  assert.equal(report.zeroInference, true);
+  assert.equal(report.grade, "F");
+});
+
+test("injectPreviewScoutSensor injects sensor once before </body> and preserves idempotency", () => {
+  const html = "<!doctype html><html lang='en'><body><h1>Hi</h1></body></html>";
+  const injected = injectPreviewScoutSensor(html, "demo-box");
+  assert.ok(injected.indexOf("data-spore-scout-sensor") !== -1);
+  assert.ok(injected.indexOf("spore:scout") !== -1);
+  assert.equal(injectPreviewScoutSensor(injected, "demo-box"), injected);
+});
+
+test("runSporeScoutCheck audits live preview fileMap deterministically and decodeExportedFileMap handles strings and b64", async () => {
+  const decoded = decodeExportedFileMap({
+    "index.html": "<!doctype html><html lang='en'><head><title>App</title></head><body><h1>OK</h1></body></html>",
+    "bin.txt": { b64: btoa("hello") },
+  });
+  assert.equal(decoded.get("index.html")?.length > 20, true);
+  assert.equal(new TextDecoder().decode(decoded.get("bin.txt")), "hello");
+
+  const goodReport = await runSporeScoutCheck({
+    env: {},
+    boxName: "good-app",
+    fileMap: decoded,
+    origin: "https://spore.customer0.dev",
+    preferBrowser: false,
+  });
+  assert.equal(goodReport.ok, true);
+  assert.equal(goodReport.zeroInference, true);
+  assert.equal(goodReport.grade, "A");
+  assert.equal(goodReport.findings.length, 0);
+
+  const badReport = await runSporeScoutCheck({
+    env: {},
+    boxName: "bad-app",
+    fileMap: new Map([["index.html", "<html><body><input type='text'><img src='/a.png'></body></html>"]]),
+    origin: "https://spore.customer0.dev",
+    preferBrowser: false,
+  });
+  assert.equal(badReport.ok, true);
+  assert.ok(badReport.findings.length >= 2);
+  assert.notEqual(badReport.grade, "A");
+});
+
+test("rail.json scout gate blocks high-severity preview regressions and passes Grade A previews", async () => {
+  const parsed = parseRailConfig(new Map([["rail.json", JSON.stringify({ scout: true })]]));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.config.scout, true);
+
+  const bad = await probeCandidatePreview({
+    env: {},
+    boxName: "rail-bad",
+    fileMap: new Map([["index.html", "<!doctype html><html lang='en'><head><title>Bad</title></head><body><input id='x' type='text'></body></html>"]]),
+    railConfig: parsed.config,
+    origin: "https://spore.customer0.dev",
+  });
+  assert.equal(bad.ok, false);
+  assert.ok(String(bad.error).startsWith("scout gate blocked"));
+
+  const good = await probeCandidatePreview({
+    env: {},
+    boxName: "rail-good",
+    fileMap: new Map([["index.html", "<!doctype html><html lang='en'><head><title>Good</title></head><body><label for='x'>Name</label><input id='x' type='text'></body></html>"]]),
+    railConfig: parsed.config,
+    origin: "https://spore.customer0.dev",
+  });
+  assert.equal(good.ok, true);
+});
+
+test("MCP exposes scout_check tool and executes zero-inference check against box workspace", async () => {
+  const fakeStub = {
+    async fetch(req) {
+      const u = new URL(req.url);
+      if (u.pathname === "/_export") {
+        return Response.json({
+          files: {
+            "index.html": "<!doctype html><html lang='en'><head><title>MCP Box</title></head><body><h1>Clean</h1></body></html>",
+          },
+        });
+      }
+      return Response.json({ ok: true });
+    },
+  };
+  const fakeEnv = {
+    SPORE: {
+      idFromName: (n) => n,
+      get: () => fakeStub,
+    },
+  };
+  const req = new Request("https://spore.customer0.dev/mcp?box=mcp-scout-box", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 77,
+      method: "tools/call",
+      params: { name: "scout_check", arguments: { preferBrowser: false } },
+    }),
+  });
+  const res = await handleMcpRequest(req, fakeEnv, new URL(req.url));
+  const rpc = await res.json();
+  const payload = JSON.parse(rpc.result.content[0].text);
+  assert.equal(payload.ok, true);
+  assert.equal(payload.zeroInference, true);
+  assert.equal(payload.grade, "A");
+  assert.equal(payload.findings.length, 0);
+});

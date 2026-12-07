@@ -80,7 +80,7 @@ export const ThreePtyMount = Mount.makeStream(
 );
 
 const CARD = 'border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-3 sm:p-4 flex flex-col gap-3 min-w-0 max-w-full overflow-x-hidden';
-const BTN = 'px-3 py-2 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer max-w-full';
+const BTN = 'px-3 py-2 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer max-w-full';
 const BTN_ALT = 'px-3 py-2 text-xs font-mono border border-[#16a34a]/50 text-[#15803d] dark:text-[#84ff4e] cursor-pointer max-w-full';
 const INPUT = 'min-w-0 max-w-full px-3 py-2 text-xs font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#cdd7c9] dark:border-[#1e3024] focus:outline-none focus:border-[#16a34a]';
 const CANVAS = 'h-[340px] sm:h-[400px] w-full min-w-0 max-w-full overflow-hidden bg-[#070b08] border border-[#1e3024]';
@@ -197,6 +197,7 @@ export function renderThreeLabStage<M>(
         ),
         h.div.class('flex flex-wrap gap-2 min-w-0').children(
           h.input
+            .attr("aria-label", "Text input")
             .id('three-kernel-cmd')
             .attr('type', 'text')
             .prop('value', st.kernelCmd)
@@ -236,6 +237,7 @@ export function renderThreeLabStage<M>(
               .children(g.label)
           ),
           h.input
+            .attr("aria-label", "Text input")
             .id('three-gravity-input')
             .attr('type', 'number')
             .attr('step', '0.1')
@@ -274,6 +276,7 @@ export function renderThreeLabStage<M>(
             )
           ),
           h.textarea
+            .attr("aria-label", "Code or script editor")
             .id('three-splat-code')
             .attr('rows', '14')
             .attr('spellcheck', 'false')

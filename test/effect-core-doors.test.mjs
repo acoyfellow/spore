@@ -7,9 +7,9 @@ import { parseWsFrame } from "../src/doors/ws-ssh.mjs";
 import { handleMcpRequest, MCP_TOOLS } from "../src/mcp.mjs";
 
 describe("Effect v4 SporeBox core & front doors", () => {
-  it("exposes all 27 operations with generated JSON schemas in MCP and OpenAPI", () => {
-    assert.equal(SPORE_OPERATIONS.length, 27);
-    assert.equal(MCP_TOOLS.length, 27);
+  it("exposes all 28 operations with generated JSON schemas in MCP and OpenAPI", () => {
+    assert.equal(SPORE_OPERATIONS.length, 28);
+    assert.equal(MCP_TOOLS.length, 28);
     const defs = getOperationDefinitions();
     const names = new Set(defs.map((d) => d.name));
     for (const expected of [
@@ -40,6 +40,7 @@ describe("Effect v4 SporeBox core & front doors", () => {
       "mcpfs_mount",
       "semguard_check",
       "mcpfs_mint_passport",
+      "scout_check",
     ]) {
       assert.ok(names.has(expected), `missing operation ${expected}`);
     }
@@ -61,9 +62,10 @@ describe("Effect v4 SporeBox core & front doors", () => {
     assert.ok(spec.paths["/api/mcpfs/mount"]);
     assert.ok(spec.paths["/api/semguard/check"]);
     assert.ok(spec.paths["/api/mcpfs/passport"]);
+    assert.ok(spec.paths["/api/scout"]);
 
     const discovery = buildDoorsDiscovery("https://spore.customer0.dev");
-    assert.equal(discovery.doors.mcp.tools, 27);
+    assert.equal(discovery.doors.mcp.tools, 28);
     assert.equal(discovery.doors.ws_ssh.url, "wss://spore.customer0.dev/ws?box=demo");
   });
 
@@ -158,7 +160,7 @@ describe("Effect v4 SporeBox core & front doors", () => {
       url
     );
     const listJson = await listRes.json();
-    assert.equal(listJson.result.tools.length, 27);
+    assert.equal(listJson.result.tools.length, 28);
 
     const sgRes = await handleMcpRequest(
       new Request(url, {

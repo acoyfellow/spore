@@ -318,6 +318,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                               .class("text-xs font-medium text-[var(--sp-text)]")
                               .children("Allowed URL prefix"),
                             h.input
+                              .attr("aria-label", "allowlist url input")
                               .id("allowlist-url-input")
                               .attr("type", "url")
                               .attr("placeholder", HTTPS_EXAMPLE)
@@ -370,6 +371,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                                 .class("text-[11px] text-[#4e6154] dark:text-[#8aa391]")
                                 .children("Header Value (host-injected)"),
                               h.input
+                                .attr("aria-label", "Bearer")
                                 .id("allowlist-header-value")
                                 .attr("type", "password")
                                 .attr("placeholder", "Bearer ...")
@@ -387,6 +389,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                               .class("text-[11px] text-[#4e6154] dark:text-[#8aa391]")
                               .children("Note (optional)"),
                             h.input
+                              .attr("aria-label", "GitHub REST API for issue triage")
                               .id("allowlist-note")
                               .attr("type", "text")
                               .attr("placeholder", "GitHub REST API for issue triage")
@@ -413,7 +416,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                               .attr("type", "submit")
                               .attr("disabled", p.allowlistForm.busy ? "true" : undefined)
                               .class(
-                                "shrink-0 px-3.5 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                                "shrink-0 px-3.5 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 disabled:opacity-50 cursor-pointer"
                               )
                               .children(p.allowlistForm.busy ? "Saving…" : "Add Rule")
                           )
@@ -596,7 +599,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                           .attr("type", "button")
                           .id("btn-take-snapshot")
                           .class(
-                            "shrink-0 px-3 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
+                            "shrink-0 px-3 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
                           )
                           .on("click", p.onTakeSnapshot())
                           .children(p.busyAddon === "snapshot" ? "Saving…" : "Take Snapshot")
@@ -757,7 +760,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                                 .id("btn-rail-promote")
                                 .attr("type", "button")
                                 .attr("disabled", p.rail?.loading ? "true" : undefined)
-                                .class("px-3 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
+                                .class("px-3 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
                                 .on("click", p.onRailAction ? p.onRailAction("rail.release") : p.onClose())
                                 .children(p.rail?.loading ? "Probing…" : "Promote to /live →"),
                               h.button
@@ -808,7 +811,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                               h.button
                                 .id("btn-doos-vfs-swap")
                                 .attr("type", "button")
-                                .class("px-2.5 py-1 text-[11px] bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] font-semibold cursor-pointer")
+                                .class("px-2.5 py-1 text-[11px] bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] font-semibold cursor-pointer")
                                 .on("click", p.onDoOsAction ? p.onDoOsAction("doos.vfsSwap", "memfs") : p.onClose())
                                 .children("Hot-Swap memfs")
                             ),
@@ -823,7 +826,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                                 h.button
                                   .id("btn-doos-ai-guard")
                                   .attr("type", "button")
-                                  .class("px-2 py-1 text-[11px] bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] font-semibold cursor-pointer")
+                                  .class("px-2 py-1 text-[11px] bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] font-semibold cursor-pointer")
                                   .on("click", p.onDoOsAction ? p.onDoOsAction("doos.aiGuardrail") : p.onClose())
                                   .children("0ms Guardrail"),
                                 h.button
@@ -851,7 +854,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                                 h.button
                                   .id("btn-doos-mem-reclaim")
                                   .attr("type", "button")
-                                  .class("px-2 py-1 text-[11px] bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] font-semibold cursor-pointer")
+                                  .class("px-2 py-1 text-[11px] bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] font-semibold cursor-pointer")
                                   .on("click", p.onDoOsAction ? p.onDoOsAction("doos.memReclaim") : p.onClose())
                                   .children("Reclaim Idle")
                               )
@@ -866,7 +869,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                               h.button
                                 .id("btn-doos-overlay-mount")
                                 .attr("type", "button")
-                                .class("px-2.5 py-1 text-[11px] bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] font-semibold cursor-pointer")
+                                .class("px-2.5 py-1 text-[11px] bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] font-semibold cursor-pointer")
                                 .on("click", p.onDoOsAction ? p.onDoOsAction("doos.overlayMount", "c-dev") : p.onClose())
                                 .children("Mount c-dev R2")
                             ),
@@ -897,7 +900,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                                         .attr("disabled", p.visibilitySaving ? "true" : undefined)
                                         .class(
                                           p.boxMeta.visibility !== "public"
-                                            ? "px-2.5 py-1 font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
+                                            ? "px-2.5 py-1 font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
                                             : "px-2.5 py-1 text-[#4e6154] dark:text-[#8aa391] cursor-pointer"
                                         )
                                         .on("click", p.onSetVisibility("private"))
@@ -908,7 +911,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                                         .attr("disabled", p.visibilitySaving ? "true" : undefined)
                                         .class(
                                           p.boxMeta.visibility === "public"
-                                            ? "px-2.5 py-1 font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
+                                            ? "px-2.5 py-1 font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
                                             : "px-2.5 py-1 text-[#4e6154] dark:text-[#8aa391] cursor-pointer"
                                         )
                                         .on("click", p.onSetVisibility("public"))
@@ -933,6 +936,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                                       .on("submit", () => p.onAddShareEmail(), { preventDefault: true })
                                       .children(
                                         h.input
+                                          .attr("aria-label", "teammate@example.com")
                                           .id("share-email-input")
                                           .attr("type", "email")
                                           .attr("placeholder", "teammate@example.com")
@@ -946,7 +950,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                                           .attr("type", "submit")
                                           .attr("disabled", p.shareBusy ? "true" : undefined)
                                           .class(
-                                            "shrink-0 px-3 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer"
+                                            "shrink-0 px-3 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer"
                                           )
                                           .children(p.shareBusy ? "Saving…" : "Invite")
                                       ),

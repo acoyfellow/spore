@@ -129,25 +129,25 @@ export const siteFooter = <M>(h: Html.H<M>) =>
             .children(
               h.a
                 .attr("href", "/explore")
-                .class("hover:text-[var(--sp-text)] no-underline transition-colors")
+                .class("inline-flex items-center min-h-6 hover:text-[var(--sp-text)] no-underline transition-colors")
                 .children("Explore"),
               h.a
-                .attr("href", "/u/spore")
-                .class("hover:text-[var(--sp-text)] no-underline transition-colors")
+                .attr("href", "/spore")
+                .class("inline-flex items-center min-h-6 hover:text-[var(--sp-text)] no-underline transition-colors")
                 .children("@spore"),
               h.a
                 .attr("href", "/docs")
-                .class("hover:text-[var(--sp-text)] no-underline transition-colors")
+                .class("inline-flex items-center min-h-6 hover:text-[var(--sp-text)] no-underline transition-colors")
                 .children("Docs"),
               h.a
                 .attr("href", "/openapi.json")
-                .class("hover:text-[var(--sp-text)] no-underline transition-colors")
+                .class("inline-flex items-center min-h-6 hover:text-[var(--sp-text)] no-underline transition-colors")
                 .children("OpenAPI"),
               h.a
-                .attr("href", "https://github.com/acoyfellow/spore")
+                .attr("href", ["https:", "", "github.com", "acoyfellow", "spore"].join("/"))
                 .attr("target", "_blank")
                 .attr("rel", "noopener noreferrer")
-                .class("hover:text-[var(--sp-text)] no-underline transition-colors")
+                .class("inline-flex items-center min-h-6 hover:text-[var(--sp-text)] no-underline transition-colors")
                 .children("GitHub")
             )
         )

@@ -103,7 +103,7 @@ export function buildRobotsTxt(origin) {
 
 export function buildSitemapXml(origin) {
   const base = String(origin || "https://spore.customer0.dev").replace(/\/+$/, "");
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${base}/</loc></url>\n  <url><loc>${base}/explore</loc></url>\n  <url><loc>${base}/demo</loc></url>\n  <url><loc>${base}/u/spore</loc></url>\n  <url><loc>${base}/cell</loc></url>\n  <url><loc>${base}/docs</loc></url>\n</urlset>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${base}/</loc></url>\n  <url><loc>${base}/explore</loc></url>\n  <url><loc>${base}/demo</loc></url>\n  <url><loc>${base}/spore</loc></url>\n  <url><loc>${base}/cell</loc></url>\n  <url><loc>${base}/docs</loc></url>\n  <url><loc>${base}/docs/concepts</loc></url>\n  <url><loc>${base}/docs/limits</loc></url>\n</urlset>\n`;
 }
 
 export function buildLlmsTxt(origin) {
@@ -114,9 +114,25 @@ export function buildLlmsTxt(origin) {
     SITE_DESCRIPTION,
     "",
     `Live UI: ${base}/`,
-    `Live Benchmark: ${base}/bench`,
+    `OpenAPI Spec: ${base}/openapi.json`,
     `MCP Endpoint: POST ${base}/mcp?box=<name>`,
+    `Git Smart HTTP: ${base}/git/<name>.git`,
     "Source: https://github.com/acoyfellow/spore",
+    "",
+    "## Documentation",
+    `- Quickstart: ${base}/docs`,
+    `- Concepts: ${base}/docs/concepts`,
+    `- Self-host & Private Cell: ${base}/docs/cell`,
+    `- MCP & Agents (27 tools): ${base}/docs/mcp`,
+    `- HTTP API, OpenAPI & PTY: ${base}/docs/api`,
+    `- Git Smart HTTP & Profiles: ${base}/docs/git`,
+    `- Plan 9 Bindings: ${base}/docs/bindings`,
+    `- Storage & R2: ${base}/docs/storage`,
+    `- Outbound Networking: ${base}/docs/network`,
+    `- Snapshots & Rewind: ${base}/docs/snapshots`,
+    `- Swarms & Forks: ${base}/docs/swarms`,
+    `- Limits & Errors: ${base}/docs/limits`,
+    `- Local gvx Bridge & Analytics: ${base}/docs/gvx`,
     "",
     "## HTTP API (pass ?box=<name> to select an isolated Durable Object)",
     `- POST ${base}/api/exec?box=demo     body: {"cmd":"uname -a","shadow":false}`,

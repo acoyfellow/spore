@@ -63,6 +63,7 @@ export function renderCfFsStage<M>(
     h.div.class(`${CARD} gap-2`).children(
       h.div.class("font-semibold").children("cf cli search (anonymous)"),
       h.input
+        .attr("aria-label", "input cffs query")
         .id("input-cffs-query")
         .attr("type", "text")
         .attr("value", st.query)
@@ -72,7 +73,7 @@ export function renderCfFsStage<M>(
         .id("btn-cffs-run")
         .attr("type", "button")
         .attr("disabled", st.running ? "true" : undefined)
-        .class("px-4 py-2 font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
+        .class("px-4 py-2 font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
         .on("click", opts.onRun())
         .children(st.running ? "Running…" : "Run /mnt/cf Lab →")
     ),

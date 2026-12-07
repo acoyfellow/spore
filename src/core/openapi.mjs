@@ -12,6 +12,7 @@ import {
   NetPolicyInput,
   RaceInput,
   RewindInput,
+  ScoutCheckInput,
   SemguardCheckInput,
   SnapshotRestoreInput,
   SnapshotSaveInput,
@@ -211,6 +212,13 @@ const boxGroup = HttpApiGroup.make("box")
       payload: McpfsPassportInput,
       success: Schema.Unknown,
     })
+  )
+  .add(
+    HttpApiEndpoint.post("scoutCheck", "/api/scout", {
+      query: BoxQuery,
+      payload: ScoutCheckInput,
+      success: Schema.Unknown,
+    })
   );
 
 export const SporeHttpApi = HttpApi.make("spore").add(boxGroup);
@@ -223,7 +231,7 @@ export function buildOpenApiSpec(origin = "https://spore.customer0.dev") {
       title: "spore — Linux 7.3 inside a Cloudflare Durable Object",
       version: "0.2.0",
       description:
-        "Single Effect v4 SporeBox core exposed identically via REST/OpenAPI, Streamable HTTP MCP (27 tools), WebSocket/SSH interactive shell, CLI, and Browser.",
+        "Single Effect v4 SporeBox core exposed identically via REST/OpenAPI, Streamable HTTP MCP (28 tools), WebSocket/SSH interactive shell, CLI, and Browser.",
     },
     servers: [{ url: origin }],
   };

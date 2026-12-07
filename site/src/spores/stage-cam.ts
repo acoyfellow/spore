@@ -44,7 +44,7 @@ export function renderCamStage<M>(
               .attr("disabled", st.running ? "true" : undefined)
               .class(
                 st.filter === f.id
-                  ? "px-3 py-1.5 text-xs font-mono font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
+                  ? "px-3 py-1.5 text-xs font-mono font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
                   : "px-3 py-1.5 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] cursor-pointer"
               )
               .on("click", opts.onRunFilter(f.id, st.frame))

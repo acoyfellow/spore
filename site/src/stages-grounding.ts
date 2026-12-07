@@ -82,7 +82,7 @@ export function renderGroundingStage<Msg>(
                     .attr("href", arxivUrl)
                     .attr("target", "_blank")
                     .attr("rel", "noreferrer")
-                    .class("text-[11px] font-mono underline underline-offset-2 text-[#15803d] dark:text-[#84ff4e] hover:opacity-80")
+                    .class("inline-flex items-center min-h-6 text-[11px] font-mono underline underline-offset-2 text-[#15803d] dark:text-[#84ff4e] hover:opacity-80")
                     .children("arXiv:2612.04357v1 (GPL) ↗")
                 ),
               h.h2.class("text-lg font-semibold tracking-tight").children("Deterministic Grounding Gate (Claim-Before-Act)"),
@@ -97,7 +97,7 @@ export function renderGroundingStage<Msg>(
             .attr("data-grounding-run", "1")
             .prop("disabled", state.running)
             .class(
-              "px-4 py-2 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#071109] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              "px-4 py-2 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#071109] hover:opacity-90 disabled:opacity-50 cursor-pointer"
             )
             .on("click", actions.onRun)
             .children(state.running ? "Checking Claims…" : "Run Grounding Gate Demo")
@@ -221,9 +221,11 @@ export function renderGroundingStage<Msg>(
       h.div
         .class("border-t border-[#cdd7c9] dark:border-[#1e3024] pt-4 flex flex-wrap items-center gap-3")
         .children(
-          h.label.class("text-xs font-semibold").children("Hallucinated config substring claimed by autopilot:"),
+          h.label.attr("for", "grounding-claim-input").class("text-xs font-semibold").children("Hallucinated config substring claimed by autopilot:"),
           h.input
+            .id("grounding-claim-input")
             .attr("type", "text")
+            .attr("aria-label", "Hallucinated config substring claimed by autopilot")
             .class("px-2.5 py-1.5 text-xs font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#cdd7c9] dark:border-[#1e3024] w-56")
             .prop("value", state.customClaimText)
             .on("input", ({ value }) => actions.onChangeClaim(value))

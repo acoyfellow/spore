@@ -407,6 +407,7 @@ export function renderAdminPage<M>(
       h.section.class(CARD).children(
         h.div.class("flex flex-col sm:flex-row sm:items-center justify-between gap-3").children(
           h.input
+            .attr("aria-label", "Filter boxes by name, owner, or image")
             .id("admin-box-search")
             .attr("type", "search")
             .attr("placeholder", "Filter boxes by name, owner, or image...")

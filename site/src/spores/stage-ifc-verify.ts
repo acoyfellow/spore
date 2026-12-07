@@ -50,7 +50,7 @@ function runButton<M>(h: Html.H<M>, id: string, busy: boolean, label: string, on
     .id(id)
     .attr("type", "button")
     .attr("disabled", busy ? "true" : undefined)
-    .class("px-4 py-2 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
+    .class("px-4 py-2 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
     .on("click", onClick)
     .children(busy ? "Running…" : label);
 }

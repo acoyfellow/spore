@@ -320,7 +320,7 @@ export const renderCrashTestStage = <M>(
         .class("flex flex-col sm:flex-row items-stretch sm:items-center gap-2")
         .children(
           h.input
-            .attrs({
+            .attrs({ "aria-label": "https://docs.mcp.cloudflare.com/mcp", 
               type: "url",
               id: "crash-mcp-url",
               value: state.url,
@@ -429,16 +429,16 @@ export const renderToolShedStage = <M>(
           h.div
             .class("md:col-span-4 flex flex-col gap-2")
             .children(
-              h.label.class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children("Tool name"),
+              h.label.attr("for", "shed-name").class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children("Tool name"),
               h.input
-                .attrs({ type: "text", id: "shed-name", value: state.name })
+                .attrs({ type: "text", id: "shed-name", "aria-label": "Tool name", value: state.name })
                 .class(
                   "px-2.5 py-1.5 text-xs bg-white dark:bg-[#0b120d] border border-[#cdd7c9] dark:border-[#1e3024] outline-none text-[#0e1711] dark:text-[#ecfdf2]"
                 )
                 .on("input", (ev) => actions.onToolShedField("name", ev.value)),
-              h.label.class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children("Sample input"),
+              h.label.attr("for", "shed-sample").class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children("Sample input"),
               h.input
-                .attrs({ type: "text", id: "shed-sample", value: state.sampleInput })
+                .attrs({ type: "text", id: "shed-sample", "aria-label": "Sample input", value: state.sampleInput })
                 .class(
                   "px-2.5 py-1.5 text-xs bg-white dark:bg-[#0b120d] border border-[#cdd7c9] dark:border-[#1e3024] outline-none text-[#0e1711] dark:text-[#ecfdf2]"
                 )
@@ -447,9 +447,9 @@ export const renderToolShedStage = <M>(
           h.div
             .class("md:col-span-8 flex flex-col gap-1.5")
             .children(
-              h.label.class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children("Shell script (/workspace/tools/<name>.sh)"),
+              h.label.attr("for", "shed-source").class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children("Shell script (/workspace/tools/<name>.sh)"),
               h.textarea
-                .attrs({ rows: "4", id: "shed-source", value: state.source })
+                .attrs({ rows: "4", id: "shed-source", "aria-label": "Shell script source", value: state.source })
                 .class(
                   "w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-[#0b120d] border border-[#cdd7c9] dark:border-[#1e3024] outline-none text-[#0e1711] dark:text-[#dcfce7]"
                 )

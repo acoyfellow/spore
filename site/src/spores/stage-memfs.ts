@@ -66,6 +66,7 @@ export function renderMemFsStage<M>(
           .on("submit", () => opts.onSearch(), { preventDefault: true })
           .children(
             h.input
+              .attr("aria-label", "memfs query input")
               .id("memfs-query-input")
               .attr("type", "text")
               .prop("value", st.query)
@@ -77,7 +78,7 @@ export function renderMemFsStage<M>(
               .id("btn-memfs-search")
               .attr("type", "submit")
               .attr("disabled", st.running ? "true" : undefined)
-              .class("px-4 py-2 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
+              .class("px-4 py-2 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
               .on("click", opts.onSearch())
               .children(st.running ? "Embedding…" : "Semantic Search →")
           ),
@@ -114,7 +115,7 @@ export function renderMemFsStage<M>(
                   ),
                   h.div.class("h-1 w-full bg-[#eef2ea] dark:bg-[#12211a]").children(
                     h.div
-                      .class("h-1 bg-[#16a34a] dark:bg-[#84ff4e]")
+                      .class("h-1 bg-[#15803d] dark:bg-[#84ff4e]")
                       .attr("style", `width: ${Math.max(2, Math.round(Math.max(0, Math.min(1, match.score)) * 100))}%`)
                       .children("")
                   ),
@@ -142,6 +143,7 @@ export function renderMemFsStage<M>(
       .children(
         h.div.class("text-xs font-semibold").children("Add Memory · upsert /workspace/mem/<slug>.txt"),
         h.input
+          .attr("aria-label", "memory title")
           .id("memfs-doc-title-input")
           .attr("type", "text")
           .attr("placeholder", "memory title")
@@ -151,6 +153,7 @@ export function renderMemFsStage<M>(
             "w-full px-3 py-2 text-xs font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#cdd7c9] dark:border-[#1e3024] focus:outline-none focus:border-[#16a34a]"
           ),
         h.textarea
+          .attr("aria-label", "memory body")
           .id("memfs-doc-body-input")
           .attr("rows", "4")
           .attr("placeholder", "memory body")

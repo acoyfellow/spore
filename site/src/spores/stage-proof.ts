@@ -68,7 +68,7 @@ export function renderProofStage<M>(
               .attr("disabled", st.running ? "true" : undefined)
               .class(
                 st.preset === pr.id
-                  ? "px-3 py-1.5 text-xs font-mono font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
+                  ? "px-3 py-1.5 text-xs font-mono font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
                   : "px-3 py-1.5 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] cursor-pointer"
               )
               .on("click", opts.onMint(pr.id))
@@ -79,7 +79,7 @@ export function renderProofStage<M>(
           .id("btn-proof-mint")
           .attr("type", "button")
           .attr("disabled", st.running ? "true" : undefined)
-          .class("px-4 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
+          .class("px-4 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
           .on("click", opts.onMint(st.preset))
           .children(st.running ? "Running & Signing Proof…" : "Mint Verifiable Proof →")
       ),

@@ -193,6 +193,15 @@ export const SemguardCheckInput = Schema.Struct({
   timeoutMs: Schema.optionalKey(Schema.Number.annotate({ description: "Timeout in milliseconds (default 25000)" })),
 });
 
+export const ScoutCheckInput = Schema.Struct({
+  subpath: Schema.optionalKey(
+    Schema.String.annotate({ description: "Preview subpath to inspect (default /)" })
+  ),
+  preferBrowser: Schema.optionalKey(
+    Schema.Boolean.annotate({ description: "Use headless Cloudflare Browser Rendering when bound (default true)" })
+  ),
+});
+
 export function toToolInputSchema(schema) {
   const doc = Schema.toJsonSchemaDocument(schema);
   const raw = doc?.schema || { type: "object", properties: {} };

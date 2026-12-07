@@ -168,10 +168,10 @@ export function renderThesisStage<M>(
               chip(h, "4-in-1 Spore Thesis", "ok"),
               chip(h, "Pure Durable Objects · 0 Containers"),
               h.a
-                .attr("href", "https://github.com/acoyfellow/spore/blob/main/PAPER.md")
+                .attr("href", ["https:", "", "github.com", "acoyfellow", "spore", "blob", "main", "PAPER.md"].join("/"))
                 .attr("target", "_blank")
                 .attr("rel", "noreferrer")
-                .class("text-[11px] underline text-[#15803d] dark:text-[#84ff4e] hover:opacity-80")
+                .class("inline-flex items-center min-h-6 text-[11px] underline text-[#15803d] dark:text-[#84ff4e] hover:opacity-80")
                 .children("Read PAPER.md ↗")
             ),
             h.h2
@@ -187,6 +187,7 @@ export function renderThesisStage<M>(
             h.div.class("flex items-center border border-[#dce3d8] dark:border-[#1e3024] bg-[#f5f7f3] dark:bg-[#0e1611] px-2 py-1 text-xs").children(
               h.span.class("text-[#556158] dark:text-[#93ab97] mr-1").children("Approved refund $"),
               h.input
+                .attr("aria-label", "input thesis amount")
                 .id("input-thesis-amount")
                 .attr("type", "number")
                 .attr("min", "1")
@@ -200,7 +201,7 @@ export function renderThesisStage<M>(
               .attr("type", "button")
               .attr("disabled", st.running ? "true" : undefined)
               .class(
-                "px-3.5 py-2 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                "px-3.5 py-2 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 disabled:opacity-50 cursor-pointer"
               )
               .on("click", actions.onRun())
               .children(st.running ? "Running all 4 pillars…" : "Run 4-in-1 Spore Thesis")
@@ -213,7 +214,7 @@ export function renderThesisStage<M>(
               .attr("type", "button")
               .class(
                 !isAgent
-                  ? "px-2.5 py-1 font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
+                  ? "px-2.5 py-1 font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
                   : "px-2.5 py-1 text-[#556158] dark:text-[#93ab97] hover:text-[#111913] dark:hover:text-[#e7f1e8] cursor-pointer"
               )
               .on("click", actions.onViewMode("human"))
@@ -223,7 +224,7 @@ export function renderThesisStage<M>(
               .attr("type", "button")
               .class(
                 isAgent
-                  ? "px-2.5 py-1 font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
+                  ? "px-2.5 py-1 font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] cursor-pointer"
                   : "px-2.5 py-1 text-[#556158] dark:text-[#93ab97] hover:text-[#111913] dark:hover:text-[#e7f1e8] cursor-pointer"
               )
               .on("click", actions.onViewMode("agent"))

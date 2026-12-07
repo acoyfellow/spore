@@ -24,8 +24,8 @@ function badge<M>(h: Html.H<M>, label: string, ok: boolean) {
     .key(`off-cap-${label}`)
     .class(
       ok
-        ? "px-2 py-0.5 text-[11px] font-mono font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08]"
-        : "px-2 py-0.5 text-[11px] font-mono border border-[#cdd7c9] dark:border-[#1e3024] opacity-60"
+        ? "sp-badge sp-badge-live text-[11px] font-mono"
+        : "sp-badge text-[11px] font-mono opacity-75"
     )
     .children(`${ok ? "✓" : "✗"} ${label}`);
 }
@@ -54,6 +54,7 @@ export function renderOfflineStage<M>(
           h.input
             .id("offline-cmd-input")
             .attr("type", "text")
+            .attr("aria-label", "Offline terminal command")
             .attr("placeholder", "echo hello > a.txt")
             .prop("value", st.cmd)
             .on("input", (ev) => opts.onCmdChange(ev.value))
@@ -76,7 +77,7 @@ export function renderOfflineStage<M>(
         .attr("type", "button")
         .attr("disabled", st.syncing || !st.caps.online ? "true" : undefined)
         .on("click", opts.onSyncToCell())
-        .class("self-start px-4 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
+        .class("self-start sp-btn sp-btn-primary sp-btn-sm disabled:opacity-50")
         .children(st.syncing ? "Syncing…" : "Sync Local OPFS -> Cloud Box / spore-cell ->"),
       st.syncMessage
         ? h.div.class("text-xs font-mono").children(st.syncMessage)

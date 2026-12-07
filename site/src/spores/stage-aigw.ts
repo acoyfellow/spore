@@ -38,7 +38,7 @@ export function renderAiGwStage<M>(
           .id("btn-aigw-run")
           .attr("type", "button")
           .attr("disabled", st.running ? "true" : undefined)
-          .class("px-4 py-2 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
+          .class("px-4 py-2 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer")
           .on("click", opts.onRun())
           .children(st.running ? "Running…" : "Run AI Gateway Lab →")
       ),

@@ -39,8 +39,8 @@ body {
   --sp-control: rgba(15, 23, 18, 0.15);
   --sp-control-hover: rgba(15, 23, 18, 0.28);
   --sp-text: #111412;
-  --sp-text-subtle: #5a635d;
-  --sp-text-muted: #828c85;
+  --sp-text-subtle: #4f5952;
+  --sp-text-muted: #616b64;
   --sp-ink-bg: #111412;
   --sp-ink-bg-hover: #262b28;
   --sp-ink-fg: #ffffff;
@@ -79,8 +79,8 @@ body {
   --sp-control: rgba(240, 253, 244, 0.16);
   --sp-control-hover: rgba(240, 253, 244, 0.28);
   --sp-text: #ededec;
-  --sp-text-subtle: #9ca69f;
-  --sp-text-muted: #707a73;
+  --sp-text-subtle: #a3ada6;
+  --sp-text-muted: #89958c;
   --sp-ink-bg: #ededec;
   --sp-ink-bg-hover: #ffffff;
   --sp-ink-fg: #0a0b0a;

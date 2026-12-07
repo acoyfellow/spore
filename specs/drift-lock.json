@@ -49,7 +49,7 @@
       "ownerFiles": {
         "src/box-preview.mjs": "776c2cfdfeb6f3021c186312dd3cfbc54af6a306f6af958dd5776bb6abc322cd",
         "src/hot-reload.mjs": "47377cdc0e716e2e9987a92a544b2a51ace4809fca5c4cfc742ec7f939a5a352",
-        "src/rail-gate.mjs": "2ee6c24e8ab17e1bc351ad2143039d26d0baa5d5ab532061851a45efe3b17f1e",
+        "src/rail-gate.mjs": "cd1c79bb03ecee59365356b0da48bc3c71d05151e766e2a34badf3da231a1f16",
         "src/rail-triad.mjs": "49b40607e31964be203dcf6ed95f50128fe7231d5a65960cc2a41bf342aa2495"
       }
     },
@@ -57,9 +57,9 @@
       "spec": "specs/community-explore-profile.spec.mjs",
       "specSha256": "643f8410a2a158af2f7937a657bc02b86ae9b7c5168149088317f1d631164f36",
       "ownerFiles": {
-        "site/src/spores/stage-community.ts": "0e83a5a4d7290e5dfb4ad58a5e4e3f7ec31f90bcdab6f06a39238bec55fc5e7c",
-        "site/src/spores/stage-profile.ts": "92b230e5602345de987c03cd35eaa60893898646f9df4af9b6a0bf3c63190deb",
-        "site/src/spores/stage-repo.ts": "9251f5b83a5350734fdb251911374f5109b03475021aafbbf10e0c6c244eaf6e",
+        "site/src/spores/stage-community.ts": "f8f8a8e802fe102a43c1555026a561b02f219ba8c5ef975fd2217ec5fb937dbc",
+        "site/src/spores/stage-profile.ts": "34fb9b9bb636627c853883ca35200cae868f2b8c6bc3c1af65f7c7d9fd00f87d",
+        "site/src/spores/stage-repo.ts": "e83283df3569c998fc7f89587fc06c35fb4a39f011eb7489c80ea8a02e516755",
         "src/community.mjs": "390b8b6e08605bb6879ddedbf0d90851aa1e9ea16d7feb5f885e04e00df9d16d"
       }
     },

@@ -79,7 +79,7 @@ export function renderTracesStage<M>(
               .attr("disabled", st.running ? "true" : undefined)
               .class(
                 id === "all"
-                  ? "px-3.5 py-1.5 text-xs font-mono font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer"
+                  ? "px-3.5 py-1.5 text-xs font-mono font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] disabled:opacity-50 cursor-pointer"
                   : "px-2.5 py-1.5 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] disabled:opacity-50 cursor-pointer"
               )
               .on("click", opts.onRun(id))
@@ -150,7 +150,7 @@ export function renderTracesStage<M>(
                   h.span.children(`${f.totalWallMs}ms · ${f.errors} err`)
                 ),
                 h.div.class("h-2 bg-[#e4ece1] dark:bg-[#16241b] w-full").children(
-                  h.div.attr("style", `width:${f.widthPct}%`).class("h-full bg-[#16a34a] dark:bg-[#84ff4e]")
+                  h.div.attr("style", `width:${f.widthPct}%`).class("h-full bg-[#15803d] dark:bg-[#84ff4e]")
                 )
               )
             ),

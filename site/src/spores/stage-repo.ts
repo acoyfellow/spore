@@ -180,6 +180,7 @@ function renderCodePreview<M>(
         ? h.div.class("p-5 text-xs text-[var(--sp-text-muted)]").children("Select a file to inspect or edit it live.")
         : st.editing
           ? h.textarea
+              .attr("aria-label", "Code or script editor")
               .prop("value", st.draftContent)
               .on("input", (ev) => opts.onDraftChange(ev.value))
               .class(
@@ -368,6 +369,7 @@ export function renderSporeWorkbenchView<M>(
           ),
       h.div.class("flex items-center gap-1.5").children(
         h.input
+          .attr("aria-label", "new-file.js")
           .attr("type", "text")
           .attr("placeholder", "new-file.js")
           .prop("value", st.newFilePath)
@@ -444,6 +446,7 @@ export function renderSporeWorkbenchView<M>(
     ),
     h.div.class("flex flex-col gap-2").children(
       h.input
+        .attr("aria-label", "Ask this sealed repo (path:line citations)")
         .attr("type", "text")
         .attr("placeholder", "Ask this sealed repo (path:line citations)…")
         .prop("value", st.askQuestion)

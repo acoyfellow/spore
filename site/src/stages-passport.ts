@@ -113,6 +113,7 @@ export function renderPassportStage<Msg>(
                 .children(
                   h.span.children("Approved $"),
                   h.input
+                    .attr("aria-label", "Text input")
                     .attr("type", "number")
                     .attr("min", "1")
                     .attr("max", "500")
@@ -124,7 +125,7 @@ export function renderPassportStage<Msg>(
                 .attr("type", "button")
                 .attr("data-passport-run", "1")
                 .prop("disabled", state.running)
-                .class("px-4 py-2 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#071109] hover:opacity-90 disabled:opacity-50 cursor-pointer")
+                .class("px-4 py-2 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#071109] hover:opacity-90 disabled:opacity-50 cursor-pointer")
                 .on("click", actions.onRun)
                 .children(state.running ? "Testing Write Fence…" : "Run Write-Fence Suite")
             )

@@ -100,13 +100,13 @@ export function renderSemguardStage<Msg>(
                     .attr("href", ["https:", "", "semguard.leostera.dev", ""].join("/"))
                     .attr("target", "_blank")
                     .attr("rel", "noreferrer")
-                    .class("text-[11px] font-mono underline underline-offset-2 text-[#15803d] dark:text-[#84ff4e] hover:opacity-80")
+                    .class("inline-flex items-center min-h-6 text-[11px] font-mono underline underline-offset-2 text-[#15803d] dark:text-[#84ff4e] hover:opacity-80")
                     .children("semguard.leostera.dev ↗"),
                   h.a
                     .attr("href", ["https:", "", "github.com", "leostera", "semguard"].join("/"))
                     .attr("target", "_blank")
                     .attr("rel", "noreferrer")
-                    .class("text-[11px] font-mono underline underline-offset-2 text-[#4e6154] dark:text-[#8aa391] hover:opacity-80")
+                    .class("inline-flex items-center min-h-6 text-[11px] font-mono underline underline-offset-2 text-[#4e6154] dark:text-[#8aa391] hover:opacity-80")
                     .children("leostera/semguard ↗")
                 ),
               h.h2.class("text-lg font-semibold tracking-tight").children("Whole-Program Datalog Commit Gate (semguard)"),
@@ -120,7 +120,7 @@ export function renderSemguardStage<Msg>(
             .attr("type", "button")
             .attr("data-semguard-run", "1")
             .prop("disabled", state.running)
-            .class("px-4 py-2 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#071109] hover:opacity-90 disabled:opacity-50 cursor-pointer")
+            .class("px-4 py-2 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#071109] hover:opacity-90 disabled:opacity-50 cursor-pointer")
             .on("click", actions.onRun)
             .children(state.running ? "Running Datalog Gate…" : "Run Datalog Gate + Tournament")
         ),
@@ -246,6 +246,7 @@ export function renderSemguardStage<Msg>(
         .children(
           h.span.class("text-xs font-semibold").children("Custom Datalog Rule (.semguard/rules/env-chokepoint.dl)"),
           h.textarea
+            .attr("aria-label", "Code or script editor")
             .attr("rows", "3")
             .class("w-full p-3 text-xs font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#cdd7c9] dark:border-[#1e3024] focus:outline-none focus:border-[#16a34a] dark:focus:border-[#84ff4e]")
             .prop("value", state.customRule)

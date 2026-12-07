@@ -2,6 +2,7 @@ import { detectPreviewEntrypoint, serveBoxLivePreview } from "./box-preview.mjs"
 import { getDefaultWardenBitproof } from "./bitproof-model.mjs";
 import { sha256Hex } from "./core/primitives.mjs";
 import { runTriadReleaseGate } from "./rail-triad.mjs";
+import { auditStaticHtmlDeterministic } from "./scout-engine.mjs";
 
 const SLASH = String.fromCharCode(47);
 const RAIL_FILE = "rail.json";
@@ -95,6 +96,10 @@ export function parseRailConfig(fileMap) {
   if ("requireZeroContainers" in parsed && parsed.requireZeroContainers !== true) {
     return invalid("requireZeroContainers cannot be disabled; containers are not allowed");
   }
+  if ("scout" in parsed) {
+    if (typeof parsed.scout !== "boolean") {return invalid("scout must be a boolean");}
+    config.scout = parsed.scout;
+  }
   if ("checks" in parsed) {
     const checks = parseChecks(parsed.checks);
     if (!checks.ok) {return checks;}
@@ -153,7 +158,7 @@ function statusAccepted(status, allowNotFound) {
   return (status >= 200 && status < 400) || (allowNotFound && status === 404);
 }
 
-async function runProbe({ env, boxName, fileMap, origin, path, allowNotFound, maxLatencyMs }) {
+async function runProbe({ env, boxName, fileMap, origin, path, allowNotFound, maxLatencyMs, runScout }) {
   const startedAt = Date.now();
   const request = new Request("https:" + SLASH + SLASH + "rail.probe.internal" + path, { method: "GET" });
   const response = await serveBoxLivePreview({ env, boxName, fileMap, request, subpath: path, origin });
@@ -161,7 +166,22 @@ async function runProbe({ env, boxName, fileMap, origin, path, allowNotFound, ma
   const status = response.status;
   const statusOk = statusAccepted(status, allowNotFound);
   const latencyOk = latencyMs <= maxLatencyMs;
-  return { path, status, latencyMs, ok: statusOk && latencyOk, statusOk, latencyOk };
+  let scoutHigh = [];
+  if (runScout && statusOk && (response.headers.get("content-type") || "").includes("text/html")) {
+    const html = await response.text();
+    scoutHigh = auditStaticHtmlDeterministic(html).filter((f) => f.severity === "high");
+  }
+  const scoutOk = scoutHigh.length === 0;
+  return {
+    path,
+    status,
+    latencyMs,
+    ok: statusOk && latencyOk && scoutOk,
+    statusOk,
+    latencyOk,
+    scoutOk,
+    ...(scoutHigh.length > 0 ? { scoutFindings: scoutHigh } : {}),
+  };
 }
 
 export async function probeCandidatePreview({ env, boxName, fileMap, railConfig, origin }) {
@@ -184,12 +204,15 @@ export async function probeCandidatePreview({ env, boxName, fileMap, railConfig,
         path: target.path,
         allowNotFound: target.allowNotFound,
         maxLatencyMs: config.maxLatencyMs,
+        runScout: Boolean(config.scout) && target.path === config.rootPath,
       });
       probes.push(probe);
       if (!probe.ok) {
-        error = probe.statusOk
-          ? `probe ${probe.path} exceeded ${config.maxLatencyMs}ms (${probe.latencyMs}ms)`
-          : `probe ${probe.path} returned status ${probe.status}`;
+        error = !probe.statusOk
+          ? `probe ${probe.path} returned status ${probe.status}`
+          : !probe.latencyOk
+            ? `probe ${probe.path} exceeded ${config.maxLatencyMs}ms (${probe.latencyMs}ms)`
+            : `scout gate blocked ${probe.path}: ${probe.scoutFindings?.[0]?.title || "high severity issue"}`;
         break;
       }
     } catch (error_) {

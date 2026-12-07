@@ -729,6 +729,7 @@ export function renderSketchPage<M>(
       ),
       editing
         ? h.textarea
+            .attr("aria-label", "Code or script editor")
             .prop("value", st.draft)
             .on("input", (ev) => opts.onAction("draft-change", ev.value))
             .class("flex-1 w-full p-4 font-mono text-xs leading-6 bg-[var(--sp-subtle)] text-[var(--sp-text)] border-0 focus:outline-none")
@@ -1097,6 +1098,7 @@ export function renderSketchPage<M>(
                     .children(
                       h.span.class("font-mono text-xs text-[#4ade80] shrink-0").children("$"),
                       h.input
+                        .attr("aria-label", "Type ls, cat src/vm.c, run, help")
                         .attr("type", "text")
                         .attr("placeholder", "Type ls, cat src/vm.c, run, help…")
                         .prop("value", st.terminal.input)
@@ -1190,6 +1192,7 @@ export function renderSketchPage<M>(
               h.div.class("px-3.5 py-2.5 border-b border-[var(--sp-hairline)] flex items-center gap-2").children(
                 codeIcon(h, "w-4 h-4 text-[var(--sp-text-muted)]"),
                 h.input
+                  .attr("aria-label", "Jump to file, run control, or open inspector")
                   .attr("type", "search")
                   .attr("autofocus", "true")
                   .attr("placeholder", "Jump to file, run control, or open inspector…")

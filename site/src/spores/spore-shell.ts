@@ -25,6 +25,7 @@ import {
   trashIcon,
 } from "./icons";
 import type { RepoActions, RepoBrowserState, SporeWorkbenchMeta } from "./stage-repo";
+import { SporeScoutMount } from "./scout-sensor";
 import { detectLanguage, tokenizeSource } from "./syntax";
 
 export type SporeSettingsSection =
@@ -913,6 +914,7 @@ export function renderSporeShellView<M>(
               .on("submit", () => settings.onInviteCollaborator!(), { preventDefault: true })
               .children(
                 h.input
+                  .attr("aria-label", "teammate@company.com")
                   .attr("type", "email")
                   .attr("placeholder", "teammate@company.com")
                   .prop("value", settings.shareEmailInput)
@@ -1025,6 +1027,7 @@ export function renderSporeShellView<M>(
     .attr("data-spore-shell", meta.boxName)
     .attr("style", "--sh-explorer-w: 252px; --sh-split-pct: 50%; --sh-term-h: 220px;")
     .onMount(SporeShellInteractionMount({}))
+    .onMount(SporeScoutMount({ box: meta.boxName }))
     .class("h-screen w-screen flex flex-col overflow-hidden bg-[var(--sp-canvas)] text-[var(--sp-text)]")
     .children(
       opts.eventsMount ?? h.span.class("hidden").children(""),
@@ -1155,7 +1158,7 @@ export function renderSporeShellView<M>(
           : h.span.class("hidden").children(""),
 
         h.div.class("flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden").children(
-          h.main.class("flex-1 min-h-0 overflow-hidden bg-[var(--sp-canvas)]").children(
+          h.main.attr("data-spore-stage", "1").class("flex-1 min-h-0 overflow-hidden bg-[var(--sp-canvas)]").children(
             shell.stage.kind === "display"
               ? h.div.class("h-full w-full overflow-y-auto").children(opts.displayNode)
               : shell.stage.kind === "file"
@@ -1299,12 +1302,71 @@ export function renderSporeShellView<M>(
         ),
         h.div.class("flex items-center gap-3 shrink-0").children(
           h.span.class("hidden md:inline tabular-nums").children(`${visibleFileCount} files · step #${repo.currentStep}`),
+          h.button
+            .attr("type", "button")
+            .id("btn-shell-scout")
+            .attr("title", "Zero-inference Scout frontend QA report")
+            .class("inline-flex items-center gap-1.5 min-h-6 px-2 rounded font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-hover)] cursor-pointer tabular-nums")
+            .children(
+              h.span.attr("data-scout-dot", "1").class("w-1.5 h-1.5 rounded-full bg-[var(--sp-accent-dot)]").children(""),
+              h.span.attr("data-scout-label", "1").children("Scout")
+            ),
           h.span.class("inline-flex items-center gap-1 text-[var(--sp-text-subtle)]").children(
             shieldCheckIcon(h, "w-3 h-3 text-[var(--sp-accent)]"),
             h.span.class("hidden sm:inline").children("Warden")
           )
         )
       ),
+
+      h.div
+        .id("shell-scout-modal")
+        .attr("role", "dialog")
+        .attr("aria-modal", "true")
+        .attr("aria-label", "Scout zero-inference QA report")
+        .class("hidden fixed inset-0 z-50 flex items-start justify-center p-3 sm:pt-20")
+        .children(
+          h.div
+            .attr("aria-hidden", "true")
+            .attr("data-scout-close", "1")
+            .class("fixed inset-0 bg-black/45 backdrop-blur-[2px]")
+            .children(""),
+          h.div
+            .class("relative z-10 w-full max-w-xl rounded-2xl border border-[var(--sp-hairline)] bg-[var(--sp-base)] shadow-2xl overflow-hidden flex flex-col")
+            .children(
+              h.div.class("h-11 shrink-0 px-4 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2").children(
+                h.div.class("flex items-center gap-2").children(
+                  shieldCheckIcon(h, "w-3.5 h-3.5 text-[var(--sp-accent)]"),
+                  h.span.class("text-xs font-semibold text-[var(--sp-text)]").children("Scout QA · Zero Inference")
+                ),
+                h.button
+                  .attr("type", "button")
+                  .attr("data-scout-close", "1")
+                  .attr("aria-label", "Close Scout modal")
+                  .class("inline-flex items-center justify-center min-w-6 min-h-6 p-1 rounded hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
+                  .children(closeIcon(h, "w-3.5 h-3.5"))
+              ),
+              h.div.id("shell-scout-modal-body").class("p-4 flex flex-col gap-3").children(""),
+              h.div.class("px-4 py-3 border-t border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-wrap items-center justify-between gap-2").children(
+                h.div.class("flex items-center gap-2").children(
+                  h.button
+                    .attr("type", "button")
+                    .id("btn-scout-rescan")
+                    .class("sp-btn sp-btn-secondary sp-btn-xs")
+                    .children("Rescan DOM"),
+                  h.button
+                    .attr("type", "button")
+                    .id("btn-scout-server")
+                    .class("sp-btn sp-btn-primary sp-btn-xs")
+                    .children("Run Server Check →")
+                ),
+                h.button
+                  .attr("type", "button")
+                  .id("btn-scout-copy")
+                  .class("sp-btn sp-btn-ghost sp-btn-xs")
+                  .children("Copy JSON")
+              )
+            )
+        ),
 
       newFileModalOpen
         ? h.div
@@ -1569,6 +1631,7 @@ export function renderSporeShellView<M>(
                   h.div.class("h-12 shrink-0 px-3.5 border-b border-[var(--sp-hairline)] flex items-center gap-2.5").children(
                     settingsIcon(h, "w-4 h-4 text-[var(--sp-text-muted)] shrink-0"),
                     h.input
+                      .attr("aria-label", "input shell command")
                       .id("input-shell-command")
                       .attr("type", "search")
                       .attr("autofocus", "true")

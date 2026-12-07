@@ -27,6 +27,7 @@ import { DEFAULT_REGRET_BRANCHES, runMcpCrashTest, runRegretForks } from "./expe
 import { HibernateSnapshotStore } from "./hibernate-snapshot.mjs";
 import { runSwarm } from "./swarm.mjs";
 import { buildDoorsDiscovery, buildOpenApiSpec } from "./core/openapi.mjs";
+import { injectPreviewScoutSensor, runSporeScoutCheck } from "./scout-engine.mjs";
 import { handleWsUpgrade } from "./doors/ws-ssh.mjs";
 import { BoxEventsHub } from "./doors/ws-events.mjs";
 import {
@@ -3467,7 +3468,12 @@ async function serveHydratedSpaHtml(request, env, url) {
   const hydrated = injectBootPayloadIntoHtml(html, payload);
   const headers = new Headers(spaRes.headers);
   headers.set("content-type", "text/html; charset=utf-8");
-  headers.set("cache-control", "private, no-store");
+  headers.set(
+    "cache-control",
+    payload.auth?.authenticated
+      ? "private, max-age=0, must-revalidate"
+      : "public, max-age=0, must-revalidate"
+  );
   headers.set("vary", "Cookie");
   headers.delete("content-length");
   headers.delete("etag");
@@ -3700,6 +3706,32 @@ async function handleCommunityRoutes(request, env, url) {
 }
 
 async function handlePreviewRoutes(request, env, url) {
+  if (url.pathname === "/api/scout" && (request.method === "GET" || request.method === "POST")) {
+    let body = {};
+    if (request.method === "POST") {
+      try {
+        body = await request.json();
+      } catch {
+        body = {};
+      }
+    }
+    const rawBox = String(body?.box || url.searchParams.get("box") || "default").trim();
+    const box = splitBoxRef(rawBox) || "default";
+    const target = await resolveAuthorizedBoxTarget(box, request, env);
+    if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+    const fileMap = await readBoxWorkspaceFileMap(env, target.box);
+    const subpath = String(body?.subpath || url.searchParams.get("subpath") || "/");
+    const preferBrowser = body?.preferBrowser !== false && url.searchParams.get("browser") !== "0";
+    const report = await runSporeScoutCheck({
+      env,
+      boxName: box,
+      fileMap,
+      origin: url.origin,
+      subpath,
+      preferBrowser,
+    });
+    return Response.json(report, { headers: { "cache-control": "no-store" } });
+  }
   const apiMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/preview$/);
   if (apiMatch && request.method === "GET") {
     const box = splitBoxRef(decodeURIComponent(apiMatch[1]));
@@ -3719,7 +3751,17 @@ async function handlePreviewRoutes(request, env, url) {
     const target = await resolveAuthorizedBoxTarget(box, request, env);
     if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
     const fileMap = await readBoxWorkspaceFileMap(env, target.box);
-    return serveBoxLivePreview({ env, boxName: box, fileMap, request, subpath });
+    const res = await serveBoxLivePreview({ env, boxName: box, fileMap, request, subpath });
+    if (request.method === "GET" && url.searchParams.get("scout") === "1" && (res.headers.get("content-type") || "").includes("text/html")) {
+      const headers = new Headers(res.headers);
+      headers.delete("content-length");
+      return new Response(injectPreviewScoutSensor(await res.text(), box), {
+        status: res.status,
+        statusText: res.statusText,
+        headers,
+      });
+    }
+    return res;
   }
   return null;
 }
@@ -3944,11 +3986,14 @@ async function handleRailAndOsRoutes(request, env, url) {
     headers.set("x-spore-rail-receipt", String(active.receiptHash || ""));
     const contentType = headers.get("content-type") || "";
     if (request.method === "GET" && contentType.includes("text/html")) {
-      const html = injectRailLiveReloadHtml(await res.text(), {
+      let html = injectRailLiveReloadHtml(await res.text(), {
         boxName: box,
         releaseId: active.id,
         version: resolveDeployVersion(env),
       });
+      if (url.searchParams.get("scout") === "1") {
+        html = injectPreviewScoutSensor(html, box);
+      }
       headers.delete("content-length");
       return new Response(html, { status: res.status, statusText: res.statusText, headers });
     }
@@ -4395,6 +4440,7 @@ async function handleSporeWorkerFetch(request, env) {
         url.pathname === "/workbench" ||
         url.pathname === "/workbench/" ||
         [
+          "/docs/concepts",
           "/docs/mcp",
           "/docs/api",
           "/docs/storage",
@@ -4404,6 +4450,7 @@ async function handleSporeWorkerFetch(request, env) {
           "/docs/git",
           "/docs/cell",
           "/docs/bindings",
+          "/docs/limits",
           "/docs/gvx",
         ].includes(url.pathname.replace(/\/+$/, ""))) &&
       request.method === "GET" &&
@@ -4419,7 +4466,7 @@ async function handleSporeWorkerFetch(request, env) {
         ) {
           const headers = new Headers(hydrated.headers);
           headers.set("x-robots-tag", "noindex, nofollow");
-          headers.set("cache-control", "no-store");
+          headers.set("cache-control", "private, max-age=0, must-revalidate");
           return new Response(hydrated.body, { status: hydrated.status, headers });
         }
         return hydrated;

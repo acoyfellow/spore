@@ -581,7 +581,7 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
               ),
               h.div.class("flex flex-col sm:flex-row sm:items-center gap-3").children(
                 h.input
-                  .attrs({
+                  .attrs({ "aria-label": "spore-a4c2", 
                     type: "text",
                     id: "input-box-name",
                     value: p.form.name,
@@ -721,7 +721,7 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
                 .attr("type", "button")
                 .id("btn-create-box-submit")
                 .class(
-                  "px-5 py-2.5 text-sm font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
+                  "px-5 py-2.5 text-sm font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
                 )
                 .on("click", p.onSubmit())
                 .children("Create Box"),
@@ -801,7 +801,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                         .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(`/box/${p.box}`)}`)
                         .id("btn-private-box-signin")
                         .class(
-                          "px-4 py-2.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 no-underline"
+                          "px-4 py-2.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 no-underline"
                         )
                         .children("Sign in with Cloudflare →")
                     : h.span.class("hidden").children(""),
@@ -989,7 +989,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                             .id("btn-box-launch-hud")
                             .attr("type", "button")
                             .attr("disabled", p.boxDisplayBusy ? "true" : undefined)
-                            .class("px-2.5 py-1 text-[11px] bg-[#16a34a] text-white font-semibold disabled:opacity-50 cursor-pointer")
+                            .class("px-2.5 py-1 text-[11px] bg-[#15803d] text-white font-semibold disabled:opacity-50 cursor-pointer")
                             .on("click", p.onLaunchBoxDisplay("hud"))
                             .children(p.boxDisplayBusy ? "Compiling…" : "Launch HUD"),
                           h.button

@@ -539,7 +539,7 @@ export function renderPublicProfileView<M>(
                 .attr("href", profile.website)
                 .attr("target", "_blank")
                 .attr("rel", "noreferrer")
-                .class("truncate text-[var(--sp-text)] hover:text-[var(--sp-accent)] no-underline")
+                .class("inline-flex items-center min-h-6 truncate text-[var(--sp-text)] hover:text-[var(--sp-accent)] no-underline")
                 .children(displayHost(profile.website))
             )
           : h.span.class("hidden").children(""),
@@ -550,7 +550,7 @@ export function renderPublicProfileView<M>(
                 .attr("href", `${HTTPS_PREFIX}github.com/${profile.github}`)
                 .attr("target", "_blank")
                 .attr("rel", "noreferrer")
-                .class("truncate font-mono text-[var(--sp-text)] hover:text-[var(--sp-accent)] no-underline")
+                .class("inline-flex items-center min-h-6 truncate font-mono text-[var(--sp-text)] hover:text-[var(--sp-accent)] no-underline")
                 .children(`github.com/${profile.github}`)
             )
           : h.span.class("hidden").children(""),
@@ -561,7 +561,7 @@ export function renderPublicProfileView<M>(
                 .attr("href", `${HTTPS_PREFIX}x.com/${profile.xHandle}`)
                 .attr("target", "_blank")
                 .attr("rel", "noreferrer")
-                .class("truncate font-mono text-[var(--sp-text)] hover:text-[var(--sp-accent)] no-underline")
+                .class("inline-flex items-center min-h-6 truncate font-mono text-[var(--sp-text)] hover:text-[var(--sp-accent)] no-underline")
                 .children(`@${profile.xHandle}`)
             )
           : h.span.class("hidden").children(""),
@@ -572,7 +572,7 @@ export function renderPublicProfileView<M>(
                 .attr("href", profile.cellUrl)
                 .attr("target", "_blank")
                 .attr("rel", "noreferrer")
-                .class("truncate font-mono text-[var(--sp-accent)] hover:underline no-underline")
+                .class("inline-flex items-center min-h-6 truncate font-mono text-[var(--sp-accent)] hover:underline no-underline")
                 .children(`${displayHost(profile.cellUrl)} ↗`)
             )
           : h.span.class("hidden").children(""),
@@ -636,7 +636,7 @@ export function renderPublicProfileView<M>(
           h.div.class("flex items-center justify-between gap-2").children(
             h.a
               .attr("href", `/${encodeURIComponent(b.ownerHandle || profile.handle)}/${encodeURIComponent(b.name)}`)
-              .class("inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0")
+              .class("inline-flex items-center gap-1.5 inline-flex items-center min-h-6 font-mono text-sm font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0")
               .on(
                 "click",
                 (ev) => {
@@ -685,7 +685,7 @@ export function renderPublicProfileView<M>(
         totalRepos > 0
           ? h.button
               .attr("type", "button")
-              .class("text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer inline-flex items-center gap-1")
+              .class("min-h-6 py-0.5 text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer inline-flex items-center gap-1")
               .on("click", opts.onTabChange("repositories"))
               .children(`All ${totalRepos}`, arrowRightIcon(h, "w-3 h-3"))
           : h.span.class("hidden").children("")
@@ -701,7 +701,7 @@ export function renderPublicProfileView<M>(
                     h.div.class("flex items-center justify-between gap-2").children(
                       h.a
                         .attr("href", `/spore/${item.id}`)
-                        .class("inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0")
+                        .class("inline-flex items-center gap-1.5 inline-flex items-center min-h-6 font-mono text-sm font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0")
                         .on(
                           "click",
                           (ev) => {
@@ -773,7 +773,7 @@ export function renderPublicProfileView<M>(
                       repoIcon(h),
                       h.a
                         .attr("href", `/spore/${encodeURIComponent(b.name)}`)
-                        .class("font-mono text-sm font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
+                        .class("inline-flex items-center min-h-6 font-mono text-sm font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
                         .on(
                           "click",
                           (ev) => {
@@ -869,7 +869,7 @@ export function renderPublicProfileView<M>(
                       isPrivate ? lockIcon(h) : repoIcon(h),
                       h.a
                         .attr("href", `/${encodeURIComponent(profile.handle)}/${encodeURIComponent(b.name)}`)
-                        .class("font-mono text-[15px] font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
+                        .class("inline-flex items-center min-h-6 font-mono text-[15px] font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
                         .on(
                           "click",
                           (ev) => {
@@ -933,7 +933,7 @@ export function renderPublicProfileView<M>(
                       repoIcon(h),
                       h.a
                         .attr("href", `/spore/${item.id}`)
-                        .class("font-mono text-[15px] font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
+                        .class("inline-flex items-center min-h-6 font-mono text-[15px] font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
                         .on(
                           "click",
                           (ev) => {
@@ -983,7 +983,7 @@ export function renderPublicProfileView<M>(
                       repoIcon(h),
                       h.a
                         .attr("href", `/${encodeURIComponent(b.ownerHandle || "spore")}/${encodeURIComponent(b.name)}`)
-                        .class("font-mono text-[15px] font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
+                        .class("inline-flex items-center min-h-6 font-mono text-[15px] font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
                         .on(
                           "click",
                           (ev) => {

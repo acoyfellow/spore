@@ -102,7 +102,7 @@ export const renderPolyglotStage = <M>(
             .attr("type", "button")
             .id("btn-run-polyglot")
             .class(
-              "px-3.5 py-1.5 text-xs font-semibold bg-[#16a34a] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
+              "px-3.5 py-1.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 cursor-pointer"
             )
             .on("click", onRun())
             .children(st.loading ? "Benchmarking 9 languages + pipe…" : "Run 9-Language Benchmark + Pipe")

@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 import { runForkRace } from "../fork-judge.mjs";
+import { decodeExportedFileMap, runSporeScoutCheck } from "../scout-engine.mjs";
 import { runSwarm } from "../swarm.mjs";
 import { normalizeWorkspacePath, sanitizeBoxName } from "../shell.mjs";
 import { SPORES } from "../spores.mjs";
@@ -358,5 +359,27 @@ export function makeSporeBoxLayer({ env, box }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(input || {}),
       }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
+
+    scoutCheck: (input) =>
+      Effect.tryPromise({
+        try: async () => {
+          const exported = await callStubJson(stub, "/_export", { method: "GET" });
+          const fileMap = decodeExportedFileMap(exported.ok ? exported.body?.files : null);
+          const report = await runSporeScoutCheck({
+            env,
+            boxName: safeBox,
+            fileMap,
+            subpath: input?.subpath || "/",
+            preferBrowser: input?.preferBrowser !== false,
+          });
+          return { status: 200, body: report };
+        },
+        catch: (err) =>
+          new SporeError({
+            code: "SCOUT_CHECK_FAILED",
+            status: 500,
+            message: String(err?.message || err),
+          }),
+      }),
   });
 }

@@ -520,6 +520,9 @@ async function fetchJsonSafe(url: string, init?: RequestInit): Promise<Record<st
   }
 }
 
+const repoLoadInflightCache = new Map<string, Promise<Record<string, unknown>>>();
+const repoLoadRecentCache = new Map<string, { ts: number; result: Record<string, unknown> }>();
+
 export async function runWaveActionAsync(
   action: string,
   arg: string,
@@ -779,34 +782,53 @@ export async function runWaveActionAsync(
       return jsonPost("/api/overlays", { action: "mount", id: arg || "c-dev" });
     case "repo.load": {
       const box = arg || st.repo.box || activeBox || "default";
-      const q = `?box=${encodeURIComponent(box)}`;
-      const [filesRes, histRes] = await Promise.all([
-        fetch(`/api/files${q}`).then((r) => r.json()).catch(() => ({ ok: false, files: [] })),
-        fetch(`/api/history${q}`).then((r) => r.json()).catch(() => ({ ok: false, steps: [], currentStep: 0 })),
-      ]);
-      const files = Array.isArray(filesRes?.files) ? (filesRes.files as Array<RepoFileEntry>) : [];
-      const regularFiles = files.filter((f) => f && f.kind !== "dir" && typeof f.path === "string" && f.path.trim().length > 0);
-      const preferred =
-        regularFiles.find((f) => /^\/?readme(\.md|\.txt)?$/i.test(f.path)) ||
-        regularFiles.find((f) => !f.path.includes(".spore/")) ||
-        regularFiles[0] ||
-        null;
-      const selectedPath: string | null = preferred ? preferred.path.replace(/^\/+/, "") : null;
-      let fileContent: string | null = null;
-      if (selectedPath) {
-        const encoded = selectedPath.split("/").map((seg) => encodeURIComponent(seg)).join("/");
-        const res = await fetch(`/api/files/${encoded}${q}`).catch(() => null);
-        fileContent = res && res.ok ? await res.text() : null;
+      const now = Date.now();
+      const cached = repoLoadRecentCache.get(box);
+      if (cached && now - cached.ts < 2600) {
+        return cached.result;
       }
-      return {
-        ok: true,
-        box,
-        files,
-        selectedPath,
-        fileContent,
-        history: Array.isArray(histRes?.steps) ? histRes.steps : [],
-        currentStep: Number(histRes?.currentStep || 0),
-      };
+      const inflight = repoLoadInflightCache.get(box);
+      if (inflight) {
+        return inflight;
+      }
+      const q = `?box=${encodeURIComponent(box)}`;
+      const work = (async () => {
+        const [filesRes, histRes] = await Promise.all([
+          fetch(`/api/files${q}`).then((r) => r.json()).catch(() => ({ ok: false, files: [] })),
+          fetch(`/api/history${q}`).then((r) => r.json()).catch(() => ({ ok: false, steps: [], currentStep: 0 })),
+        ]);
+        const files = Array.isArray(filesRes?.files) ? (filesRes.files as Array<RepoFileEntry>) : [];
+        const regularFiles = files.filter((f) => f && f.kind !== "dir" && typeof f.path === "string" && f.path.trim().length > 0);
+        const preferred =
+          regularFiles.find((f) => /^\/?readme(\.md|\.txt)?$/i.test(f.path)) ||
+          regularFiles.find((f) => !f.path.includes(".spore/")) ||
+          regularFiles[0] ||
+          null;
+        const selectedPath: string | null = preferred ? preferred.path.replace(/^\/+/, "") : null;
+        let fileContent: string | null = null;
+        if (selectedPath) {
+          const encoded = selectedPath.split("/").map((seg) => encodeURIComponent(seg)).join("/");
+          const res = await fetch(`/api/files/${encoded}${q}`).catch(() => null);
+          fileContent = res && res.ok ? await res.text() : null;
+        }
+        const out = {
+          ok: true,
+          box,
+          files,
+          selectedPath,
+          fileContent,
+          history: Array.isArray(histRes?.steps) ? histRes.steps : [],
+          currentStep: Number(histRes?.currentStep || 0),
+        };
+        repoLoadRecentCache.set(box, { ts: Date.now(), result: out });
+        return out;
+      })();
+      repoLoadInflightCache.set(box, work);
+      try {
+        return await work;
+      } finally {
+        repoLoadInflightCache.delete(box);
+      }
     }
     case "repo.open": {
       const box = st.repo.box || activeBox || "default";

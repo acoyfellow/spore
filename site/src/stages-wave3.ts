@@ -162,7 +162,7 @@ export const renderTimeTravelStage = <M>(
                 .attr("type", "button")
                 .attr("data-wave3", "tt-record")
                 .class(
-                  "px-3 py-1.5 text-xs font-semibold bg-[#16a34a] text-white hover:bg-[#15803d] dark:bg-[#84ff4e] dark:text-[#070b08] cursor-pointer"
+                  "px-3 py-1.5 text-xs font-semibold bg-[#15803d] text-white hover:bg-[#15803d] dark:bg-[#84ff4e] dark:text-[#070b08] cursor-pointer"
                 )
                 .on("click", p.onRecord())
                 .children(st.loading ? "Recording 3 steps..." : st.frames.length ? "Re-record Session" : "Record 3-Step Session")
@@ -302,7 +302,7 @@ export const renderTuiStage = <M>(
                         .attr("type", "button")
                         .attr("data-wave3", "tui-hibernate")
                         .class(
-                          "px-3 py-1 text-xs font-semibold bg-[#16a34a] text-white dark:bg-[#84ff4e] dark:text-[#070b08] cursor-pointer"
+                          "px-3 py-1 text-xs font-semibold bg-[#15803d] text-white dark:bg-[#84ff4e] dark:text-[#070b08] cursor-pointer"
                         )
                         .on("click", p.onHibernate())
                         .children(st.loading ? "Snapshotting RAM..." : "Hibernate RAM")
@@ -310,7 +310,7 @@ export const renderTuiStage = <M>(
                         .attr("type", "button")
                         .attr("data-wave3", "tui-wake")
                         .class(
-                          "px-3 py-1 text-xs font-semibold bg-[#16a34a] text-white dark:bg-[#84ff4e] dark:text-[#070b08] cursor-pointer"
+                          "px-3 py-1 text-xs font-semibold bg-[#15803d] text-white dark:bg-[#84ff4e] dark:text-[#070b08] cursor-pointer"
                         )
                         .on("click", p.onWake())
                         .children(st.loading ? "Restoring RAM..." : "Wake & Resume Live")
@@ -386,7 +386,7 @@ export const renderMultiplayerStage = <M>(
                 .attr("type", "button")
                 .attr("data-wave3", "mp-fork")
                 .class(
-                  "px-3 py-1 text-xs font-semibold bg-[#16a34a] text-white dark:bg-[#84ff4e] dark:text-[#070b08] cursor-pointer"
+                  "px-3 py-1 text-xs font-semibold bg-[#15803d] text-white dark:bg-[#84ff4e] dark:text-[#070b08] cursor-pointer"
                 )
                 .on("click", p.onForkUniverse())
                 .children(st.forking ? "Forking DO..." : st.bobForkedBox ? "Re-fork Bob Universe" : "Fork My Universe")
@@ -450,7 +450,7 @@ export const renderSkinStage = <M>(
         .class("p-4 border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] flex flex-col gap-3")
         .children(
           h.div
-            .class("flex flex-wrap items-center justify-between gap-2")
+            .class("flex flex-col gap-2.5")
             .children(
               h.div
                 .class("flex flex-col gap-0.5")
@@ -475,7 +475,7 @@ export const renderSkinStage = <M>(
                     .attr("type", "button")
                     .attr("data-wave3", "skin-rewrite")
                     .class(
-                      "px-2.5 py-1 text-xs font-semibold bg-[#16a34a] text-white dark:bg-[#84ff4e] dark:text-[#070b08] cursor-pointer"
+                      "px-2.5 py-1 text-xs font-semibold bg-[#15803d] text-white dark:bg-[#84ff4e] dark:text-[#070b08] cursor-pointer"
                     )
                     .on("click", p.onRender("rewrite"))
                     .children("Rewrite Theme Live"),
@@ -493,17 +493,23 @@ export const renderSkinStage = <M>(
                     .children("Reset v1")
                 )
             ),
-          st.autoRewound
-            ? h.div
-                .class("p-2.5 border border-amber-500/60 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300")
-                .children(
-                  `AUTO-REWOUND in ${st.rewindMs ?? 0}ms → restored clean Gen ${st.restoredGeneration ?? 1} after brick: ${st.brickError || "invalid output"}`
-                )
-            : st.generation !== null
-              ? h.div
-                  .class("text-[11px] text-[#15803d] dark:text-[#84ff4e] tabular-nums")
-                  .children(`● Healthy · saved clean RAM Gen ${st.generation} (${st.saveMs ?? 0}ms) · render ${st.execMs ?? 0}ms`)
-              : h.span.class("hidden").children(""),
+          h.div
+            .class("min-h-6 flex items-center")
+            .children(
+              st.autoRewound
+                ? h.div
+                    .class("w-full p-2 border border-amber-500/60 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300")
+                    .children(
+                      `AUTO-REWOUND in ${st.rewindMs ?? 0}ms → restored clean Gen ${st.restoredGeneration ?? 1} after brick: ${st.brickError || "invalid output"}`
+                    )
+                : st.generation !== null
+                  ? h.div
+                      .class("text-[11px] text-[#15803d] dark:text-[#84ff4e] tabular-nums")
+                      .children(`● Healthy · saved clean RAM Gen ${st.generation} (${st.saveMs ?? 0}ms) · render ${st.execMs ?? 0}ms`)
+                  : h.span
+                      .class("text-[11px] text-[var(--sp-text-subtle)]")
+                      .children("Ready — click Render Preview or Rewrite Theme Live.")
+            ),
           st.error ? h.div.class("text-xs text-red-600 dark:text-red-400").children(st.error) : h.span.class("hidden").children("")
         ),
       h.div
@@ -538,7 +544,7 @@ export const renderSkinStage = <M>(
                   h.span.class("font-semibold text-[#15803d] dark:text-[#84ff4e]").children(`● Live PTY Editor · ${st.box}`),
                   h.span.class("text-[#4e6154] dark:text-[#8aa391]").children("cat /workspace/skin.sh")
                 ),
-              h.div.class("h-72 relative bg-[#f5f7f3] dark:bg-[#070b08] p-2").children(p.renderSkinPty(h))
+              h.div.class("h-72 overflow-hidden relative bg-[#f5f7f3] dark:bg-[#070b08] p-2").children(p.renderSkinPty(h))
             )
         )
     );

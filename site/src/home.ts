@@ -70,14 +70,14 @@ function renderCommunityCard<M>(
             repoIcon(h),
             h.button
               .attr("type", "button")
-              .class("relative z-10 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer truncate shrink-0")
+              .class("relative z-10 inline-flex items-center min-h-6 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer truncate shrink-0")
               .on("click", opts.onOpenProfile(item.ownerHandle))
               .children(item.ownerHandle),
             h.span.class("text-[var(--sp-control)] shrink-0").children("/"),
             h.a
               .attr("href", `/${encodeURIComponent(item.ownerHandle)}/${encodeURIComponent(item.name)}`)
               .class(
-                "font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
+                "inline-flex items-center min-h-6 font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
               )
               .on(
                 "click",
@@ -142,14 +142,14 @@ function renderFeaturedSporeCard<M>(
           repoIcon(h),
           h.button
             .attr("type", "button")
-            .class("relative z-10 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer shrink-0")
+            .class("relative z-10 inline-flex items-center min-h-6 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer shrink-0")
             .on("click", opts.onOpenProfile("spore"))
             .children("spore"),
           h.span.class("text-[var(--sp-control)] shrink-0").children("/"),
           h.a
             .attr("href", `/spore/${encodeURIComponent(item.id)}`)
             .class(
-              "font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
+              "inline-flex items-center min-h-6 font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
             )
             .on(
               "click",
@@ -251,7 +251,7 @@ function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
           ),
           h.a
             .attr("href", "/explore")
-            .class("text-xs font-mono text-[var(--sp-accent)] hover:underline no-underline inline-flex items-center gap-1 shrink-0")
+            .class("min-h-6 py-0.5 text-xs font-mono text-[var(--sp-accent)] hover:underline no-underline inline-flex items-center gap-1 shrink-0")
             .on(
               "click",
               (ev) => {
@@ -365,7 +365,7 @@ function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
               h.h2.class("m-0 text-base font-semibold tracking-tight text-[var(--sp-text)]").children("Active in the community"),
               h.button
                 .attr("type", "button")
-                .class("text-xs font-mono text-[var(--sp-accent)] hover:underline cursor-pointer inline-flex items-center gap-1")
+                .class("min-h-6 py-0.5 text-xs font-mono text-[var(--sp-accent)] hover:underline cursor-pointer inline-flex items-center gap-1")
                 .on("click", p.onExplore())
                 .children("Explore feed", arrowRightIcon(h, "w-3 h-3"))
             ),
@@ -415,6 +415,7 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
 
         p.boxes.length > 0
           ? h.input
+              .attr("aria-label", "Find a spore")
               .id("input-dash-box-filter")
               .attr("type", "search")
               .attr("placeholder", "Find a spore…")

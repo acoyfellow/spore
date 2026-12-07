@@ -39,6 +39,10 @@ export function mountSporeFace(svg, opts = {}) {
 
   const lerp = (a, b, t) => a + (b - a) * t;
 
+  const setAttrIfChanged = (el, k, v) => {
+    if (el.getAttribute(k) !== v) el.setAttribute(k, v);
+  };
+
   const render = () => {
     const k = cAwake;
     const mx = lerp(restMask.x, 32 + cx * 5.8, k);
@@ -46,9 +50,9 @@ export function mountSporeFace(svg, opts = {}) {
     const mr = lerp(restMask.r, 17.6, k);
 
     if (maskCut) {
-      maskCut.setAttribute("cx", mx.toFixed(2));
-      maskCut.setAttribute("cy", my.toFixed(2));
-      maskCut.setAttribute("r", mr.toFixed(2));
+      setAttrIfChanged(maskCut, "cx", mx.toFixed(2));
+      setAttrIfChanged(maskCut, "cy", my.toFixed(2));
+      setAttrIfChanged(maskCut, "r", mr.toFixed(2));
     }
 
     const lookOffX = cx * 7.6 * k;
@@ -63,20 +67,21 @@ export function mountSporeFace(svg, opts = {}) {
       const ey = lerp(restEyes[i].y, frontEyes[i].y + lookOffY, k);
       const rx = lerp(restEyes[i].rx, frontEyes[i].rx, k);
       const ry = lerp(restEyes[i].ry, frontEyes[i].ry, k) * blinkFactor;
-      el.setAttribute("cx", ex.toFixed(2));
-      el.setAttribute("cy", ey.toFixed(2));
-      el.setAttribute("rx", rx.toFixed(2));
-      el.setAttribute("ry", ry.toFixed(2));
+      setAttrIfChanged(el, "cx", ex.toFixed(2));
+      setAttrIfChanged(el, "cy", ey.toFixed(2));
+      setAttrIfChanged(el, "rx", rx.toFixed(2));
+      setAttrIfChanged(el, "ry", ry.toFixed(2));
     }
 
     if (eyesGroup) {
-      eyesGroup.setAttribute("transform", "");
+      setAttrIfChanged(eyesGroup, "transform", "");
     }
 
     if (body) {
       const sx = 1 + bounce * 0.11;
       const sy = 1 - bounce * 0.1;
-      body.setAttribute(
+      setAttrIfChanged(
+        body,
         "transform",
         `translate(32 32) scale(${sx.toFixed(3)} ${sy.toFixed(3)}) translate(-32 -32)`
       );
@@ -86,16 +91,29 @@ export function mountSporeFace(svg, opts = {}) {
   const tick = () => {
     raf = 0;
     if (destroyed) return;
-    cx += (tx - cx) * 0.14;
-    cy += (ty - cy) * 0.14;
-    cAwake += (tAwake - cAwake) * 0.11;
-    bounce *= 0.78;
+    const settledIdle = lastPointerAt > 0 && Date.now() - lastPointerAt > 180 && bounce < 0.01 && blink < 0.5;
+    if (settledIdle) {
+      cx = tx;
+      cy = ty;
+      cAwake = tAwake;
+      bounce = 0;
+      render();
+      return;
+    }
+    cx += (tx - cx) * 0.42;
+    cy += (ty - cy) * 0.42;
+    cAwake += (tAwake - cAwake) * 0.42;
+    bounce *= 0.72;
+    if (Math.abs(tx - cx) < 0.025) cx = tx;
+    if (Math.abs(ty - cy) < 0.025) cy = ty;
+    if (Math.abs(tAwake - cAwake) < 0.025) cAwake = tAwake;
+    if (Math.abs(bounce) < 0.01) bounce = 0;
     render();
     const active =
-      Math.abs(tx - cx) > 0.003 ||
-      Math.abs(ty - cy) > 0.003 ||
-      Math.abs(tAwake - cAwake) > 0.003 ||
-      Math.abs(bounce) > 0.004;
+      cx !== tx ||
+      cy !== ty ||
+      cAwake !== tAwake ||
+      bounce !== 0;
     if (active) raf = requestAnimationFrame(tick);
   };
 

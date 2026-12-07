@@ -21,6 +21,7 @@ import {
   RepoDiffInput,
   ResetInput,
   RewindInput,
+  ScoutCheckInput,
   SemguardCheckInput,
   SnapshotRestoreInput,
   SnapshotSaveInput,
@@ -208,6 +209,13 @@ export const SPORE_OPERATIONS = [
       "Mint a short-lived Ed25519 Tool Passport bound to (server, tool, canonical argsSha256, maxCalls) so Linux processes can write to sensitive /mnt/mcp/<server> mounts.",
     method: "mcpfsMintPassport",
     schema: McpfsPassportInput,
+  },
+  {
+    name: "scout_check",
+    description:
+      "Run zero-inference deterministic frontend QA (runtime errors, HTTP failures, horizontal overflow, WCAG 2.2 AA labels/contrast/touch targets, broken images) against this Spore's live preview and return Grade A-F plus structured selectors and fixes.",
+    method: "scoutCheck",
+    schema: ScoutCheckInput,
   },
 ];
 
