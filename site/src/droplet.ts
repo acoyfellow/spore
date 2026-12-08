@@ -2,6 +2,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { appShell, sharedTopBar } from './chrome';
 import type { AuthState, SavedBox } from './chrome';
+import { GITHUB_IMPORT_PLACEHOLDER, GitHubImportMount } from './spores/github-sync-ui';
 import { renderCrashTestStage, renderRegretStage, renderToolShedStage } from './stages';
 import type { CrashStageState, RegretStageState, StageActions, ToolShedStageState } from './stages';
 import { renderDetonationStage, renderFaultDiskStage, renderHeisenbugStage, renderSplitBrainStage, renderValkeyStage } from './stages-unhinged';
@@ -568,6 +569,72 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
                   h.p
                     .class("m-0 text-sm text-[var(--sp-text-subtle)]")
                     .children("One Durable Object = one live workspace + Git repository. Zero containers.")
+                ),
+
+              h.section
+                .key("new-github-import")
+                .class("sp-surface p-4 sm:p-5 rounded-xl flex flex-col gap-3")
+                .onMount(GitHubImportMount({}))
+                .children(
+                  h.div.class("flex flex-wrap items-center justify-between gap-2").children(
+                    h.div.class("flex flex-col gap-0.5").children(
+                      h.span.class("text-sm font-semibold text-[var(--sp-text)]").children("Import from GitHub (public or private)"),
+                      h.span.class("text-xs text-[var(--sp-text-subtle)]").children(
+                        "Boot a Worker or monorepo subdir into a private Spore + live env.LOADER preview. Host tokens are never saved to workspace files."
+                      )
+                    ),
+                    h.span.class("text-[11px] font-mono px-2 py-0.5 rounded-full bg-[var(--sp-accent-tint)] text-[var(--sp-accent)] font-medium").children("Private by default")
+                  ),
+                  h.form
+                    .attr("id", "gh-import-form")
+                    .class("flex flex-col gap-2.5")
+                    .children(
+                      h.div.class("flex flex-col sm:flex-row gap-2").children(
+                        h.input
+                          .attrs({
+                            id: "gh-import-repo",
+                            type: "text",
+                            "aria-label": "GitHub repository URL or owner/repo",
+                            placeholder: GITHUB_IMPORT_PLACEHOLDER,
+                          })
+                          .class("sp-input flex-1 font-mono text-xs"),
+                        h.input
+                          .attrs({
+                            id: "gh-import-subdir",
+                            type: "text",
+                            "aria-label": "Optional monorepo subdirectory",
+                            placeholder: "subdir (optional)",
+                          })
+                          .class("sp-input sm:w-44 font-mono text-xs")
+                      ),
+                      h.div.class("flex flex-col sm:flex-row gap-2 items-stretch sm:items-center").children(
+                        h.input
+                          .attrs({
+                            id: "gh-import-box",
+                            type: "text",
+                            "aria-label": "Optional spore name",
+                            placeholder: "spore name (auto)",
+                          })
+                          .class("sp-input sm:w-44 font-mono text-xs"),
+                        h.input
+                          .attrs({
+                            id: "gh-import-token",
+                            type: "password",
+                            autocomplete: "off",
+                            "aria-label": "Optional GitHub token for private repos",
+                            placeholder: "GitHub token for private repos (in-memory only)",
+                          })
+                          .class("sp-input flex-1 font-mono text-xs"),
+                        h.button
+                          .attrs({ id: "btn-gh-import-submit", type: "submit" })
+                          .class("sp-btn sp-btn-primary sp-btn-sm shrink-0 min-h-8")
+                          .children("Import into Private Spore →")
+                      ),
+                      h.p
+                        .attr("id", "gh-import-status")
+                        .class("m-0 text-xs font-mono text-[var(--sp-text-subtle)] empty:hidden")
+                        .children("")
+                    )
                 ),
 
           h.section

@@ -4,6 +4,7 @@ import type { View } from "effect/ui";
 import type * as Html from "effect/ui/html/Html";
 import { animatedSporeMark } from "../chrome";
 import type { SavedBox } from "../chrome";
+import { GitHubSyncMount } from "./github-sync-ui";
 import { attachEmbeddedPty } from "../pty-embed";
 import {
   checkIcon,
@@ -896,7 +897,59 @@ export function renderSporeShellView<M>(
         copyRow("mcp-url", "MCP Streamable HTTP", mcpUrl),
         copyRow("http-exec", "HTTP Exec API", `curl -sS -X POST "${origin}/api/exec?box=${encodeURIComponent(meta.boxName)}" -H "content-type: application/json" -d '{"cmd":"ls -la /workspace"}'`),
         copyRow("live-url", "Live Rail Preview", liveUrl),
-        copyRow("ws-events", "Durable Object Live Events WebSocket", `${origin.replace(/^http/, "ws")}/ws/events?box=${encodeURIComponent(meta.boxName)}`)
+        copyRow("ws-events", "Durable Object Live Events WebSocket", `${origin.replace(/^http/, "ws")}/ws/events?box=${encodeURIComponent(meta.boxName)}`),
+        h.div
+          .key(`gh-sync-${meta.boxName}`)
+          .attr("data-box", meta.boxName)
+          .class("mt-2 p-3 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-2")
+          .onMount(GitHubSyncMount({ boxName: meta.boxName }))
+          .children(
+            h.div.class("flex items-center justify-between gap-2").children(
+              h.span.class("text-xs font-semibold text-[var(--sp-text)]").children("GitHub Sync (Proof-Gated)"),
+              h.span.class("text-[10px] font-mono text-[var(--sp-text-muted)]").children("zero-secret + Scout gate")
+            ),
+            h.p
+              .attr("data-gh-sync-status", "1")
+              .class("m-0 text-[11px] font-mono text-[var(--sp-text-subtle)]")
+              .children("Checking GitHub origin…"),
+            h.div.class("flex flex-col sm:flex-row gap-2").children(
+              h.input
+                .attrs({
+                  type: "text",
+                  "data-gh-sync-branch": "1",
+                  "aria-label": "Target GitHub branch",
+                  placeholder: `spore/${meta.boxName}`,
+                })
+                .class("sp-input flex-1 font-mono text-xs"),
+              h.input
+                .attrs({
+                  type: "password",
+                  autocomplete: "off",
+                  "data-gh-sync-token": "1",
+                  "aria-label": "Host-side GitHub token for push",
+                  placeholder: "GitHub token (for push only)",
+                })
+                .class("sp-input flex-1 font-mono text-xs")
+            ),
+            h.div.class("flex flex-wrap items-center gap-2").children(
+              h.label.class("inline-flex items-center gap-1.5 text-[11px] text-[var(--sp-text-subtle)] cursor-pointer").children(
+                h.input.attrs({ type: "checkbox", "data-gh-sync-pr": "1" }),
+                h.span.children("Open Draft PR")
+              ),
+              h.button
+                .attrs({ type: "button", "data-gh-sync-dry": "1" })
+                .class("sp-btn sp-btn-secondary sp-btn-xs min-h-7 ml-auto")
+                .children("Dry Run Proof & Diff"),
+              h.button
+                .attrs({ type: "button", "data-gh-sync-push": "1" })
+                .class("sp-btn sp-btn-primary sp-btn-xs min-h-7")
+                .children("Push to GitHub →")
+            ),
+            h.pre
+              .attr("data-gh-sync-output", "1")
+              .class("m-0 p-2 rounded-lg bg-[var(--sp-canvas)] border border-[var(--sp-hairline)] text-[11px] font-mono text-[var(--sp-text-subtle)] whitespace-pre-wrap empty:hidden")
+              .children("")
+          )
       );
     }
 

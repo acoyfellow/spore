@@ -9,9 +9,20 @@ const PREVIEW_MAIN_MODULE = "main.js";
 const PREVIEW_META_ROUTE = "/__spore/preview.json";
 const MAX_EMBED_BYTES = 1_048_576;
 
-const WORKER_ENTRY_CANDIDATES = ["worker.js", "src/worker.js", "src/index.js", "index.js"];
+const WORKER_ENTRY_CANDIDATES = [
+  "worker.js",
+  "worker.mjs",
+  "src/worker.js",
+  "src/worker.mjs",
+  "src/index.js",
+  "src/index.mjs",
+  "index.js",
+  "index.mjs",
+];
 const STATIC_ENTRY_CANDIDATES = ["index.html", "public/index.html"];
 const MODULE_EXTENSIONS = [".js", ".mjs", ".json"];
+const PREVIEW_HTML_CSP =
+  "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' wss: https:; object-src 'none'; base-uri 'self'";
 
 const CONTENT_TYPES = {
   html: "text/html; charset=utf-8",
@@ -376,9 +387,18 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #
 }
 
 function assetRoute(path, bytes) {
+  const ctype = contentTypeFor(path);
+  const isHtml = ctype.startsWith("text/html");
+  const headers = isHtml
+    ? {
+        "content-type": ctype,
+        "cache-control": "public, max-age=0, must-revalidate",
+        "content-security-policy": PREVIEW_HTML_CSP,
+      }
+    : { "content-type": ctype, "cache-control": "no-store" };
   return {
     status: 200,
-    headers: { "content-type": contentTypeFor(path), "cache-control": "no-store" },
+    headers,
     b64: toBase64(bytes),
   };
 }
@@ -386,7 +406,11 @@ function assetRoute(path, bytes) {
 function htmlRoute(html) {
   return {
     status: 200,
-    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "public, max-age=0, must-revalidate",
+      "content-security-policy": PREVIEW_HTML_CSP,
+    },
     b64: toBase64(new TextEncoder().encode(html)),
   };
 }

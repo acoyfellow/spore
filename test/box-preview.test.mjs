@@ -479,7 +479,10 @@ test("serveBoxLivePreview picks exact MIME types per extension", async () => {
     const response = await preview(path);
     assert.equal(response.status, 200, path);
     assert.equal(response.headers.get("content-type"), type, path);
-    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(
+      response.headers.get("cache-control"),
+      path === "/index.html" ? "public, max-age=0, must-revalidate" : "no-store"
+    );
   }
 });
 

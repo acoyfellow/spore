@@ -1,13 +1,144 @@
 import { MARIO_FREEZE_DSL, MARIO_POLICY_DSL, buildMarioVmCSource } from "./mario-vm.mjs";
 import { SPLAT_PRESETS } from "./splat.mjs";
 import { PHYSICS_SIM_C } from "./universes.mjs";
+import { SPORES } from "../spores.mjs";
 
-const SPORE_HOST = ["https:", "", "spore.customer0.dev"].join("/");
+const SLASH = String.fromCharCode(47);
+const SPORE_HOST = ["https:", "", "spore.customer0.dev"].join(SLASH);
+
+const EXTRA_LAB_META = {
+  mailfs: {
+    title: "MailFS · Email as Plan 9 Files",
+    summary: "Read, filter, compose, and archive email threads as plain files under /mnt/mail inside a zero-container Linux Durable Object.",
+    runtime: "linux-7.3-do+plan9",
+    tools: ["/mnt/mail", "plan9", "durable-object"],
+    starters: ["sh /workspace/run.sh", "ls -la /workspace", "cat /workspace/spore.json"],
+  },
+  mariovm: {
+    title: "Mario Zero-Dep Bytecode VM",
+    summary: "Compile a tiny policy DSL to MVM1 bytecode, run it inside a single-file C99 VM compiled with tcc in Linux 7.3, freeze mid-YIELD, and trap infinite loops at exact gas limits.",
+    runtime: "linux-7.3-do+tcc",
+    tools: ["MVM1", "C99+tcc", "deterministic gas"],
+    starters: ["ls -la /workspace", "cat /workspace/policy.mario", "head -n 30 /workspace/mario_vm.c"],
+  },
+  splat: {
+    title: "Gaussian Splat 3D + tcc PLY",
+    summary: "Edit C99 in the browser, compile inside Linux 7.3 with tcc to emit /workspace/scene.ply, and hot-reload a live 3D Gaussian point cloud.",
+    runtime: "linux-7.3-do+tcc",
+    tools: ["Three.js", "tcc", "scene.ply"],
+    starters: ["ls -la /workspace", "head -n 30 /workspace/scene.c", "cat /workspace/spore.json"],
+  },
+  universes: {
+    title: "Universes 3D · tcc Physics + RAM Fork",
+    summary: "Compile physics.c inside Durable Object A, fork a live RAM snapshot into sibling DO B with altered gravity, and measure divergence frame by frame.",
+    runtime: "linux-7.3-do+tcc",
+    tools: ["RAM fork", "physics.c", "divergence"],
+    starters: ["ls -la /workspace", "head -n 30 /workspace/physics.c", "cat /workspace/spore.json"],
+  },
+  aigw: {
+    title: "R2 Artifact Cache & tcc Compile",
+    summary: "Compiles job.c inside Linux 7.3 with tcc, caches the static aarch64 binary in R2 by SHA-256 content hash, and serves warm hits in sub-millisecond time.",
+    runtime: "linux-7.3-do+r2",
+    tools: ["R2 CAS", "tcc", "aarch64"],
+    starters: ["cat /workspace/job.c", "cat /workspace/spore.json", "ls -la /workspace"],
+  },
+  circuit: {
+    title: "Marionette · Circuit Box",
+    summary: "Deterministic Float32 circuit box with bit-exact fork/rewind, SAT policy verification, and zero-container execution.",
+    runtime: "circuit-box-f32",
+    tools: ["Float32", "bit-exact", "fork/rewind"],
+    starters: ["cat /workspace/circuit.mjs", "cat /workspace/spore.json", "ls -la /workspace"],
+  },
+  "policy-circuit": {
+    title: "Marionette · SAT Policy Circuit",
+    summary: "Formally prove information-flow non-interference over a live circuit box before a single byte crosses egress.",
+    runtime: "circuit-box-f32",
+    tools: ["SAT proof", "IFC", "non-interference"],
+    starters: ["cat /workspace/circuit.mjs", "cat /workspace/spore.json", "ls -la /workspace"],
+  },
+  divergence: {
+    title: "Marionette · Divergence Oracle",
+    summary: "Binary-search two forked circuit executions to pinpoint the exact first tick and wire where outputs diverge.",
+    runtime: "circuit-box-f32",
+    tools: ["first-divergence", "binary-search", "deterministic"],
+    starters: ["cat /workspace/circuit.mjs", "cat /workspace/spore.json", "ls -la /workspace"],
+  },
+  "heist-os": {
+    title: "Heist OS · Kernel IFC Capture-the-Flag",
+    summary: "Try to exfiltrate a secret file past Spore's kernel-level information-flow taint lattice and Sundog Warden.",
+    runtime: "linux-7.3-do+warden",
+    tools: ["IFC taint", "kw_warden", "EPERM"],
+    starters: ["sh /workspace/run.sh", "cat /workspace/spore.json", "ls -la /workspace"],
+  },
+  world3d: {
+    title: "World 3D · Live Kernel Telemetry Stage",
+    summary: "Interactive 3D scene driven by live Durable Object state, zero containers, and real-time workspace telemetry.",
+    runtime: "linux-7.3-do+webgl",
+    tools: ["Three.js", "Durable Object", "live state"],
+    starters: ["sh /workspace/run.sh", "cat /workspace/spore.json", "ls -la /workspace"],
+  },
+  kernel3d: {
+    title: "Kernel 3D · Syscall Topology Visualizer",
+    summary: "Visualize live Linux 7.3 aarch64 syscall activity and VFS mounts across a single Durable Object.",
+    runtime: "linux-7.3-do+webgl",
+    tools: ["Linux 7.3", "syscalls", "VFS"],
+    starters: ["sh /workspace/run.sh", "uname -a", "ls -la /workspace"],
+  },
+  swarm3d: {
+    title: "Swarm 3D · Multi-DO Topology",
+    summary: "Watch sibling Durable Object micro-VMs fork, coordinate over Plan 9 /mnt/swarm, and converge in real time.",
+    runtime: "linux-7.3-do+swarm",
+    tools: ["/mnt/swarm", "multi-DO", "fork"],
+    starters: ["sh /workspace/run.sh", "cat /workspace/spore.json", "ls -la /workspace"],
+  },
+};
 
 function normalizeLabId(boxName) {
   const raw = String(boxName || "").trim().toLowerCase();
   if (!raw.startsWith("lab-")) {return "";}
   return raw.slice(4);
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function resolveLabCatalogMeta(labId) {
+  const extra = EXTRA_LAB_META[labId];
+  const fromSpore = SPORES.find((s) => s.id === labId || s.name === labId);
+  if (extra) {
+    return {
+      title: extra.title,
+      summary: extra.summary,
+      runtime: extra.runtime,
+      tools: extra.tools,
+      starters: extra.starters,
+    };
+  }
+  if (fromSpore) {
+    return {
+      title: `${fromSpore.name} · ${fromSpore.verb}`,
+      summary: fromSpore.tagline || fromSpore.verb,
+      runtime: "linux-7.3-do",
+      tools: Array.isArray(fromSpore.tools) ? fromSpore.tools : ["Linux 7.3", "Durable Object"],
+      starters:
+        Array.isArray(fromSpore.starters) && fromSpore.starters.length > 0
+          ? ["sh /workspace/run.sh", ...fromSpore.starters.slice(0, 2)]
+          : ["sh /workspace/run.sh", "ls -la /workspace", "cat /workspace/spore.json"],
+    };
+  }
+  return {
+    title: `spore / ${labId}`,
+    summary: `Live zero-container Durable Object repository for ${labId}. Inspect files, run commands live, or open the full Workbench.`,
+    runtime: "linux-7.3-do",
+    tools: ["Linux 7.3", "Durable Object", "zero containers"],
+    starters: ["sh /workspace/run.sh", "ls -la /workspace", "cat /workspace/spore.json"],
+  };
 }
 
 function buildGenericReadme(boxName, labId, title, summary, files) {
@@ -32,90 +163,368 @@ function buildGenericReadme(boxName, labId, title, summary, files) {
 }
 
 function buildManifestJson(boxName, labId, title, runtime, entry) {
-  return JSON.stringify(
-    {
-      name: boxName,
-      owner: "spore",
-      lab: labId,
-      title,
-      runtime,
-      entry,
-      endpoint: `/api/lab/${labId}`,
-      git: `${SPORE_HOST}/git/${boxName}.git`,
-      containers: 0,
-    },
-    null,
-    2
-  ) + "\n";
+  return (
+    JSON.stringify(
+      {
+        name: boxName,
+        owner: "spore",
+        lab: labId,
+        title,
+        runtime,
+        entry,
+        endpoint: `/api/lab/${labId}`,
+        preview: `${SPORE_HOST}/preview/${boxName}/`,
+        git: `${SPORE_HOST}/git/${boxName}.git`,
+        containers: 0,
+      },
+      null,
+      2
+    ) + "\n"
+  );
+}
+
+export function buildLabPreviewHtml({ boxName, labId, title, summary, runtime, entry, files, tools, starters }) {
+  const safeFiles = Array.isArray(files) ? files : ["README.md", "spore.json"];
+  const safeTools = Array.isArray(tools) && tools.length > 0 ? tools : ["Durable Object", "zero containers"];
+  const safeStarters =
+    Array.isArray(starters) && starters.length > 0
+      ? starters
+      : ["sh /workspace/run.sh", "ls -la /workspace", "cat /workspace/spore.json"];
+  const defaultCmd = safeStarters[0];
+  const initialFile = safeFiles.includes(entry) ? entry : safeFiles[0] || "README.md";
+  const workbenchHref = `/spore/${encodeURIComponent(labId)}`;
+  const cloneCmd = `git clone ${SPORE_HOST}/git/${boxName}.git`;
+  const configJson = JSON.stringify({
+    boxName,
+    labId,
+    files: safeFiles,
+    initialFile,
+    defaultCmd,
+  }).replaceAll("<", String.raw`\u003c`);
+
+  const toolBadges = safeTools
+    .slice(0, 4)
+    .map((t) => `<span class="pill">${escapeHtml(t)}</span>`)
+    .join("");
+
+  const starterButtons = safeStarters
+    .slice(0, 4)
+    .map(
+      (cmd, idx) =>
+        `<button type="button" class="chip" data-cmd="${escapeHtml(cmd)}" data-idx="${idx}">${escapeHtml(cmd)}</button>`
+    )
+    .join("");
+
+  const fileTabs = safeFiles
+    .filter((f) => f !== "index.html")
+    .concat(["index.html"])
+    .filter((v, i, a) => a.indexOf(v) === i)
+    .map(
+      (f) =>
+        `<button type="button" class="tab${f === initialFile ? " active" : ""}" data-file="${escapeHtml(f)}">${escapeHtml(f)}</button>`
+    )
+    .join("");
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(title)} · Spore Live Preview</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --surface: #f7f8fa;
+  --surface-2: #eff1f5;
+  --border: #e2e5ec;
+  --text: #111318;
+  --muted: #4b5563;
+  --green: #15803d;
+  --green-soft: #ecfdf5;
+  --ink: #111318;
+  --ink-fg: #ffffff;
+  --code-bg: #0f1318;
+  --code-fg: #e6edf3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0b0e;
+    --surface: #12151b;
+    --surface-2: #191d26;
+    --border: #252b36;
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+    --green: #22c55e;
+    --green-soft: rgba(34, 197, 94, 0.14);
+    --ink: #f3f4f6;
+    --ink-fg: #0a0b0e;
+    --code-bg: #07090c;
+    --code-fg: #e6edf3;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; max-width: 100%; overflow-x: hidden; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.5; }
+main { max-width: 960px; margin: 0 auto; padding: 24px 16px 56px; display: flex; flex-direction: column; gap: 20px; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.brand { display: inline-flex; align-items: center; gap: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 600; color: var(--text); }
+.dot { width: 8px; height: 8px; border-radius: 999px; background: var(--green); flex-shrink: 0; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.btn-primary { background: var(--ink); color: var(--ink-fg); border-color: var(--ink); }
+.btn-green { background: #15803d; color: #ffffff; border-color: #15803d; }
+.hero { display: flex; flex-direction: column; gap: 10px; }
+h1 { margin: 0; font-size: clamp(22px, 4vw, 30px); letter-spacing: -0.02em; line-height: 1.2; }
+.summary { margin: 0; font-size: 15px; color: var(--muted); max-width: 68ch; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.pill { display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border-radius: 999px; font-size: 11px; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+.pill-live { background: var(--green-soft); color: var(--green); border-color: transparent; }
+.card { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.card-title { margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.card-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.cmd-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
+.cmd-input { flex: 1 1 220px; min-width: 0; min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { min-height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip:hover { border-color: var(--green); }
+pre { margin: 0; padding: 14px; border-radius: 8px; background: var(--code-bg); color: var(--code-fg); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.55; overflow-x: auto; max-width: 100%; white-space: pre-wrap; word-break: break-word; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tab { min-height: 30px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; cursor: pointer; }
+.tab.active { background: var(--ink); color: var(--ink-fg); border-color: var(--ink); }
+.meta-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.door { padding: 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); display: flex; flex-direction: column; gap: 4px; }
+.door-k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.door-v { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--text); word-break: break-all; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <span class="dot" aria-hidden="true"></span>
+      <span>spore / ${escapeHtml(labId)}</span>
+    </div>
+    <div class="actions">
+      <button type="button" id="btn-run-live" class="btn btn-green">Run Live →</button>
+      <a href="${escapeHtml(workbenchHref)}" class="btn btn-primary">Open Workbench →</a>
+    </div>
+  </header>
+
+  <section class="hero">
+    <h1>${escapeHtml(title)}</h1>
+    <p class="summary">${escapeHtml(summary)}</p>
+    <div class="pills">
+      <span class="pill pill-live">live preview</span>
+      <span class="pill">${escapeHtml(runtime)}</span>
+      <span class="pill">0 containers</span>
+      ${toolBadges}
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="runner-heading">
+    <div class="card-head">
+      <h2 id="runner-heading" class="card-title">Live Durable Object Runner</h2>
+      <span id="run-status" class="meta-row">ready · box ${escapeHtml(boxName)}</span>
+    </div>
+    <div class="card-body">
+      <form id="cmd-form" class="cmd-form">
+        <label for="cmd-input" class="sr-only">Shell command to run inside ${escapeHtml(boxName)}</label>
+        <input id="cmd-input" class="cmd-input" type="text" value="${escapeHtml(defaultCmd)}" autocomplete="off" spellcheck="false">
+        <button type="submit" class="btn btn-primary">Execute</button>
+      </form>
+      <div class="chips" id="starter-chips">${starterButtons}</div>
+      <pre id="run-output">Click "Run Live" or choose a command above to execute inside Durable Object ${escapeHtml(boxName)}.</pre>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="files-heading">
+    <div class="card-head">
+      <h2 id="files-heading" class="card-title">Live Workspace Files (Editable in Workbench)</h2>
+      <div class="tabs" id="file-tabs">${fileTabs}</div>
+    </div>
+    <div class="card-body">
+      <div class="meta-row">
+        <span id="active-file-label">${escapeHtml(initialFile)}</span>
+        <span>Edit index.html in Workbench to customize this preview</span>
+      </div>
+      <pre id="file-viewer">Loading ${escapeHtml(initialFile)}...</pre>
+    </div>
+  </section>
+
+  <section class="doors" aria-label="Spore front doors">
+    <div class="door">
+      <span class="door-k">Git Smart HTTP</span>
+      <span class="door-v">${escapeHtml(cloneCmd)}</span>
+    </div>
+    <div class="door">
+      <span class="door-k">HTTP Exec API</span>
+      <span class="door-v">POST /api/exec?box=${escapeHtml(boxName)}</span>
+    </div>
+    <div class="door">
+      <span class="door-k">MCP Server</span>
+      <span class="door-v">POST /mcp?box=${escapeHtml(boxName)}</span>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+  const cfg = ${configJson};
+  const outEl = document.getElementById("run-output");
+  const statusEl = document.getElementById("run-status");
+  const cmdInput = document.getElementById("cmd-input");
+  const cmdForm = document.getElementById("cmd-form");
+  const runBtn = document.getElementById("btn-run-live");
+  const chipsEl = document.getElementById("starter-chips");
+  const tabsEl = document.getElementById("file-tabs");
+  const viewerEl = document.getElementById("file-viewer");
+  const fileLabelEl = document.getElementById("active-file-label");
+
+  async function runCmd(command) {
+    const cmd = String(command || "").trim();
+    if (!cmd) { return; }
+    if (cmdInput) { cmdInput.value = cmd; }
+    if (statusEl) { statusEl.textContent = "running..."; }
+    if (outEl) { outEl.textContent = "$ " + cmd + "\\nRunning inside Durable Object " + cfg.boxName + "..."; }
+    const t0 = performance.now();
+    try {
+      const res = await fetch("/api/exec?box=" + encodeURIComponent(cfg.boxName), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ command: cmd }),
+      });
+      const ms = Math.round(performance.now() - t0);
+      const data = await res.json().catch(() => ({ ok: false, error: "HTTP " + res.status }));
+      const stdout = typeof data.stdout === "string" ? data.stdout : "";
+      const stderr = typeof data.stderr === "string" ? data.stderr : "";
+      const exitCode = Number.isFinite(data.exitCode) ? data.exitCode : (res.ok ? 0 : 1);
+      const combined = [stdout, stderr].filter(Boolean).join("\\n").trim() || JSON.stringify(data, null, 2);
+      if (statusEl) { statusEl.textContent = "exit " + exitCode + " · " + ms + "ms"; }
+      if (outEl) { outEl.textContent = "$ " + cmd + "\\n\\n" + combined; }
+    } catch (err) {
+      if (statusEl) { statusEl.textContent = "error"; }
+      if (outEl) { outEl.textContent = String(err && err.message ? err.message : err); }
+    }
+  }
+
+  async function loadFile(name) {
+    if (!name || !viewerEl) { return; }
+    if (fileLabelEl) { fileLabelEl.textContent = name; }
+    if (tabsEl) {
+      for (const btn of tabsEl.querySelectorAll(".tab")) {
+        btn.classList.toggle("active", btn.getAttribute("data-file") === name);
+      }
+    }
+    viewerEl.textContent = "Loading " + name + "...";
+    try {
+      const res = await fetch("./" + encodeURI(name), { cache: "no-store" });
+      if (!res.ok) {
+        viewerEl.textContent = "Could not load " + name + " (HTTP " + res.status + ").";
+        return;
+      }
+      const txt = await res.text();
+      viewerEl.textContent = txt.length > 16000 ? txt.slice(0, 16000) + "\\n\\n... (truncated in preview)" : txt;
+    } catch (err) {
+      viewerEl.textContent = String(err && err.message ? err.message : err);
+    }
+  }
+
+  if (cmdForm) {
+    cmdForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      runCmd(cmdInput ? cmdInput.value : cfg.defaultCmd);
+    });
+  }
+  if (runBtn) {
+    runBtn.addEventListener("click", () => runCmd(cmdInput ? cmdInput.value : cfg.defaultCmd));
+  }
+  if (chipsEl) {
+    chipsEl.addEventListener("click", (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest("[data-cmd]") : null;
+      if (btn) { runCmd(btn.getAttribute("data-cmd")); }
+    });
+  }
+  if (tabsEl) {
+    tabsEl.addEventListener("click", (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest("[data-file]") : null;
+      if (btn) { loadFile(btn.getAttribute("data-file")); }
+    });
+  }
+  loadFile(cfg.initialFile);
+})();
+</script>
+</body>
+</html>
+`;
 }
 
 export function buildLabSeedFiles(boxName) {
   const labId = normalizeLabId(boxName);
   if (!labId) {return null;}
+  const meta = resolveLabCatalogMeta(labId);
 
   if (labId === "mariovm") {
+    const fileList = ["README.md", "index.html", "mario_vm.c", "policy.mario", "freeze.mario", "spore.json"];
     const files = {
       "mario_vm.c": buildMarioVmCSource(),
       "policy.mario": `${MARIO_POLICY_DSL}\n`,
       "freeze.mario": `${MARIO_FREEZE_DSL}\n`,
-      "spore.json": buildManifestJson(
+      "spore.json": buildManifestJson(boxName, labId, meta.title, meta.runtime, "mario_vm.c"),
+      "README.md": buildGenericReadme(boxName, labId, meta.title, meta.summary, fileList),
+      "index.html": buildLabPreviewHtml({
         boxName,
         labId,
-        "Mario Zero-Dep Bytecode VM",
-        "linux-7.3-do+tcc",
-        "mario_vm.c"
-      ),
+        title: meta.title,
+        summary: meta.summary,
+        runtime: meta.runtime,
+        entry: "policy.mario",
+        files: fileList,
+        tools: meta.tools,
+        starters: meta.starters,
+      }),
     };
-    files["README.md"] = buildGenericReadme(
-      boxName,
-      labId,
-      "Mario Zero-Dep Bytecode VM",
-      "Compile a tiny policy DSL to MVM1 bytecode, run it inside a single-file C99 VM compiled with tcc in Linux 7.3, freeze mid-YIELD, and trap infinite loops at exact gas limits.",
-      ["README.md", "mario_vm.c", "policy.mario", "freeze.mario", "spore.json"]
-    );
     return files;
   }
 
   if (labId === "splat") {
-    const files = {
+    const fileList = ["README.md", "index.html", "scene.c", "spore.json"];
+    return {
       "scene.c": SPLAT_PRESETS["torus-knot"],
-      "spore.json": buildManifestJson(
+      "spore.json": buildManifestJson(boxName, labId, meta.title, meta.runtime, "scene.c"),
+      "README.md": buildGenericReadme(boxName, labId, meta.title, meta.summary, fileList),
+      "index.html": buildLabPreviewHtml({
         boxName,
         labId,
-        "Gaussian Splat 3D + tcc PLY",
-        "linux-7.3-do+tcc",
-        "scene.c"
-      ),
+        title: meta.title,
+        summary: meta.summary,
+        runtime: meta.runtime,
+        entry: "scene.c",
+        files: fileList,
+        tools: meta.tools,
+        starters: meta.starters,
+      }),
     };
-    files["README.md"] = buildGenericReadme(
-      boxName,
-      labId,
-      "Gaussian Splat 3D",
-      "Edit C99 in the browser, compile inside Linux 7.3 with tcc to emit /workspace/scene.ply, and hot-reload the live Three.js Gaussian point cloud.",
-      ["README.md", "scene.c", "spore.json"]
-    );
-    return files;
   }
 
   if (labId === "universes") {
-    const files = {
+    const fileList = ["README.md", "index.html", "physics.c", "spore.json"];
+    return {
       "physics.c": PHYSICS_SIM_C,
-      "spore.json": buildManifestJson(
+      "spore.json": buildManifestJson(boxName, labId, meta.title, meta.runtime, "physics.c"),
+      "README.md": buildGenericReadme(boxName, labId, meta.title, meta.summary, fileList),
+      "index.html": buildLabPreviewHtml({
         boxName,
         labId,
-        "Universes 3D · tcc Physics + RAM Fork",
-        "linux-7.3-do+tcc",
-        "physics.c"
-      ),
+        title: meta.title,
+        summary: meta.summary,
+        runtime: meta.runtime,
+        entry: "physics.c",
+        files: fileList,
+        tools: meta.tools,
+        starters: meta.starters,
+      }),
     };
-    files["README.md"] = buildGenericReadme(
-      boxName,
-      labId,
-      "Universes 3D",
-      "Compile physics.c inside Durable Object A, fork a live RAM snapshot into sibling DO B with altered gravity, and measure divergence frame by frame.",
-      ["README.md", "physics.c", "spore.json"]
-    );
-    return files;
   }
 
   if (labId === "aigw") {
@@ -130,18 +539,23 @@ export function buildLabSeedFiles(boxName) {
       "}",
       "",
     ].join("\n");
-    const files = {
+    const fileList = ["README.md", "index.html", "job.c", "spore.json"];
+    return {
       "job.c": jobC,
-      "spore.json": buildManifestJson(boxName, labId, "R2 Artifact Cache & tcc Compile", "linux-7.3-do+r2", "job.c"),
+      "spore.json": buildManifestJson(boxName, labId, meta.title, meta.runtime, "job.c"),
+      "README.md": buildGenericReadme(boxName, labId, meta.title, meta.summary, fileList),
+      "index.html": buildLabPreviewHtml({
+        boxName,
+        labId,
+        title: meta.title,
+        summary: meta.summary,
+        runtime: meta.runtime,
+        entry: "job.c",
+        files: fileList,
+        tools: meta.tools,
+        starters: meta.starters,
+      }),
     };
-    files["README.md"] = buildGenericReadme(
-      boxName,
-      labId,
-      "R2 Artifact Cache (lab-aigw)",
-      "Compiles job.c inside Linux 7.3 with tcc, caches the static aarch64 binary in R2 by SHA-256 content hash, and serves warm hits in sub-millisecond time.",
-      ["README.md", "job.c", "spore.json"]
-    );
-    return files;
   }
 
   if (labId === "circuit" || labId === "policy-circuit" || labId === "divergence") {
@@ -154,39 +568,49 @@ export function buildLabSeedFiles(boxName) {
       "}",
       "",
     ].join("\n");
-    const files = {
+    const fileList = ["README.md", "index.html", "circuit.mjs", "spore.json"];
+    return {
       "circuit.mjs": circuitJs,
-      "spore.json": buildManifestJson(boxName, labId, `Marionette · ${labId}`, "circuit-box-f32", "circuit.mjs"),
+      "spore.json": buildManifestJson(boxName, labId, meta.title, meta.runtime, "circuit.mjs"),
+      "README.md": buildGenericReadme(boxName, labId, meta.title, meta.summary, fileList),
+      "index.html": buildLabPreviewHtml({
+        boxName,
+        labId,
+        title: meta.title,
+        summary: meta.summary,
+        runtime: meta.runtime,
+        entry: "circuit.mjs",
+        files: fileList,
+        tools: meta.tools,
+        starters: meta.starters,
+      }),
     };
-    files["README.md"] = buildGenericReadme(
-      boxName,
-      labId,
-      `Marionette · ${labId}`,
-      "Deterministic Float32 circuit box with bit-exact fork/rewind, SAT policy verification, and first-divergence oracle.",
-      ["README.md", "circuit.mjs", "spore.json"]
-    );
-    return files;
   }
 
   const runSh = [
     "#!/bin/sh",
     "set -eu",
     `echo "spore=${boxName}"`,
+    `echo "title=${meta.title.replaceAll('"', "")}"`,
     "uname -a",
     "ls -la /workspace",
     "",
   ].join("\n");
-  const title = `spore / ${labId}`;
-  const files = {
+  const fileList = ["README.md", "index.html", "run.sh", "spore.json"];
+  return {
     "run.sh": runSh,
-    "spore.json": buildManifestJson(boxName, labId, title, "linux-7.3-do", "run.sh"),
+    "spore.json": buildManifestJson(boxName, labId, meta.title, meta.runtime, "run.sh"),
+    "README.md": buildGenericReadme(boxName, labId, meta.title, meta.summary, fileList),
+    "index.html": buildLabPreviewHtml({
+      boxName,
+      labId,
+      title: meta.title,
+      summary: meta.summary,
+      runtime: meta.runtime,
+      entry: "run.sh",
+      files: fileList,
+      tools: meta.tools,
+      starters: meta.starters,
+    }),
   };
-  files["README.md"] = buildGenericReadme(
-    boxName,
-    labId,
-    title,
-    `Live Linux 7.3 Durable Object repository for ${labId}. Edit files in the left repo rail, run the stage on the right, or clone over Git Smart HTTP.`,
-    ["README.md", "run.sh", "spore.json"]
-  );
-  return files;
 }

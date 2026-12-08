@@ -145,6 +145,12 @@ import {
 } from "./cell/deployer.mjs";
 import { isValidCellUrl, proxyRequestToUserCell } from "./cell/proxy.mjs";
 import { handleGitInfoRefs, handleGitReceivePack, handleGitUploadPack } from "./git-smart-http.mjs";
+import {
+  computeGitHubWorkspaceDiff,
+  importGitHubRepoToWorkspace,
+  readOriginMetaFromWorkspace,
+  syncWorkspaceToGitHub,
+} from "./github-sync.mjs";
 import { buildLabSeedFiles } from "./spores/lab-seed-files.mjs";
 import { buildRuntimeStarterFiles } from "./spores/runtime-seed-files.mjs";
 import { runSporeThesisLab } from "./thesis-lab.mjs";
@@ -695,6 +701,35 @@ export class LinuxBox extends DurableObject {
     try {
       await vm.stop?.();
     } catch {}
+  }
+
+  ensureLabSeedFiles() {
+    if (!this.boxName || !this.boxName.startsWith("lab-")) {return;}
+    const existing = this.workspaceStore.listFiles();
+    const seedMap = buildLabSeedFiles(this.boxName);
+    if (!seedMap) {return;}
+    const enc = new TextEncoder();
+    if (existing.length === 0) {
+      const beforeMap = this.workspaceStore.captureMap();
+      for (const [relPath, text] of Object.entries(seedMap)) {
+        this.workspaceStore.putFile(`/${relPath.replace(/^\/+/, "")}`, enc.encode(text));
+      }
+      this.workspaceStore.commitStep("seed_repo", `seed ${this.boxName}`, "ALLOW", beforeMap);
+      return;
+    }
+    const existingPaths = new Set(existing.map((f) => String(f.path || "").replace(/^\/+/, "")));
+    const hasPreviewEntry =
+      existingPaths.has("index.html") ||
+      existingPaths.has("public/index.html") ||
+      existingPaths.has("worker.js") ||
+      existingPaths.has("worker.mjs") ||
+      existingPaths.has("src/index.js") ||
+      existingPaths.has("src/index.mjs");
+    if (!hasPreviewEntry && existingPaths.has("spore.json") && typeof seedMap["index.html"] === "string") {
+      const beforeMap = this.workspaceStore.captureMap();
+      this.workspaceStore.putFile("/index.html", enc.encode(seedMap["index.html"]));
+      this.workspaceStore.commitStep("seed_preview", `seed preview ${this.boxName}`, "ALLOW", beforeMap);
+    }
   }
 
   async flushGuestFsCache() {
@@ -2417,17 +2452,7 @@ export class LinuxBox extends DurableObject {
     if (url.pathname === "/_export" && request.method === "GET") {
       return Response.json(
         await this.enqueue(async () => {
-          if (this.workspaceStore.listFiles().length === 0 && this.boxName && this.boxName.startsWith("lab-")) {
-            const seedMap = buildLabSeedFiles(this.boxName);
-            if (seedMap) {
-              const enc = new TextEncoder();
-              const beforeMap = this.workspaceStore.captureMap();
-              for (const [relPath, text] of Object.entries(seedMap)) {
-                this.workspaceStore.putFile(`/${relPath.replace(/^\/+/, "")}`, enc.encode(text));
-              }
-              this.workspaceStore.commitStep("seed_repo", `seed ${this.boxName}`, "ALLOW", beforeMap);
-            }
-          }
+          this.ensureLabSeedFiles();
           return this.workspaceStore.exportBundle();
         })
       );
@@ -2824,19 +2849,8 @@ export class LinuxBox extends DurableObject {
     }
 
     if (url.pathname === "/files" && request.method === "GET") {
-      let files = this.workspaceStore.listFiles();
-      if (files.length === 0 && this.boxName && this.boxName.startsWith("lab-")) {
-        const seedMap = buildLabSeedFiles(this.boxName);
-        if (seedMap) {
-          const enc = new TextEncoder();
-          const beforeMap = this.workspaceStore.captureMap();
-          for (const [relPath, text] of Object.entries(seedMap)) {
-            this.workspaceStore.putFile(`/${relPath.replace(/^\/+/, "")}`, enc.encode(text));
-          }
-          this.workspaceStore.commitStep("seed_repo", `seed ${this.boxName}`, "ALLOW", beforeMap);
-          files = this.workspaceStore.listFiles();
-        }
-      }
+      this.ensureLabSeedFiles();
+      const files = this.workspaceStore.listFiles();
       return Response.json({ ok: true, files });
     }
 
@@ -3740,6 +3754,178 @@ async function handlePreviewRoutes(request, env, url) {
       preferBrowser,
     });
     return Response.json(report, { headers: { "cache-control": "no-store" } });
+  }
+  if (url.pathname === "/api/github/status" && request.method === "GET") {
+    const rawBox = String(url.searchParams.get("box") || "default").trim();
+    const box = splitBoxRef(rawBox) || "default";
+    const target = await resolveAuthorizedBoxTarget(box, request, env);
+    if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+    const fileMap = await readBoxWorkspaceFileMap(env, target.box);
+    const originMeta = readOriginMetaFromWorkspace(fileMap);
+    if (!originMeta) {
+      return Response.json(
+        { ok: true, box, connected: false, origin: null, diff: null },
+        { headers: { "cache-control": "no-store" } }
+      );
+    }
+    const diff = await computeGitHubWorkspaceDiff(fileMap, originMeta);
+    return Response.json(
+      {
+        ok: true,
+        box,
+        connected: true,
+        origin: {
+          slug: originMeta.slug,
+          branch: originMeta.branch,
+          baseSha: originMeta.baseSha,
+          subdir: originMeta.subdir || "",
+          private: Boolean(originMeta.private),
+          importedAt: originMeta.importedAt,
+        },
+        diff,
+      },
+      { headers: { "cache-control": "no-store" } }
+    );
+  }
+  if (url.pathname === "/api/github/import" && request.method === "POST") {
+    const identity = await resolveIdentity(request, env);
+    const body = await request.json().catch(() => ({}));
+    const rawRepo = String(body?.repo || body?.url || "").trim();
+    if (!rawRepo) {
+      return Response.json({ ok: false, error: "repo (owner/name or github.com URL) is required." }, { status: 400 });
+    }
+    const hostToken = String(request.headers.get("x-github-token") || body?.token || env?.GITHUB_TOKEN || "").trim();
+    let imported;
+    try {
+      imported = await importGitHubRepoToWorkspace({
+        repo: rawRepo,
+        ref: body?.ref || body?.branch || "",
+        subdir: body?.subdir || "",
+        prNumber: body?.prNumber || null,
+        token: hostToken,
+        maxFiles: body?.maxFiles,
+      });
+    } catch (error) {
+      return Response.json(
+        { ok: false, error: String(error?.message || error) },
+        { status: 400, headers: { "cache-control": "no-store" } }
+      );
+    }
+
+    const derivedSlug = (imported.originMeta.subdir
+      ? imported.originMeta.subdir.split("/").filter(Boolean).pop()
+      : imported.originMeta.repo
+    )
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 32) || "imported-repo";
+    const requestedBox = String(body?.box || url.searchParams.get("box") || "").trim();
+    let boxName = sanitizeBoxName(requestedBox || derivedSlug);
+    let doName = boxName;
+    let visibility = body?.visibility === "public" ? "public" : "private";
+    let workbenchUrl = `/box/${encodeURIComponent(boxName)}`;
+
+    if (identity?.authenticated && env.SPORE) {
+      const reg = await callBoxRegistry(env, "create", {
+        name: boxName,
+        image: "github",
+        visibility,
+        labTags: ["runtime:v8-loader", "source:github", `repo:${imported.originMeta.slug}`],
+        identity,
+      });
+      if (reg.ok && reg.data?.box?.doName) {
+        doName = reg.data.box.doName;
+        boxName = reg.data.box.name || boxName;
+        visibility = reg.data.box.visibility || visibility;
+        const ownerHandle = reg.data.box.ownerHandle || identity.handle;
+        if (ownerHandle) {
+          workbenchUrl = `/${encodeURIComponent(ownerHandle)}/${encodeURIComponent(boxName)}`;
+        }
+      } else if (!reg.ok) {
+        const target = await resolveAuthorizedBoxTarget(boxName, request, env);
+        if (!target.ok) {
+          return Response.json(target, { status: target.status || reg.status || 401 });
+        }
+        doName = target.box;
+      }
+    } else {
+      const target = await resolveAuthorizedBoxTarget(boxName, request, env);
+      if (!target.ok) {
+        return Response.json(target, { status: target.status || 401 });
+      }
+      doName = target.box;
+    }
+
+    if (env.SPORE) {
+      const targetStub = env.SPORE.get(env.SPORE.idFromName(doName));
+      const internalOrigin = ["https:", "", "spore.internal"].join("/");
+      for (const [relPath, content] of imported.fileMap.entries()) {
+        const encodedPath = relPath
+          .split("/")
+          .map((seg) => encodeURIComponent(seg))
+          .join("/");
+        await targetStub.fetch(
+          new Request(`${internalOrigin}/files/${encodedPath}?box=${encodeURIComponent(doName)}`, {
+            method: "PUT",
+            headers: { "content-type": "text/plain; charset=utf-8", "x-spore-box": doName },
+            body: content,
+          })
+        );
+      }
+    }
+
+    return Response.json(
+      {
+        ok: true,
+        box: boxName,
+        doName,
+        visibility,
+        previewUrl: `${url.origin}/preview/${encodeURIComponent(boxName)}/`,
+        workbenchUrl,
+        mode: imported.preview.mode,
+        entryPath: imported.preview.entryPath,
+        fileCount: imported.files.length,
+        skippedCount: imported.skipped.length,
+        files: imported.files,
+        origin: {
+          slug: imported.originMeta.slug,
+          branch: imported.originMeta.branch,
+          baseSha: imported.originMeta.baseSha,
+          subdir: imported.originMeta.subdir || "",
+          private: Boolean(imported.originMeta.private),
+        },
+        zeroContainers: true,
+      },
+      { headers: { "cache-control": "no-store" } }
+    );
+  }
+  if (url.pathname === "/api/github/sync" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const rawBox = String(body?.box || url.searchParams.get("box") || "default").trim();
+    const box = splitBoxRef(rawBox) || "default";
+    const target = await resolveAuthorizedBoxTarget(box, request, env);
+    if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+    const fileMap = await readBoxWorkspaceFileMap(env, target.box);
+    const hostToken = String(request.headers.get("x-github-token") || body?.token || env?.GITHUB_TOKEN || "").trim();
+    const result = await syncWorkspaceToGitHub({
+      fileMap,
+      targetBranch: body?.targetBranch || body?.branch || "",
+      commitMessage: body?.commitMessage || body?.message || "",
+      openPr: Boolean(body?.openPr),
+      prTitle: body?.prTitle || "",
+      prBody: body?.prBody || "",
+      dryRun: body?.dryRun !== false,
+      token: hostToken,
+      env,
+      boxName: box,
+      origin: url.origin,
+      requireScout: Boolean(body?.requireScout),
+    });
+    return Response.json(result, {
+      status: result.ok ? 200 : result.status || 400,
+      headers: { "cache-control": "no-store" },
+    });
   }
   const apiMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/preview$/);
   if (apiMatch && request.method === "GET") {
