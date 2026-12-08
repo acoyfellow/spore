@@ -139,30 +139,6 @@ function daysSince(isoDate, nowMs = Date.now()) {
   return Math.max(0, Math.floor((nowMs - ts) / 86_400_000));
 }
 
-const GENERIC_CODE_SYMBOLS = new Set([
-  "cloudflare", "workers", "codemode", "oauth", "github", "wrangler", "worker",
-  "account", "accounts", "execute", "search", "server", "client", "clients",
-  "token", "tokens", "request", "response", "config", "default", "module",
-]);
-
-function extractCodeSymbols(text) {
-  const out = new Set();
-  const str = String(text || "");
-  for (const m of str.matchAll(/`([A-Za-z0-9_./:-]{5,80})`/g)) {
-    const sym = m[1].toLowerCase();
-    if (!GENERIC_CODE_SYMBOLS.has(sym) && (/[_/.:-]/.test(sym) || /[a-z][A-Z]/.test(m[1]))) {
-      out.add(sym);
-    }
-  }
-  for (const m of str.matchAll(/\b([a-z][a-z0-9]*(?:_[a-z0-9]+){1,}|[a-z]+[A-Z][A-Za-z0-9]{2,})\b/g)) {
-    const sym = m[1].toLowerCase();
-    if (sym.length >= 8 && !GENERIC_CODE_SYMBOLS.has(sym)) {
-      out.add(sym);
-    }
-  }
-  return out;
-}
-
 function isDocOrTemplatePath(filename) {
   const name = String(filename || "").toLowerCase();
   return (
@@ -190,26 +166,20 @@ function findLikelyFixedByMergedPrs(issue, recentMergedPrs = []) {
   if (!Array.isArray(recentMergedPrs) || recentMergedPrs.length === 0) {return [];}
   const createdMs = Date.parse(String(issue?.created_at || "")) || 0;
   const issueNum = Number(issue?.number || 0);
-  const issueSymbols = extractCodeSymbols(`${issue?.title || ""} ${String(issue?.body || "").slice(0, 600)}`);
+  if (!Number.isInteger(issueNum) || issueNum <= 0) {return [];}
   const matches = [];
   for (const mp of recentMergedPrs) {
     if (!mp || !mp.mergedAt) {continue;}
     const mergedMs = Date.parse(mp.mergedAt) || 0;
     if (createdMs > 0 && mergedMs > 0 && mergedMs < createdMs) {continue;}
     const direct = Array.isArray(mp.refs) && mp.refs.includes(issueNum);
-    const sharedSymbols = [];
-    if (!direct && mp.symbols && issueSymbols.size > 0) {
-      for (const sym of issueSymbols) {
-        if (mp.symbols.has(sym)) {sharedSymbols.push(sym);}
-      }
-    }
-    if (direct || sharedSymbols.length >= 1) {
+    if (direct) {
       matches.push({
         pr: mp.number,
         title: mp.title,
         mergedAt: mp.mergedAt,
-        reason: direct ? "direct-ref" : `symbol:${sharedSymbols[0]}`,
-        score: direct ? 100 : 20 + sharedSymbols.length * 10,
+        reason: "direct-ref",
+        score: 100,
       });
     }
   }
@@ -966,7 +936,6 @@ export async function syncGitHubTriageSwarm({
           title: String(p.title || ""),
           mergedAt: String(p.merged_at),
           refs: extractReferencedNumbers(`${p.title || ""}\n${p.body || ""}`),
-          symbols: extractCodeSymbols(`${p.title || ""} ${String(p.body || "").slice(0, 600)}`),
         }))
     : [];
 
