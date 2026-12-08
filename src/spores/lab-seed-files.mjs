@@ -392,7 +392,7 @@ pre { margin: 0; padding: 14px; border-radius: 8px; background: var(--code-bg); 
       const res = await fetch("/api/exec?box=" + encodeURIComponent(cfg.boxName), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ command: cmd }),
+        body: JSON.stringify({ cmd }),
       });
       const ms = Math.round(performance.now() - t0);
       const data = await res.json().catch(() => ({ ok: false, error: "HTTP " + res.status }));

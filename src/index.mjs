@@ -742,6 +742,16 @@ export class LinuxBox extends DurableObject {
       if (added > 0) {
         this.workspaceStore.commitStep("seed_preview", `seed preview ${this.boxName}`, "ALLOW", beforeMap);
       }
+    } else if (existingPaths.has("index.html") && typeof seedMap["index.html"] === "string") {
+      const currentHtml = this.workspaceStore.readFile("/index.html");
+      if (currentHtml) {
+        const decoded = new TextDecoder().decode(currentHtml);
+        if (decoded.includes("JSON.stringify({ command: cmd })")) {
+          const beforeMap = this.workspaceStore.captureMap();
+          this.workspaceStore.putFile("/index.html", enc.encode(seedMap["index.html"]));
+          this.workspaceStore.commitStep("seed_preview", `refresh preview ${this.boxName}`, "ALLOW", beforeMap);
+        }
+      }
     }
   }
 
