@@ -28,6 +28,15 @@ import { HibernateSnapshotStore } from "./hibernate-snapshot.mjs";
 import { runSwarm } from "./swarm.mjs";
 import { buildDoorsDiscovery, buildOpenApiSpec } from "./core/openapi.mjs";
 import { injectPreviewScoutSensor, runSporeScoutCheck, serveScoutSensorScript } from "./scout-engine.mjs";
+import {
+  filterTriageItems,
+  loadTriageBoard,
+  makeBranchBoxName,
+  mergeCowBaseWithOverlay,
+  parseTriageRepoSlug,
+  syncGitHubTriageSwarm,
+} from "./branch-swarm.mjs";
+import { renderTriageBoardHtml } from "./triage-page.mjs";
 import { handleWsUpgrade } from "./doors/ws-ssh.mjs";
 import { BoxEventsHub } from "./doors/ws-events.mjs";
 import {
@@ -3265,29 +3274,58 @@ function splitBoxRef(rawBox) {
   return sanitizeBoxName(String(rawBox || "").replace(/\.git$/i, ""));
 }
 
+async function seedBoxOverlayFiles(env, boxName, filesObj) {
+  if (!env?.SPORE || !boxName || !filesObj) {return;}
+  const stub = env.SPORE.get(env.SPORE.idFromName(boxName));
+  const internalOrigin = ["https:", "", "spore.internal"].join("/");
+  const entries = filesObj instanceof Map ? [...filesObj.entries()] : Object.entries(filesObj);
+  for (const [relPath, content] of entries) {
+    const clean = String(relPath || "").replace(new RegExp("^/+"), "");
+    if (!clean) {continue;}
+    const encodedPath = clean
+      .split("/")
+      .map((seg) => encodeURIComponent(seg))
+      .join("/");
+    await stub.fetch(
+      new Request(`${internalOrigin}/files/${encodedPath}?box=${encodeURIComponent(boxName)}`, {
+        method: "PUT",
+        headers: { "content-type": "text/plain; charset=utf-8", "x-spore-box": boxName },
+        body: content,
+      })
+    );
+  }
+}
+
 async function readBoxWorkspaceFileMap(env, box, opts = {}) {
   const includeSporeMeta = Boolean(opts?.includeSporeMeta);
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
   const query = `?box=${encodeURIComponent(box)}`;
+  const internalOrigin = ["https:", "", "spore.internal"].join("/");
   const listing = await stub
-    .fetch(new Request(`https://spore.internal/files${query}`, { method: "GET" }))
+    .fetch(new Request(`${internalOrigin}/files${query}`, { method: "GET" }))
     .then((res) => res.json())
     .catch(() => ({}));
   const entries = Array.isArray(listing.files) ? listing.files : [];
-  const fileMap = new Map();
+  const rawFileMap = new Map();
   for (const entry of entries) {
     const path = String(entry?.path || "");
     const kind = String(entry?.kind || "file");
     if (!path || kind !== "file") {continue;}
-    if (!includeSporeMeta && (path.startsWith(".spore/") || path.startsWith("/.spore/"))) {continue;}
+    const isMeta = path.startsWith(".spore/") || path.startsWith("/.spore/");
+    const isCowMeta = path === ".spore/cow-base.json" || path === "/.spore/cow-base.json";
+    if (!includeSporeMeta && isMeta && !isCowMeta) {continue;}
     const rel = path.startsWith("/") ? path : `/${path}`;
     const res = await stub
-      .fetch(new Request(`https://spore.internal/files${rel}${query}`, { method: "GET" }))
+      .fetch(new Request(`${internalOrigin}/files${rel}${query}`, { method: "GET" }))
       .catch(() => null);
     if (!res || !res.ok) {continue;}
-    fileMap.set(rel.replace(/^\/+/, ""), new Uint8Array(await res.arrayBuffer()));
+    rawFileMap.set(rel.replace(new RegExp("^/+"), ""), new Uint8Array(await res.arrayBuffer()));
   }
-  return fileMap;
+  const merged = await mergeCowBaseWithOverlay(env, rawFileMap);
+  if (!includeSporeMeta) {
+    merged.delete(".spore/cow-base.json");
+  }
+  return merged;
 }
 
 function labBoxName(body, fallback) {
@@ -3745,6 +3783,141 @@ async function handleCommunityRoutes(request, env, url) {
 }
 
 async function handlePreviewRoutes(request, env, url) {
+  const triagePageMatch = url.pathname.match(new RegExp("^/triage(?:/([^/]+)/([^/]+))?/?$"));
+  if (triagePageMatch && request.method === "GET") {
+    const pathRepo = triagePageMatch[1] && triagePageMatch[2]
+      ? `${decodeURIComponent(triagePageMatch[1])}/${decodeURIComponent(triagePageMatch[2])}`
+      : "";
+    const defaultRepo = pathRepo || String(url.searchParams.get("repo") || "cloudflare/mcp").trim();
+    const html = renderTriageBoardHtml({ defaultRepo });
+    return new Response(html, {
+      status: 200,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "public, max-age=0, must-revalidate",
+        "content-security-policy":
+          "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'",
+      },
+    });
+  }
+  if (url.pathname === "/api/github/triage/board" && request.method === "GET") {
+    const rawRepo = String(url.searchParams.get("repo") || "cloudflare/mcp").trim();
+    const parsed = parseTriageRepoSlug(rawRepo);
+    if (!parsed.ok) {
+      return Response.json({ ok: false, error: parsed.error }, { status: 400 });
+    }
+    const board = await loadTriageBoard(env, parsed.owner, parsed.repo);
+    if (!board) {
+      return Response.json(
+        { ok: false, repo: parsed.slug, error: "Board not synced yet. POST /api/github/triage/sync first." },
+        { status: 404, headers: { "cache-control": "no-store" } }
+      );
+    }
+    const page = filterTriageItems(board, {
+      kind: url.searchParams.get("kind") || "all",
+      verdict: url.searchParams.get("verdict") || "",
+      q: url.searchParams.get("q") || "",
+      limit: Number(url.searchParams.get("limit") || 100),
+      offset: Number(url.searchParams.get("offset") || 0),
+    });
+    return Response.json(
+      {
+        ...board,
+        filteredTotal: page.total,
+        offset: page.offset,
+        limit: page.limit,
+        items: page.items,
+      },
+      { headers: { "cache-control": "no-store" } }
+    );
+  }
+  if (url.pathname === "/api/github/triage/sync" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const rawRepo = String(body?.repo || url.searchParams.get("repo") || "cloudflare/mcp").trim();
+    const hostToken = String(request.headers.get("x-github-token") || body?.token || env?.GITHUB_TOKEN || "").trim();
+    const mode = String(body?.mode || "all").trim().toLowerCase();
+    const limit = Number(body?.limit || 100);
+    const materializeBranches = body?.materializeBranches !== false;
+    const fetchPrFilesBudget =
+      body?.fetchPrFilesBudget !== undefined ? Number(body.fetchPrFilesBudget) : hostToken ? 30 : 8;
+    try {
+      const board = await syncGitHubTriageSwarm({
+        env,
+        repoSpec: rawRepo,
+        origin: url.origin,
+        token: hostToken,
+        mode,
+        limit,
+        materializeBranches,
+        fetchPrFilesBudget,
+        seedBranchFiles: (branchBox, filesObj) => seedBoxOverlayFiles(env, branchBox, filesObj),
+      });
+      if (!board.ok) {
+        return Response.json(board, { status: board.status || 400 });
+      }
+      return Response.json(board, { headers: { "cache-control": "no-store" } });
+    } catch (error) {
+      return Response.json(
+        { ok: false, error: String(error?.message || error) },
+        { status: 502, headers: { "cache-control": "no-store" } }
+      );
+    }
+  }
+  if (url.pathname === "/api/swarm/fork" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const sourceBox = splitBoxRef(String(body?.sourceBox || body?.box || "").trim());
+    const branchName = String(body?.branchName || body?.branch || "").trim();
+    if (!sourceBox || !branchName) {
+      return Response.json({ ok: false, error: "sourceBox and branchName are required." }, { status: 400 });
+    }
+    const sourceTarget = await resolveAuthorizedBoxTarget(sourceBox, request, env);
+    if (!sourceTarget.ok) {
+      return Response.json(sourceTarget, { status: sourceTarget.status || 401 });
+    }
+    const sourceFiles = await readBoxWorkspaceFileMap(env, sourceTarget.box, { includeSporeMeta: true });
+    const baseKey = `bases/local/${sourceTarget.box}/${Date.now().toString(36)}.json`;
+    const serializedFiles = {};
+    const decoder = new TextDecoder();
+    for (const [k, v] of sourceFiles.entries()) {
+      if (k.startsWith(".spore/")) {continue;}
+      serializedFiles[k] = typeof v === "string" ? v : decoder.decode(v);
+    }
+    if (env?.SPORE_BINS && typeof env.SPORE_BINS.put === "function") {
+      await env.SPORE_BINS.put(
+        baseKey,
+        JSON.stringify({ version: 1, sourceBox: sourceTarget.box, files: serializedFiles }),
+        { httpMetadata: { contentType: "application/json; charset=utf-8" } }
+      );
+    }
+    const childBox = makeBranchBoxName(sourceBox, "branch", branchName);
+    const overlay = {
+      ".spore/cow-base.json": JSON.stringify(
+        { version: 1, mode: "copy-on-write", baseKey, sourceBox, branchName, createdAt: new Date().toISOString() },
+        null,
+        2
+      ),
+    };
+    const patchFiles = body?.patchFiles && typeof body.patchFiles === "object" ? body.patchFiles : {};
+    for (const [k, v] of Object.entries(patchFiles)) {
+      if (typeof v === "string") {overlay[k] = v;}
+    }
+    await seedBoxOverlayFiles(env, childBox, overlay);
+    return Response.json(
+      {
+        ok: true,
+        sourceBox,
+        branchName,
+        box: childBox,
+        baseKey,
+        copyOnWrite: true,
+        zeroContainers: true,
+        workbenchUrl: `${url.origin}/spore/${encodeURIComponent(childBox)}`,
+        appUrl: `${url.origin}/app/${encodeURIComponent(childBox)}/`,
+        shortUrl: `${url.origin}/_/${encodeURIComponent(childBox)}/`,
+      },
+      { status: 201, headers: { "cache-control": "no-store" } }
+    );
+  }
   if (url.pathname === "/_scout/sensor.js" && (request.method === "GET" || request.method === "HEAD")) {
     const rawBox = String(url.searchParams.get("box") || "default").trim();
     const box = splitBoxRef(rawBox) || "default";

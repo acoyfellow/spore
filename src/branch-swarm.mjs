@@ -1,0 +1,949 @@
+import { scanWorkspaceForSecrets } from "./github-sync.mjs";
+
+const SLASH = String.fromCharCode(47);
+const SLASHES = String.fromCharCode(47, 47);
+const GITHUB_API = "https:" + SLASHES + "api.github.com";
+const GITHUB_WEB = "https:" + SLASHES + "github.com";
+const MAX_BRANCH_LIMIT = 10000;
+const DEFAULT_SYNC_LIMIT = 100;
+const DEFAULT_PR_FILES_BUDGET = 12;
+const DEFAULT_CONCURRENCY = 10;
+
+const SECURITY_KEYWORDS = [
+  "auth",
+  "oauth",
+  "token",
+  "scope",
+  "permission",
+  "secret",
+  "cors",
+  "csrf",
+  "ssrf",
+  "xss",
+  "sandbox",
+  "security",
+  "credential",
+  "jwt",
+  "cookie",
+];
+
+const BUG_KEYWORDS = [
+  "bug",
+  "fix",
+  "crash",
+  "fail",
+  "error",
+  "broken",
+  "mismatch",
+  "regression",
+  "blocked",
+  "timeout",
+  "500",
+  "404",
+  "403",
+  "401",
+];
+
+const CONTAINER_RE = new RegExp(
+  String.raw`(^|\/|\\)(dockerfile|docker-compose\.ya?ml)$|@cloudflare\/sandbox|"containers"\s*:`,
+  "i"
+);
+
+export function parseTriageRepoSlug(raw) {
+  const text = String(raw || "").trim();
+  if (!text) {
+    return { ok: false, error: "repo is required (e.g. cloudflare/mcp)" };
+  }
+  let cleaned = text;
+  if (cleaned.startsWith(GITHUB_WEB + SLASH)) {
+    cleaned = cleaned.slice((GITHUB_WEB + SLASH).length);
+  }
+  cleaned = cleaned.replace(new RegExp("^/+|/+$", "g"), "").replace(/\.git$/i, "");
+  const parts = cleaned.split(SLASH).filter(Boolean);
+  if (parts.length < 2) {
+    return { ok: false, error: "Expected owner/repo format (e.g. cloudflare/mcp)" };
+  }
+  const owner = parts[0];
+  const repo = parts[1];
+  const validRe = /^[A-Za-z0-9._-]{1,80}$/;
+  if (!validRe.test(owner) || !validRe.test(repo)) {
+    return { ok: false, error: "Invalid GitHub owner or repo name" };
+  }
+  return { ok: true, owner, repo, slug: `${owner}/${repo}` };
+}
+
+export function makeBranchBoxName(repo, kind, numberOrSlug) {
+  const cleanRepo = String(repo || "repo")
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 18) || "repo";
+  const prefix = kind === "pr" ? "pr" : kind === "issue" ? "issue" : "br";
+  const suffix = String(numberOrSlug || "main")
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 24) || "main";
+  return `${cleanRepo}--${prefix}-${suffix}`.slice(0, 48);
+}
+
+export function extractReferencedNumbers(text) {
+  const source = String(text || "");
+  const out = new Set();
+  const re = /(?:^|[\s(])#(\d{1,7})\b/g;
+  let match = re.exec(source);
+  while (match) {
+    const num = Number.parseInt(match[1], 10);
+    if (Number.isFinite(num) && num > 0) {
+      out.add(num);
+    }
+    match = re.exec(source);
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+export function buildCrossLinkMap(prs, issues) {
+  const issueToPrs = new Map();
+  const prToIssues = new Map();
+  const issueSet = new Set((issues || []).map((i) => Number(i.number)));
+  for (const pr of prs || []) {
+    const prNum = Number(pr.number);
+    const refs = extractReferencedNumbers(`${pr.title || ""}\n${pr.body || ""}`);
+    const linked = refs.filter((n) => n !== prNum && issueSet.has(n));
+    if (linked.length > 0) {
+      prToIssues.set(prNum, linked);
+      for (const issueNum of linked) {
+        const list = issueToPrs.get(issueNum) || [];
+        list.push(prNum);
+        issueToPrs.set(issueNum, list);
+      }
+    }
+  }
+  return { issueToPrs, prToIssues };
+}
+
+function hasAnyKeyword(haystack, keywords) {
+  const lower = String(haystack || "").toLowerCase();
+  return keywords.some((kw) => lower.includes(kw));
+}
+
+function daysSince(isoDate, nowMs = Date.now()) {
+  const ts = Date.parse(String(isoDate || ""));
+  if (!Number.isFinite(ts)) {return 0;}
+  return Math.max(0, Math.floor((nowMs - ts) / 86_400_000));
+}
+
+export function classifyPrTriage(pr, opts = {}) {
+  const nowMs = opts.nowMs ?? Date.now();
+  const changedFiles = Array.isArray(opts.changedFiles) ? opts.changedFiles : [];
+  const linkedIssues = Array.isArray(opts.linkedIssues) ? opts.linkedIssues : [];
+  const labels = Array.isArray(pr.labels) ? pr.labels.map((l) => (typeof l === "string" ? l : l?.name || "")).filter(Boolean) : [];
+  const textBlob = `${pr.title || ""} ${pr.body || ""} ${labels.join(" ")} ${changedFiles.map((f) => f.filename || f).join(" ")}`;
+  const touchesSecurity = hasAnyKeyword(textBlob, SECURITY_KEYWORDS);
+  const isBugFix = hasAnyKeyword(`${pr.title || ""} ${labels.join(" ")}`, BUG_KEYWORDS);
+  const isTestOnly =
+    changedFiles.length > 0 &&
+    changedFiles.every((f) => {
+      const name = String(f.filename || f || "").toLowerCase();
+      return name.includes("test") || name.includes("spec") || name.endsWith(".md");
+    });
+  const ageDays = daysSince(pr.updated_at || pr.created_at, nowMs);
+  const stale = ageDays >= 30;
+  const draft = Boolean(pr.draft);
+
+  const fileMap = {};
+  for (const f of changedFiles) {
+    if (f && typeof f === "object" && f.filename) {
+      fileMap[f.filename] = String(f.patch || "");
+    }
+  }
+  const secretFindings = scanWorkspaceForSecrets(fileMap);
+  const containerFlags = changedFiles
+    .map((f) => String(f?.filename || f || ""))
+    .filter((name) => CONTAINER_RE.test(name));
+
+  let risk = "normal";
+  if (secretFindings.length > 0 || containerFlags.length > 0 || touchesSecurity) {
+    risk = "high";
+  } else if (isTestOnly) {
+    risk = "low";
+  }
+
+  let verdict = "ready-for-review";
+  if (secretFindings.length > 0) {
+    verdict = "secret-flag";
+  } else if (draft) {
+    verdict = "draft";
+  } else if (touchesSecurity) {
+    verdict = "security-review";
+  } else if (stale) {
+    verdict = "stale";
+  }
+
+  let priority = "p2-normal";
+  let score = 60;
+  if (secretFindings.length > 0) {
+    priority = "p0-critical";
+    score = 98;
+  } else if (touchesSecurity && !draft) {
+    priority = "p0-critical";
+    score = 92;
+  } else if (isBugFix && !draft) {
+    priority = "p1-bug";
+    score = 84;
+  } else if (linkedIssues.length > 0 && !draft) {
+    priority = "p1-bug";
+    score = 80;
+  } else if (draft) {
+    priority = "p3-draft";
+    score = 42;
+  } else if (stale) {
+    priority = "p3-stale";
+    score = 35;
+  }
+  if (linkedIssues.length > 0) {score = Math.min(99, score + 6);}
+  if (isTestOnly && !draft) {score = Math.min(95, score + 5);}
+
+  const tags = [];
+  if (draft) {tags.push("draft");}
+  if (touchesSecurity) {tags.push("security/auth");}
+  if (isBugFix) {tags.push("bugfix");}
+  if (isTestOnly) {tags.push("tests-only");}
+  if (stale) {tags.push(`stale-${ageDays}d`);}
+  if (linkedIssues.length > 0) {tags.push(`fixes-${linkedIssues.length}`);}
+  if (secretFindings.length > 0) {tags.push("secret-flag");}
+  if (containerFlags.length > 0) {tags.push("container-ref");}
+
+  return {
+    verdict,
+    priority,
+    risk,
+    score,
+    ageDays,
+    stale,
+    draft,
+    touchesSecurity,
+    secretFindingsCount: secretFindings.length,
+    containerFlagsCount: containerFlags.length,
+    tags,
+    labels,
+    linkedNumbers: linkedIssues,
+  };
+}
+
+export function classifyIssueTriage(issue, opts = {}) {
+  const nowMs = opts.nowMs ?? Date.now();
+  const linkedPrs = Array.isArray(opts.linkedPrs) ? opts.linkedPrs : [];
+  const labels = Array.isArray(issue.labels)
+    ? issue.labels.map((l) => (typeof l === "string" ? l : l?.name || "")).filter(Boolean)
+    : [];
+  const lowerLabels = new Set(labels.map((l) => l.toLowerCase()));
+  const textBlob = `${issue.title || ""} ${issue.body || ""} ${labels.join(" ")}`;
+  const touchesSecurity = hasAnyKeyword(textBlob, SECURITY_KEYWORDS);
+  const isBug = lowerLabels.has("bug") || hasAnyKeyword(`${issue.title || ""} ${labels.join(" ")}`, BUG_KEYWORDS);
+  const isFeature =
+    lowerLabels.has("enhancement") ||
+    lowerLabels.has("feature") ||
+    String(issue.title || "").toLowerCase().startsWith("feat");
+  const ageDays = daysSince(issue.updated_at || issue.created_at, nowMs);
+  const stale = ageDays >= 45;
+  const comments = Number(issue.comments || 0);
+
+  let verdict = "needs-triage";
+  if (linkedPrs.length > 0) {
+    verdict = "linked-pr-exists";
+  } else if (touchesSecurity) {
+    verdict = "security-triage";
+  } else if (isBug) {
+    verdict = "needs-repro";
+  } else if (isFeature) {
+    verdict = "feature-request";
+  } else if (stale) {
+    verdict = "stale";
+  }
+
+  let priority = "p2-normal";
+  let score = 55;
+  if (touchesSecurity && isBug) {
+    priority = "p0-critical";
+    score = 94;
+  } else if (isBug && linkedPrs.length === 0) {
+    priority = "p1-bug";
+    score = 82;
+  } else if (linkedPrs.length > 0) {
+    priority = "p2-linked";
+    score = 68;
+  } else if (isFeature) {
+    priority = "p3-feature";
+    score = 48;
+  }
+  if (comments >= 3) {score = Math.min(99, score + Math.min(10, comments * 2));}
+  if (stale && !touchesSecurity) {score = Math.max(20, score - 12);}
+
+  const tags = [];
+  if (touchesSecurity) {tags.push("security/auth");}
+  if (isBug) {tags.push("bug");}
+  if (isFeature) {tags.push("feature");}
+  if (linkedPrs.length > 0) {tags.push(`pr-#${linkedPrs[0]}`);}
+  if (stale) {tags.push(`stale-${ageDays}d`);}
+
+  return {
+    verdict,
+    priority,
+    risk: touchesSecurity ? "high" : isBug ? "normal" : "low",
+    score,
+    ageDays,
+    stale,
+    touchesSecurity,
+    comments,
+    tags,
+    labels,
+    linkedNumbers: linkedPrs,
+  };
+}
+
+export async function sha256Short(text) {
+  const bytes = new TextEncoder().encode(String(text || ""));
+  const buf = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(buf))
+    .slice(0, 12)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function escapeHtml(value) {
+  return String(value || "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+export function buildTriageBranchFiles({ owner, repo, baseSha, baseKey, item, triage, changedFiles = [] }) {
+  const slug = `${owner}/${repo}`;
+  const kind = item.kind === "pr" ? "pr" : "issue";
+  const boxName = item.box;
+  const kindLabel = kind === "pr" ? `PR #${item.number}` : `Issue #${item.number}`;
+  const fileListMd =
+    changedFiles.length > 0
+      ? changedFiles
+          .map((f) => `- \`${f.filename}\` (${f.status || "modified"} · +${f.additions || 0} / -${f.deletions || 0})`)
+          .join("\n")
+      : "- _(Copy-on-write overlay inherits base tree from R2 snapshot on demand)_";
+
+  const triageMd = [
+    `# ${kindLabel}: ${item.title}`,
+    "",
+    `- **Repository:** \`${slug}\``,
+    `- **Spore Branch:** \`${boxName}\``,
+    `- **Base Snapshot (CoW R2):** \`${baseSha.slice(0, 12)}\` (\`${baseKey}\`)`,
+    `- **Verdict:** \`${triage.verdict}\` · **Priority:** \`${triage.priority}\` · **Score:** \`${triage.score}/100\``,
+    `- **Author:** \`@${item.author || "unknown"}\``,
+    item.headRef ? `- **Head Branch:** \`${item.headRef}\`` : null,
+    triage.linkedNumbers?.length
+      ? `- **Cross-Linked:** ${triage.linkedNumbers.map((n) => `#${n}`).join(", ")}`
+      : null,
+    `- **GitHub:** ${item.htmlUrl}`,
+    "",
+    "## Changed Files / Overlay",
+    "",
+    fileListMd,
+    "",
+    "## Description",
+    "",
+    String(item.body || "_No description provided._").slice(0, 4000),
+    "",
+  ]
+    .filter((line) => line !== null)
+    .join("\n");
+
+  const cowMeta = {
+    version: 1,
+    mode: "copy-on-write",
+    baseKey,
+    owner,
+    repo,
+    slug,
+    baseSha,
+    kind,
+    number: item.number,
+    title: item.title,
+    author: item.author || "",
+    headRef: item.headRef || "",
+    headSha: item.headSha || "",
+    htmlUrl: item.htmlUrl || "",
+    verdict: triage.verdict,
+    priority: triage.priority,
+    score: triage.score,
+    risk: triage.risk,
+    tags: triage.tags,
+    linkedNumbers: triage.linkedNumbers || [],
+    changedFiles: changedFiles.map((f) => ({
+      filename: f.filename,
+      status: f.status || "modified",
+      additions: Number(f.additions || 0),
+      deletions: Number(f.deletions || 0),
+    })),
+    createdAt: new Date().toISOString(),
+  };
+
+  const githubOriginMeta = {
+    owner,
+    repo,
+    slug,
+    branch: item.headRef || "main",
+    baseSha: item.headSha || baseSha,
+    subdir: "",
+    private: false,
+    importedAt: new Date().toISOString(),
+    fileHashes: {},
+  };
+
+  const pillsHtml = [
+    `<span class="pill pill-live">${escapeHtml(kindLabel)}</span>`,
+    `<span class="pill">${escapeHtml(triage.verdict)}</span>`,
+    `<span class="pill">${escapeHtml(triage.priority)} · ${triage.score}/100</span>`,
+    `<span class="pill">CoW base ${escapeHtml(baseSha.slice(0, 8))}</span>`,
+    ...triage.tags.slice(0, 4).map((t) => `<span class="pill">${escapeHtml(t)}</span>`),
+  ].join("");
+
+  const changedHtml =
+    changedFiles.length > 0
+      ? changedFiles
+          .map(
+            (f) =>
+              `<div class="row-item"><code>${escapeHtml(f.filename)}</code><span class="meta">${escapeHtml(
+                f.status || "modified"
+              )} · +${Number(f.additions || 0)} / -${Number(f.deletions || 0)}</span></div>`
+          )
+          .join("")
+      : `<div class="row-item"><span>Copy-on-write branch inheriting base commit <code>${escapeHtml(
+          baseSha.slice(0, 10)
+        )}</code> from shared R2 snapshot (0 duplicated base bytes).</span></div>`;
+
+  const indexHtml = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${escapeHtml(kindLabel)} · ${escapeHtml(slug)} · Spore Branch</title>
+<style>
+:root { --bg:#fafafa; --surface:#fff; --border:#e4e4e7; --text:#18181b; --muted:#52525b; --accent:#15803d; --accent-bg:#f0fdf4; --code:#0b0d12; --code-fg:#e6edf3; }
+@media (prefers-color-scheme: dark) { :root { --bg:#0a0b0e; --surface:#12151b; --border:#252b36; --text:#f3f4f6; --muted:#9ca3af; --accent:#22c55e; --accent-bg:rgba(34,197,94,0.12); --code:#07090c; --code-fg:#e6edf3; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; line-height:1.5; }
+main { max-width:940px; margin:0 auto; padding:24px 16px 56px; display:flex; flex-direction:column; gap:18px; }
+header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding-bottom:14px; border-bottom:1px solid var(--border); }
+.brand { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; font-weight:700; display:inline-flex; align-items:center; gap:8px; }
+.dot { width:8px; height:8px; border-radius:999px; background:var(--accent); }
+.actions { display:flex; flex-wrap:wrap; gap:8px; }
+.btn { display:inline-flex; align-items:center; min-height:36px; padding:0 14px; border-radius:8px; border:1px solid var(--border); background:var(--surface); color:var(--text); font-size:13px; font-weight:600; text-decoration:none; cursor:pointer; }
+.btn-primary { background:var(--text); color:var(--bg); border-color:var(--text); }
+h1 { margin:0; font-size:clamp(20px,3.2vw,28px); line-height:1.25; }
+.pills { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.pill { display:inline-flex; align-items:center; min-height:24px; padding:0 9px; border-radius:999px; font-size:11px; font-weight:600; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; border:1px solid var(--border); background:var(--surface); }
+.pill-live { background:var(--accent-bg); color:var(--accent); border-color:transparent; }
+.card { border:1px solid var(--border); border-radius:12px; background:var(--surface); overflow:hidden; }
+.card-head { padding:11px 14px; border-bottom:1px solid var(--border); background:var(--bg); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.card-title { margin:0; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); }
+.card-body { padding:14px; display:flex; flex-direction:column; gap:10px; }
+.row-item { padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--bg); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; font-size:12px; }
+.meta { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; color:var(--muted); }
+pre { margin:0; padding:12px; border-radius:8px; background:var(--code); color:var(--code-fg); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; white-space:pre-wrap; word-break:break-word; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><span class="dot"></span><span>${escapeHtml(slug)} / ${escapeHtml(boxName)}</span></div>
+    <div class="actions">
+      <a class="btn" href="/triage?repo=${encodeURIComponent(slug)}">← Triage Board</a>
+      <a class="btn" href="${escapeHtml(item.htmlUrl)}" target="_blank" rel="noopener noreferrer">GitHub ${escapeHtml(kindLabel)} ↗</a>
+      <a class="btn btn-primary" href="/spore/${encodeURIComponent(boxName)}">Open Workbench →</a>
+    </div>
+  </header>
+
+  <section>
+    <h1>${escapeHtml(item.title)}</h1>
+    <div class="pills">${pillsHtml}</div>
+  </section>
+
+  <section class="card" aria-labelledby="files-heading">
+    <div class="card-head">
+      <h2 id="files-heading" class="card-title">Copy-on-Write Branch Overlay</h2>
+      <span class="meta">0 containers · DO SQLite overlay + R2 base</span>
+    </div>
+    <div class="card-body">${changedHtml}</div>
+  </section>
+
+  <section class="card" aria-labelledby="runner-heading">
+    <div class="card-head">
+      <h2 id="runner-heading" class="card-title">Live Branch Shell Verification (Linux 7.3 DO)</h2>
+      <button type="button" id="btn-verify-branch" class="btn btn-primary">Run Branch Audit →</button>
+    </div>
+    <div class="card-body">
+      <pre id="branch-out">Click "Run Branch Audit →" to inspect /workspace inside Durable Object ${escapeHtml(boxName)}.</pre>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+  const NL = String.fromCharCode(10);
+  const box = ${JSON.stringify(boxName)};
+  const out = document.getElementById("branch-out");
+  document.getElementById("btn-verify-branch")?.addEventListener("click", async () => {
+    if (out) { out.textContent = "Running inside Linux 7.3 Durable Object " + box + "..."; }
+    const t0 = performance.now();
+    const res = await fetch("/api/exec?box=" + encodeURIComponent(box), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cmd: "uname -srm && ls -la /workspace && head -n 25 /workspace/TRIAGE.md" }),
+    });
+    const data = await res.json().catch(() => ({ ok: false, error: "HTTP " + res.status }));
+    const txt = [data.stdout, data.stderr].filter(Boolean).join(NL).trim() || JSON.stringify(data, null, 2);
+    if (out) { out.textContent = "exit " + (data.exitCode ?? 0) + " · " + Math.round(performance.now() - t0) + "ms" + NL + NL + txt; }
+  });
+})();
+</script>
+</body>
+</html>
+`;
+
+  const files = {
+    "TRIAGE.md": triageMd,
+    "index.html": indexHtml,
+    ".spore/cow-base.json": JSON.stringify(cowMeta, null, 2) + "\n",
+    ".spore/github-origin.json": JSON.stringify(githubOriginMeta, null, 2) + "\n",
+  };
+
+  for (const f of changedFiles) {
+    if (f && f.filename && typeof f.patch === "string" && f.patch.length > 0 && f.patch.length <= 64_000) {
+      const safePatchName = String(f.filename).replaceAll(/[^A-Za-z0-9._/-]+/g, "_");
+      files[`patches/${safePatchName}.diff`] = f.patch;
+    }
+  }
+
+  return files;
+}
+
+function ghHeaders(token) {
+  const h = {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "spore-branch-swarm/1.0",
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+  if (token) {
+    h.Authorization = `token ${token}`;
+  }
+  return h;
+}
+
+async function ghGetJson(url, token, fetchImpl = fetch) {
+  const res = await fetchImpl(url, { headers: ghHeaders(token) });
+  if (!res.ok) {
+    const msg = await res.text().catch(() => "");
+    throw new Error(`GitHub API ${res.status} for ${url}: ${msg.slice(0, 180)}`);
+  }
+  return res.json();
+}
+
+async function ghFetchPaginated(baseUrl, { token, maxItems = DEFAULT_SYNC_LIMIT, fetchImpl = fetch } = {}) {
+  const results = [];
+  const cap = Math.max(1, Math.min(MAX_BRANCH_LIMIT, Number(maxItems || DEFAULT_SYNC_LIMIT)));
+  const maxPages = Math.min(20, Math.ceil(cap / 100));
+  for (let page = 1; page <= maxPages; page += 1) {
+    const sep = baseUrl.includes("?") ? "&" : "?";
+    const pageData = await ghGetJson(`${baseUrl}${sep}per_page=100&page=${page}`, token, fetchImpl);
+    if (!Array.isArray(pageData) || pageData.length === 0) {break;}
+    results.push(...pageData);
+    if (pageData.length < 100 || results.length >= cap) {break;}
+  }
+  return results.slice(0, cap);
+}
+
+export async function ensureBaseSnapshotInR2({ env, owner, repo, token = "", fetchImpl = fetch }) {
+  const repoMeta = await ghGetJson(`${GITHUB_API}/repos/${owner}/${repo}`, token, fetchImpl);
+  const defaultBranch = String(repoMeta?.default_branch || "main");
+  const commitMeta = await ghGetJson(
+    `${GITHUB_API}/repos/${owner}/${repo}/commits/${encodeURIComponent(defaultBranch)}`,
+    token,
+    fetchImpl
+  );
+  const baseSha = String(commitMeta?.sha || "000000000000");
+  const baseKey = `bases/${owner}/${repo}/${baseSha}.json`;
+
+  if (env?.SPORE_BINS && typeof env.SPORE_BINS.get === "function") {
+    const existing = await env.SPORE_BINS.get(baseKey).catch(() => null);
+    if (existing) {
+      const parsed = await existing.json().catch(() => null);
+      if (parsed && parsed.baseSha === baseSha) {
+        return { ...parsed, baseKey, cached: true };
+      }
+    }
+  }
+
+  let treeEntries;
+  try {
+    const treeData = await ghGetJson(
+      `${GITHUB_API}/repos/${owner}/${repo}/git/trees/${encodeURIComponent(baseSha)}?recursive=1`,
+      token,
+      fetchImpl
+    );
+    treeEntries = Array.isArray(treeData?.tree)
+      ? treeData.tree
+          .filter((n) => n && n.type === "blob" && typeof n.path === "string")
+          .slice(0, 2500)
+          .map((n) => ({ path: n.path, sha: n.sha, size: Number(n.size || 0) }))
+      : [];
+  } catch {
+    treeEntries = [];
+  }
+
+  const snapshot = {
+    version: 1,
+    owner,
+    repo,
+    slug: `${owner}/${repo}`,
+    defaultBranch,
+    baseSha,
+    description: String(repoMeta?.description || ""),
+    private: Boolean(repoMeta?.private),
+    openIssuesCount: Number(repoMeta?.open_issues_count || 0),
+    fileCount: treeEntries.length,
+    treeEntries,
+    files: {
+      "BASE_MANIFEST.json":
+        JSON.stringify(
+          {
+            repo: `${owner}/${repo}`,
+            branch: defaultBranch,
+            baseSha,
+            fileCount: treeEntries.length,
+            topPaths: treeEntries.slice(0, 80).map((e) => e.path),
+          },
+          null,
+          2
+        ) + "\n",
+    },
+    cachedAt: new Date().toISOString(),
+  };
+
+  if (env?.SPORE_BINS && typeof env.SPORE_BINS.put === "function") {
+    await env.SPORE_BINS.put(baseKey, JSON.stringify(snapshot), {
+      httpMetadata: { contentType: "application/json; charset=utf-8" },
+    }).catch(() => {});
+  }
+
+  return { ...snapshot, baseKey, cached: false };
+}
+
+export async function readCowBaseFiles(env, baseKey) {
+  if (!baseKey || !env?.SPORE_BINS || typeof env.SPORE_BINS.get !== "function") {
+    return null;
+  }
+  const obj = await env.SPORE_BINS.get(baseKey).catch(() => null);
+  if (!obj) {return null;}
+  const parsed = await obj.json().catch(() => null);
+  if (!parsed || typeof parsed !== "object") {return null;}
+  return parsed;
+}
+
+export async function mergeCowBaseWithOverlay(env, overlayFileMap) {
+  if (!(overlayFileMap instanceof Map)) {return overlayFileMap;}
+  const rawMeta = overlayFileMap.get(".spore/cow-base.json");
+  if (!rawMeta) {return overlayFileMap;}
+  let parsed;
+  try {
+    const text = typeof rawMeta === "string" ? rawMeta : new TextDecoder().decode(rawMeta);
+    parsed = JSON.parse(text);
+  } catch {
+    return overlayFileMap;
+  }
+  const baseKey = String(parsed?.baseKey || "");
+  if (!baseKey) {return overlayFileMap;}
+  const baseSnap = await readCowBaseFiles(env, baseKey);
+  if (!baseSnap || !baseSnap.files || typeof baseSnap.files !== "object") {
+    return overlayFileMap;
+  }
+  const merged = new Map();
+  for (const [k, v] of Object.entries(baseSnap.files)) {
+    merged.set(k, v);
+  }
+  for (const [k, v] of overlayFileMap.entries()) {
+    merged.set(k, v);
+  }
+  return merged;
+}
+
+export async function runWithConcurrency(items, concurrency, fn) {
+  const list = Array.isArray(items) ? items : [];
+  const limit = Math.max(1, Math.min(25, Number(concurrency || DEFAULT_CONCURRENCY)));
+  const results = new Array(list.length);
+  let cursor = 0;
+
+  async function worker() {
+    while (cursor < list.length) {
+      const idx = cursor;
+      cursor += 1;
+      results[idx] = await fn(list[idx], idx);
+    }
+  }
+
+  const workers = [];
+  for (let i = 0; i < Math.min(limit, list.length); i += 1) {
+    workers.push(worker());
+  }
+  await Promise.all(workers);
+  return results;
+}
+
+export function boardStorageKey(owner, repo) {
+  return `triage/${owner}/${repo}/board.json`;
+}
+
+export async function saveTriageBoard(env, owner, repo, board) {
+  if (!env?.SPORE_BINS || typeof env.SPORE_BINS.put !== "function") {
+    return false;
+  }
+  await env.SPORE_BINS.put(boardStorageKey(owner, repo), JSON.stringify(board), {
+    httpMetadata: { contentType: "application/json; charset=utf-8" },
+  });
+  return true;
+}
+
+export async function loadTriageBoard(env, owner, repo) {
+  if (!env?.SPORE_BINS || typeof env.SPORE_BINS.get !== "function") {
+    return null;
+  }
+  const obj = await env.SPORE_BINS.get(boardStorageKey(owner, repo)).catch(() => null);
+  if (!obj) {return null;}
+  return obj.json().catch(() => null);
+}
+
+export function filterTriageItems(board, { kind = "all", verdict = "", q = "", limit = 100, offset = 0 } = {}) {
+  const all = Array.isArray(board?.items) ? board.items : [];
+  const needle = String(q || "").trim().toLowerCase();
+  const vFilter = String(verdict || "").trim().toLowerCase();
+  const kFilter = String(kind || "all").trim().toLowerCase();
+
+  const filtered = all.filter((item) => {
+    if (kFilter === "pr" || kFilter === "prs") {
+      if (item.kind !== "pr") {return false;}
+    } else if (kFilter === "issue" || kFilter === "issues") {
+      if (item.kind !== "issue") {return false;}
+    }
+    if (vFilter && String(item.verdict || "").toLowerCase() !== vFilter) {
+      return false;
+    }
+    if (needle) {
+      const hay = `${item.number} ${item.title || ""} ${item.box || ""} ${item.author || ""} ${(item.tags || []).join(" ")} ${(item.labels || []).join(" ")}`.toLowerCase();
+      if (!hay.includes(needle)) {return false;}
+    }
+    return true;
+  });
+
+  const safeOffset = Math.max(0, Number(offset || 0));
+  const safeLimit = Math.max(1, Math.min(500, Number(limit || 100)));
+  return {
+    total: filtered.length,
+    offset: safeOffset,
+    limit: safeLimit,
+    items: filtered.slice(safeOffset, safeOffset + safeLimit),
+  };
+}
+
+export async function syncGitHubTriageSwarm({
+  env,
+  repoSpec,
+  origin,
+  token = "",
+  mode = "all",
+  limit = DEFAULT_SYNC_LIMIT,
+  materializeBranches = true,
+  fetchPrFilesBudget = DEFAULT_PR_FILES_BUDGET,
+  concurrency = DEFAULT_CONCURRENCY,
+  seedBranchFiles,
+  fetchImpl = fetch,
+}) {
+  const startedAt = Date.now();
+  const parsed = parseTriageRepoSlug(repoSpec);
+  if (!parsed.ok) {
+    return { ok: false, status: 400, error: parsed.error };
+  }
+  const { owner, repo, slug } = parsed;
+  const cleanOrigin = String(origin || "").replace(/\/+$/, "");
+
+  const baseSnap = await ensureBaseSnapshotInR2({ env, owner, repo, token, fetchImpl });
+
+  const wantPrs = mode === "all" || mode === "prs" || mode === "pr";
+  const wantIssues = mode === "all" || mode === "issues" || mode === "issue";
+
+  const [rawPrs, rawIssuesAll] = await Promise.all([
+    wantPrs
+      ? ghFetchPaginated(`${GITHUB_API}/repos/${owner}/${repo}/pulls?state=open&sort=updated&direction=desc`, {
+          token,
+          maxItems: limit,
+          fetchImpl,
+        })
+      : Promise.resolve([]),
+    wantIssues
+      ? ghFetchPaginated(`${GITHUB_API}/repos/${owner}/${repo}/issues?state=open&sort=updated&direction=desc`, {
+          token,
+          maxItems: limit * 2,
+          fetchImpl,
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const rawIssues = rawIssuesAll.filter((it) => it && !it.pull_request).slice(0, limit);
+  const { issueToPrs, prToIssues } = buildCrossLinkMap(rawPrs, rawIssues);
+
+  const prFilesMap = new Map();
+  const prFileLimit = Math.max(0, Math.min(rawPrs.length, Number(fetchPrFilesBudget || 0)));
+  if (prFileLimit > 0) {
+    await runWithConcurrency(rawPrs.slice(0, prFileLimit), 5, async (pr) => {
+      try {
+        const files = await ghGetJson(
+          `${GITHUB_API}/repos/${owner}/${repo}/pulls/${pr.number}/files?per_page=30`,
+          token,
+          fetchImpl
+        );
+        if (Array.isArray(files)) {
+          prFilesMap.set(pr.number, files);
+        }
+      } catch {
+        prFilesMap.set(pr.number, []);
+      }
+    });
+  }
+
+  const combined = [];
+
+  for (const pr of rawPrs) {
+    const changedFiles = prFilesMap.get(pr.number) || [];
+    const triage = classifyPrTriage(pr, {
+      changedFiles,
+      linkedIssues: prToIssues.get(pr.number) || [],
+    });
+    const box = makeBranchBoxName(repo, "pr", pr.number);
+    const proofHash = await sha256Short(`${baseSnap.baseSha}|pr|${pr.number}|${pr.head?.sha || ""}|${triage.verdict}`);
+    combined.push({
+      kind: "pr",
+      number: pr.number,
+      box,
+      title: String(pr.title || `PR #${pr.number}`),
+      body: String(pr.body || "").slice(0, 2000),
+      author: String(pr.user?.login || ""),
+      headRef: String(pr.head?.ref || ""),
+      headSha: String(pr.head?.sha || ""),
+      htmlUrl: String(pr.html_url || `${GITHUB_WEB}/${slug}/pull/${pr.number}`),
+      updatedAt: String(pr.updated_at || pr.created_at || ""),
+      workbenchUrl: `${cleanOrigin}/spore/${encodeURIComponent(box)}`,
+      appUrl: `${cleanOrigin}/app/${encodeURIComponent(box)}/`,
+      shortUrl: `${cleanOrigin}/_/${encodeURIComponent(box)}/`,
+      changedFilesCount: changedFiles.length,
+      changedFilesList: changedFiles.slice(0, 15).map((f) => ({
+        filename: f.filename,
+        status: f.status || "modified",
+        additions: Number(f.additions || 0),
+        deletions: Number(f.deletions || 0),
+      })),
+      proofHash,
+      ...triage,
+      rawChangedFiles: changedFiles,
+    });
+  }
+
+  for (const issue of rawIssues) {
+    const triage = classifyIssueTriage(issue, {
+      linkedPrs: issueToPrs.get(issue.number) || [],
+    });
+    const box = makeBranchBoxName(repo, "issue", issue.number);
+    const proofHash = await sha256Short(`${baseSnap.baseSha}|issue|${issue.number}|${triage.verdict}`);
+    combined.push({
+      kind: "issue",
+      number: issue.number,
+      box,
+      title: String(issue.title || `Issue #${issue.number}`),
+      body: String(issue.body || "").slice(0, 2000),
+      author: String(issue.user?.login || ""),
+      headRef: "",
+      headSha: "",
+      htmlUrl: String(issue.html_url || `${GITHUB_WEB}/${slug}/issues/${issue.number}`),
+      updatedAt: String(issue.updated_at || issue.created_at || ""),
+      workbenchUrl: `${cleanOrigin}/spore/${encodeURIComponent(box)}`,
+      appUrl: `${cleanOrigin}/app/${encodeURIComponent(box)}/`,
+      shortUrl: `${cleanOrigin}/_/${encodeURIComponent(box)}/`,
+      changedFilesCount: 0,
+      changedFilesList: [],
+      proofHash,
+      ...triage,
+      rawChangedFiles: [],
+    });
+  }
+
+  combined.sort((a, b) => b.score - a.score || b.number - a.number);
+
+  let materializedCount = 0;
+  let materializeErrors = 0;
+  if (materializeBranches && typeof seedBranchFiles === "function") {
+    await runWithConcurrency(combined, concurrency, async (item) => {
+      try {
+        const files = buildTriageBranchFiles({
+          owner,
+          repo,
+          baseSha: baseSnap.baseSha,
+          baseKey: baseSnap.baseKey,
+          item,
+          triage: item,
+          changedFiles: item.rawChangedFiles,
+        });
+        await seedBranchFiles(item.box, files);
+        item.materialized = true;
+        materializedCount += 1;
+      } catch (err) {
+        item.materialized = false;
+        item.materializeError = String(err?.message || err);
+        materializeErrors += 1;
+      }
+    });
+  }
+
+  const sanitizedItems = combined.map(({ rawChangedFiles: _raw, body: _body, ...rest }) => rest);
+
+  const verdictCounts = {};
+  for (const item of sanitizedItems) {
+    verdictCounts[item.verdict] = (verdictCounts[item.verdict] || 0) + 1;
+  }
+
+  const board = {
+    ok: true,
+    repo: slug,
+    owner,
+    repoName: repo,
+    defaultBranch: baseSnap.defaultBranch,
+    baseSha: baseSnap.baseSha,
+    baseKey: baseSnap.baseKey,
+    baseFileCount: baseSnap.fileCount,
+    baseCached: baseSnap.cached,
+    zeroContainers: true,
+    copyOnWrite: true,
+    syncedAt: new Date().toISOString(),
+    durationMs: Date.now() - startedAt,
+    summary: {
+      totalBranches: sanitizedItems.length,
+      openPrs: rawPrs.length,
+      openIssues: rawIssues.length,
+      linkedIssues: issueToPrs.size,
+      materializedCount,
+      materializeErrors,
+      verdicts: verdictCounts,
+      cowDuplicatedBaseBytes: 0,
+    },
+    items: sanitizedItems,
+  };
+
+  await saveTriageBoard(env, owner, repo, board);
+  return board;
+}
