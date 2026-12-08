@@ -40,6 +40,12 @@
   "browser": {
     "binding": "BROWSER"
   },
+  "services": [
+    {
+      "binding": "SCOUT",
+      "service": "scout"
+    }
+  ],
   "version_metadata": {
     "binding": "CF_VERSION_METADATA"
   },

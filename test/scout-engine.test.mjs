@@ -7,6 +7,7 @@ import {
   decodeExportedFileMap,
   injectPreviewScoutSensor,
   runSporeScoutCheck,
+  serveScoutSensorScript,
 } from "../src/scout-engine.mjs";
 import { parseRailConfig, probeCandidatePreview } from "../src/rail-gate.mjs";
 import { handleMcpRequest } from "../src/mcp.mjs";
@@ -158,4 +159,69 @@ test("MCP exposes scout_check tool and executes zero-inference check against box
   assert.equal(payload.zeroInference, true);
   assert.equal(payload.grade, "A");
   assert.equal(payload.findings.length, 0);
+});
+
+test("env.SCOUT Service Binding RPC upgrades Spore scans and /_scout/sensor.js without redeploying Spore", async () => {
+  const scoutCalls = [];
+  const fakeScoutBinding = {
+    async scan(targetUrl, opts) {
+      scoutCalls.push({ targetUrl, opts });
+      return {
+        ok: true,
+        slug: "spore-preview",
+        url: targetUrl,
+        cached: false,
+        report: {
+          schemaVersion: 2,
+          grade: "A+",
+          score: 100,
+          durationMs: 412,
+          metrics: { mobileOverflowPx: 0, consoleErrors: 0, pageErrors: 0, failedRequests: 0 },
+          layers: [{ id: "core:invariants", status: "pass", findings: 0, durationMs: 120, output: "ok" }],
+          findings: [],
+        },
+      };
+    },
+    async version() {
+      return { version: "0.2.0", schemaVersion: 2, layerCount: 22, layers: ["core:invariants"] };
+    },
+    async fetch(req) {
+      return new Response(`window.__SCOUT_LIVE_SENSOR__ = ${JSON.stringify(req.url)};`, {
+        status: 200,
+        headers: { "content-type": "application/javascript; charset=utf-8", "x-scout-version": "0.2.0" },
+      });
+    },
+  };
+
+  const fileMap = new Map([["index.html", "<!doctype html><html lang='en'><head><title>App</title><meta name='viewport' content='width=device-width,initial-scale=1'></head><body><main><h1>Ready</h1></main></body></html>"]]);
+  const origin = ["https:", "", "spore.customer0.dev"].join("/");
+  const report = await runSporeScoutCheck({
+    env: { SCOUT: fakeScoutBinding },
+    boxName: "demo-upgrade",
+    fileMap,
+    origin,
+    preferBrowser: true,
+  });
+
+  assert.equal(report.engine, "scout-service-binding");
+  assert.equal(report.grade, "A");
+  assert.equal(report.scoutGrade, "A+");
+  assert.equal(report.scoutVersion, "0.2.0");
+  assert.equal(report.scoutLayers, 22);
+  assert.equal(scoutCalls.length, 1);
+  assert.equal(scoutCalls[0].opts.bypassCache, true);
+  assert.equal(scoutCalls[0].opts.persist, false);
+
+  const sensorRes = await serveScoutSensorScript({ SCOUT: fakeScoutBinding }, { boxName: "demo-upgrade" });
+  assert.equal(sensorRes.status, 200);
+  assert.equal(sensorRes.headers.get("x-scout-source"), "service-binding");
+  assert.equal(sensorRes.headers.get("x-scout-version"), "0.2.0");
+  assert.match(await sensorRes.text(), /__SCOUT_LIVE_SENSOR__/);
+
+  const fallbackRes = await serveScoutSensorScript({}, { boxName: "demo-upgrade" });
+  assert.equal(fallbackRes.status, 200);
+  assert.equal(fallbackRes.headers.get("x-scout-source"), "builtin-fallback");
+
+  const html = injectPreviewScoutSensor("<html><body><h1>Hi</h1></body></html>", "demo-upgrade", { useExternalSensor: true });
+  assert.match(html, /\/_scout\/sensor\.js\?box=demo-upgrade/);
 });

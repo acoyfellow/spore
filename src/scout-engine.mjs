@@ -75,6 +75,11 @@ export function buildScoutReport(findings, meta = {}) {
     viewports: Array.isArray(meta.viewports) ? meta.viewports : [],
     findings: deduped,
     durationMs: Math.max(0, Math.round(Number(meta.durationMs || 0))),
+    ...(meta.scoutVersion ? { scoutVersion: String(meta.scoutVersion) } : {}),
+    ...(typeof meta.scoutLayers === "number" ? { scoutLayers: meta.scoutLayers } : {}),
+    ...(meta.scoutGrade ? { scoutGrade: String(meta.scoutGrade) } : {}),
+    ...(meta.metrics ? { metrics: meta.metrics } : {}),
+    ...(Array.isArray(meta.layers) ? { layers: meta.layers } : {}),
   };
 }
 
@@ -383,11 +388,11 @@ export const SCOUT_BROWSER_AUDIT_EXPR = `(function(viewportName){
   return findings;
 })`;
 
-export function injectPreviewScoutSensor(html, boxName) {
-  const source = String(html || "");
-  if (source.includes("data-spore-scout-sensor")) {return source;}
+const SCOUT_INTERNAL_HOST = "https:" + SLASHES + "scout.internal";
+
+function buildInlinePreviewSensorCode(boxName) {
   const safeBox = JSON.stringify(String(boxName || "default"));
-  const sensor = `<script data-spore-scout-sensor="1">(function(){
+  return `(function(){
 var box=${safeBox};
 var runtimeFindings=[];
 var timer=null;
@@ -436,12 +441,132 @@ function schedule(){
 window.addEventListener("message",function(ev){if(ev&&ev.data&&ev.data.type==="spore:scout:rescan")runScan();});
 if(document.readyState==="complete"){schedule();}else{window.addEventListener("load",schedule);}
 setTimeout(runScan,900);
-})();<${SLASH}script>`;
+})();`;
+}
+
+export function injectPreviewScoutSensor(html, boxName, opts = {}) {
+  const source = String(html || "");
+  if (source.includes("data-spore-scout-sensor")) {return source;}
+  const safeBox = String(boxName || "default");
+  const inlineTag = `<script data-spore-scout-sensor="1">${buildInlinePreviewSensorCode(safeBox)}<${SLASH}script>`;
+  const externalTag = opts?.useExternalSensor
+    ? `<script src="/_scout/sensor.js?box=${encodeURIComponent(safeBox)}" defer data-spore-scout-live-sensor="1"><${SLASH}script>`
+    : "";
+  const sensor = `${inlineTag}${externalTag}`;
   const closeBody = source.lastIndexOf(`<${SLASH}body>`);
   if (closeBody !== -1) {
     return `${source.slice(0, closeBody)}${sensor}${source.slice(closeBody)}`;
   }
   return `${source}${sensor}`;
+}
+
+export async function serveScoutSensorScript(env, { boxName = "default" } = {}) {
+  const safeBox = String(boxName || "default");
+  const scout = env?.SCOUT;
+  if (scout) {
+    try {
+      if (typeof scout.fetch === "function") {
+        const reqUrl = `${SCOUT_INTERNAL_HOST}/sensor.js?appName=spore&mode=preview&previewRef=${encodeURIComponent(safeBox)}`;
+        const upstream = await scout.fetch(new Request(reqUrl, { method: "GET" }));
+        if (upstream && upstream.ok) {
+          const code = await upstream.text();
+          const version = upstream.headers.get("x-scout-version") || "live";
+          return new Response(code, {
+            status: 200,
+            headers: {
+              "content-type": "application/javascript; charset=utf-8",
+              "cache-control": "public, max-age=60, stale-while-revalidate=300",
+              "x-scout-source": "service-binding",
+              "x-scout-version": version,
+            },
+          });
+        }
+      }
+      if (typeof scout.sensorScript === "function") {
+        const code = await scout.sensorScript({
+          appName: "spore",
+          previewRef: safeBox,
+          mode: "preview",
+        });
+        if (typeof code === "string" && code.length > 0) {
+          return new Response(code, {
+            status: 200,
+            headers: {
+              "content-type": "application/javascript; charset=utf-8",
+              "cache-control": "public, max-age=60, stale-while-revalidate=300",
+              "x-scout-source": "service-binding",
+            },
+          });
+        }
+      }
+    } catch {
+      void 0;
+    }
+  }
+  return new Response(buildInlinePreviewSensorCode(safeBox), {
+    status: 200,
+    headers: {
+      "content-type": "application/javascript; charset=utf-8",
+      "cache-control": "public, max-age=60",
+      "x-scout-source": "builtin-fallback",
+    },
+  });
+}
+
+function mapScoutPublicFinding(item) {
+  const layer = String(item?.layer || "scout");
+  const sev = item?.severity === "critical" || item?.severity === "high" ? "high" : "medium";
+  let category = "a11y";
+  if (layer.includes("console") || layer.includes("error") || layer.includes("runtime")) {
+    category = "runtime";
+  } else if (layer.includes("network") || layer.includes("fetch") || layer.includes("http")) {
+    category = "network";
+  } else if (layer.includes("layout") || layer.includes("overflow") || layer.includes("mobile") || layer.includes("cls")) {
+    category = "layout";
+  } else if (item?.kind === "perf") {
+    category = "perf";
+  }
+  return {
+    severity: sev,
+    category,
+    rule: String(item?.attribution || layer),
+    title: String(item?.title || "Scout finding"),
+    selector: String(item?.attribution || "document"),
+    detail: String(item?.detail || ""),
+    fix: String(item?.fixHint || ""),
+  };
+}
+
+export async function runScoutServiceBinding(scoutService, targetUrl) {
+  if (!scoutService || typeof scoutService.scan !== "function") {return null;}
+  const [scanRes, verRes] = await Promise.all([
+    scoutService.scan(targetUrl, { bypassCache: true, persist: false }),
+    typeof scoutService.version === "function"
+      ? scoutService.version().catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  if (!scanRes || scanRes.ok !== true || !scanRes.report) {return null;}
+  const rep = scanRes.report;
+  const rawFindings = Array.isArray(rep.findings) ? rep.findings : [];
+  const bugFindings = rawFindings.filter((f) => f && f.kind !== "perf").map(mapScoutPublicFinding);
+  const viewports = [
+    { name: "desktop", width: 1280, height: 800, findings: bugFindings.length },
+    {
+      name: "mobile",
+      width: 390,
+      height: 844,
+      findings: Number(rep.metrics?.mobileOverflowPx || 0) > 2 ? 1 : 0,
+    },
+  ];
+  return {
+    findings: bugFindings,
+    viewports,
+    scoutVersion: verRes?.version || "live",
+    scoutLayers: Number(verRes?.layerCount || (Array.isArray(rep.layers) ? rep.layers.length : 0)),
+    scoutGrade: String(rep.grade || "A"),
+    metrics: rep.metrics || null,
+    layers: Array.isArray(rep.layers) ? rep.layers : [],
+  };
 }
 
 function openCdpSocket(webSocket) {
@@ -647,6 +772,29 @@ export async function runSporeScoutCheck({
       detail: `GET ${cleanSub} responded with status ${httpStatus}.`,
       fix: "Fix the preview route or entrypoint so it returns HTTP 200.",
     });
+  }
+
+  if (preferBrowser && env?.SCOUT && typeof env.SCOUT.scan === "function" && previewUrl.startsWith("https:")) {
+    try {
+      const bound = await runScoutServiceBinding(env.SCOUT, previewUrl);
+      if (bound) {
+        return buildScoutReport([...staticFindings, ...bound.findings], {
+          box: safeBox,
+          engine: "scout-service-binding",
+          targetUrl: previewUrl,
+          httpStatus,
+          viewports: bound.viewports,
+          durationMs: Date.now() - startedAt,
+          scoutVersion: bound.scoutVersion,
+          scoutLayers: bound.scoutLayers,
+          scoutGrade: bound.scoutGrade,
+          metrics: bound.metrics,
+          layers: bound.layers,
+        });
+      }
+    } catch {
+      void 0;
+    }
   }
 
   if (preferBrowser && env?.BROWSER && typeof env.BROWSER.fetch === "function" && previewUrl.startsWith("https:")) {

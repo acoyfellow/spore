@@ -28,6 +28,9 @@ export interface SporeScoutReport {
   };
   readonly findings: ReadonlyArray<SporeScoutFinding>;
   readonly durationMs?: number;
+  readonly scoutVersion?: string;
+  readonly scoutLayers?: number;
+  readonly scoutGrade?: string;
 }
 
 function cssSelector(el: Element): string {
@@ -307,12 +310,16 @@ export const SporeScoutMount = Mount.make(
                   )
                   .join("");
 
+          const scoutMeta = rep.scoutVersion
+            ? ` · v${escapeText(rep.scoutVersion)}${rep.scoutLayers ? ` · ${rep.scoutLayers} layers` : ""}`
+            : "";
+
           body.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)]">
             <div class="flex items-center gap-3">
-              <span class="inline-flex items-center justify-center w-9 h-9 rounded-lg border font-mono text-base font-semibold ${gradeTone}">${escapeText(rep.grade)}</span>
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-lg border font-mono text-base font-semibold ${gradeTone}">${escapeText(rep.scoutGrade || rep.grade)}</span>
               <div class="flex flex-col">
                 <span class="text-xs font-semibold text-[var(--sp-text)]">Score ${rep.score}/100 · ${rep.summary.total} issue${rep.summary.total === 1 ? "" : "s"}</span>
-                <span class="text-[11px] font-mono text-[var(--sp-text-subtle)]">engine: ${escapeText(rep.engine)} · 0 LLM calls · ${rep.durationMs ?? 0}ms</span>
+                <span class="text-[11px] font-mono text-[var(--sp-text-subtle)]">engine: ${escapeText(rep.engine)}${scoutMeta} · 0 LLM calls · ${rep.durationMs ?? 0}ms</span>
               </div>
             </div>
             <span class="text-[11px] font-mono text-[var(--sp-accent)]">zero-inference</span>

@@ -27,7 +27,7 @@ import { DEFAULT_REGRET_BRANCHES, runMcpCrashTest, runRegretForks } from "./expe
 import { HibernateSnapshotStore } from "./hibernate-snapshot.mjs";
 import { runSwarm } from "./swarm.mjs";
 import { buildDoorsDiscovery, buildOpenApiSpec } from "./core/openapi.mjs";
-import { injectPreviewScoutSensor, runSporeScoutCheck } from "./scout-engine.mjs";
+import { injectPreviewScoutSensor, runSporeScoutCheck, serveScoutSensorScript } from "./scout-engine.mjs";
 import { handleWsUpgrade } from "./doors/ws-ssh.mjs";
 import { BoxEventsHub } from "./doors/ws-events.mjs";
 import {
@@ -3706,6 +3706,11 @@ async function handleCommunityRoutes(request, env, url) {
 }
 
 async function handlePreviewRoutes(request, env, url) {
+  if (url.pathname === "/_scout/sensor.js" && request.method === "GET") {
+    const rawBox = String(url.searchParams.get("box") || "default").trim();
+    const box = splitBoxRef(rawBox) || "default";
+    return serveScoutSensorScript(env, { boxName: box });
+  }
   if (url.pathname === "/api/scout" && (request.method === "GET" || request.method === "POST")) {
     let body = {};
     if (request.method === "POST") {
@@ -3755,11 +3760,14 @@ async function handlePreviewRoutes(request, env, url) {
     if (request.method === "GET" && url.searchParams.get("scout") === "1" && (res.headers.get("content-type") || "").includes("text/html")) {
       const headers = new Headers(res.headers);
       headers.delete("content-length");
-      return new Response(injectPreviewScoutSensor(await res.text(), box), {
-        status: res.status,
-        statusText: res.statusText,
-        headers,
-      });
+      return new Response(
+        injectPreviewScoutSensor(await res.text(), box, { useExternalSensor: Boolean(env?.SCOUT) }),
+        {
+          status: res.status,
+          statusText: res.statusText,
+          headers,
+        }
+      );
     }
     return res;
   }
@@ -3992,7 +4000,7 @@ async function handleRailAndOsRoutes(request, env, url) {
         version: resolveDeployVersion(env),
       });
       if (url.searchParams.get("scout") === "1") {
-        html = injectPreviewScoutSensor(html, box);
+        html = injectPreviewScoutSensor(html, box, { useExternalSensor: Boolean(env?.SCOUT) });
       }
       headers.delete("content-length");
       return new Response(html, { status: res.status, statusText: res.statusText, headers });
