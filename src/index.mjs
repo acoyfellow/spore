@@ -3706,10 +3706,14 @@ async function handleCommunityRoutes(request, env, url) {
 }
 
 async function handlePreviewRoutes(request, env, url) {
-  if (url.pathname === "/_scout/sensor.js" && request.method === "GET") {
+  if (url.pathname === "/_scout/sensor.js" && (request.method === "GET" || request.method === "HEAD")) {
     const rawBox = String(url.searchParams.get("box") || "default").trim();
     const box = splitBoxRef(rawBox) || "default";
-    return serveScoutSensorScript(env, { boxName: box });
+    const res = await serveScoutSensorScript(env, { boxName: box });
+    if (request.method === "HEAD") {
+      return new Response(null, { status: res.status, headers: res.headers });
+    }
+    return res;
   }
   if (url.pathname === "/api/scout" && (request.method === "GET" || request.method === "POST")) {
     let body = {};
