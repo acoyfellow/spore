@@ -192,7 +192,7 @@ h1 { margin: 0; font-size: clamp(22px, 3.2vw, 30px); letter-spacing: -0.025em; l
       if (!res.ok) { return; }
       const d = await res.json();
       if (d && d.authenticated) {
-        const handle = d.profile?.handle || d.handle || (d.user?.email ? String(d.user.email).split("@")[0] : "");
+        const handle = d.user?.handle || d.profile?.handle || d.handle || (d.user?.email ? String(d.user.email).split("@")[0] : "");
         signedInHandle = handle;
         if (authPill) {
           authPill.className = "pill pill-pr";

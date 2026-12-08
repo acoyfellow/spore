@@ -3494,10 +3494,24 @@ async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage 
 
 async function buildServerBootPayload(request, env, url) {
   const identity = await resolveIdentity(request, env);
+  let resolvedUser = identity.authenticated ? identity.user : null;
+  if (resolvedUser?.email && env?.SPORE) {
+    try {
+      const prof = await callBoxRegistryRoute(
+        env,
+        "GET",
+        `/profile?email=${encodeURIComponent(resolvedUser.email)}`
+      );
+      const handle = prof?.data?.profile?.handle || deriveDefaultHandle(resolvedUser.email) || "";
+      if (handle) {
+        resolvedUser = { ...resolvedUser, handle };
+      }
+    } catch {}
+  }
   const auth = {
     loaded: true,
-    authenticated: Boolean(identity.authenticated && identity.user),
-    user: identity.authenticated ? identity.user : null,
+    authenticated: Boolean(identity.authenticated && resolvedUser),
+    user: resolvedUser,
     loginUrl: identity.loginUrl || "/auth/login",
     oauthConfigured: Boolean(identity.oauthConfigured),
     localDevAllowed: Boolean(identity.localDevAllowed),
@@ -3717,7 +3731,9 @@ async function handleCommunityRoutes(request, env, url) {
       const ownByEmail = await callBoxRegistryRoute(env, "GET", `/profile?email=${encodeURIComponent(viewerEmail)}`);
       const existingOwn = ownByEmail.data?.profile || null;
       const derived = deriveDefaultHandle(viewerEmail);
-      if (!existingOwn && derived && derived === cleanHandle) {
+      if (existingOwn && derived && derived === cleanHandle) {
+        rawProfile = existingOwn;
+      } else if (!existingOwn && derived && derived === cleanHandle) {
         const ensured = await callBoxRegistryRoute(env, "POST", "/profile", {
           ensure: true,
           email: viewerEmail,
