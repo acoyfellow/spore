@@ -157,7 +157,7 @@ export function classifyPrTriage(pr, opts = {}) {
       fileMap[f.filename] = String(f.patch || "");
     }
   }
-  const secretFindings = scanWorkspaceForSecrets(fileMap);
+  const secretFindings = scanWorkspaceForSecrets(fileMap, Object.keys(fileMap));
   const containerFlags = changedFiles
     .map((f) => String(f?.filename || f || ""))
     .filter((name) => CONTAINER_RE.test(name));
