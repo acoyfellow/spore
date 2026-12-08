@@ -202,22 +202,35 @@ test("syncGitHubTriageSwarm caches 1 shared R2 base snapshot, spawns CoW branche
     limit: 50,
     materializeBranches: true,
     fetchPrFilesBudget: 5,
+    ownerHandle: "jcoeyman",
+    visibility: "private",
     seedBranchFiles: async (box, files) => {
       seeded.set(box, files);
+      return {
+        doName: `u-hash-${box}`,
+        ownerHandle: "jcoeyman",
+        visibility: "private",
+        registered: true,
+        workbenchUrl: `${ORIGIN}/jcoeyman/${box}`,
+      };
     },
     fetchImpl: fakeFetch,
   });
 
   assert.equal(board.ok, true);
+  assert.equal(board.ownerHandle, "jcoeyman");
   assert.equal(board.summary.totalBranches, 3);
   assert.equal(board.summary.openPrs, 1);
   assert.equal(board.summary.openIssues, 2);
   assert.equal(board.summary.linkedIssues, 1);
   assert.equal(board.summary.materializedCount, 3);
+  assert.equal(board.summary.registeredCount, 3);
   assert.equal(board.summary.cowDuplicatedBaseBytes, 0);
   assert.equal(seeded.size, 3);
   assert.ok(seeded.has("mcp--pr-486"));
   assert.ok(seeded.has("mcp--issue-465"));
+  assert.equal(board.items.find((i) => i.box === "mcp--pr-486")?.workbenchUrl, `${ORIGIN}/jcoeyman/mcp--pr-486`);
+  assert.ok(seeded.get("mcp--pr-486")["index.html"].includes("/jcoeyman/mcp--pr-486"));
   assert.ok(seeded.get("mcp--pr-486")[".spore/cow-base.json"].includes("bases/cloudflare/mcp/deadbeef1234567890.json"));
   assert.ok(r2.store.has("triage/cloudflare/mcp/board.json"));
   assert.ok(r2.store.has("bases/cloudflare/mcp/deadbeef1234567890.json"));

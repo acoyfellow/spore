@@ -3840,6 +3840,21 @@ async function handlePreviewRoutes(request, env, url) {
     const materializeBranches = body?.materializeBranches !== false;
     const fetchPrFilesBudget =
       body?.fetchPrFilesBudget !== undefined ? Number(body.fetchPrFilesBudget) : hostToken ? 30 : 8;
+    const visibility = String(body?.visibility || "private").trim().toLowerCase() === "public" ? "public" : "private";
+    const identity = await resolveIdentity(request, env).catch(() => null);
+    const callerEmail = identity?.authenticated && identity?.user?.email ? identity.user.email : "";
+    let ownerHandle = "";
+    if (callerEmail) {
+      const prof = await callBoxRegistryRoute(
+        env,
+        "GET",
+        `/profile?email=${encodeURIComponent(callerEmail)}`
+      ).catch(() => null);
+      ownerHandle =
+        prof?.data?.profile?.handle ||
+        deriveDefaultHandle(callerEmail) ||
+        "";
+    }
     try {
       const board = await syncGitHubTriageSwarm({
         env,
@@ -3850,7 +3865,43 @@ async function handlePreviewRoutes(request, env, url) {
         limit,
         materializeBranches,
         fetchPrFilesBudget,
-        seedBranchFiles: (branchBox, filesObj) => seedBoxOverlayFiles(env, branchBox, filesObj),
+        ownerHandle,
+        visibility,
+        seedBranchFiles: async (branchBox, filesObj, item) => {
+          let targetDo = branchBox;
+          let registered = false;
+          if (callerEmail && identity?.authenticated) {
+            const tags = [
+              "runtime:v8-loader",
+              "source:github",
+              "cow:branch",
+              `repo:${rawRepo}`,
+              `kind:${item?.kind || "pr"}`,
+              `verdict:${item?.verdict || "ready"}`,
+            ];
+            const reg = await callBoxRegistry(env, "create", {
+              name: branchBox,
+              image: "mcp",
+              visibility,
+              isLab: false,
+              labTags: tags,
+              identity,
+            }).catch(() => null);
+            if (reg?.ok && reg.data?.box?.doName) {
+              targetDo = reg.data.box.doName;
+              registered = true;
+            }
+          }
+          await seedBoxOverlayFiles(env, targetDo, filesObj);
+          const resolvedHandle = ownerHandle || "spore";
+          return {
+            doName: targetDo,
+            ownerHandle: ownerHandle || "",
+            visibility: registered ? visibility : "public",
+            registered,
+            workbenchUrl: `${url.origin}/${encodeURIComponent(resolvedHandle)}/${encodeURIComponent(branchBox)}`,
+          };
+        },
       });
       if (!board.ok) {
         return Response.json(board, { status: board.status || 400 });
@@ -3890,6 +3941,32 @@ async function handlePreviewRoutes(request, env, url) {
       );
     }
     const childBox = makeBranchBoxName(sourceBox, "branch", branchName);
+    const identity = sourceTarget.identity || (await resolveIdentity(request, env).catch(() => null));
+    const callerEmail = identity?.authenticated && identity?.user?.email ? identity.user.email : "";
+    let ownerHandle = "spore";
+    let targetDo = childBox;
+    let registered = false;
+    const visibility = String(body?.visibility || "private").trim().toLowerCase() === "public" ? "public" : "private";
+    if (callerEmail && identity?.authenticated) {
+      const prof = await callBoxRegistryRoute(
+        env,
+        "GET",
+        `/profile?email=${encodeURIComponent(callerEmail)}`
+      ).catch(() => null);
+      ownerHandle = prof?.data?.profile?.handle || deriveDefaultHandle(callerEmail) || "spore";
+      const reg = await callBoxRegistry(env, "create", {
+        name: childBox,
+        image: "mcp",
+        visibility,
+        isLab: false,
+        labTags: ["cow:branch", `forked:${sourceBox}`],
+        identity,
+      }).catch(() => null);
+      if (reg?.ok && reg.data?.box?.doName) {
+        targetDo = reg.data.box.doName;
+        registered = true;
+      }
+    }
     const overlay = {
       ".spore/cow-base.json": JSON.stringify(
         { version: 1, mode: "copy-on-write", baseKey, sourceBox, branchName, createdAt: new Date().toISOString() },
@@ -3901,17 +3978,21 @@ async function handlePreviewRoutes(request, env, url) {
     for (const [k, v] of Object.entries(patchFiles)) {
       if (typeof v === "string") {overlay[k] = v;}
     }
-    await seedBoxOverlayFiles(env, childBox, overlay);
+    await seedBoxOverlayFiles(env, targetDo, overlay);
     return Response.json(
       {
         ok: true,
         sourceBox,
         branchName,
         box: childBox,
+        doName: targetDo,
+        ownerHandle,
+        registered,
+        visibility: registered ? visibility : "public",
         baseKey,
         copyOnWrite: true,
         zeroContainers: true,
-        workbenchUrl: `${url.origin}/spore/${encodeURIComponent(childBox)}`,
+        workbenchUrl: `${url.origin}/${encodeURIComponent(ownerHandle)}/${encodeURIComponent(childBox)}`,
         appUrl: `${url.origin}/app/${encodeURIComponent(childBox)}/`,
         shortUrl: `${url.origin}/_/${encodeURIComponent(childBox)}/`,
       },

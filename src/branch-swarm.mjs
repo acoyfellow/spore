@@ -320,10 +320,13 @@ function escapeHtml(value) {
     .replaceAll("'", "&#39;");
 }
 
-export function buildTriageBranchFiles({ owner, repo, baseSha, baseKey, item, triage, changedFiles = [] }) {
+export function buildTriageBranchFiles({ owner, repo, baseSha, baseKey, item, triage, changedFiles = [], ownerHandle = "" }) {
   const slug = `${owner}/${repo}`;
   const kind = item.kind === "pr" ? "pr" : "issue";
   const boxName = item.box;
+  const workbenchHref = ownerHandle
+    ? `/${encodeURIComponent(ownerHandle)}/${encodeURIComponent(boxName)}`
+    : `/spore/${encodeURIComponent(boxName)}`;
   const kindLabel = kind === "pr" ? `PR #${item.number}` : `Issue #${item.number}`;
   const fileListMd =
     changedFiles.length > 0
@@ -460,7 +463,7 @@ pre { margin:0; padding:12px; border-radius:8px; background:var(--code); color:v
     <div class="actions">
       <a class="btn" href="/triage?repo=${encodeURIComponent(slug)}">← Triage Board</a>
       <a class="btn" href="${escapeHtml(item.htmlUrl)}" target="_blank" rel="noopener noreferrer">GitHub ${escapeHtml(kindLabel)} ↗</a>
-      <a class="btn btn-primary" href="/spore/${encodeURIComponent(boxName)}">Open Workbench →</a>
+      <a class="btn btn-primary" href="${escapeHtml(workbenchHref)}">Open Workbench →</a>
     </div>
   </header>
 
@@ -763,6 +766,8 @@ export async function syncGitHubTriageSwarm({
   materializeBranches = true,
   fetchPrFilesBudget = DEFAULT_PR_FILES_BUDGET,
   concurrency = DEFAULT_CONCURRENCY,
+  ownerHandle = "",
+  visibility = "private",
   seedBranchFiles,
   fetchImpl = fetch,
 }) {
@@ -887,6 +892,7 @@ export async function syncGitHubTriageSwarm({
 
   let materializedCount = 0;
   let materializeErrors = 0;
+  let registeredCount = 0;
   if (materializeBranches && typeof seedBranchFiles === "function") {
     await runWithConcurrency(combined, concurrency, async (item) => {
       try {
@@ -898,8 +904,18 @@ export async function syncGitHubTriageSwarm({
           item,
           triage: item,
           changedFiles: item.rawChangedFiles,
+          ownerHandle,
         });
-        await seedBranchFiles(item.box, files);
+        const seeded = await seedBranchFiles(item.box, files, item);
+        if (seeded && typeof seeded === "object") {
+          if (seeded.ownerHandle) {item.ownerHandle = String(seeded.ownerHandle);}
+          if (seeded.workbenchUrl) {item.workbenchUrl = String(seeded.workbenchUrl);}
+          if (seeded.visibility) {item.visibility = String(seeded.visibility);}
+          if (seeded.registered) {registeredCount += 1;}
+        } else if (ownerHandle) {
+          item.ownerHandle = ownerHandle;
+          item.workbenchUrl = `${cleanOrigin}/${encodeURIComponent(ownerHandle)}/${encodeURIComponent(item.box)}`;
+        }
         item.materialized = true;
         materializedCount += 1;
       } catch (err) {
@@ -922,6 +938,8 @@ export async function syncGitHubTriageSwarm({
     repo: slug,
     owner,
     repoName: repo,
+    ownerHandle: ownerHandle || "",
+    visibility: ownerHandle ? visibility : "public",
     defaultBranch: baseSnap.defaultBranch,
     baseSha: baseSnap.baseSha,
     baseKey: baseSnap.baseKey,
@@ -937,6 +955,7 @@ export async function syncGitHubTriageSwarm({
       openIssues: rawIssues.length,
       linkedIssues: issueToPrs.size,
       materializedCount,
+      registeredCount,
       materializeErrors,
       verdicts: verdictCounts,
       cowDuplicatedBaseBytes: 0,

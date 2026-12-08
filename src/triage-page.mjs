@@ -110,6 +110,7 @@ h1 { margin: 0; font-size: clamp(22px, 3.2vw, 30px); letter-spacing: -0.025em; l
   <div class="nav-links">
     <a href="/explore">Explore</a>
     <a href="/docs">Docs</a>
+    <a id="nav-profile-link" href="/account">Account</a>
     <a href="/new">New Spore</a>
   </div>
 </nav>
@@ -117,13 +118,19 @@ h1 { margin: 0; font-size: clamp(22px, 3.2vw, 30px); letter-spacing: -0.025em; l
   <section class="hero">
     <div>
       <h1>Copy-on-Write Branch Swarm &amp; PR/Issue Triage</h1>
-      <p class="lead">One shared R2 base snapshot + N hibernating Durable Object branch overlays (0 containers, 0 duplicated base bytes). Every open PR and issue gets an isolated Workbench, live <code>/app/:branch/</code> runtime, and zero-inference proof receipt.</p>
+      <p class="lead">One shared R2 base snapshot + N hibernating Durable Object branch overlays (0 containers, 0 duplicated base bytes). Every open PR and issue registers into your account as a real Spore with an isolated Workbench, live <code>/app/:branch/</code> runtime, and zero-inference proof receipt.</p>
     </div>
+    <div id="auth-owner-pill" class="pill">Checking session…</div>
   </section>
 
   <form id="triage-sync-form" class="sync-bar" aria-label="Sync GitHub repository">
     <label for="input-repo" class="sr-only">GitHub repository (owner/repo)</label>
     <input id="input-repo" class="input input-repo" value="${safeRepo}" placeholder="cloudflare/mcp" />
+    <label for="input-visibility" class="sr-only">Branch visibility</label>
+    <select id="input-visibility" class="input" style="max-width:130px;min-width:110px;">
+      <option value="private" selected>Private</option>
+      <option value="public">Public</option>
+    </select>
     <label for="input-token" class="sr-only">Optional GitHub token (in-memory only)</label>
     <input id="input-token" class="input input-token" type="password" placeholder="Optional GitHub token (5,000 req/hr)" autocomplete="off" />
     <button type="submit" id="btn-sync-swarm" class="btn btn-primary">Sync All Open PRs &amp; Issues →</button>
@@ -164,16 +171,42 @@ h1 { margin: 0; font-size: clamp(22px, 3.2vw, 30px); letter-spacing: -0.025em; l
 <script>
 (() => {
   const repoInput = document.getElementById("input-repo");
+  const visibilityInput = document.getElementById("input-visibility");
   const tokenInput = document.getElementById("input-token");
   const searchInput = document.getElementById("input-search");
   const syncBtn = document.getElementById("btn-sync-swarm");
   const rowsEl = document.getElementById("board-rows");
   const summaryEl = document.getElementById("board-summary");
   const timingEl = document.getElementById("board-timing");
+  const authPill = document.getElementById("auth-owner-pill");
+  const navProfileLink = document.getElementById("nav-profile-link");
 
   let board = null;
+  let signedInHandle = "";
   let kindFilter = "all";
   let verdictFilter = "";
+
+  async function loadSession() {
+    try {
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      if (!res.ok) { return; }
+      const d = await res.json();
+      if (d && d.authenticated) {
+        const handle = d.profile?.handle || d.handle || (d.user?.email ? String(d.user.email).split("@")[0] : "");
+        signedInHandle = handle;
+        if (authPill) {
+          authPill.className = "pill pill-pr";
+          authPill.textContent = handle ? ("Syncing into @" + handle) : "Signed in";
+        }
+        if (navProfileLink && handle) {
+          navProfileLink.href = "/" + encodeURIComponent(handle);
+          navProfileLink.textContent = "@" + handle;
+        }
+      } else if (authPill) {
+        authPill.textContent = "Not signed in — sign in to register under @handle";
+      }
+    } catch {}
+  }
 
   function setText(id, val) {
     const el = document.getElementById(id);
@@ -208,7 +241,8 @@ h1 { margin: 0; font-size: clamp(22px, 3.2vw, 30px); letter-spacing: -0.025em; l
       summaryEl.textContent = board.repo + " · showing " + visible.length + " of " + board.items.length + " live branches (synced " + String(board.syncedAt || "").slice(0, 19).replace("T", " ") + " UTC)";
     }
     if (timingEl) {
-      timingEl.textContent = "materialized: " + (s.materializedCount ?? 0) + "/" + board.items.length + " · " + (board.durationMs ?? 0) + "ms";
+      const ownerTag = board.ownerHandle ? (" · @" + board.ownerHandle) : "";
+      timingEl.textContent = "materialized: " + (s.materializedCount ?? 0) + "/" + board.items.length + (s.registeredCount ? (" · registered: " + s.registeredCount) : "") + ownerTag + " · " + (board.durationMs ?? 0) + "ms";
     }
 
     if (!rowsEl) { return; }
@@ -269,7 +303,8 @@ h1 { margin: 0; font-size: clamp(22px, 3.2vw, 30px); letter-spacing: -0.025em; l
 
       const wb = document.createElement("a");
       wb.className = "btn btn-sm btn-primary";
-      wb.href = "/spore/" + encodeURIComponent(item.box);
+      const targetHandle = item.ownerHandle || board.ownerHandle || signedInHandle || "spore";
+      wb.href = "/" + encodeURIComponent(targetHandle) + "/" + encodeURIComponent(item.box);
       wb.textContent = "Workbench";
       actions.appendChild(wb);
 
@@ -345,16 +380,17 @@ h1 { margin: 0; font-size: clamp(22px, 3.2vw, 30px); letter-spacing: -0.025em; l
   async function syncBoard(ev) {
     if (ev) { ev.preventDefault(); }
     const repo = (repoInput?.value || "cloudflare/mcp").trim();
+    const visibility = (visibilityInput?.value || "private").trim();
     const token = (tokenInput?.value || "").trim();
     if (syncBtn) { syncBtn.disabled = true; syncBtn.textContent = "Spawning CoW branches…"; }
-    if (summaryEl) { summaryEl.textContent = "Syncing base snapshot to R2 and materializing all open PR & Issue branches for " + repo + "…"; }
+    if (summaryEl) { summaryEl.textContent = "Syncing base snapshot to R2 and materializing all open PR & Issue branches for " + repo + (signedInHandle ? (" under @" + signedInHandle) : "") + "…"; }
     try {
       const headers = { "content-type": "application/json" };
       if (token) { headers["x-github-token"] = token; }
       const res = await fetch("/api/github/triage/sync", {
         method: "POST",
         headers,
-        body: JSON.stringify({ repo, mode: "all", limit: 100, materializeBranches: true }),
+        body: JSON.stringify({ repo, mode: "all", limit: 100, visibility, materializeBranches: true }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -382,6 +418,7 @@ h1 { margin: 0; font-size: clamp(22px, 3.2vw, 30px); letter-spacing: -0.025em; l
     });
   }
 
+  loadSession();
   loadBoard();
 })();
 <${SLASH}script>
