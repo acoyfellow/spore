@@ -287,13 +287,26 @@ async function runWorkerPreviewInLoader({
   }
 }
 
+function toLoaderModuleValue(path, text) {
+  const lower = String(path || "").toLowerCase();
+  if (lower.endsWith(".mjs")) {return { js: text };}
+  if (lower.endsWith(".json")) {
+    try {
+      return { json: JSON.parse(text) };
+    } catch {
+      return { text };
+    }
+  }
+  return text;
+}
+
 function buildPreviewModules({ workspace, mode, entryPath }) {
   if (mode === "worker-js") {
     const modules = {};
     for (const [path, bytes] of workspace) {
-      if (isModulePath(path)) {modules[path] = toText(bytes);}
+      if (isModulePath(path)) {modules[path] = toLoaderModuleValue(path, toText(bytes));}
     }
-    modules[entryPath] = toText(workspace.get(entryPath));
+    modules[entryPath] = toLoaderModuleValue(entryPath, toText(workspace.get(entryPath)));
     return { mainModule: entryPath, modules };
   }
   const routes = buildPreviewRoutes({ workspace, mode, entryPath, boxName: "box", origin: DEFAULT_ORIGIN });
