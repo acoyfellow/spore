@@ -52,6 +52,16 @@ const SPORE_ORIGIN = `${URL_PREFIX_HTTPS}spore.customer0.dev`;
 
 export const SHOWCASE_PUBLIC_BOXES = [
   {
+    name: "lab-kitchen-sink",
+    ownerEmail: SPORE_EMAIL,
+    ownerHandle: "spore",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Full-stack nested Spore app (16 files across 7 folders): V8 env.LOADER REST + MCP server + HTML UI + C99/tcc native tool + Rail gate",
+    tags: ["kitchen-sink", "v8-loader", "mcp", "tcc"],
+  },
+  {
     name: "lab-memfs",
     ownerEmail: SPORE_EMAIL,
     ownerHandle: "spore",

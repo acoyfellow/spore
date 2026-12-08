@@ -277,7 +277,7 @@ export function renderSporeWorkbenchView<M>(
           .on("click", actions.onForkBox(box))
           .children(forkIcon(h), h.span.children("Fork")),
         h.a
-          .attr("href", `/preview/${encodeURIComponent(box)}`)
+          .attr("href", `/app/${encodeURIComponent(box)}/`)
           .attr("target", "_blank")
           .attr("rel", "noopener")
           .attr("title", "Open live preview in new tab")
@@ -535,7 +535,7 @@ export function renderSporeWorkbenchView<M>(
 
 export function renderRepoBrowserView<M>(h: Html.H<M>, st: RepoBrowserState, opts: RepoActions<M>) {
   const box = st.box || "default";
-  const previewUrl = `/preview/${encodeURIComponent(box)}`;
+  const previewUrl = `/app/${encodeURIComponent(box)}/`;
   const liveRunnerStage = h.div.class("h-full min-h-[540px] flex flex-col").children(
     h.div.class("px-4 py-2.5 border-b border-[var(--sp-hairline)] bg-[var(--sp-canvas)] flex items-center justify-between gap-3 shrink-0").children(
       h.div.class("flex items-center gap-2 min-w-0").children(

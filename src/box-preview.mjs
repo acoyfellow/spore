@@ -112,7 +112,15 @@ export function buildBoxPreviewManifest({ boxName, fileMap, origin = DEFAULT_ORI
   };
 }
 
-export async function serveBoxLivePreview({ env, boxName, fileMap, request, subpath = "/", origin = DEFAULT_ORIGIN }) {
+export async function serveBoxLivePreview({
+  env,
+  boxName,
+  fileMap,
+  request,
+  subpath = "/",
+  origin = DEFAULT_ORIGIN,
+  appBase = "",
+}) {
   const workspace = normalizeWorkspace(fileMap);
   const box = String(boxName || "box");
   const { mode, entryPath } = detectPreviewEntrypoint(workspace);
@@ -121,6 +129,9 @@ export async function serveBoxLivePreview({ env, boxName, fileMap, request, subp
     "X-Spore-Preview-Mode": mode,
     "X-Spore-Zero-Containers": "1",
   };
+  if (appBase) {
+    previewHeaders["X-Spore-App-Base"] = String(appBase);
+  }
   const loader = env?.LOADER;
   const method = String(request?.method || "GET").toUpperCase();
 
@@ -250,7 +261,13 @@ async function runWorkerPreviewInLoader({
       body = await request.arrayBuffer();
     }
 
-    const forwarded = new Request(URL_SCHEME + PREVIEW_HOST + normalizeRoute(subpath), {
+    let querySearch = "";
+    try {
+      if (request?.url) {querySearch = new URL(request.url).search || "";}
+    } catch {
+      querySearch = "";
+    }
+    const forwarded = new Request(URL_SCHEME + PREVIEW_HOST + normalizeRoute(subpath) + querySearch, {
       method,
       headers,
       body,

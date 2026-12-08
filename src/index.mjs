@@ -3906,6 +3906,7 @@ async function handlePreviewRoutes(request, env, url) {
         box: boxName,
         doName,
         visibility,
+        appUrl: `${url.origin}/app/${encodeURIComponent(boxName)}/`,
         previewUrl: `${url.origin}/preview/${encodeURIComponent(boxName)}/`,
         workbenchUrl,
         mode: imported.preview.mode,
@@ -3963,15 +3964,20 @@ async function handlePreviewRoutes(request, env, url) {
       headers: { "cache-control": "no-store" },
     });
   }
-  const previewMatch = url.pathname.match(/^\/preview\/([^/]+)(\/.*)?$/);
-  if (previewMatch && (request.method === "GET" || request.method === "POST" || request.method === "HEAD")) {
-    const box = splitBoxRef(decodeURIComponent(previewMatch[1]));
-    const subpath = previewMatch[2] || "/";
+  const appOrPreviewMatch = url.pathname.match(/^\/(app|preview)\/([^/]+)(\/.*)?$/);
+  if (
+    appOrPreviewMatch &&
+    ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].includes(request.method.toUpperCase())
+  ) {
+    const routeKind = appOrPreviewMatch[1];
+    const box = splitBoxRef(decodeURIComponent(appOrPreviewMatch[2]));
+    const subpath = appOrPreviewMatch[3] || "/";
     if (!box) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
     const target = await resolveAuthorizedBoxTarget(box, request, env);
     if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
     const fileMap = await readBoxWorkspaceFileMap(env, target.box);
-    const res = await serveBoxLivePreview({ env, boxName: box, fileMap, request, subpath });
+    const appBase = `/${routeKind}/${encodeURIComponent(box)}`;
+    const res = await serveBoxLivePreview({ env, boxName: box, fileMap, request, subpath, appBase });
     if (request.method === "GET" && url.searchParams.get("scout") === "1" && (res.headers.get("content-type") || "").includes("text/html")) {
       const headers = new Headers(res.headers);
       headers.delete("content-length");

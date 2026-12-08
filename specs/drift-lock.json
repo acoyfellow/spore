@@ -47,7 +47,7 @@
       "spec": "specs/rail-deploy-gate.spec.mjs",
       "specSha256": "d32619be82dffa9557f4967d6b4bb355dae606b5f93ba708ce5d910da4ba0333",
       "ownerFiles": {
-        "src/box-preview.mjs": "c77046ed55ceb71ee90799ca2b07bb094c002f9d6cf50c0cf15fe1da4f9ac2f3",
+        "src/box-preview.mjs": "2b61a20aa38f3cc7aadfd45277256c948e729ce1c5c5a54e35c3d91e2c3bf2c0",
         "src/hot-reload.mjs": "47377cdc0e716e2e9987a92a544b2a51ace4809fca5c4cfc742ec7f939a5a352",
         "src/rail-gate.mjs": "cd1c79bb03ecee59365356b0da48bc3c71d05151e766e2a34badf3da231a1f16",
         "src/rail-triad.mjs": "49b40607e31964be203dcf6ed95f50128fe7231d5a65960cc2a41bf342aa2495"
@@ -59,8 +59,8 @@
       "ownerFiles": {
         "site/src/spores/stage-community.ts": "f8f8a8e802fe102a43c1555026a561b02f219ba8c5ef975fd2217ec5fb937dbc",
         "site/src/spores/stage-profile.ts": "34fb9b9bb636627c853883ca35200cae868f2b8c6bc3c1af65f7c7d9fd00f87d",
-        "site/src/spores/stage-repo.ts": "e83283df3569c998fc7f89587fc06c35fb4a39f011eb7489c80ea8a02e516755",
-        "src/community.mjs": "390b8b6e08605bb6879ddedbf0d90851aa1e9ea16d7feb5f885e04e00df9d16d"
+        "site/src/spores/stage-repo.ts": "f84d8deb41d3c9704379b56f85c17462e36e63874ee2bebf216490d7667655ff",
+        "src/community.mjs": "782223cf6905f47156cba0560bd9b2c58a28cfea417f841becc3d02116848bd9"
       }
     },
     "cell-onboarding-admin": {

@@ -1,4 +1,5 @@
 import { MARIO_FREEZE_DSL, MARIO_POLICY_DSL, buildMarioVmCSource } from "./mario-vm.mjs";
+import { buildKitchenSinkSeedFiles } from "./kitchen-sink-seed.mjs";
 import { SPLAT_PRESETS } from "./splat.mjs";
 import { PHYSICS_SIM_C } from "./universes.mjs";
 import { SPORES } from "../spores.mjs";
@@ -462,6 +463,9 @@ pre { margin: 0; padding: 14px; border-radius: 8px; background: var(--code-bg); 
 export function buildLabSeedFiles(boxName) {
   const labId = normalizeLabId(boxName);
   if (!labId) {return null;}
+  if (labId === "kitchen-sink") {
+    return buildKitchenSinkSeedFiles(boxName);
+  }
   const meta = resolveLabCatalogMeta(labId);
 
   if (labId === "mariovm") {
