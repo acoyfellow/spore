@@ -3255,7 +3255,8 @@ function splitBoxRef(rawBox) {
   return sanitizeBoxName(String(rawBox || "").replace(/\.git$/i, ""));
 }
 
-async function readBoxWorkspaceFileMap(env, box) {
+async function readBoxWorkspaceFileMap(env, box, opts = {}) {
+  const includeSporeMeta = Boolean(opts?.includeSporeMeta);
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
   const query = `?box=${encodeURIComponent(box)}`;
   const listing = await stub
@@ -3267,7 +3268,8 @@ async function readBoxWorkspaceFileMap(env, box) {
   for (const entry of entries) {
     const path = String(entry?.path || "");
     const kind = String(entry?.kind || "file");
-    if (!path || kind !== "file" || path.startsWith(".spore/") || path.startsWith("/.spore/")) {continue;}
+    if (!path || kind !== "file") {continue;}
+    if (!includeSporeMeta && (path.startsWith(".spore/") || path.startsWith("/.spore/"))) {continue;}
     const rel = path.startsWith("/") ? path : `/${path}`;
     const res = await stub
       .fetch(new Request(`https://spore.internal/files${rel}${query}`, { method: "GET" }))
@@ -3773,7 +3775,7 @@ async function handlePreviewRoutes(request, env, url) {
     const box = splitBoxRef(rawBox) || "default";
     const target = await resolveAuthorizedBoxTarget(box, request, env);
     if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
-    const fileMap = await readBoxWorkspaceFileMap(env, target.box);
+    const fileMap = await readBoxWorkspaceFileMap(env, target.box, { includeSporeMeta: true });
     const originMeta = readOriginMetaFromWorkspace(fileMap);
     if (!originMeta) {
       return Response.json(
@@ -3919,7 +3921,7 @@ async function handlePreviewRoutes(request, env, url) {
     const box = splitBoxRef(rawBox) || "default";
     const target = await resolveAuthorizedBoxTarget(box, request, env);
     if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
-    const fileMap = await readBoxWorkspaceFileMap(env, target.box);
+    const fileMap = await readBoxWorkspaceFileMap(env, target.box, { includeSporeMeta: true });
     const hostToken = String(request.headers.get("x-github-token") || body?.token || env?.GITHUB_TOKEN || "").trim();
     const result = await syncWorkspaceToGitHub({
       fileMap,
