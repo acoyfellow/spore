@@ -455,6 +455,8 @@ export function renderKitchenSinkHtml({ box, basePath, tree }) {
   const mcpOut = document.getElementById("mcp-output");
   const doOut = document.getElementById("do-output");
 
+  const NL = String.fromCharCode(10);
+
   async function loadItems() {
     const t0 = performance.now();
     const res = await fetch(apiBase + "/api/items", { cache: "no-store" });
@@ -465,7 +467,15 @@ export function renderKitchenSinkHtml({ box, basePath, tree }) {
     for (const item of data.items || []) {
       const row = document.createElement("div");
       row.className = "item";
-      row.innerHTML = "<div><strong>" + item.title + "</strong><div class=\\"item-meta\\">" + item.folder + " · " + item.kind + " · fnv1a:" + item.checksum + "</div></div>";
+      const wrap = document.createElement("div");
+      const strong = document.createElement("strong");
+      strong.textContent = item.title;
+      const meta = document.createElement("div");
+      meta.className = "item-meta";
+      meta.textContent = item.folder + " · " + item.kind + " · fnv1a:" + item.checksum;
+      wrap.appendChild(strong);
+      wrap.appendChild(meta);
+      row.appendChild(wrap);
       itemsEl.appendChild(row);
     }
   }
@@ -483,7 +493,7 @@ export function renderKitchenSinkHtml({ box, basePath, tree }) {
   }
 
   async function runDoCmd(cmd) {
-    if (doOut) { doOut.textContent = "$ " + cmd + "\\nRunning inside Linux 7.3 Durable Object..."; }
+    if (doOut) { doOut.textContent = "$ " + cmd + NL + "Running inside Linux 7.3 Durable Object..."; }
     const t0 = performance.now();
     const res = await fetch("/api/exec?box=" + encodeURIComponent(cfg.box), {
       method: "POST",
@@ -491,8 +501,8 @@ export function renderKitchenSinkHtml({ box, basePath, tree }) {
       body: JSON.stringify({ cmd }),
     });
     const data = await res.json().catch(() => ({ ok: false, error: "HTTP " + res.status }));
-    const out = [data.stdout, data.stderr].filter(Boolean).join("\\n").trim() || JSON.stringify(data, null, 2);
-    if (doOut) { doOut.textContent = "$ " + cmd + " (" + Math.round(performance.now() - t0) + "ms · exit " + (data.exitCode ?? 0) + ")\\n\\n" + out; }
+    const out = [data.stdout, data.stderr].filter(Boolean).join(NL).trim() || JSON.stringify(data, null, 2);
+    if (doOut) { doOut.textContent = "$ " + cmd + " (" + Math.round(performance.now() - t0) + "ms · exit " + (data.exitCode ?? 0) + ")" + NL + NL + out; }
   }
 
   const form = document.getElementById("api-add-form");

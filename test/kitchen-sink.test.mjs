@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import vm from "node:vm";
 import { buildLabSeedFiles } from "../src/spores/lab-seed-files.mjs";
 import { detectPreviewEntrypoint } from "../src/box-preview.mjs";
 
@@ -40,6 +41,10 @@ test("lab-kitchen-sink ships 16 nested files across 7 folders and executes real 
     const html = await homeRes.text();
     assert.ok(html.includes("Kitchen Sink"));
     assert.ok(html.includes("/app/lab-kitchen-sink"));
+    const scriptStart = html.indexOf("<script>");
+    const scriptEnd = html.lastIndexOf("</script>");
+    assert.ok(scriptStart > 0 && scriptEnd > scriptStart);
+    assert.doesNotThrow(() => new vm.Script(html.slice(scriptStart + 8, scriptEnd)));
 
     const healthRes = await mod.default.fetch(new Request(`${TEST_ORIGIN}/api/health`));
     const health = await healthRes.json();
