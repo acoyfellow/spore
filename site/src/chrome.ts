@@ -38,6 +38,7 @@ export interface SavedBox {
   readonly doName?: string;
   readonly image: "blank" | "dev" | "data" | "mcp";
   readonly visibility?: "private" | "public";
+  readonly branchCount?: number;
   readonly isLab?: boolean;
   readonly canManage?: boolean;
   readonly accessRole?: string;
@@ -123,14 +124,14 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
 
   return h.header
     .class(
-      "sticky top-0 z-30 shrink-0 h-14 border-b border-[var(--sp-hairline)] bg-[var(--sp-canvas)]/95 backdrop-blur-md"
+      "sticky top-0 z-30 shrink-0 sp-topbar-safe border-b border-[var(--sp-hairline)] bg-[var(--sp-canvas)]/95 backdrop-blur-md"
     )
     .children(
       h.div
         .class(
           p.fullBleed
-            ? "w-full h-full px-4 sm:px-6 flex items-center justify-between gap-3"
-            : "sp-shell h-full flex items-center justify-between gap-3"
+            ? "w-full h-14 px-4 sm:px-6 flex items-center justify-between gap-3"
+            : "sp-shell h-14 flex items-center justify-between gap-3"
         )
         .children(
           h.div
@@ -196,7 +197,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
             ? h.div
                 .id("box-switcher-menu")
                 .class(
-                  "fixed sm:absolute left-4 sm:left-16 top-14 sm:top-11 z-50 w-[min(20rem,calc(100vw-32px))] rounded-xl border border-[var(--sp-control)] bg-[var(--sp-base)] shadow-xl flex flex-col overflow-hidden"
+                  "fixed sm:absolute left-4 sm:left-16 sp-dropdown-safe z-50 w-[min(20rem,calc(100vw-32px))] rounded-xl border border-[var(--sp-control)] bg-[var(--sp-base)] shadow-xl flex flex-col overflow-hidden"
                 )
                 .children(
                   ...(p.auth.authenticated
@@ -250,9 +251,16 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                                                 .children(""),
                                               h.span.class("truncate font-mono").children(b.name)
                                             ),
-                                          h.span
-                                            .class(vis === "public" ? "sp-badge sp-badge-live text-[11px] h-5 px-2" : "sp-badge text-[11px] h-5 px-2")
-                                            .children(vis)
+                                          h.div.class("flex items-center gap-1.5 shrink-0").children(
+                                            Number(b.branchCount || 0) > 0
+                                              ? h.span
+                                                  .class("sp-badge sp-badge-live text-[10.5px] h-5 px-1.5 font-mono")
+                                                  .children(`${b.branchCount} br`)
+                                              : h.span.class("hidden").children(""),
+                                            h.span
+                                              .class(vis === "public" ? "sp-badge sp-badge-live text-[11px] h-5 px-2" : "sp-badge text-[11px] h-5 px-2")
+                                              .children(vis)
+                                          )
                                         );
                                     })
                                   )

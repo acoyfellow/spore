@@ -15,7 +15,9 @@ export function renderTriageBoardHtml({ defaultRepo = "cloudflare/mcp" } = {}) {
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <title>Spore · 10K-Branch PR &amp; Issue Triage Control Plane</title>
 <style>
 :root {
@@ -57,13 +59,15 @@ export function renderTriageBoardHtml({ defaultRepo = "cloudflare/mcp" } = {}) {
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; max-width: 100%; overflow-x: hidden; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.5; }
 a { color: inherit; }
-.nav { height: 52px; border-bottom: 1px solid var(--border); background: var(--surface); display: flex; align-items: center; justify-content: space-between; padding: 0 20px; gap: 12px; position: sticky; top: 0; z-index: 20; }
+:root { --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px); --pwa-t: 0px; --pwa-b: 0px; --pwa-x: 0px; }
+@media (display-mode: standalone), (display-mode: fullscreen) { :root { --pwa-t: 12px; --pwa-b: 18px; --pwa-x: 8px; } }
+.nav { min-height: 52px; border-bottom: 1px solid var(--border); background: var(--surface); display: flex; align-items: center; justify-content: space-between; padding: calc(var(--safe-t) + var(--pwa-t) + 10px) max(20px, calc(var(--safe-r) + var(--pwa-x) + 12px)) 10px max(20px, calc(var(--safe-l) + var(--pwa-x) + 12px)); gap: 12px; position: sticky; top: 0; z-index: 20; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 14px; text-decoration: none; }
 .dot { width: 9px; height: 9px; border-radius: 999px; background: var(--accent); }
 .nav-links { display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--muted); }
 .nav-links a { text-decoration: none; font-weight: 500; }
 .nav-links a:hover { color: var(--text); }
-main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 72px; display: flex; flex-direction: column; gap: 18px; }
+main { max-width: 1180px; margin: 0 auto; padding: 24px max(16px, calc(var(--safe-r) + var(--pwa-x) + 8px)) calc(72px + var(--safe-b) + var(--pwa-b)) max(16px, calc(var(--safe-l) + var(--pwa-x) + 8px)); display: flex; flex-direction: column; gap: 18px; }
 .hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
 h1 { margin: 0; font-size: clamp(22px, 3.2vw, 30px); letter-spacing: -0.025em; line-height: 1.2; }
 .lead { margin: 6px 0 0; font-size: 14px; color: var(--muted); max-width: 72ch; }

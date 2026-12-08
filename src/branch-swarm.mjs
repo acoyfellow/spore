@@ -72,12 +72,18 @@ export function parseTriageRepoSlug(raw) {
   return { ok: true, owner, repo, slug: `${owner}/${repo}` };
 }
 
+function sanitizeBranchSlug(repo) {
+  return (
+    String(repo || "repo")
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 18) || "repo"
+  );
+}
+
 export function makeBranchBoxName(repo, kind, numberOrSlug) {
-  const cleanRepo = String(repo || "repo")
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 18) || "repo";
+  const cleanRepo = sanitizeBranchSlug(repo);
   const prefix = kind === "pr" ? "pr" : kind === "issue" ? "issue" : "br";
   const suffix = String(numberOrSlug || "main")
     .toLowerCase()
@@ -131,6 +137,54 @@ function daysSince(isoDate, nowMs = Date.now()) {
   const ts = Date.parse(String(isoDate || ""));
   if (!Number.isFinite(ts)) {return 0;}
   return Math.max(0, Math.floor((nowMs - ts) / 86_400_000));
+}
+
+const STOP_WORDS = new Set([
+  "with", "from", "that", "this", "when", "have", "does", "into", "more", "some",
+  "only", "after", "before", "about", "there", "their", "what", "which", "server",
+  "error", "issue", "fail", "fails", "failed", "using", "should", "would", "could",
+  "being", "where", "while", "still", "just", "make", "https", "github", "main",
+  "code", "work", "working", "fixed", "fixes", "cloudflare", "tool", "tools",
+]);
+
+function tokenizeForMatch(text) {
+  return new Set(
+    String(text || "")
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9_/-]+/g, " ")
+      .split(/\s+/)
+      .filter((w) => w.length >= 4 && !STOP_WORDS.has(w))
+  );
+}
+
+function findLikelyFixedByMergedPrs(issue, recentMergedPrs = []) {
+  if (!Array.isArray(recentMergedPrs) || recentMergedPrs.length === 0) {return [];}
+  const createdMs = Date.parse(String(issue?.created_at || "")) || 0;
+  const issueNum = Number(issue?.number || 0);
+  const issueTokens = tokenizeForMatch(`${issue?.title || ""} ${String(issue?.body || "").slice(0, 400)}`);
+  const matches = [];
+  for (const mp of recentMergedPrs) {
+    if (!mp || !mp.mergedAt) {continue;}
+    const mergedMs = Date.parse(mp.mergedAt) || 0;
+    if (createdMs > 0 && mergedMs > 0 && mergedMs < createdMs) {continue;}
+    const direct = Array.isArray(mp.refs) && mp.refs.includes(issueNum);
+    let overlap = 0;
+    if (!direct && mp.tokens) {
+      for (const tok of issueTokens) {
+        if (mp.tokens.has(tok)) {overlap += 1;}
+      }
+    }
+    if (direct || overlap >= 4) {
+      matches.push({
+        pr: mp.number,
+        title: mp.title,
+        mergedAt: mp.mergedAt,
+        reason: direct ? "direct-ref" : "keyword-overlap",
+        score: direct ? 100 : overlap,
+      });
+    }
+  }
+  return matches.sort((a, b) => b.score - a.score).slice(0, 2);
 }
 
 export function classifyPrTriage(pr, opts = {}) {
@@ -214,8 +268,18 @@ export function classifyPrTriage(pr, opts = {}) {
   if (secretFindings.length > 0) {tags.push("secret-flag");}
   if (containerFlags.length > 0) {tags.push("container-ref");}
 
+  let lane = "active";
+  if (draft) {
+    lane = stale ? "stale-dirty" : "draft";
+  } else if (stale) {
+    lane = "stale-dirty";
+  } else if (secretFindings.length === 0 && (isTestOnly || (linkedIssues.length > 0 && !touchesSecurity))) {
+    lane = "quick-win";
+  }
+
   return {
     verdict,
+    lane,
     priority,
     risk,
     score,
@@ -234,6 +298,8 @@ export function classifyPrTriage(pr, opts = {}) {
 export function classifyIssueTriage(issue, opts = {}) {
   const nowMs = opts.nowMs ?? Date.now();
   const linkedPrs = Array.isArray(opts.linkedPrs) ? opts.linkedPrs : [];
+  const recentMergedPrs = Array.isArray(opts.recentMergedPrs) ? opts.recentMergedPrs : [];
+  const likelyFixedBy = findLikelyFixedByMergedPrs(issue, recentMergedPrs);
   const labels = Array.isArray(issue.labels)
     ? issue.labels.map((l) => (typeof l === "string" ? l : l?.name || "")).filter(Boolean)
     : [];
@@ -250,7 +316,9 @@ export function classifyIssueTriage(issue, opts = {}) {
   const comments = Number(issue.comments || 0);
 
   let verdict = "needs-triage";
-  if (linkedPrs.length > 0) {
+  if (likelyFixedBy.length > 0 && linkedPrs.length === 0) {
+    verdict = "likely-fixed";
+  } else if (linkedPrs.length > 0) {
     verdict = "linked-pr-exists";
   } else if (touchesSecurity) {
     verdict = "security-triage";
@@ -260,6 +328,15 @@ export function classifyIssueTriage(issue, opts = {}) {
     verdict = "feature-request";
   } else if (stale) {
     verdict = "stale";
+  }
+
+  let lane = "active";
+  if (likelyFixedBy.length > 0 && linkedPrs.length === 0) {
+    lane = "quick-win";
+  } else if ((touchesSecurity && isBug) || comments >= 4) {
+    lane = "p0-bug";
+  } else if (stale && linkedPrs.length === 0) {
+    lane = "stale-dirty";
   }
 
   let priority = "p2-normal";
@@ -281,6 +358,7 @@ export function classifyIssueTriage(issue, opts = {}) {
   if (stale && !touchesSecurity) {score = Math.max(20, score - 12);}
 
   const tags = [];
+  if (likelyFixedBy.length > 0) {tags.push(`merged-#${likelyFixedBy[0].pr}`);}
   if (touchesSecurity) {tags.push("security/auth");}
   if (isBug) {tags.push("bug");}
   if (isFeature) {tags.push("feature");}
@@ -289,6 +367,8 @@ export function classifyIssueTriage(issue, opts = {}) {
 
   return {
     verdict,
+    lane,
+    likelyFixedBy,
     priority,
     risk: touchesSecurity ? "high" : isBug ? "normal" : "low",
     score,
@@ -784,7 +864,7 @@ export async function syncGitHubTriageSwarm({
   const wantPrs = mode === "all" || mode === "prs" || mode === "pr";
   const wantIssues = mode === "all" || mode === "issues" || mode === "issue";
 
-  const [rawPrs, rawIssuesAll] = await Promise.all([
+  const [rawPrs, rawIssuesAll, rawClosedPrs] = await Promise.all([
     wantPrs
       ? ghFetchPaginated(`${GITHUB_API}/repos/${owner}/${repo}/pulls?state=open&sort=updated&direction=desc`, {
           token,
@@ -799,7 +879,26 @@ export async function syncGitHubTriageSwarm({
           fetchImpl,
         })
       : Promise.resolve([]),
+    wantIssues
+      ? ghGetJson(
+          `${GITHUB_API}/repos/${owner}/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=40`,
+          token,
+          fetchImpl
+        ).catch(() => [])
+      : Promise.resolve([]),
   ]);
+
+  const recentMergedPrs = Array.isArray(rawClosedPrs)
+    ? rawClosedPrs
+        .filter((p) => p && p.merged_at)
+        .map((p) => ({
+          number: p.number,
+          title: String(p.title || ""),
+          mergedAt: String(p.merged_at),
+          refs: extractReferencedNumbers(`${p.title || ""}\n${p.body || ""}`),
+          tokens: tokenizeForMatch(`${p.title || ""} ${String(p.body || "").slice(0, 300)}`),
+        }))
+    : [];
 
   const rawIssues = rawIssuesAll.filter((it) => it && !it.pull_request).slice(0, limit);
   const { issueToPrs, prToIssues } = buildCrossLinkMap(rawPrs, rawIssues);
@@ -863,6 +962,7 @@ export async function syncGitHubTriageSwarm({
   for (const issue of rawIssues) {
     const triage = classifyIssueTriage(issue, {
       linkedPrs: issueToPrs.get(issue.number) || [],
+      recentMergedPrs,
     });
     const box = makeBranchBoxName(repo, "issue", issue.number);
     const proofHash = await sha256Short(`${baseSnap.baseSha}|issue|${issue.number}|${triage.verdict}`);
@@ -929,8 +1029,11 @@ export async function syncGitHubTriageSwarm({
   const sanitizedItems = combined.map(({ rawChangedFiles: _raw, body: _body, ...rest }) => rest);
 
   const verdictCounts = {};
+  const laneCounts = {};
   for (const item of sanitizedItems) {
     verdictCounts[item.verdict] = (verdictCounts[item.verdict] || 0) + 1;
+    const laneKey = item.lane || "active";
+    laneCounts[laneKey] = (laneCounts[laneKey] || 0) + 1;
   }
 
   const board = {
@@ -938,6 +1041,7 @@ export async function syncGitHubTriageSwarm({
     repo: slug,
     owner,
     repoName: repo,
+    parentBox: sanitizeBranchSlug(repo) || "repo",
     ownerHandle: ownerHandle || "",
     visibility: ownerHandle ? visibility : "public",
     defaultBranch: baseSnap.defaultBranch,
@@ -958,6 +1062,7 @@ export async function syncGitHubTriageSwarm({
       registeredCount,
       materializeErrors,
       verdicts: verdictCounts,
+      lanes: laneCounts,
       cowDuplicatedBaseBytes: 0,
     },
     items: sanitizedItems,
@@ -966,3 +1071,111 @@ export async function syncGitHubTriageSwarm({
   await saveTriageBoard(env, owner, repo, board);
   return board;
 }
+
+export function buildParentRepoSporeFiles({ owner, repo, baseSha, baseKey, board, ownerHandle = "" }) {
+  const slug = `${owner}/${repo}`;
+  const boxName = sanitizeBranchSlug(repo) || "repo";
+  const summary = board?.summary || {};
+  const lanes = summary.lanes || {};
+  const handlePrefix = ownerHandle ? `/${encodeURIComponent(ownerHandle)}` : "/spore";
+  const topItems = Array.isArray(board?.items) ? board.items.slice(0, 12) : [];
+
+  const readmeLines = [
+    `# ${slug}`,
+    "",
+    `- **Parent Spore:** \`${boxName}\``,
+    `- **Base SHA:** \`${String(baseSha || "").slice(0, 12)}\` (\`${board?.baseFileCount || 0}\` files in shared R2 base, \`0 B\` duplicated)`,
+    `- **Live CoW Branches:** \`${summary.totalBranches || 0}\` (\`${summary.openPrs || 0}\` PRs · \`${summary.openIssues || 0}\` Issues)`,
+    `- **Action Lanes:** Quick Wins \`${lanes["quick-win"] || 0}\` · P0 Bugs \`${lanes["p0-bug"] || 0}\` · Active \`${lanes.active || 0}\` · Stale/Dirty \`${lanes["stale-dirty"] || 0}\` · Drafts \`${lanes.draft || 0}\``,
+    "",
+    "Open **Branches** in the Workbench header to inspect, filter by lane, fork a new CoW branch, or jump into any PR/Issue sandbox.",
+    "",
+  ];
+
+  const rowsHtml = topItems
+    .map((it) => {
+      const kind = it.kind === "pr" ? `PR #${it.number}` : `Issue #${it.number}`;
+      const href = `${handlePrefix}/${encodeURIComponent(it.box)}`;
+      return `<div class="row"><div><span class="pill">${escapeHtml(kind)}</span> <span class="pill">${escapeHtml(it.lane || it.verdict || "active")}</span> <strong>${escapeHtml(it.title)}</strong></div><a class="btn" href="${escapeHtml(href)}">Open →</a></div>`;
+    })
+    .join("\n");
+
+  const indexHtml = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>${escapeHtml(slug)} · Spore Repo &amp; Branches</title>
+<style>
+:root { color-scheme: light dark; --bg: #fafafa; --surface: #fff; --border: #e4e4e7; --text: #18181b; --muted: #52525b; --accent: #15803d; --accent-bg: #f0fdf4; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0b0d10; --surface: #13161c; --border: #252b36; --text: #f3f4f6; --muted: #9ca3af; --accent: #22c55e; --accent-bg: rgba(34,197,94,0.12); } }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+main { max-width: 920px; margin: 0 auto; padding: 24px 16px 64px; display: flex; flex-direction: column; gap: 16px; }
+h1 { margin: 0; font-size: clamp(20px, 3vw, 28px); }
+.meta { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.card { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 12px 14px; }
+.val { font-size: 22px; font-weight: 700; display: block; }
+.lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.list { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.row { padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.row:last-child { border-bottom: 0; }
+.pill { display: inline-flex; padding: 2px 8px; border-radius: 999px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; background: var(--accent-bg); color: var(--accent); }
+.btn { display: inline-flex; align-items: center; min-height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg); color: var(--text); text-decoration: none; font-size: 12px; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>${escapeHtml(slug)}</h1>
+    <div class="meta">base ${escapeHtml(String(baseSha || "").slice(0, 12))} · ${escapeHtml(String(board?.baseFileCount || 0))} files in R2 · 0 B duplicated · 0 containers</div>
+  </div>
+  <div class="grid">
+    <div class="card"><span class="lbl">Branches</span><span class="val">${escapeHtml(String(summary.totalBranches || 0))}</span></div>
+    <div class="card"><span class="lbl">Open PRs</span><span class="val">${escapeHtml(String(summary.openPrs || 0))}</span></div>
+    <div class="card"><span class="lbl">Open Issues</span><span class="val">${escapeHtml(String(summary.openIssues || 0))}</span></div>
+    <div class="card"><span class="lbl">Quick Wins</span><span class="val">${escapeHtml(String(lanes["quick-win"] || 0))}</span></div>
+    <div class="card"><span class="lbl">Stale / Dirty</span><span class="val">${escapeHtml(String(lanes["stale-dirty"] || 0))}</span></div>
+  </div>
+  <div class="list">
+    ${rowsHtml || '<div class="row">No branches synced yet.</div>'}
+  </div>
+</main>
+</body>
+</html>
+`;
+
+  return {
+    "README.md": readmeLines.join("\n"),
+    "index.html": indexHtml,
+    ".spore/cow-base.json": JSON.stringify(
+      {
+        version: 1,
+        mode: "copy-on-write-parent",
+        repo: slug,
+        owner,
+        repoName: repo,
+        baseSha,
+        baseKey,
+        createdAt: new Date().toISOString(),
+      },
+      null,
+      2
+    ),
+    ".spore/github-origin.json": JSON.stringify(
+      {
+        version: 1,
+        owner,
+        repo,
+        slug,
+        branch: board?.defaultBranch || "main",
+        baseSha,
+        mode: "parent-repo-spore",
+      },
+      null,
+      2
+    ),
+  };
+}
+

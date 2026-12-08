@@ -116,6 +116,37 @@ export function canCreateLabListing(identity) {
   };
 }
 
+export function isCowBranchRecord(record) {
+  if (!record) {return false;}
+  const tags = Array.isArray(record.labTags) ? record.labTags : [];
+  if (tags.includes("cow:branch")) {return true;}
+  return /^.+--(pr|issue|branch)-.+/.test(String(record.name || ""));
+}
+
+export function getParentBoxNameFromRecord(record) {
+  if (!record) {return "";}
+  const tags = Array.isArray(record.labTags) ? record.labTags : [];
+  const explicit = tags.find((t) => String(t).startsWith("parent:"));
+  if (explicit) {return String(explicit).slice("parent:".length);}
+  const m = String(record.name || "").match(/^(.+?)--(pr|issue|branch)-/);
+  return m ? m[1] : "";
+}
+
+function attachBranchCounts(records, { includeBranches = false } = {}) {
+  const counts = new Map();
+  for (const r of records) {
+    if (isCowBranchRecord(r)) {
+      const parent = getParentBoxNameFromRecord(r);
+      if (parent) {counts.set(parent, (counts.get(parent) || 0) + 1);}
+    }
+  }
+  const visible = includeBranches ? records : records.filter((r) => !isCowBranchRecord(r));
+  return visible.map((r) => ({
+    ...r,
+    branchCount: counts.get(r.name) || 0,
+  }));
+}
+
 export function serializeBoxForCaller(record, identity) {
   const readCheck = canReadBox(record, identity);
   const manageCheck = canManageBox(record, identity);
@@ -127,6 +158,7 @@ export function serializeBoxForCaller(record, identity) {
     visibility: record.visibility,
     isLab: record.isLab,
     labTags: record.labTags,
+    branchCount: Number(record.branchCount || 0),
     sharedWith: manageCheck.allow ? record.sharedWith : [],
     ownerEmail: manageCheck.allow ? record.ownerEmail : undefined,
     accessRole: readCheck.role,
@@ -226,16 +258,17 @@ export class BoxRegistryStore {
     return rowToRecord(any[0] || null);
   }
 
-  listForUser(identity) {
+  listForUser(identity, { includeBranches = false } = {}) {
     if (!identity?.authenticated || !identity?.user) {return [];}
     const email = identity.user.email.toLowerCase();
     const sub = identity.user.sub;
     const all = this.sql
       ? this.sql.exec("SELECT * FROM box_registry ORDER BY updated_at DESC").toArray().map(rowToRecord)
       : Array.from(this.mem.values()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    return all.filter(
+    const owned = all.filter(
       (r) => r.ownerEmail === email || r.ownerSub === sub || (Array.isArray(r.sharedWith) && r.sharedWith.includes(email))
     );
+    return attachBranchCounts(owned, { includeBranches });
   }
 
   listPublicBoxes() {
@@ -245,7 +278,7 @@ export class BoxRegistryStore {
           .toArray()
           .map(rowToRecord)
       : Array.from(this.mem.values()).filter((r) => r.visibility === "public");
-    return all;
+    return attachBranchCounts(all, { includeBranches: false });
   }
 
   listPublicLabs() {
@@ -443,6 +476,7 @@ export function serializePublicBox(record) {
     visibility: record.visibility,
     isLab: record.isLab,
     labTags: record.labTags,
+    branchCount: Number(record.branchCount || 0),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -515,9 +549,11 @@ function handleProfileRoute({ request, url, boxRegistry, cellRegistry, community
     const includePrivate = url.searchParams.get("includePrivate") === "1";
     const viewer = url.searchParams.get("viewer") || "";
     const origin = url.searchParams.get("origin") || "";
-    const ownedRecords = boxRegistry
+    const includeBranches = url.searchParams.get("includeBranches") === "1";
+    const rawOwned = boxRegistry
       .listBoxesByOwnerEmail(profile.email)
-      .filter((r) => includePrivate || r.visibility === "public")
+      .filter((r) => includePrivate || r.visibility === "public");
+    const ownedRecords = attachBranchCounts(rawOwned, { includeBranches })
       .map((r) => ({
         ...serializePublicBox(r),
         visibility: r.visibility,

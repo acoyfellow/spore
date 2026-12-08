@@ -33,6 +33,7 @@ export type ProfileRepoSort = "updated" | "name" | "stars";
 export interface ProfileBoxItem extends FeedBoxItem {
   readonly tags?: ReadonlyArray<string>;
   readonly labTags?: ReadonlyArray<string>;
+  readonly branchCount?: number;
   readonly updatedAt?: string;
 }
 
@@ -881,7 +882,12 @@ export function renderPublicProfileView<M>(
                         .children(b.name),
                       h.span
                         .class("px-2 py-0.5 rounded-full text-[10px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-muted)]")
-                        .children(isPrivate ? "Private" : "Public")
+                        .children(isPrivate ? "Private" : "Public"),
+                      Number(b.branchCount || 0) > 0
+                        ? h.span
+                            .class("px-2 py-0.5 rounded-full text-[10px] font-mono font-medium border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] text-[var(--sp-accent)]")
+                            .children(`${b.branchCount} branches`)
+                        : h.span.class("hidden").children("")
                     ),
                     b.description
                       ? h.p.class("text-xs text-[var(--sp-text-subtle)] m-0 leading-relaxed max-w-2xl").children(b.description)

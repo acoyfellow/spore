@@ -29,6 +29,7 @@ import { runSwarm } from "./swarm.mjs";
 import { buildDoorsDiscovery, buildOpenApiSpec } from "./core/openapi.mjs";
 import { injectPreviewScoutSensor, runSporeScoutCheck, serveScoutSensorScript } from "./scout-engine.mjs";
 import {
+  buildParentRepoSporeFiles,
   filterTriageItems,
   loadTriageBoard,
   makeBranchBoxName,
@@ -137,7 +138,9 @@ import {
   BoxRegistryStore,
   canManageBox,
   canReadBox,
+  getParentBoxNameFromRecord,
   handleRegistrySocialRoute,
+  isCowBranchRecord,
   matchRegistrySocialRoute,
   RegistryServices,
   serializeBoxForCaller,
@@ -2537,7 +2540,7 @@ export class LinuxBox extends DurableObject {
             { status: 401 }
           );
         }
-        const rows = this.boxRegistry.listForUser(identity);
+        const rows = this.boxRegistry.listForUser(identity, { includeBranches: Boolean(body.includeBranches) });
         return Response.json({
           ok: true,
           boxes: rows.map((r) => serializeBoxForCaller(r, identity)),
@@ -3872,6 +3875,10 @@ async function handlePreviewRoutes(request, env, url) {
         "";
     }
     try {
+      const parsedSlug = parseTriageRepoSlug(rawRepo);
+      const parentBoxName = parsedSlug.ok
+        ? String(parsedSlug.repo || "repo").toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "repo"
+        : "repo";
       const board = await syncGitHubTriageSwarm({
         env,
         repoSpec: rawRepo,
@@ -3891,8 +3898,10 @@ async function handlePreviewRoutes(request, env, url) {
               "runtime:v8-loader",
               "source:github",
               "cow:branch",
+              `parent:${parentBoxName}`,
               `repo:${rawRepo}`,
               `kind:${item?.kind || "pr"}`,
+              `lane:${item?.lane || "active"}`,
               `verdict:${item?.verdict || "ready"}`,
             ];
             const reg = await callBoxRegistry(env, "create", {
@@ -3922,13 +3931,138 @@ async function handlePreviewRoutes(request, env, url) {
       if (!board.ok) {
         return Response.json(board, { status: board.status || 400 });
       }
-      return Response.json(board, { headers: { "cache-control": "no-store" } });
+      let parentDoName = parentBoxName;
+      if (callerEmail && identity?.authenticated) {
+        const parentReg = await callBoxRegistry(env, "create", {
+          name: parentBoxName,
+          image: "mcp",
+          visibility,
+          isLab: false,
+          labTags: ["runtime:v8-loader", "source:github", `repo:${board.repo}`],
+          identity,
+        }).catch(() => null);
+        if (parentReg?.ok && parentReg.data?.box?.doName) {
+          parentDoName = parentReg.data.box.doName;
+        }
+      }
+      const parentFiles = buildParentRepoSporeFiles({
+        owner: board.owner,
+        repo: board.repoName,
+        baseSha: board.baseSha,
+        baseKey: board.baseKey,
+        board,
+        ownerHandle,
+      });
+      await seedBoxOverlayFiles(env, parentDoName, parentFiles);
+      const resolvedParentHandle = ownerHandle || "spore";
+      return Response.json(
+        {
+          ...board,
+          parentBox: parentBoxName,
+          parentDoName,
+          parentWorkbenchUrl: `${url.origin}/${encodeURIComponent(resolvedParentHandle)}/${encodeURIComponent(parentBoxName)}`,
+        },
+        { headers: { "cache-control": "no-store" } }
+      );
     } catch (error) {
       return Response.json(
         { ok: false, error: String(error?.message || error) },
         { status: 502, headers: { "cache-control": "no-store" } }
       );
     }
+  }
+  const branchesMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/branches$/);
+  if (branchesMatch && request.method === "GET") {
+    const rawBox = splitBoxRef(decodeURIComponent(branchesMatch[1]));
+    if (!rawBox) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env);
+    if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+    const identity = target.identity || (await resolveIdentity(request, env).catch(() => null));
+    const callerEmail = identity?.authenticated && identity?.user?.email ? identity.user.email : "";
+    let ownerHandle = "spore";
+    if (callerEmail) {
+      const prof = await callBoxRegistryRoute(
+        env,
+        "GET",
+        `/profile?email=${encodeURIComponent(callerEmail)}`
+      ).catch(() => null);
+      ownerHandle = prof?.data?.profile?.handle || deriveDefaultHandle(callerEmail) || "spore";
+    }
+    const isChildBranch = isCowBranchRecord(target.record || { name: rawBox, labTags: [] });
+    const derivedParent = isChildBranch
+      ? getParentBoxNameFromRecord(target.record || { name: rawBox, labTags: [] })
+      : rawBox;
+    const parentBox = derivedParent || rawBox;
+    const parentTarget = parentBox === rawBox ? target : await resolveAuthorizedBoxTarget(parentBox, request, env).catch(() => target);
+    const parentRecord = parentTarget?.ok ? parentTarget.record : target.record;
+    let repoSlug = "";
+    const checkTags = [
+      ...(Array.isArray(parentRecord?.labTags) ? parentRecord.labTags : []),
+      ...(Array.isArray(target.record?.labTags) ? target.record.labTags : []),
+    ];
+    const repoTag = checkTags.find((t) => String(t).startsWith("repo:"));
+    if (repoTag) {
+      repoSlug = String(repoTag).slice("repo:".length);
+    }
+    if (!repoSlug) {
+      const files = await readBoxWorkspaceFileMap(env, parentTarget?.box || target.box, { includeSporeMeta: true }).catch(() => new Map());
+      const rawOrigin = files.get(".spore/github-origin.json");
+      if (rawOrigin) {
+        try {
+          const parsed = JSON.parse(typeof rawOrigin === "string" ? rawOrigin : new TextDecoder().decode(rawOrigin));
+          if (parsed?.slug) {repoSlug = String(parsed.slug);}
+          else if (parsed?.owner && parsed?.repo) {repoSlug = `${parsed.owner}/${parsed.repo}`;}
+        } catch {}
+      }
+    }
+    let board = null;
+    if (repoSlug) {
+      const parsedSlug = parseTriageRepoSlug(repoSlug);
+      if (parsedSlug.ok) {
+        board = await loadTriageBoard(env, parsedSlug.owner, parsedSlug.repo).catch(() => null);
+      }
+    }
+    let localBranches = [];
+    if (identity?.authenticated) {
+      const listRes = await callBoxRegistry(env, "list", { identity, includeBranches: true }).catch(() => null);
+      if (listRes?.ok && Array.isArray(listRes.data?.boxes)) {
+        const boardBoxNames = new Set(Array.isArray(board?.items) ? board.items.map((it) => it.box) : []);
+        localBranches = listRes.data.boxes
+          .filter((b) => isCowBranchRecord(b) && getParentBoxNameFromRecord(b) === parentBox && !boardBoxNames.has(b.name))
+          .map((b) => ({
+            kind: "branch",
+            number: 0,
+            box: b.name,
+            title: b.name.replace(`${parentBox}--branch-`, ""),
+            author: ownerHandle,
+            verdict: "local-branch",
+            lane: "active",
+            score: 50,
+            updatedAt: b.updatedAt,
+            tags: b.labTags || [],
+            workbenchUrl: `${url.origin}/${encodeURIComponent(ownerHandle)}/${encodeURIComponent(b.name)}`,
+            appUrl: `${url.origin}/app/${encodeURIComponent(b.name)}/`,
+          }));
+      }
+    }
+    const items = [...localBranches, ...(Array.isArray(board?.items) ? board.items : [])];
+    return Response.json(
+      {
+        ok: true,
+        box: rawBox,
+        parentBox,
+        isChildBranch,
+        ownerHandle,
+        repoSlug,
+        totalBranches: items.length,
+        summary: board?.summary || { totalBranches: items.length, openPrs: 0, openIssues: 0, lanes: {} },
+        baseSha: board?.baseSha || "",
+        baseFileCount: board?.baseFileCount || 0,
+        syncedAt: board?.syncedAt || "",
+        items,
+      },
+      { headers: { "cache-control": "no-store" } }
+    );
   }
   if (url.pathname === "/api/swarm/fork" && request.method === "POST") {
     const body = await request.json().catch(() => ({}));
@@ -3975,7 +4109,7 @@ async function handlePreviewRoutes(request, env, url) {
         image: "mcp",
         visibility,
         isLab: false,
-        labTags: ["cow:branch", `forked:${sourceBox}`],
+        labTags: ["cow:branch", `parent:${sourceBox}`, `forked:${sourceBox}`],
         identity,
       }).catch(() => null);
       if (reg?.ok && reg.data?.box?.doName) {

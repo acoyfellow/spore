@@ -317,3 +317,12 @@ export function expandFoldersIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0")
     h.path.attrs({ d: "M5 10 8 12.75 11 10" })
   );
 }
+
+export function gitBranchIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.circle.attrs({ cx: "4.5", cy: "3.75", r: "1.6" }),
+    h.circle.attrs({ cx: "4.5", cy: "12.25", r: "1.6" }),
+    h.circle.attrs({ cx: "11.5", cy: "6", r: "1.6" }),
+    h.path.attrs({ d: "M4.5 5.35v5.3M11.5 7.6c0 2.2-1.8 3.15-4.3 3.15H4.5" })
+  );
+}

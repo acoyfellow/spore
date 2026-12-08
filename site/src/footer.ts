@@ -104,7 +104,7 @@ const dragon = <M>(h: Html.H<M>) =>
 
 export const siteFooter = <M>(h: Html.H<M>) =>
   h.footer
-    .class("relative mt-16 sm:mt-24 pt-6 pb-8 border-t border-[var(--sp-hairline)]")
+    .class("relative mt-16 sm:mt-24 pt-6 sp-footer-safe border-t border-[var(--sp-hairline)]")
     .children(
       h.div
         .class("flex flex-wrap items-center justify-between gap-4")
