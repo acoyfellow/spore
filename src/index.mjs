@@ -3754,7 +3754,12 @@ async function handlePreviewRoutes(request, env, url) {
     }
     return res;
   }
-  if (url.pathname === "/api/scout" && (request.method === "GET" || request.method === "POST")) {
+  const boxScoutMatch = url.pathname.match(new RegExp("^/api/boxes/([^/]+)/scout$"));
+  if (
+    ((url.pathname === "/api/scout" && (request.method === "GET" || request.method === "POST")) ||
+      (url.pathname === "/api/scout-scan" && request.method === "POST") ||
+      (boxScoutMatch && (request.method === "GET" || request.method === "POST")))
+  ) {
     let body = {};
     if (request.method === "POST") {
       try {
@@ -3763,13 +3768,18 @@ async function handlePreviewRoutes(request, env, url) {
         body = {};
       }
     }
-    const rawBox = String(body?.box || url.searchParams.get("box") || "default").trim();
+    const pathBox = boxScoutMatch ? decodeURIComponent(boxScoutMatch[1]) : "";
+    const rawBox = String(pathBox || body?.box || url.searchParams.get("box") || "default").trim();
     const box = splitBoxRef(rawBox) || "default";
     const target = await resolveAuthorizedBoxTarget(box, request, env);
     if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
     const fileMap = await readBoxWorkspaceFileMap(env, target.box);
     const subpath = String(body?.subpath || url.searchParams.get("subpath") || "/");
     const preferBrowser = body?.preferBrowser !== false && url.searchParams.get("browser") !== "0";
+    const refresh =
+      body?.refresh === true ||
+      url.searchParams.get("refresh") === "1" ||
+      url.searchParams.get("refresh") === "true";
     const report = await runSporeScoutCheck({
       env,
       boxName: box,
@@ -3777,6 +3787,8 @@ async function handlePreviewRoutes(request, env, url) {
       origin: url.origin,
       subpath,
       preferBrowser,
+      refresh,
+      persist: body?.persist !== false,
     });
     return Response.json(report, { headers: { "cache-control": "no-store" } });
   }
@@ -3978,11 +3990,17 @@ async function handlePreviewRoutes(request, env, url) {
     const fileMap = await readBoxWorkspaceFileMap(env, target.box);
     const appBase = `/${routeKind}/${encodeURIComponent(box)}`;
     const res = await serveBoxLivePreview({ env, boxName: box, fileMap, request, subpath, appBase });
-    if (request.method === "GET" && url.searchParams.get("scout") === "1" && (res.headers.get("content-type") || "").includes("text/html")) {
+    const scoutOpt = url.searchParams.get("scout");
+    const isHtmlRes = (res.headers.get("content-type") || "").includes("text/html");
+    if (request.method === "GET" && isHtmlRes && scoutOpt !== "0") {
+      const includeInline = scoutOpt === "1";
       const headers = new Headers(res.headers);
       headers.delete("content-length");
       return new Response(
-        injectPreviewScoutSensor(await res.text(), box, { useExternalSensor: Boolean(env?.SCOUT) }),
+        injectPreviewScoutSensor(await res.text(), box, {
+          inline: includeInline,
+          useExternalSensor: true,
+        }),
         {
           status: res.status,
           statusText: res.statusText,

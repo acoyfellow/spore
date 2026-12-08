@@ -31,6 +31,11 @@ export interface SporeScoutReport {
   readonly scoutVersion?: string;
   readonly scoutLayers?: number;
   readonly scoutGrade?: string;
+  readonly reportUrl?: string;
+  readonly shotUrl?: string;
+  readonly badgeUrl?: string;
+  readonly cached?: boolean;
+  readonly targetUrl?: string;
 }
 
 function cssSelector(el: Element): string {
@@ -313,6 +318,9 @@ export const SporeScoutMount = Mount.make(
           const scoutMeta = rep.scoutVersion
             ? ` · v${escapeText(rep.scoutVersion)}${rep.scoutLayers ? ` · ${rep.scoutLayers} layers` : ""}`
             : "";
+          const reportLink = rep.reportUrl
+            ? `<a id="link-scout-report" href="${escapeText(rep.reportUrl)}" target="_blank" rel="noopener noreferrer" class="sp-btn sp-btn-secondary sp-btn-xs">View Live Report ↗</a>`
+            : `<span class="text-[11px] font-mono text-[var(--sp-accent)]">zero-inference</span>`;
 
           body.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)]">
             <div class="flex items-center gap-3">
@@ -322,10 +330,10 @@ export const SporeScoutMount = Mount.make(
                 <span class="text-[11px] font-mono text-[var(--sp-text-subtle)]">engine: ${escapeText(rep.engine)}${scoutMeta} · 0 LLM calls · ${rep.durationMs ?? 0}ms</span>
               </div>
             </div>
-            <span class="text-[11px] font-mono text-[var(--sp-accent)]">zero-inference</span>
+            ${reportLink}
           </div>
           <div class="flex flex-col gap-2 max-h-[300px] overflow-y-auto">${rows}</div>
-          ${serverLoading ? `<div class="text-xs font-mono text-[var(--sp-text-subtle)]">Running server check POST /api/scout?box=${escapeText(args.box)}…</div>` : ""}`;
+          ${serverLoading ? `<div class="text-xs font-mono text-[var(--sp-text-subtle)]">Running live Scout scan POST /api/boxes/${escapeText(args.box)}/scout…</div>` : ""}`;
         };
 
         const runScan = () => {
@@ -378,10 +386,10 @@ export const SporeScoutMount = Mount.make(
             if (serverLoading) {return;}
             serverLoading = true;
             renderModalContent();
-            void fetch(`/api/scout?box=${encodeURIComponent(args.box)}`, {
+            void fetch(`/api/boxes/${encodeURIComponent(args.box)}/scout`, {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ box: args.box }),
+              body: JSON.stringify({ box: args.box, refresh: true }),
             })
               .then((r) => r.json())
               .then((data) => {

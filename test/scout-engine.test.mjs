@@ -209,8 +209,8 @@ test("env.SCOUT Service Binding RPC upgrades Spore scans and /_scout/sensor.js w
   assert.equal(report.scoutVersion, "0.2.0");
   assert.equal(report.scoutLayers, 22);
   assert.equal(scoutCalls.length, 1);
-  assert.equal(scoutCalls[0].opts.bypassCache, true);
-  assert.equal(scoutCalls[0].opts.persist, false);
+  assert.equal(scoutCalls[0].opts.refresh, false);
+  assert.equal(scoutCalls[0].opts.persist, true);
 
   const sensorRes = await serveScoutSensorScript({ SCOUT: fakeScoutBinding }, { boxName: "demo-upgrade" });
   assert.equal(sensorRes.status, 200);
@@ -224,4 +224,69 @@ test("env.SCOUT Service Binding RPC upgrades Spore scans and /_scout/sensor.js w
 
   const html = injectPreviewScoutSensor("<html><body><h1>Hi</h1></body></html>", "demo-upgrade", { useExternalSensor: true });
   assert.match(html, /\/_scout\/sensor\.js\?box=demo-upgrade/);
+});
+
+test("env.SCOUT.scan targets /app/:box/ with refresh+persist, returns reportUrl, and auto-injects external sensor", async () => {
+  const calls = [];
+  const scoutOrigin = ["https:", "", "scout.customer0.dev"].join("/");
+  const fakeScout = {
+    async scan(targetUrl, opts) {
+      calls.push({ targetUrl, opts });
+      return {
+        ok: true,
+        slug: "spore-app-lab-kitchen-sink",
+        url: targetUrl,
+        cached: false,
+        reportUrl: `${scoutOrigin}/r/spore-app-lab-kitchen-sink`,
+        shotUrl: `${scoutOrigin}/r/spore-app-lab-kitchen-sink/shot.jpg`,
+        badgeUrl: `${scoutOrigin}/badge/spore-app-lab-kitchen-sink.svg`,
+        report: {
+          schemaVersion: 2,
+          grade: "A",
+          score: 100,
+          durationMs: 320,
+          metrics: { mobileOverflowPx: 0, consoleErrors: 0, pageErrors: 0, failedRequests: 0 },
+          layers: [{ id: "core:invariants", status: "pass", findings: 0, durationMs: 90, output: "ok" }],
+          findings: [],
+        },
+      };
+    },
+    async version() {
+      return { version: "0.1.0", schemaVersion: 2, layerCount: 23, layers: ["core:invariants"] };
+    },
+  };
+
+  const origin = ["https:", "", "spore.customer0.dev"].join("/");
+  const fileMap = new Map([["index.html", "<!doctype html><html lang='en'><head><title>KS</title><meta name='viewport' content='width=device-width,initial-scale=1'></head><body><main><h1>KS</h1></main></body></html>"]]);
+  const report = await runSporeScoutCheck({
+    env: { SCOUT: fakeScout },
+    boxName: "lab-kitchen-sink",
+    fileMap,
+    origin,
+    preferBrowser: true,
+    refresh: true,
+  });
+
+  assert.equal(report.engine, "scout-service-binding");
+  assert.equal(report.targetUrl, `${origin}/app/lab-kitchen-sink/`);
+  assert.equal(report.reportUrl, `${scoutOrigin}/r/spore-app-lab-kitchen-sink`);
+  assert.equal(report.shotUrl, `${scoutOrigin}/r/spore-app-lab-kitchen-sink/shot.jpg`);
+  assert.equal(report.badgeUrl, `${scoutOrigin}/badge/spore-app-lab-kitchen-sink.svg`);
+  assert.equal(report.slug, "spore-app-lab-kitchen-sink");
+  assert.equal(report.cached, false);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].targetUrl, `${origin}/app/lab-kitchen-sink/`);
+  assert.equal(calls[0].opts.refresh, true);
+  assert.equal(calls[0].opts.persist, true);
+
+  const extOnly = injectPreviewScoutSensor("<html><body><h1>Live App</h1></body></html>", "lab-kitchen-sink", {
+    inline: false,
+    useExternalSensor: true,
+  });
+  assert.match(extOnly, /\/_scout\/sensor\.js\?box=lab-kitchen-sink/);
+  assert.equal(extOnly.includes("data-spore-scout-sensor"), false);
+  assert.equal(
+    injectPreviewScoutSensor(extOnly, "lab-kitchen-sink", { inline: false, useExternalSensor: true }),
+    extOnly
+  );
 });

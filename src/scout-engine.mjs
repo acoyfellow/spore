@@ -78,6 +78,11 @@ export function buildScoutReport(findings, meta = {}) {
     ...(meta.scoutVersion ? { scoutVersion: String(meta.scoutVersion) } : {}),
     ...(typeof meta.scoutLayers === "number" ? { scoutLayers: meta.scoutLayers } : {}),
     ...(meta.scoutGrade ? { scoutGrade: String(meta.scoutGrade) } : {}),
+    ...(meta.reportUrl ? { reportUrl: String(meta.reportUrl) } : {}),
+    ...(meta.shotUrl ? { shotUrl: String(meta.shotUrl) } : {}),
+    ...(meta.badgeUrl ? { badgeUrl: String(meta.badgeUrl) } : {}),
+    ...(meta.slug ? { slug: String(meta.slug) } : {}),
+    ...(typeof meta.cached === "boolean" ? { cached: meta.cached } : {}),
     ...(meta.metrics ? { metrics: meta.metrics } : {}),
     ...(Array.isArray(meta.layers) ? { layers: meta.layers } : {}),
   };
@@ -446,13 +451,19 @@ setTimeout(runScan,900);
 
 export function injectPreviewScoutSensor(html, boxName, opts = {}) {
   const source = String(html || "");
-  if (source.includes("data-spore-scout-sensor")) {return source;}
+  const includeInline = opts?.inline !== false;
+  const includeExternal = Boolean(opts?.useExternalSensor);
+  if (includeInline && source.includes("data-spore-scout-sensor")) {return source;}
+  if (!includeInline && includeExternal && source.includes("data-spore-scout-live-sensor")) {return source;}
   const safeBox = String(boxName || "default");
-  const inlineTag = `<script data-spore-scout-sensor="1">${buildInlinePreviewSensorCode(safeBox)}<${SLASH}script>`;
-  const externalTag = opts?.useExternalSensor
+  const inlineTag = includeInline
+    ? `<script data-spore-scout-sensor="1">${buildInlinePreviewSensorCode(safeBox)}<${SLASH}script>`
+    : "";
+  const externalTag = includeExternal
     ? `<script src="/_scout/sensor.js?box=${encodeURIComponent(safeBox)}" defer data-spore-scout-live-sensor="1"><${SLASH}script>`
     : "";
   const sensor = `${inlineTag}${externalTag}`;
+  if (!sensor) {return source;}
   const closeBody = source.lastIndexOf(`<${SLASH}body>`);
   if (closeBody !== -1) {
     return `${source.slice(0, closeBody)}${sensor}${source.slice(closeBody)}`;
@@ -537,10 +548,14 @@ function mapScoutPublicFinding(item) {
   };
 }
 
-export async function runScoutServiceBinding(scoutService, targetUrl) {
+export async function runScoutServiceBinding(scoutService, targetUrl, opts = {}) {
   if (!scoutService || typeof scoutService.scan !== "function") {return null;}
+  const scanOpts = {
+    refresh: Boolean(opts.refresh),
+    persist: opts.persist !== false,
+  };
   const [scanRes, verRes] = await Promise.all([
-    scoutService.scan(targetUrl, { bypassCache: true, persist: false }),
+    scoutService.scan(targetUrl, scanOpts),
     typeof scoutService.version === "function"
       ? scoutService.version().catch(() => null)
       : Promise.resolve(null),
@@ -564,6 +579,11 @@ export async function runScoutServiceBinding(scoutService, targetUrl) {
     scoutVersion: verRes?.version || "live",
     scoutLayers: Number(verRes?.layerCount || (Array.isArray(rep.layers) ? rep.layers.length : 0)),
     scoutGrade: String(rep.grade || "A"),
+    reportUrl: scanRes.reportUrl ? String(scanRes.reportUrl) : "",
+    shotUrl: scanRes.shotUrl ? String(scanRes.shotUrl) : "",
+    badgeUrl: scanRes.badgeUrl ? String(scanRes.badgeUrl) : "",
+    slug: scanRes.slug ? String(scanRes.slug) : "",
+    cached: Boolean(scanRes.cached),
     metrics: rep.metrics || null,
     layers: Array.isArray(rep.layers) ? rep.layers : [],
   };
@@ -738,12 +758,14 @@ export async function runSporeScoutCheck({
   subpath = "/",
   targetUrl = "",
   preferBrowser = true,
+  refresh = false,
+  persist = true,
 }) {
   const startedAt = Date.now();
   const safeBox = String(boxName || "default");
   const cleanOrigin = String(origin || `https:${SLASHES}spore.customer0.dev`).replace(/\/+$/, "");
   const cleanSub = String(subpath || "/").startsWith(SLASH) ? String(subpath) : `${SLASH}${subpath}`;
-  const previewUrl = targetUrl || `${cleanOrigin}/preview/${encodeURIComponent(safeBox)}${cleanSub}`;
+  const previewUrl = targetUrl || `${cleanOrigin}/app/${encodeURIComponent(safeBox)}${cleanSub}`;
 
   let previewHtml = "";
   let httpStatus = 200;
@@ -776,7 +798,7 @@ export async function runSporeScoutCheck({
 
   if (preferBrowser && env?.SCOUT && typeof env.SCOUT.scan === "function" && previewUrl.startsWith("https:")) {
     try {
-      const bound = await runScoutServiceBinding(env.SCOUT, previewUrl);
+      const bound = await runScoutServiceBinding(env.SCOUT, previewUrl, { refresh, persist });
       if (bound) {
         return buildScoutReport([...staticFindings, ...bound.findings], {
           box: safeBox,
@@ -788,6 +810,11 @@ export async function runSporeScoutCheck({
           scoutVersion: bound.scoutVersion,
           scoutLayers: bound.scoutLayers,
           scoutGrade: bound.scoutGrade,
+          reportUrl: bound.reportUrl,
+          shotUrl: bound.shotUrl,
+          badgeUrl: bound.badgeUrl,
+          slug: bound.slug,
+          cached: bound.cached,
           metrics: bound.metrics,
           layers: bound.layers,
         });
