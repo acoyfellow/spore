@@ -148,6 +148,26 @@ function toBytes(value) {
   return new TextEncoder().encode(String(value ?? ""));
 }
 
+function toNormalizedFileMap(fileMap) {
+  const out = new Map();
+  if (!fileMap) {return out;}
+  const entries =
+    typeof fileMap.entries === "function"
+      ? fileMap.entries()
+      : typeof fileMap === "object"
+        ? Object.entries(fileMap)
+        : [];
+  for (const [rawPath, val] of entries) {
+    try {
+      const clean = cleanRelativePath(rawPath);
+      if (clean) {out.set(clean, val);}
+    } catch {
+      continue;
+    }
+  }
+  return out;
+}
+
 export function parseGitHubImportSpec(raw, opts = {}) {
   let text = String(raw || "").trim();
   if (!text) {
@@ -379,8 +399,8 @@ export async function importGitHubRepoToWorkspace({
 }
 
 export function readOriginMetaFromWorkspace(fileMap) {
-  if (!fileMap || typeof fileMap.get !== "function") {return null;}
-  const raw = fileMap.get(GITHUB_ORIGIN_PATH) ?? fileMap.get(`${SLASH}${GITHUB_ORIGIN_PATH}`);
+  const map = toNormalizedFileMap(fileMap);
+  const raw = map.get(GITHUB_ORIGIN_PATH);
   if (!raw) {return null;}
   try {
     const text = typeof raw === "string" ? raw : new TextDecoder().decode(toBytes(raw));
@@ -395,14 +415,14 @@ export function readOriginMetaFromWorkspace(fileMap) {
 }
 
 export async function computeGitHubWorkspaceDiff(fileMap, originMeta) {
+  const map = toNormalizedFileMap(fileMap);
   const baseBlobs = originMeta?.baseBlobs && typeof originMeta.baseBlobs === "object" ? originMeta.baseBlobs : {};
   const added = [];
   const modified = [];
   const deleted = [];
   const currentKeys = new Set();
 
-  for (const [rawPath, rawVal] of fileMap.entries()) {
-    const path = cleanRelativePath(rawPath);
+  for (const [path, rawVal] of map.entries()) {
     if (!path || path.startsWith(".spore/")) {continue;}
     currentKeys.add(path);
     const bytes = toBytes(rawVal);
@@ -435,6 +455,7 @@ export async function computeGitHubWorkspaceDiff(fileMap, originMeta) {
 }
 
 export function scanWorkspaceForSecrets(fileMap, paths) {
+  const map = toNormalizedFileMap(fileMap);
   const violations = [];
   for (const rawPath of paths) {
     const path = cleanRelativePath(rawPath);
@@ -443,7 +464,7 @@ export function scanWorkspaceForSecrets(fileMap, paths) {
       violations.push({ path, rule: "secret-file", detail: `Refusing to sync sensitive file ${base}.` });
       continue;
     }
-    const rawVal = fileMap.get(path) ?? fileMap.get(`${SLASH}${path}`);
+    const rawVal = map.get(path);
     if (rawVal === undefined) {continue;}
     const text = typeof rawVal === "string" ? rawVal : bytesToTextOrNull(toBytes(rawVal));
     if (!text) {continue;}
@@ -621,9 +642,10 @@ export async function syncWorkspaceToGitHub({
   const baseCommitJson = await baseCommitRes.json();
   const baseTreeSha = String(baseCommitJson?.tree?.sha || meta.treeSha || "");
 
+  const normalizedMap = toNormalizedFileMap(fileMap);
   const treeItems = [];
   for (const entry of [...diff.added, ...diff.modified]) {
-    const rawVal = fileMap.get(entry.path) ?? fileMap.get(`${SLASH}${entry.path}`);
+    const rawVal = normalizedMap.get(entry.path);
     const blobRes = await fetchImpl(`${repoBase}/git/blobs`, {
       method: "POST",
       headers,

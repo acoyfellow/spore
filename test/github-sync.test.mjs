@@ -108,6 +108,14 @@ test("importGitHubRepoToWorkspace strips monorepo subdir, detects .mjs Worker, a
   const meta = readOriginMetaFromWorkspace(imported.fileMap);
   assert.equal(meta?.slug, "cloudflare/mcp");
 
+  const plainFileMap = Object.fromEntries(
+    [...imported.fileMap.entries()].map(([k, v]) => [`/${k}`, new TextEncoder().encode(v)])
+  );
+  const metaFromPlain = readOriginMetaFromWorkspace(plainFileMap);
+  assert.equal(metaFromPlain?.slug, "cloudflare/mcp");
+  const plainDiff = await computeGitHubWorkspaceDiff(plainFileMap, metaFromPlain);
+  assert.equal(plainDiff.totalChanges, 0);
+
   const emptyDiff = await computeGitHubWorkspaceDiff(imported.fileMap, meta);
   assert.equal(emptyDiff.totalChanges, 0);
 

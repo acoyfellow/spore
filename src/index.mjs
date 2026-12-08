@@ -725,10 +725,23 @@ export class LinuxBox extends DurableObject {
       existingPaths.has("worker.mjs") ||
       existingPaths.has("src/index.js") ||
       existingPaths.has("src/index.mjs");
-    if (!hasPreviewEntry && existingPaths.has("spore.json") && typeof seedMap["index.html"] === "string") {
+    const needsLabPreviewBackfill =
+      !hasPreviewEntry &&
+      typeof seedMap["index.html"] === "string" &&
+      (existingPaths.has("spore.json") || !existingPaths.has("README.md"));
+    if (needsLabPreviewBackfill) {
       const beforeMap = this.workspaceStore.captureMap();
-      this.workspaceStore.putFile("/index.html", enc.encode(seedMap["index.html"]));
-      this.workspaceStore.commitStep("seed_preview", `seed preview ${this.boxName}`, "ALLOW", beforeMap);
+      let added = 0;
+      for (const [relPath, text] of Object.entries(seedMap)) {
+        const clean = relPath.replace(/^\/+/, "");
+        if (!existingPaths.has(clean)) {
+          this.workspaceStore.putFile(`/${clean}`, enc.encode(text));
+          added += 1;
+        }
+      }
+      if (added > 0) {
+        this.workspaceStore.commitStep("seed_preview", `seed preview ${this.boxName}`, "ALLOW", beforeMap);
+      }
     }
   }
 
