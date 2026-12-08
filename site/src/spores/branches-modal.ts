@@ -11,6 +11,11 @@ interface BranchItem {
   readonly verdict?: string;
   readonly score?: number;
   readonly risk?: string;
+  readonly hasConflicts?: boolean;
+  readonly behindBy?: number | null;
+  readonly failingChecks?: ReadonlyArray<string>;
+  readonly isDocsOnly?: boolean;
+  readonly isTestOnly?: boolean;
   readonly linkedNumbers?: ReadonlyArray<number>;
   readonly likelyFixedBy?: ReadonlyArray<{ readonly pr: number; readonly title: string }>;
   readonly htmlUrl?: string;
@@ -55,11 +60,11 @@ const LANE_LABEL: Record<string, string> = {
 };
 
 function badgeClassForItem(item: BranchItem): string {
+  if (item.verdict === "ci-failing" || item.verdict === "merge-conflict" || item.lane === "p0-bug") {
+    return "px-2 py-0.5 rounded-full text-[10.5px] font-mono bg-[var(--sp-danger-tint)] text-[var(--sp-danger)] border border-[var(--sp-danger-border)]";
+  }
   if (item.verdict === "likely-fixed" || item.lane === "quick-win") {
     return "px-2 py-0.5 rounded-full text-[10.5px] font-mono bg-[var(--sp-accent-tint)] text-[var(--sp-accent)] border border-[var(--sp-accent-border)]";
-  }
-  if (item.risk === "high" || item.lane === "p0-bug") {
-    return "px-2 py-0.5 rounded-full text-[10.5px] font-mono bg-[var(--sp-danger-tint)] text-[var(--sp-danger)] border border-[var(--sp-danger-border)]";
   }
   if (item.lane === "stale-dirty") {
     return "px-2 py-0.5 rounded-full text-[10.5px] font-mono bg-[var(--sp-warn-tint)] text-[var(--sp-warn)] border border-[var(--sp-hairline)]";
@@ -123,7 +128,7 @@ export const BranchesModalMount = Mount.make(
             if (activeFilter === "pr" && it.kind !== "pr") {return false;}
             if (activeFilter === "issue" && it.kind !== "issue") {return false;}
             if (activeFilter === "quick-win" && it.lane !== "quick-win" && it.verdict !== "likely-fixed") {return false;}
-            if (activeFilter === "p0-bug" && it.lane !== "p0-bug" && it.risk !== "high") {return false;}
+            if (activeFilter === "p0-bug" && it.lane !== "p0-bug") {return false;}
             if (activeFilter === "stale-dirty" && it.lane !== "stale-dirty") {return false;}
             if (q) {
               const hay = `${it.number} ${it.title} ${it.box} ${it.author || ""} ${it.verdict || ""} ${it.lane || ""}`.toLowerCase();
@@ -174,11 +179,21 @@ export const BranchesModalMount = Mount.make(
 
             const laneBadge = document.createElement("span");
             laneBadge.className = badgeClassForItem(it);
-            const fixedHint =
-              it.likelyFixedBy && it.likelyFixedBy.length > 0
-                ? `Likely fixed by #${it.likelyFixedBy[0].pr}`
-                : LANE_LABEL[it.lane || ""] || it.verdict || "active";
-            laneBadge.textContent = fixedHint;
+            let badgeText = LANE_LABEL[it.lane || ""] || it.verdict || "active";
+            if (it.likelyFixedBy && it.likelyFixedBy.length > 0) {
+              badgeText = `Fixed by #${it.likelyFixedBy[0].pr}`;
+            } else if (it.failingChecks && it.failingChecks.length > 0) {
+              badgeText = `CI Fail (${it.failingChecks.length})`;
+            } else if (it.hasConflicts) {
+              badgeText = typeof it.behindBy === "number" && it.behindBy > 0 ? `Conflict · ${it.behindBy} behind` : "Conflict";
+            } else if (typeof it.behindBy === "number" && it.behindBy >= 30) {
+              badgeText = `${it.behindBy} behind`;
+            } else if (it.isDocsOnly) {
+              badgeText = "Docs · Quick Win";
+            } else if (it.isTestOnly) {
+              badgeText = "Tests · Quick Win";
+            }
+            laneBadge.textContent = badgeText;
             top.append(laneBadge);
 
             const title = document.createElement("span");

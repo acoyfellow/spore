@@ -3858,7 +3858,7 @@ async function handlePreviewRoutes(request, env, url) {
     const limit = Number(body?.limit || 100);
     const materializeBranches = body?.materializeBranches !== false;
     const fetchPrFilesBudget =
-      body?.fetchPrFilesBudget !== undefined ? Number(body.fetchPrFilesBudget) : hostToken ? 30 : 8;
+      body?.fetchPrFilesBudget !== undefined ? Number(body.fetchPrFilesBudget) : hostToken ? 40 : 8;
     const visibility = String(body?.visibility || "private").trim().toLowerCase() === "public" ? "public" : "private";
     const identity = await resolveIdentity(request, env).catch(() => null);
     const callerEmail = identity?.authenticated && identity?.user?.email ? identity.user.email : "";

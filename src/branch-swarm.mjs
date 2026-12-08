@@ -139,48 +139,77 @@ function daysSince(isoDate, nowMs = Date.now()) {
   return Math.max(0, Math.floor((nowMs - ts) / 86_400_000));
 }
 
-const STOP_WORDS = new Set([
-  "with", "from", "that", "this", "when", "have", "does", "into", "more", "some",
-  "only", "after", "before", "about", "there", "their", "what", "which", "server",
-  "error", "issue", "fail", "fails", "failed", "using", "should", "would", "could",
-  "being", "where", "while", "still", "just", "make", "https", "github", "main",
-  "code", "work", "working", "fixed", "fixes", "cloudflare", "tool", "tools",
+const GENERIC_CODE_SYMBOLS = new Set([
+  "cloudflare", "workers", "codemode", "oauth", "github", "wrangler", "worker",
+  "account", "accounts", "execute", "search", "server", "client", "clients",
+  "token", "tokens", "request", "response", "config", "default", "module",
 ]);
 
-function tokenizeForMatch(text) {
-  return new Set(
-    String(text || "")
-      .toLowerCase()
-      .replaceAll(/[^a-z0-9_/-]+/g, " ")
-      .split(/\s+/)
-      .filter((w) => w.length >= 4 && !STOP_WORDS.has(w))
+function extractCodeSymbols(text) {
+  const out = new Set();
+  const str = String(text || "");
+  for (const m of str.matchAll(/`([A-Za-z0-9_./:-]{5,80})`/g)) {
+    const sym = m[1].toLowerCase();
+    if (!GENERIC_CODE_SYMBOLS.has(sym) && (/[_/.:-]/.test(sym) || /[a-z][A-Z]/.test(m[1]))) {
+      out.add(sym);
+    }
+  }
+  for (const m of str.matchAll(/\b([a-z][a-z0-9]*(?:_[a-z0-9]+){1,}|[a-z]+[A-Z][A-Za-z0-9]{2,})\b/g)) {
+    const sym = m[1].toLowerCase();
+    if (sym.length >= 8 && !GENERIC_CODE_SYMBOLS.has(sym)) {
+      out.add(sym);
+    }
+  }
+  return out;
+}
+
+function isDocOrTemplatePath(filename) {
+  const name = String(filename || "").toLowerCase();
+  return (
+    name.endsWith(".md") ||
+    name.endsWith(".mdx") ||
+    name.endsWith(".txt") ||
+    name.includes("pull_request_template") ||
+    name.startsWith("docs/") ||
+    name.includes("/docs/")
   );
+}
+
+function isTestFilePath(filename) {
+  const name = String(filename || "").toLowerCase();
+  return name.includes(".test.") || name.includes(".spec.") || name.startsWith("test/") || name.startsWith("tests/") || name.includes("/test/") || name.includes("/__tests__/");
+}
+
+function isSecurityCodePath(filename) {
+  const name = String(filename || "").toLowerCase();
+  if (isDocOrTemplatePath(name)) {return false;}
+  return /(^|\/)(auth|oauth|permissions?|security|policy|policies|cors|csp|rbac|session|warden|crypto|jwt|token|secrets?|verify)/.test(name);
 }
 
 function findLikelyFixedByMergedPrs(issue, recentMergedPrs = []) {
   if (!Array.isArray(recentMergedPrs) || recentMergedPrs.length === 0) {return [];}
   const createdMs = Date.parse(String(issue?.created_at || "")) || 0;
   const issueNum = Number(issue?.number || 0);
-  const issueTokens = tokenizeForMatch(`${issue?.title || ""} ${String(issue?.body || "").slice(0, 400)}`);
+  const issueSymbols = extractCodeSymbols(`${issue?.title || ""} ${String(issue?.body || "").slice(0, 600)}`);
   const matches = [];
   for (const mp of recentMergedPrs) {
     if (!mp || !mp.mergedAt) {continue;}
     const mergedMs = Date.parse(mp.mergedAt) || 0;
     if (createdMs > 0 && mergedMs > 0 && mergedMs < createdMs) {continue;}
     const direct = Array.isArray(mp.refs) && mp.refs.includes(issueNum);
-    let overlap = 0;
-    if (!direct && mp.tokens) {
-      for (const tok of issueTokens) {
-        if (mp.tokens.has(tok)) {overlap += 1;}
+    const sharedSymbols = [];
+    if (!direct && mp.symbols && issueSymbols.size > 0) {
+      for (const sym of issueSymbols) {
+        if (mp.symbols.has(sym)) {sharedSymbols.push(sym);}
       }
     }
-    if (direct || overlap >= 4) {
+    if (direct || sharedSymbols.length >= 1) {
       matches.push({
         pr: mp.number,
         title: mp.title,
         mergedAt: mp.mergedAt,
-        reason: direct ? "direct-ref" : "keyword-overlap",
-        score: direct ? 100 : overlap,
+        reason: direct ? "direct-ref" : `symbol:${sharedSymbols[0]}`,
+        score: direct ? 100 : 20 + sharedSymbols.length * 10,
       });
     }
   }
@@ -192,18 +221,31 @@ export function classifyPrTriage(pr, opts = {}) {
   const changedFiles = Array.isArray(opts.changedFiles) ? opts.changedFiles : [];
   const linkedIssues = Array.isArray(opts.linkedIssues) ? opts.linkedIssues : [];
   const labels = Array.isArray(pr.labels) ? pr.labels.map((l) => (typeof l === "string" ? l : l?.name || "")).filter(Boolean) : [];
-  const textBlob = `${pr.title || ""} ${pr.body || ""} ${labels.join(" ")} ${changedFiles.map((f) => f.filename || f).join(" ")}`;
-  const touchesSecurity = hasAnyKeyword(textBlob, SECURITY_KEYWORDS);
-  const isBugFix = hasAnyKeyword(`${pr.title || ""} ${labels.join(" ")}`, BUG_KEYWORDS);
+  const titleLower = String(pr.title || "").toLowerCase();
+  const isDocsTitle = titleLower.startsWith("docs:") || titleLower.startsWith("docs(") || titleLower.startsWith("chore: add a pull request template");
+  const isDocsOnly =
+    changedFiles.length > 0
+      ? changedFiles.every((f) => isDocOrTemplatePath(f.filename || f))
+      : isDocsTitle;
   const isTestOnly =
     changedFiles.length > 0 &&
-    changedFiles.every((f) => {
-      const name = String(f.filename || f || "").toLowerCase();
-      return name.includes("test") || name.includes("spec") || name.endsWith(".md");
-    });
+    !isDocsOnly &&
+    changedFiles.every((f) => isTestFilePath(f.filename || f) || isDocOrTemplatePath(f.filename || f));
+  const touchesSecurity =
+    changedFiles.length > 0
+      ? changedFiles.some((f) => isSecurityCodePath(f.filename || f))
+      : !isDocsTitle && hasAnyKeyword(`${pr.title || ""} ${labels.join(" ")}`, SECURITY_KEYWORDS);
+  const isBugFix = hasAnyKeyword(`${pr.title || ""} ${labels.join(" ")}`, BUG_KEYWORDS);
   const ageDays = daysSince(pr.updated_at || pr.created_at, nowMs);
   const stale = ageDays >= 30;
   const draft = Boolean(pr.draft);
+  const mergeableState = typeof opts.mergeableState === "string" ? opts.mergeableState.toLowerCase() : "";
+  const hasConflicts = opts.mergeable === false || mergeableState === "dirty";
+  const behindBy = typeof opts.behindBy === "number" && Number.isFinite(opts.behindBy) ? opts.behindBy : null;
+  const veryBehind = behindBy !== null && behindBy >= 30;
+  const failingChecks = Array.isArray(opts.failingChecks) ? opts.failingChecks.filter(Boolean) : [];
+  const passingChecks = Number.isFinite(Number(opts.passingChecks)) ? Number(opts.passingChecks) : 0;
+  const hasFailingCi = failingChecks.length > 0;
 
   const fileMap = {};
   for (const f of changedFiles) {
@@ -219,7 +261,7 @@ export function classifyPrTriage(pr, opts = {}) {
   let risk = "normal";
   if (secretFindings.length > 0 || containerFlags.length > 0 || touchesSecurity) {
     risk = "high";
-  } else if (isTestOnly) {
+  } else if (isDocsOnly || isTestOnly) {
     risk = "low";
   }
 
@@ -228,9 +270,13 @@ export function classifyPrTriage(pr, opts = {}) {
     verdict = "secret-flag";
   } else if (draft) {
     verdict = "draft";
+  } else if (hasFailingCi) {
+    verdict = "ci-failing";
+  } else if (hasConflicts) {
+    verdict = "merge-conflict";
   } else if (touchesSecurity) {
     verdict = "security-review";
-  } else if (stale) {
+  } else if (stale || veryBehind) {
     verdict = "stale";
   }
 
@@ -251,17 +297,23 @@ export function classifyPrTriage(pr, opts = {}) {
   } else if (draft) {
     priority = "p3-draft";
     score = 42;
-  } else if (stale) {
+  } else if (stale || hasConflicts || veryBehind) {
     priority = "p3-stale";
     score = 35;
   }
   if (linkedIssues.length > 0) {score = Math.min(99, score + 6);}
-  if (isTestOnly && !draft) {score = Math.min(95, score + 5);}
+  if ((isTestOnly || isDocsOnly) && !draft && !hasConflicts && !hasFailingCi) {score = Math.min(95, score + 5);}
+  if (hasConflicts) {score = Math.max(15, score - 18);}
+  if (hasFailingCi) {score = Math.max(18, score - 12);}
 
   const tags = [];
   if (draft) {tags.push("draft");}
+  if (hasFailingCi) {tags.push(`ci-fail:${failingChecks.length}`);}
+  if (hasConflicts) {tags.push("conflict");}
+  if (behindBy !== null && behindBy >= 15) {tags.push(`behind-${behindBy}`);}
   if (touchesSecurity) {tags.push("security/auth");}
   if (isBugFix) {tags.push("bugfix");}
+  if (isDocsOnly) {tags.push("docs-only");}
   if (isTestOnly) {tags.push("tests-only");}
   if (stale) {tags.push(`stale-${ageDays}d`);}
   if (linkedIssues.length > 0) {tags.push(`fixes-${linkedIssues.length}`);}
@@ -269,11 +321,14 @@ export function classifyPrTriage(pr, opts = {}) {
   if (containerFlags.length > 0) {tags.push("container-ref");}
 
   let lane = "active";
-  if (draft) {
-    lane = stale ? "stale-dirty" : "draft";
-  } else if (stale) {
+  if (hasConflicts || hasFailingCi || veryBehind || stale) {
     lane = "stale-dirty";
-  } else if (secretFindings.length === 0 && (isTestOnly || (linkedIssues.length > 0 && !touchesSecurity))) {
+  } else if (draft) {
+    lane = "draft";
+  } else if (
+    secretFindings.length === 0 &&
+    (isDocsOnly || isTestOnly || (linkedIssues.length > 0 && !touchesSecurity) || (!touchesSecurity && changedFiles.length > 0 && changedFiles.length <= 4))
+  ) {
     lane = "quick-win";
   }
 
@@ -286,6 +341,13 @@ export function classifyPrTriage(pr, opts = {}) {
     ageDays,
     stale,
     draft,
+    isDocsOnly,
+    isTestOnly,
+    hasConflicts,
+    mergeableState: mergeableState || null,
+    behindBy,
+    failingChecks,
+    passingChecks,
     touchesSecurity,
     secretFindingsCount: secretFindings.length,
     containerFlagsCount: containerFlags.length,
@@ -304,13 +366,21 @@ export function classifyIssueTriage(issue, opts = {}) {
     ? issue.labels.map((l) => (typeof l === "string" ? l : l?.name || "")).filter(Boolean)
     : [];
   const lowerLabels = new Set(labels.map((l) => l.toLowerCase()));
-  const textBlob = `${issue.title || ""} ${issue.body || ""} ${labels.join(" ")}`;
-  const touchesSecurity = hasAnyKeyword(textBlob, SECURITY_KEYWORDS);
-  const isBug = lowerLabels.has("bug") || hasAnyKeyword(`${issue.title || ""} ${labels.join(" ")}`, BUG_KEYWORDS);
+  const titleAndLabels = `${issue.title || ""} ${labels.join(" ")}`;
+  const titleLower = String(issue.title || "").toLowerCase();
   const isFeature =
     lowerLabels.has("enhancement") ||
     lowerLabels.has("feature") ||
-    String(issue.title || "").toLowerCase().startsWith("feat");
+    titleLower.startsWith("feat") ||
+    titleLower.startsWith("tracking:") ||
+    titleLower.startsWith("add ") ||
+    titleLower.startsWith("clarify ") ||
+    titleLower.startsWith("expose ") ||
+    titleLower.startsWith("support ");
+  const touchesSecurity = hasAnyKeyword(titleAndLabels, SECURITY_KEYWORDS);
+  const isBug =
+    lowerLabels.has("bug") ||
+    (!isFeature && hasAnyKeyword(titleAndLabels, BUG_KEYWORDS));
   const ageDays = daysSince(issue.updated_at || issue.created_at, nowMs);
   const stale = ageDays >= 45;
   const comments = Number(issue.comments || 0);
@@ -320,7 +390,7 @@ export function classifyIssueTriage(issue, opts = {}) {
     verdict = "likely-fixed";
   } else if (linkedPrs.length > 0) {
     verdict = "linked-pr-exists";
-  } else if (touchesSecurity) {
+  } else if (touchesSecurity && !isFeature) {
     verdict = "security-triage";
   } else if (isBug) {
     verdict = "needs-repro";
@@ -333,7 +403,7 @@ export function classifyIssueTriage(issue, opts = {}) {
   let lane = "active";
   if (likelyFixedBy.length > 0 && linkedPrs.length === 0) {
     lane = "quick-win";
-  } else if ((touchesSecurity && isBug) || comments >= 4) {
+  } else if ((isBug && touchesSecurity) || (isBug && comments >= 3)) {
     lane = "p0-bug";
   } else if (stale && linkedPrs.length === 0) {
     lane = "stale-dirty";
@@ -359,7 +429,7 @@ export function classifyIssueTriage(issue, opts = {}) {
 
   const tags = [];
   if (likelyFixedBy.length > 0) {tags.push(`merged-#${likelyFixedBy[0].pr}`);}
-  if (touchesSecurity) {tags.push("security/auth");}
+  if (touchesSecurity && !isFeature) {tags.push("security/auth");}
   if (isBug) {tags.push("bug");}
   if (isFeature) {tags.push("feature");}
   if (linkedPrs.length > 0) {tags.push(`pr-#${linkedPrs[0]}`);}
@@ -370,11 +440,11 @@ export function classifyIssueTriage(issue, opts = {}) {
     lane,
     likelyFixedBy,
     priority,
-    risk: touchesSecurity ? "high" : isBug ? "normal" : "low",
+    risk: touchesSecurity && !isFeature ? "high" : isBug ? "normal" : "low",
     score,
     ageDays,
     stale,
-    touchesSecurity,
+    touchesSecurity: touchesSecurity && !isFeature,
     comments,
     tags,
     labels,
@@ -896,7 +966,7 @@ export async function syncGitHubTriageSwarm({
           title: String(p.title || ""),
           mergedAt: String(p.merged_at),
           refs: extractReferencedNumbers(`${p.title || ""}\n${p.body || ""}`),
-          tokens: tokenizeForMatch(`${p.title || ""} ${String(p.body || "").slice(0, 300)}`),
+          symbols: extractCodeSymbols(`${p.title || ""} ${String(p.body || "").slice(0, 600)}`),
         }))
     : [];
 
@@ -904,21 +974,46 @@ export async function syncGitHubTriageSwarm({
   const { issueToPrs, prToIssues } = buildCrossLinkMap(rawPrs, rawIssues);
 
   const prFilesMap = new Map();
+  const prDetailMap = new Map();
   const prFileLimit = Math.max(0, Math.min(rawPrs.length, Number(fetchPrFilesBudget || 0)));
   if (prFileLimit > 0) {
     await runWithConcurrency(rawPrs.slice(0, prFileLimit), 5, async (pr) => {
-      try {
-        const files = await ghGetJson(
-          `${GITHUB_API}/repos/${owner}/${repo}/pulls/${pr.number}/files?per_page=30`,
-          token,
-          fetchImpl
-        );
-        if (Array.isArray(files)) {
-          prFilesMap.set(pr.number, files);
-        }
-      } catch {
+      const headSha = String(pr.head?.sha || "");
+      const [filesRes, detailRes, compareRes, checksRes] = await Promise.all([
+        ghGetJson(`${GITHUB_API}/repos/${owner}/${repo}/pulls/${pr.number}/files?per_page=30`, token, fetchImpl).catch(() => []),
+        ghGetJson(`${GITHUB_API}/repos/${owner}/${repo}/pulls/${pr.number}`, token, fetchImpl).catch(() => null),
+        headSha
+          ? ghGetJson(
+              `${GITHUB_API}/repos/${owner}/${repo}/compare/${encodeURIComponent(baseSnap.defaultBranch)}...${encodeURIComponent(headSha)}`,
+              token,
+              fetchImpl
+            ).catch(() => null)
+          : Promise.resolve(null),
+        headSha
+          ? ghGetJson(
+              `${GITHUB_API}/repos/${owner}/${repo}/commits/${encodeURIComponent(headSha)}/check-runs?per_page=30`,
+              token,
+              fetchImpl
+            ).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      if (Array.isArray(filesRes)) {
+        prFilesMap.set(pr.number, filesRes);
+      } else {
         prFilesMap.set(pr.number, []);
       }
+      const checkRuns = Array.isArray(checksRes?.check_runs) ? checksRes.check_runs : [];
+      const failingChecks = checkRuns
+        .filter((c) => c && c.status === "completed" && ["failure", "timed_out", "action_required"].includes(String(c.conclusion || "")))
+        .map((c) => String(c.name || "check"));
+      const passingChecks = checkRuns.filter((c) => c && c.conclusion === "success").length;
+      prDetailMap.set(pr.number, {
+        mergeable: detailRes && typeof detailRes.mergeable === "boolean" ? detailRes.mergeable : null,
+        mergeableState: detailRes && typeof detailRes.mergeable_state === "string" ? detailRes.mergeable_state : null,
+        behindBy: compareRes && Number.isFinite(Number(compareRes.behind_by)) ? Number(compareRes.behind_by) : null,
+        failingChecks,
+        passingChecks,
+      });
     });
   }
 
@@ -926,9 +1021,15 @@ export async function syncGitHubTriageSwarm({
 
   for (const pr of rawPrs) {
     const changedFiles = prFilesMap.get(pr.number) || [];
+    const detail = prDetailMap.get(pr.number) || {};
     const triage = classifyPrTriage(pr, {
       changedFiles,
       linkedIssues: prToIssues.get(pr.number) || [],
+      mergeable: detail.mergeable,
+      mergeableState: detail.mergeableState,
+      behindBy: detail.behindBy,
+      failingChecks: detail.failingChecks,
+      passingChecks: detail.passingChecks,
     });
     const box = makeBranchBoxName(repo, "pr", pr.number);
     const proofHash = await sha256Short(`${baseSnap.baseSha}|pr|${pr.number}|${pr.head?.sha || ""}|${triage.verdict}`);
