@@ -174,7 +174,7 @@ function buildManifestJson(boxName, labId, title, runtime, entry) {
         runtime,
         entry,
         endpoint: `/api/lab/${labId}`,
-        preview: `${SPORE_HOST}/preview/${boxName}/`,
+        app: `${SPORE_HOST}/app/${boxName}/`,
         git: `${SPORE_HOST}/git/${boxName}.git`,
         containers: 0,
       },

@@ -8,10 +8,15 @@ import { GitHubSyncMount } from "./github-sync-ui";
 import { attachEmbeddedPty } from "../pty-embed";
 import {
   checkIcon,
+  chevronRightIcon,
   closeIcon,
+  collapseFoldersIcon,
   copyIcon,
+  expandFoldersIcon,
   externalIcon,
   fileIcon,
+  folderIcon,
+  folderOpenIcon,
   forkIcon,
   globeIcon,
   historyIcon,
@@ -149,6 +154,16 @@ export function reduceSporeShellState(
       ...st,
       collapsedDirs: exists ? st.collapsedDirs.filter((d) => d !== arg) : [...st.collapsedDirs, arg],
     };
+  }
+  if (action === "collapse-all-dirs") {
+    const dirs = arg
+      .split("\n")
+      .map((d) => d.trim())
+      .filter(Boolean);
+    return { ...st, collapsedDirs: dirs };
+  }
+  if (action === "expand-all-dirs") {
+    return { ...st, collapsedDirs: [] };
   }
   if (action === "toggle-terminal") {
     return { ...st, terminal: { ...st.terminal, open: !st.terminal.open } };
@@ -421,8 +436,8 @@ const SporeShellInteractionMount = Mount.make("SporeShellInteractionMount", { ar
         if (!activeHandle) {return;}
         if (activeHandle.kind === "explorer") {
           const rect = node.getBoundingClientRect();
-          const maxW = Math.min(480, Math.max(240, rect.width - 320));
-          const next = Math.round(Math.max(168, Math.min(maxW, ev.clientX - rect.left)));
+          const maxW = Math.min(480, Math.max(260, rect.width - 320));
+          const next = Math.round(Math.max(200, Math.min(maxW, ev.clientX - rect.left)));
           node.style.setProperty("--sh-explorer-w", `${next}px`);
           activeHandle.el.setAttribute("aria-valuenow", String(next));
           return;
@@ -453,7 +468,7 @@ const SporeShellInteractionMount = Mount.make("SporeShellInteractionMount", { ar
         const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>("[data-shell-resize]");
         if (!target) {return;}
         const kind = target.dataset.shellResize;
-        if (kind === "explorer") {node.style.setProperty("--sh-explorer-w", "252px");}
+        if (kind === "explorer") {node.style.setProperty("--sh-explorer-w", "272px");}
         if (kind === "split") {node.style.setProperty("--sh-split-pct", "50%");}
         if (kind === "terminal") {node.style.setProperty("--sh-term-h", "220px");}
       };
@@ -568,21 +583,119 @@ export function renderSporeShellView<M>(
   const canManage = Boolean(settings?.boxMeta?.canManage);
   const currentVis = settings?.boxMeta?.visibility || "public";
 
+  const countFilesInTree = (nodes: ReadonlyArray<TreeNode>): number => {
+    let total = 0;
+    for (const n of nodes) {
+      if (n.kind === "dir") {total += countFilesInTree(n.children || []);}
+      else {total += 1;}
+    }
+    return total;
+  };
+
+  const collectAllDirPaths = (nodes: ReadonlyArray<TreeNode>): Array<string> => {
+    const dirs: Array<string> = [];
+    for (const n of nodes) {
+      if (n.kind === "dir") {
+        dirs.push(n.path);
+        if (n.children) {dirs.push(...collectAllDirPaths(n.children));}
+      }
+    }
+    return dirs;
+  };
+
+  const allDirPaths = collectAllDirPaths(tree);
+  const allDirsCollapsed = allDirPaths.length > 0 && allDirPaths.every((p) => shell.collapsedDirs.includes(p));
+
+  const fileIconTone = (name: string, selected: boolean): string => {
+    if (selected) {return "w-4 h-4 shrink-0 text-[var(--sp-accent)]";}
+    const lower = name.toLowerCase();
+    if (lower.endsWith(".mjs") || lower.endsWith(".js") || lower.endsWith(".ts") || lower.endsWith(".tsx")) {
+      return "w-4 h-4 shrink-0 text-amber-600/80 dark:text-amber-400/80";
+    }
+    if (lower.endsWith(".json")) {
+      return "w-4 h-4 shrink-0 text-emerald-600/80 dark:text-emerald-400/80";
+    }
+    if (lower.endsWith(".c") || lower.endsWith(".h") || lower.endsWith(".rs") || lower.endsWith(".go")) {
+      return "w-4 h-4 shrink-0 text-sky-600/80 dark:text-sky-400/80";
+    }
+    if (lower.endsWith(".sh")) {
+      return "w-4 h-4 shrink-0 text-teal-600/80 dark:text-teal-400/80";
+    }
+    if (lower.endsWith(".html") || lower.endsWith(".css")) {
+      return "w-4 h-4 shrink-0 text-rose-600/75 dark:text-rose-400/80";
+    }
+    return "w-4 h-4 shrink-0 text-[var(--sp-text-muted)]";
+  };
+
+  const renderIndentGuides = (depth: number): ReadonlyArray<View.Input<M, never>> => {
+    const guides: Array<View.Input<M, never>> = [];
+    for (let i = 0; i < depth; i += 1) {
+      guides.push(
+        h.span
+          .key(`guide-${i}`)
+          .attr("aria-hidden", "true")
+          .attr("style", `left: ${16 + i * 18}px`)
+          .class("absolute top-0 bottom-0 w-px bg-[var(--sp-hairline)] pointer-events-none")
+          .children("")
+      );
+    }
+    return guides;
+  };
+
   const renderTreeNodes = (nodes: ReadonlyArray<TreeNode>, depth: number): ReadonlyArray<View.Input<M, never>> => {
     const out: Array<View.Input<M, never>> = [];
     for (const node of nodes) {
       if (node.kind === "dir") {
         const collapsed = shell.collapsedDirs.includes(node.path);
+        const childCount = countFilesInTree(node.children || []);
         out.push(
-          h.button
+          h.div
             .key(`dir-${node.path}`)
-            .attr("type", "button")
-            .attr("style", `padding-left: ${10 + depth * 12}px`)
-            .class("w-full pr-2.5 py-1 text-left flex items-center gap-1.5 text-xs font-mono text-[var(--sp-text-subtle)] hover:bg-[var(--sp-hover)] hover:text-[var(--sp-text)] cursor-pointer")
-            .on("click", opts.onShellAction("toggle-dir", node.path))
+            .class(
+              "group relative flex items-center rounded-lg transition-colors text-[var(--sp-text-subtle)] hover:bg-[var(--sp-hover)] hover:text-[var(--sp-text)]"
+            )
             .children(
-              h.span.class("w-3 text-center text-[10px] opacity-70").children(collapsed ? "▸" : "▾"),
-              h.span.class("truncate font-medium").children(`${node.name}/`)
+              ...renderIndentGuides(depth),
+              h.button
+                .attr("type", "button")
+                .attr("data-tree-dir", node.path)
+                .attr("aria-expanded", collapsed ? "false" : "true")
+                .attr("style", `padding-left: ${10 + depth * 18}px`)
+                .class(
+                  "flex-1 min-w-0 min-h-[34px] pr-1.5 py-1.5 text-left flex items-center gap-2 text-[13px] font-mono font-medium cursor-pointer"
+                )
+                .on("click", opts.onShellAction("toggle-dir", node.path))
+                .children(
+                  chevronRightIcon(
+                    h,
+                    collapsed
+                      ? "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-muted)] transition-transform duration-150"
+                      : "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-muted)] rotate-90 transition-transform duration-150"
+                  ),
+                  collapsed
+                    ? folderIcon(h, "w-4 h-4 shrink-0 text-[var(--sp-text-muted)] group-hover:text-[var(--sp-text-subtle)]")
+                    : folderOpenIcon(h, "w-4 h-4 shrink-0 text-[var(--sp-accent)]"),
+                  h.span
+                    .class(collapsed ? "truncate" : "truncate text-[var(--sp-text)]")
+                    .children(node.name)
+                ),
+              collapsed
+                ? h.span
+                    .class(
+                      "px-1.5 py-0.5 mr-1.5 rounded-md bg-[var(--sp-recessed)] text-[11px] font-mono text-[var(--sp-text-muted)] tabular-nums shrink-0 group-hover:hidden"
+                    )
+                    .children(String(childCount))
+                : h.span.class("hidden").children(""),
+              h.button
+                .attr("type", "button")
+                .attr("data-dir-new-file", node.path)
+                .attr("title", `New file in ${node.path}/`)
+                .attr("aria-label", `New file in ${node.path}`)
+                .class(
+                  "w-7 h-7 mr-1 rounded-md inline-flex items-center justify-center hover:bg-[var(--sp-recessed)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] opacity-60 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer shrink-0"
+                )
+                .on("click", opts.onShellAction("open-new-file", node.path))
+                .children(plusIcon(h, "w-3.5 h-3.5"))
             )
         );
         if (!collapsed && node.children) {
@@ -597,24 +710,37 @@ export function renderSporeShellView<M>(
             .key(`file-${node.path}`)
             .class(
               selected
-                ? "group flex items-center bg-[var(--sp-accent-tint)] text-[var(--sp-accent)]"
-                : "group flex items-center text-[var(--sp-text-subtle)] hover:bg-[var(--sp-hover)] hover:text-[var(--sp-text)]"
+                ? "group relative flex items-center rounded-lg bg-[var(--sp-accent-tint)] text-[var(--sp-accent)] transition-colors"
+                : "group relative flex items-center rounded-lg text-[var(--sp-text-subtle)] hover:bg-[var(--sp-hover)] hover:text-[var(--sp-text)] transition-colors"
             )
             .children(
+              ...renderIndentGuides(depth),
+              selected
+                ? h.span
+                    .attr("aria-hidden", "true")
+                    .class("absolute left-0.5 top-2 bottom-2 w-[3px] rounded-full bg-[var(--sp-accent)] pointer-events-none")
+                    .children("")
+                : h.span.class("hidden").children(""),
               h.button
                 .attr("type", "button")
                 .attr("data-scout-action", `file:${node.name}`)
                 .attr("aria-current", selected ? "true" : undefined)
-                .attr("style", `padding-left: ${22 + depth * 12}px`)
-                .class("flex-1 min-w-0 pr-1 py-1 text-left flex items-center justify-between gap-2 text-xs font-mono font-medium cursor-pointer")
+                .attr("style", `padding-left: ${28 + depth * 18}px`)
+                .class(
+                  "flex-1 min-w-0 min-h-[34px] pr-1.5 py-1.5 text-left flex items-center justify-between gap-2 text-[13px] font-mono font-medium cursor-pointer"
+                )
                 .on("click", opts.onShellAction("select-file", node.path))
                 .children(
-                  h.span.class("inline-flex items-center gap-1.5 min-w-0").children(
-                    fileIcon(h, "w-3.5 h-3.5 shrink-0 opacity-70"),
+                  h.span.class("inline-flex items-center gap-2 min-w-0").children(
+                    fileIcon(h, fileIconTone(node.name, selected)),
                     h.span.class("truncate").children(node.name)
                   ),
                   node.size !== undefined
-                    ? h.span.class("text-[10px] text-[var(--sp-text-muted)] tabular-nums shrink-0 group-hover:hidden").children(formatBytes(node.size))
+                    ? h.span
+                        .class(
+                          "text-[11px] text-[var(--sp-text-muted)] tabular-nums shrink-0 group-hover:hidden"
+                        )
+                        .children(formatBytes(node.size))
                     : h.span.class("hidden").children("")
                 ),
               h.button
@@ -624,11 +750,11 @@ export function renderSporeShellView<M>(
                 .attr("aria-label", `Actions for ${node.name}`)
                 .class(
                   selected
-                    ? "px-1.5 py-1 mr-1 rounded hover:bg-[var(--sp-hover)] text-[var(--sp-accent)] opacity-80 hover:opacity-100 cursor-pointer shrink-0"
-                    : "px-1.5 py-1 mr-1 rounded hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] opacity-60 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 cursor-pointer shrink-0"
+                    ? "w-7 h-7 mr-1 rounded-md inline-flex items-center justify-center hover:bg-[var(--sp-hover)] text-[var(--sp-accent)] opacity-85 hover:opacity-100 cursor-pointer shrink-0"
+                    : "w-7 h-7 mr-1 rounded-md inline-flex items-center justify-center hover:bg-[var(--sp-recessed)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] opacity-60 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer shrink-0"
                 )
                 .on("click", opts.onShellAction("open-file-menu", node.path))
-                .children(moreHorizontalIcon(h, "w-3.5 h-3.5"))
+                .children(moreHorizontalIcon(h, "w-4 h-4"))
             )
         );
       }
@@ -1078,7 +1204,7 @@ export function renderSporeShellView<M>(
 
   return h.div
     .attr("data-spore-shell", meta.boxName)
-    .attr("style", "--sh-explorer-w: 252px; --sh-split-pct: 50%; --sh-term-h: 220px;")
+    .attr("style", "--sh-explorer-w: 272px; --sh-split-pct: 50%; --sh-term-h: 220px;")
     .onMount(SporeShellInteractionMount({}))
     .class("h-screen w-screen flex flex-col overflow-hidden bg-[var(--sp-canvas)] text-[var(--sp-text)]")
     .children(
@@ -1162,34 +1288,60 @@ export function renderSporeShellView<M>(
               .attr("style", "width: var(--sh-explorer-w)")
               .class("shrink-0 border-r border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col min-h-0 overflow-hidden")
               .children(
-                h.div.class("h-9 shrink-0 px-3 border-b border-[var(--sp-hairline)] flex items-center justify-between gap-2").children(
-                  h.span.class("text-[11px] font-mono uppercase tracking-wider text-[var(--sp-text-muted)]").children(
-                    repo.loading ? "Files…" : `Files (${visibleFileCount})`
+                h.div.class("h-10 shrink-0 px-3 border-b border-[var(--sp-hairline)] flex items-center justify-between gap-2").children(
+                  h.div.class("inline-flex items-center gap-2 min-w-0").children(
+                    h.span.class("text-[11px] font-mono uppercase tracking-wider text-[var(--sp-text-muted)] font-medium").children(
+                      repo.loading ? "Files…" : "Files"
+                    ),
+                    !repo.loading
+                      ? h.span
+                          .class("px-1.5 py-0.5 rounded-md bg-[var(--sp-recessed)] text-[11px] font-mono text-[var(--sp-text-muted)] tabular-nums")
+                          .children(String(visibleFileCount))
+                      : h.span.class("hidden").children("")
                   ),
-                  h.div.class("flex items-center gap-0.5 shrink-0").children(
+                  h.div.class("flex items-center gap-1 shrink-0").children(
+                    allDirPaths.length > 0
+                      ? h.button
+                          .attr("type", "button")
+                          .id("btn-shell-toggle-all-dirs")
+                          .attr("title", allDirsCollapsed ? "Expand all folders" : "Collapse all folders")
+                          .attr("aria-label", allDirsCollapsed ? "Expand all folders" : "Collapse all folders")
+                          .class("w-7 h-7 rounded-md inline-flex items-center justify-center hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
+                          .on(
+                            "click",
+                            allDirsCollapsed
+                              ? opts.onShellAction("expand-all-dirs")
+                              : opts.onShellAction("collapse-all-dirs", allDirPaths.join("\n"))
+                          )
+                          .children(
+                            allDirsCollapsed
+                              ? expandFoldersIcon(h, "w-3.5 h-3.5")
+                              : collapseFoldersIcon(h, "w-3.5 h-3.5")
+                          )
+                      : h.span.class("hidden").children(""),
                     h.button
                       .attr("type", "button")
                       .id("btn-shell-new-file")
                       .attr("title", "New file")
                       .attr("aria-label", "New file")
-                      .class("p-1 rounded hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
+                      .class("w-7 h-7 rounded-md inline-flex items-center justify-center hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
                       .on("click", opts.onShellAction("open-new-file"))
-                      .children(plusIcon(h, "w-3.5 h-3.5")),
+                      .children(plusIcon(h, "w-4 h-4")),
                     h.button
                       .attr("type", "button")
                       .attr("title", "Hide explorer")
                       .attr("aria-label", "Hide explorer")
-                      .class("p-1 rounded hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
+                      .class("w-7 h-7 rounded-md inline-flex items-center justify-center hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
                       .on("click", opts.onShellAction("toggle-explorer"))
                       .children(closeIcon(h, "w-3.5 h-3.5"))
                   )
                 ),
-                h.div.class("flex-1 overflow-y-auto py-1.5").children(
+                h.div.class("flex-1 overflow-y-auto px-2 py-2 select-none").children(
                   tree.length === 0
                     ? h.div.class("px-3 py-6 text-xs text-[var(--sp-text-muted)]").children(
                         repo.loading ? "Loading workspace files…" : "No files yet. Click + to create one."
                       )
-                    : h.div.class("flex flex-col").children(...renderTreeNodes(tree, 0))
+                    : h.div.class("flex flex-col gap-0.5").children(...renderTreeNodes(tree, 0))
                 )
               )
           : h.span.class("hidden").children(""),

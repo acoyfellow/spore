@@ -3976,7 +3976,7 @@ async function handlePreviewRoutes(request, env, url) {
       headers: { "cache-control": "no-store" },
     });
   }
-  const appOrPreviewMatch = url.pathname.match(/^\/(app|preview)\/([^/]+)(\/.*)?$/);
+  const appOrPreviewMatch = url.pathname.match(new RegExp("^/(app|_|preview)/([^/]+)(/.*)?$"));
   if (
     appOrPreviewMatch &&
     ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].includes(request.method.toUpperCase())

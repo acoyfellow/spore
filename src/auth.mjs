@@ -818,6 +818,8 @@ export async function enforcePrivateModeGate(request, env) {
     p.startsWith("/git/") ||
     p === "/ws" ||
     p.startsWith("/ws/") ||
+    p.startsWith("/app/") ||
+    p.startsWith("/_/") ||
     p.startsWith("/preview/") ||
     p.startsWith("/live/") ||
     p === "/openapi.json";

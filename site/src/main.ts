@@ -4794,6 +4794,15 @@ const SporeApp = Html.component({
           curHub.repo.files[0]?.path ||
           "README.md";
         const nextShell = reduceSporeShellState(curShell, action, arg, fallbackFile);
+        if (action === "open-new-file") {
+          const cleanDir = String(arg || "").replace(/^\/+|\/+$/g, "");
+          const nextRepo = {
+            ...curHub.repo,
+            newFilePath: cleanDir ? `${cleanDir}/` : "",
+            error: null,
+          };
+          return $.set({ ...$.model, shell: nextShell, waveHub: { ...curHub, repo: nextRepo } });
+        }
         const wantsFile =
           (action === "select-file" || action === "stage-file" || action === "stage-split") &&
           nextShell.stage.kind !== "display"
@@ -5406,18 +5415,18 @@ const SporeApp = Html.component({
                     },
                     displayNode: h.div.class("h-full w-full flex flex-col bg-[var(--sp-base)]").children(
                       h.div.class("h-9 shrink-0 px-3 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2 text-xs font-mono text-[var(--sp-text-muted)]").children(
-                        h.span.class("truncate").children(`/preview/${activeBox}`),
+                        h.span.class("truncate").children(`/app/${activeBox}/`),
                         h.a
-                          .attr("href", `/preview/${encodeURIComponent(activeBox)}`)
+                          .attr("href", `/app/${encodeURIComponent(activeBox)}/`)
                           .attr("target", "_blank")
                           .attr("rel", "noreferrer")
                           .class("text-[var(--sp-accent)] hover:underline shrink-0")
                           .children("Open ↗")
                       ),
                       h.iframe
-                        .key(`preview-${activeBox}-${typed.shell.displayRev}`)
-                        .attr("src", `/preview/${encodeURIComponent(activeBox)}?rev=${typed.shell.displayRev}&scout=1`)
-                        .attr("title", `Live preview for ${activeBox}`)
+                        .key(`app-${activeBox}-${typed.shell.displayRev}`)
+                        .attr("src", `/app/${encodeURIComponent(activeBox)}/?rev=${typed.shell.displayRev}&scout=1`)
+                        .attr("title", `Live app for ${activeBox}`)
                         .class("flex-1 w-full border-0 bg-[var(--sp-base)]")
                         .children("")
                     ),

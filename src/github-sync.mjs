@@ -721,7 +721,7 @@ export async function syncWorkspaceToGitHub({
   let prNumber = null;
   if (openPr) {
     const cleanOrigin = String(origin || "").replace(/\/+$/, "");
-    const liveUrl = cleanOrigin ? `${cleanOrigin}/preview/${encodeURIComponent(boxName)}/` : "";
+    const liveUrl = cleanOrigin ? `${cleanOrigin}/app/${encodeURIComponent(boxName)}/` : "";
     const defaultBody = [
       `Synced from private Spore workspace \`${boxName}\` after passing Spore proof gates.`,
       "",

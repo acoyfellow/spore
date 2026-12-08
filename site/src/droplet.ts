@@ -990,7 +990,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                     .class("sp-btn sp-btn-secondary sp-btn-xs no-underline")
                     .children("Repo"),
                   h.a
-                    .attr("href", `/preview/${encodeURIComponent(p.box)}`)
+                    .attr("href", `/app/${encodeURIComponent(p.box)}/`)
                     .attr("target", "_blank")
                     .attr("rel", "noopener")
                     .class("hidden md:inline-flex sp-btn sp-btn-secondary sp-btn-xs no-underline")

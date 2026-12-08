@@ -276,3 +276,44 @@ export function trashIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
     h.path.attrs({ d: "M2.75 4.25h10.5M6 4.25V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.25M4.25 4.25l.55 8.5a1 1 0 0 0 1 .95h4.4a1 1 0 0 0 1-.95l.55-8.5" })
   );
 }
+
+export function chevronRightIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(h.path.attrs({ d: "M6 3.75 10.25 8 6 12.25" }));
+}
+
+export function folderIcon<M>(h: Html.H<M>, cls = "w-4 h-4 shrink-0") {
+  return svgBase(h, cls).children(
+    h.path.attrs({
+      d: "M1.75 4.25A1.5 1.5 0 0 1 3.25 2.75h3.1c.42 0 .82.18 1.1.5l.85.95h4.45a1.5 1.5 0 0 1 1.5 1.5v6.55a1.5 1.5 0 0 1-1.5 1.5h-9.5a1.5 1.5 0 0 1-1.5-1.5v-8Z",
+      fill: "currentColor",
+      "fill-opacity": "0.14",
+    })
+  );
+}
+
+export function folderOpenIcon<M>(h: Html.H<M>, cls = "w-4 h-4 shrink-0") {
+  return svgBase(h, cls).children(
+    h.path.attrs({
+      d: "M1.75 12.25V4.25A1.5 1.5 0 0 1 3.25 2.75h2.9c.42 0 .82.18 1.1.5l.8.9h4.2a1.5 1.5 0 0 1 1.5 1.5v1.1",
+    }),
+    h.path.attrs({
+      d: "M1.75 12.25 3.1 7.6A1.25 1.25 0 0 1 4.3 6.75h9.65a1 1 0 0 1 .96 1.28l-1.26 4.42a1.5 1.5 0 0 1-1.44 1.05H3.15a1.4 1.4 0 0 1-1.4-1.25Z",
+      fill: "currentColor",
+      "fill-opacity": "0.18",
+    })
+  );
+}
+
+export function collapseFoldersIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M5 3.5 8 6.25 11 3.5" }),
+    h.path.attrs({ d: "M5 12.5 8 9.75 11 12.5" })
+  );
+}
+
+export function expandFoldersIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M5 6 8 3.25 11 6" }),
+    h.path.attrs({ d: "M5 10 8 12.75 11 10" })
+  );
+}

@@ -232,7 +232,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                       h.span.class("min-w-0 truncate").children(cloneUrl)
                     ),
                   h.a
-                    .attr("href", `/preview/${encodeURIComponent(p.box)}`)
+                    .attr("href", `/app/${encodeURIComponent(p.box)}/`)
                     .attr("target", "_blank")
                     .attr("rel", "noopener")
                     .attr("title", "Open the box HTTP preview")

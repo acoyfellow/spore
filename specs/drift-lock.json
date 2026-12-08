@@ -5,7 +5,7 @@
       "spec": "specs/auth-session.spec.mjs",
       "specSha256": "e77ecee67f0f16b4daf7b9231466bc4421ce26d26aedd401ec57d39cbc52b4af",
       "ownerFiles": {
-        "src/auth.mjs": "a3ff19a829e087f848d8eafabceae831d3d0039d1a2a52600c6adaf662757c7f"
+        "src/auth.mjs": "1b1e181a4c66114c4fa640ca73d40f2bbc851619a2b0b920af190959fe79dd80"
       }
     },
     "box-rbac-registry": {
