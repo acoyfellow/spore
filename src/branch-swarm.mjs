@@ -581,9 +581,9 @@ pre { margin:0; padding:12px; border-radius:8px; background:var(--code); color:v
   <header>
     <div class="brand"><span class="dot"></span><span>${escapeHtml(slug)} / ${escapeHtml(boxName)}</span></div>
     <div class="actions">
-      <a class="btn" href="/triage?repo=${encodeURIComponent(slug)}">← Triage Board</a>
+      <a class="btn" href="/triage?repo=${encodeURIComponent(slug)}" target="_top">← Triage Board</a>
       <a class="btn" href="${escapeHtml(item.htmlUrl)}" target="_blank" rel="noopener noreferrer">GitHub ${escapeHtml(kindLabel)} ↗</a>
-      <a class="btn btn-primary" href="${escapeHtml(workbenchHref)}">Open Workbench →</a>
+      <a class="btn btn-primary" href="${escapeHtml(workbenchHref)}" target="_top">Open Workbench →</a>
     </div>
   </header>
 
@@ -1166,7 +1166,7 @@ export function buildParentRepoSporeFiles({ owner, repo, baseSha, baseKey, board
     .map((it) => {
       const kind = it.kind === "pr" ? `PR #${it.number}` : `Issue #${it.number}`;
       const href = `${handlePrefix}/${encodeURIComponent(it.box)}`;
-      return `<div class="row"><div><span class="pill">${escapeHtml(kind)}</span> <span class="pill">${escapeHtml(it.lane || it.verdict || "active")}</span> <strong>${escapeHtml(it.title)}</strong></div><a class="btn" href="${escapeHtml(href)}">Open →</a></div>`;
+      return `<div class="row"><div><span class="pill">${escapeHtml(kind)}</span> <span class="pill">${escapeHtml(it.lane || it.verdict || "active")}</span> <strong>${escapeHtml(it.title)}</strong></div><a class="btn" href="${escapeHtml(href)}" target="_top">Open →</a></div>`;
     })
     .join("\n");
 

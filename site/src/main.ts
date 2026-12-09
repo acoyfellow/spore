@@ -5662,7 +5662,19 @@ const readInitialTheme = (): Theme => {
 };
 
 const rootEl = document.getElementById("root");
-if (rootEl) {
+function breakoutIfNestedInSameOriginIframe(): boolean {
+  try {
+    if (window.self !== window.top && window.top && window.top.location.origin === window.location.origin) {
+      window.top.location.assign(window.location.href);
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+if (rootEl && !breakoutIfNestedInSameOriginIframe()) {
   installPwaViewportHygiene();
   const initialRoute = parseRoute(location.pathname, location.search);
   syncDocumentTitle(initialRoute.page, initialRoute.docSlug, initialRoute.box, initialRoute.lab);
