@@ -1,4 +1,5 @@
 import { normalizeWorkspacePath, sha256Hex } from "./core/primitives.mjs";
+import { isLibcfBound, libcfTreeHash } from "./libcf-bridge.mjs";
 
 const encoder = new TextEncoder();
 
@@ -37,10 +38,28 @@ async function rootHash(commitOid, files) {
   return sha256Hex(`imprint-v1\n${commitOid}\n${manifest}`);
 }
 
-export async function sealCommitImprint({ boxName, commitOid, fileMap }) {
+export async function sealCommitImprint({ boxName, commitOid, fileMap, env = null }) {
   const entries = entriesOf(fileMap);
-  const files = await hashFiles(entries);
-  const sealHash = await rootHash(String(commitOid), files);
+  let files = null;
+  let sealHash = null;
+  let hashEngine = "js-webcrypto";
+  if (env && isLibcfBound(env) && entries.length >= 16) {
+    const batch = await libcfTreeHash(env, { commitOid: String(commitOid), entries });
+    if (batch.ok && Array.isArray(batch.hashes) && batch.hashes.length === entries.length && batch.sealHash) {
+      files = entries.map(([path, text], i) => ({
+        path,
+        sha256: batch.hashes[i],
+        lines: text === "" ? 0 : text.split("\n").length,
+        bytes: encoder.encode(text).length,
+      }));
+      sealHash = batch.sealHash;
+      hashEngine = "libcf-cpp23-wasm";
+    }
+  }
+  if (!files) {
+    files = await hashFiles(entries);
+    sealHash = await rootHash(String(commitOid), files);
+  }
   const lineIndex = [];
   for (const [path, text] of entries) {
     const sha = files.find((file) => file.path === path).sha256;
@@ -55,6 +74,7 @@ export async function sealCommitImprint({ boxName, commitOid, fileMap }) {
     boxName,
     commitOid,
     sealHash,
+    hashEngine,
     fileCount: files.length,
     totalBytes: files.reduce((sum, file) => sum + file.bytes, 0),
     files,

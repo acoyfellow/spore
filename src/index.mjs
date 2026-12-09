@@ -178,6 +178,9 @@ import { buildRuntimeStarterFiles } from "./spores/runtime-seed-files.mjs";
 import { runSporeThesisLab } from "./thesis-lab.mjs";
 import { FaultDiskFs } from "./fault-disk-fs.mjs";
 import { SwarmFs } from "./swarm-fs.mjs";
+import { materializeCrossCellProposal } from "./cross-cell.mjs";
+import { runLibcfGainsBenchmark } from "./libcf-bridge.mjs";
+import { LibcfFs } from "./libcf-fs.mjs";
 import { LlmFs } from "./llm-fs.mjs";
 import { runHeisenbugRoulette, runPowerFailureMicroscope, runValkeyTimeTravel } from "./experiments-p2.mjs";
 import { runDetonationChamber, runSplitBrainAction } from "./experiments-p3.mjs";
@@ -385,6 +388,13 @@ export class LinuxBox extends DurableObject {
     return this.llmFs;
   }
 
+  getLibcfFs() {
+    if (!this.libcfFs) {
+      this.libcfFs = new LibcfFs({ env: this.env });
+    }
+    return this.libcfFs;
+  }
+
   getR2Fs(boxName = "default") {
     const clean = sanitizeBoxName(boxName);
     this.boxName = clean;
@@ -487,6 +497,7 @@ export class LinuxBox extends DurableObject {
           "/mnt/faultdisk": this.getFaultDiskFs(),
           "/mnt/swarm": this.getSwarmFs(),
           "/mnt/llm": this.getLlmFs(),
+          "/mnt/libcf": this.getLibcfFs(),
         },
         log: () => {},
       });
@@ -2592,6 +2603,19 @@ export class LinuxBox extends DurableObject {
         });
       }
 
+      if (action === "ensure-anon") {
+        const res = this.boxRegistry.ensureAnonymousBox({
+          name: body.name,
+          maxAnonBoxes: body.maxAnonBoxes,
+        });
+        return Response.json(res, { status: res.status || (res.ok ? 200 : 400) });
+      }
+
+      if (action === "prune-anon") {
+        const res = this.boxRegistry.pruneExpiredAnonymousBoxes();
+        return Response.json({ ok: true, ...res });
+      }
+
       if (action === "create") {
         const created = await this.boxRegistry.createBox({
           name: body.name,
@@ -3603,6 +3627,46 @@ async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage 
     }
   }
   const fallback = await resolveScopedBoxName(sanitizeBoxName(cleanRaw), request, env);
+  const isBuiltinShowcase =
+    !cleanRaw ||
+    cleanRaw === "default" ||
+    cleanRaw === "demo" ||
+    cleanRaw === "public-demo" ||
+    cleanRaw === "muse-test" ||
+    cleanRaw.startsWith("lab-") ||
+    cleanRaw.startsWith("polyglot-") ||
+    cleanRaw.startsWith("showcase-");
+  if (!identity?.authenticated && !isBuiltinShowcase && env?.SPORE) {
+    const maxAnonBoxes = Number(env?.SPORE_MAX_ANON_BOXES || 64);
+    const anon = await callBoxRegistry(env, "ensure-anon", { name: cleanRaw, maxAnonBoxes });
+    if (!anon.data?.ok) {
+      return {
+        ok: false,
+        status: anon.status || anon.data?.status || 400,
+        code: anon.data?.code || "ANONYMOUS_BOX_REJECTED",
+        error: anon.data?.error || "Anonymous box creation rejected.",
+      };
+    }
+    if (Array.isArray(anon.data?.pruned)) {
+      const origin = ["https:", "", "spore.internal"].join("/");
+      for (const prunedBox of anon.data.pruned) {
+        const prunedStub = env.SPORE.get(env.SPORE.idFromName(prunedBox));
+        prunedStub
+          .fetch(new Request(`${origin}/reset?box=${encodeURIComponent(prunedBox)}&wipe=1`, { method: "POST" }))
+          .catch(() => {});
+      }
+    }
+    if (!anon.data?.existed && anon.data?.record) {
+      recordSporeEvent(env, {
+        event: "anon_box_create",
+        target: anon.data.record.doName,
+        outcome: "ok",
+        actor: "anon",
+        detail: String(request?.cf?.colo || "local"),
+      });
+    }
+    return { ok: true, box: anon.data.record.doName, record: anon.data.record, identity };
+  }
   return { ok: true, box: fallback, record: null, identity };
 }
 
@@ -6173,6 +6237,71 @@ async function handleSporeWorkerFetch(request, env) {
       const box = rawBox ? sanitizeBoxName(rawBox) : null;
       const langId = String(body.lang || url.searchParams.get("lang") || "sh");
       return Response.json(await runPolyglotPing({ env, box, langId }));
+    }
+    if (url.pathname === "/api/lab/libcf-gains" && (request.method === "POST" || request.method === "GET")) {
+      const bench = await runLibcfGainsBenchmark(env);
+      let coprocessor = null;
+      if (env?.SPORE && typeof env.SPORE.idFromName === "function") {
+        const coprocBox = "lab-libcf-coproc";
+        const coprocStub = env.SPORE.get(env.SPORE.idFromName(coprocBox));
+        const origin = ["https:", "", "spore.internal"].join("/");
+        const runGuest = async (cmd) => {
+          const r = await coprocStub.fetch(
+            new Request(`${origin}/exec?box=${coprocBox}`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ cmd }),
+            })
+          );
+          return r.json();
+        };
+        const statusRes = await runGuest("cat /mnt/libcf/status");
+        const digestRes = await runGuest("printf 'spore-coproc-proof' > /mnt/libcf/digest && cat /mnt/libcf/digest.out");
+        const qjsBenchCmd =
+          "qjs -e 'const n=512,d=128;const a=new Int8Array((n+1)*d);for(let i=0;i<a.length;i++)a[i]=(i*37+13)&127;const t0=Date.now();let best=-1,bi=0;const q=n*d;for(let i=0;i<n;i++){let s=0,b=i*d;for(let j=0;j<d;j++)s+=a[b+j]*a[q+j];if(s>best){best=s;bi=i;}}print(JSON.stringify({bestId:bi,bestScore:best,guestMs:Date.now()-t0}));'";
+        const guestLoopRes = await runGuest(qjsBenchCmd);
+        const searchPayload = JSON.stringify({
+          query: Array.from({ length: 16 }, (_, i) => (i === 0 ? 1 : 0)),
+          vectors: [
+            Array.from({ length: 16 }, (_, i) => (i === 0 ? 1 : 0)),
+            Array.from({ length: 16 }, (_, i) => (i === 1 ? 1 : 0)),
+            Array.from({ length: 16 }, (_, i) => (i === 2 ? 1 : 0)),
+          ],
+          topK: 2,
+        });
+        const coprocSearchRes = await runGuest(
+          `printf '%s' '${searchPayload}' > /mnt/libcf/search && cat /mnt/libcf/search.out`
+        );
+        coprocessor = {
+          mount: "/mnt/libcf",
+          statusOk: statusRes?.exitCode === 0,
+          digestOk: digestRes?.exitCode === 0 && String(digestRes?.stdout || "").includes('"ok":true'),
+          digestStdout: String(digestRes?.stdout || "").trim(),
+          searchOk: coprocSearchRes?.exitCode === 0 && String(coprocSearchRes?.stdout || "").includes('"index":0'),
+          searchStdout: String(coprocSearchRes?.stdout || "").trim(),
+          coprocExecMs: Number(coprocSearchRes?.execMs || 0),
+          guestQjsExecMs: Number(guestLoopRes?.execMs || 0),
+          guestQjsStdout: String(guestLoopRes?.stdout || "").trim(),
+        };
+      }
+      return Response.json({ ...bench, coprocessor }, { headers: { "cache-control": "no-store" } });
+    }
+    if (url.pathname === "/api/federation/proposals" && request.method === "POST") {
+      const payload = await request.json().catch(() => null);
+      const result = await materializeCrossCellProposal({ env, payload });
+      if (result.ok) {
+        recordSporeEvent(env, {
+          event: "federation_proposal",
+          target: result.branchBox,
+          outcome: "ok",
+          actor: "federation",
+          detail: result.proposalId,
+        });
+      }
+      return Response.json(result, {
+        status: result.status || (result.ok ? 201 : 400),
+        headers: { "cache-control": "no-store" },
+      });
     }
     if (url.pathname === "/api/lab/polyglot" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));

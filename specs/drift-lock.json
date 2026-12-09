@@ -12,7 +12,7 @@
       "spec": "specs/box-rbac-registry.spec.mjs",
       "specSha256": "b2b2b6992c7aa02222225a86e2872e681fd6b385e412ccc122b37dd0e1f02533",
       "ownerFiles": {
-        "src/box-registry.mjs": "e14864a11ebe9bd6852b58afbb2054b9b38c802a198c34862af28e22db494b5e"
+        "src/box-registry.mjs": "12805f860381b58fe8ecb333ad41bc557e4ccd848168957b3a50a1424d93d23a"
       }
     },
     "workspace-core-loop": {

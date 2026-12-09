@@ -153,6 +153,15 @@ export const POLYGLOT_FIELD_NOTE = [
 ];
 
 const POLYGLOT_PIPE_BINS = ["micropython", "lua", "hello-rs", "hello-go"];
+const WARMED_BIN_KEYS = new Set();
+
+async function warmBinsBoxOnce(env, box, bins) {
+  if (!bins?.length) {return;}
+  const key = `${box}:${bins.join(",")}`;
+  if (WARMED_BIN_KEYS.has(key)) {return;}
+  await warmBinsBox(env, box, bins);
+  WARMED_BIN_KEYS.add(key);
+}
 
 const LANG_WARM_BINS = {
   lua: ["lua"],
@@ -250,7 +259,7 @@ export async function runPolyglotPing({ env, box = null, langId = "sh" }) {
   }
   if (cleanId === "pipe") {
     const pipeBox = box || "polyglot-pipe";
-    await warmBinsBox(env, pipeBox, POLYGLOT_PIPE_BINS);
+    await warmBinsBoxOnce(env, pipeBox, POLYGLOT_PIPE_BINS);
     const pipeRes = await execBox(env, pipeBox, POLYGLOT_PIPE_CMD, 25_000);
     const pipeK = pipeRes?.kernel || {};
     return {
@@ -273,7 +282,7 @@ export async function runPolyglotPing({ env, box = null, langId = "sh" }) {
   const lang = POLYGLOT_LANGUAGES.find((l) => l.id === cleanId) || POLYGLOT_LANGUAGES[0];
   const targetBox = box || `polyglot-lang-${lang.id}`;
   const bins = LANG_WARM_BINS[lang.id];
-  if (bins?.length) {await warmBinsBox(env, targetBox, bins);}
+  if (bins?.length) {await warmBinsBoxOnce(env, targetBox, bins);}
   const res = await execBox(env, targetBox, lang.cmd, 20_000);
   const k = res?.kernel || {};
   return {

@@ -8,6 +8,19 @@ export { sanitizeRegistryBoxName };
 
 export const VALID_VISIBILITIES = new Set(["private", "public"]);
 export const VALID_IMAGES = new Set(["blank", "dev", "data", "mcp"]);
+export const ANON_OWNER_EMAIL = "anon@spore.local";
+export const ANON_OWNER_SUB = "anon";
+export const ANON_BOX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const DEFAULT_MAX_ANON_BOXES = 64;
+const RESERVED_ANON_PREFIXES = ["u-", "admin", "system", "registry", "internal", "__"];
+
+export function isValidAnonymousBoxName(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{1,47}$/.test(s)) {return false;}
+  if (s.includes("..")) {return false;}
+  if (RESERVED_ANON_PREFIXES.some((prefix) => s.startsWith(prefix))) {return false;}
+  return true;
+}
 
 export const REGISTRY_SOCIAL_ROUTES = Object.freeze(["/cell", "/profile", "/star", "/fork-event", "/feed"]);
 
@@ -274,10 +287,10 @@ export class BoxRegistryStore {
   listPublicBoxes() {
     const all = this.sql
       ? this.sql
-          .exec("SELECT * FROM box_registry WHERE visibility = 'public' ORDER BY updated_at DESC")
+          .exec("SELECT * FROM box_registry WHERE visibility = 'public' AND owner_email != ? ORDER BY updated_at DESC", ANON_OWNER_EMAIL)
           .toArray()
           .map(rowToRecord)
-      : Array.from(this.mem.values()).filter((r) => r.visibility === "public");
+      : Array.from(this.mem.values()).filter((r) => r.visibility === "public" && r.ownerEmail !== ANON_OWNER_EMAIL);
     return attachBranchCounts(all, { includeBranches: false });
   }
 
@@ -435,6 +448,126 @@ export class BoxRegistryStore {
       this.mem.delete(record.id);
     }
     return { ok: true, status: 200, deletedId: record.id, doName: record.doName };
+  }
+
+  listAnonymousBoxes() {
+    return this.sql
+      ? this.sql
+          .exec("SELECT * FROM box_registry WHERE owner_email = ? ORDER BY updated_at ASC", ANON_OWNER_EMAIL)
+          .toArray()
+          .map(rowToRecord)
+      : Array.from(this.mem.values())
+          .filter((r) => r.ownerEmail === ANON_OWNER_EMAIL)
+          .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  }
+
+  pruneExpiredAnonymousBoxes(nowMs = Date.now(), ttlMs = ANON_BOX_TTL_MS) {
+    const anonBoxes = this.listAnonymousBoxes();
+    const pruned = [];
+    for (const rec of anonBoxes) {
+      const updatedMs = Date.parse(rec.updatedAt || rec.createdAt || "") || 0;
+      if (nowMs - updatedMs >= ttlMs) {
+        if (this.sql) {
+          this.sql.exec("DELETE FROM box_registry WHERE id = ?", rec.id);
+        } else {
+          this.mem.delete(rec.id);
+        }
+        pruned.push(rec.doName);
+      }
+    }
+    return { pruned };
+  }
+
+  ensureAnonymousBox({ name, maxAnonBoxes = DEFAULT_MAX_ANON_BOXES, nowMs = Date.now(), ttlMs = ANON_BOX_TTL_MS } = {}) {
+    const { pruned } = this.pruneExpiredAnonymousBoxes(nowMs, ttlMs);
+    const cleanName = String(name || "").trim().toLowerCase();
+    if (!isValidAnonymousBoxName(cleanName)) {
+      return {
+        ok: false,
+        status: 400,
+        code: "INVALID_ANONYMOUS_BOX_NAME",
+        error: "Anonymous box names must be 2-48 lowercase letters, digits, dots, underscores, or hyphens and cannot use reserved prefixes.",
+        pruned,
+      };
+    }
+    const existing = this.findPublicOrByIdOrName(cleanName);
+    if (existing) {
+      if (existing.ownerEmail !== ANON_OWNER_EMAIL) {
+        return {
+          ok: false,
+          status: 409,
+          code: "BOX_NAME_RESERVED",
+          error: "This box name is owned by a registered workspace.",
+          pruned,
+        };
+      }
+      const nowIso = new Date(nowMs).toISOString();
+      const expiresIso = new Date(nowMs + ttlMs).toISOString();
+      const updated = {
+        ...existing,
+        labTags: ["anonymous", "ttl:7d", `expires:${expiresIso}`],
+        updatedAt: nowIso,
+      };
+      if (this.sql) {
+        this.sql.exec(
+          "UPDATE box_registry SET lab_tags = ?, updated_at = ? WHERE id = ?",
+          JSON.stringify(updated.labTags),
+          updated.updatedAt,
+          updated.id
+        );
+      } else {
+        this.mem.set(updated.id, updated);
+      }
+      return { ok: true, status: 200, existed: true, record: updated, pruned };
+    }
+    const cap = Math.max(1, Number(maxAnonBoxes) || DEFAULT_MAX_ANON_BOXES);
+    const active = this.listAnonymousBoxes();
+    if (active.length >= cap) {
+      return {
+        ok: false,
+        status: 429,
+        code: "ANONYMOUS_BOX_CAP_REACHED",
+        error: `Anonymous box limit (${cap}) reached. Sign in with Cloudflare to create private boxes.`,
+        pruned,
+      };
+    }
+    const nowIso = new Date(nowMs).toISOString();
+    const expiresIso = new Date(nowMs + ttlMs).toISOString();
+    const record = {
+      id: cleanName,
+      name: cleanName,
+      doName: cleanName,
+      ownerSub: ANON_OWNER_SUB,
+      ownerEmail: ANON_OWNER_EMAIL,
+      image: "blank",
+      visibility: "public",
+      isLab: false,
+      labTags: ["anonymous", "ttl:7d", `expires:${expiresIso}`],
+      sharedWith: [],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    if (this.sql) {
+      this.sql.exec(
+        `INSERT INTO box_registry (id, name, do_name, owner_sub, owner_email, image, visibility, is_lab, lab_tags, shared_with, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        record.id,
+        record.name,
+        record.doName,
+        record.ownerSub,
+        record.ownerEmail,
+        record.image,
+        record.visibility,
+        0,
+        JSON.stringify(record.labTags),
+        "[]",
+        record.createdAt,
+        record.updatedAt
+      );
+    } else {
+      this.mem.set(record.id, record);
+    }
+    return { ok: true, status: 201, existed: false, record, pruned };
   }
 }
 

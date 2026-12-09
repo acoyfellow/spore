@@ -1,3 +1,5 @@
+import { isLibcfBound, libcfSearchVectors } from "../libcf-bridge.mjs";
+
 const SLASH = String.fromCharCode(47);
 const INTERNAL_ORIGIN = `https:${SLASH}${SLASH}spore.internal`;
 
@@ -192,6 +194,37 @@ function rankMatches(vector, docs) {
     .sort((a, b) => b.score - a.score || a.slug.localeCompare(b.slug));
 }
 
+export async function rankMatchesAccelerated(env, vector, docs) {
+  const docList = [...docs.values()];
+  if (isLibcfBound(env) && docList.length > 0 && Array.isArray(vector) && vector.length <= 256) {
+    const res = await libcfSearchVectors(env, {
+      vectors: docList.map((d) => d.vector),
+      query: vector,
+      topK: docList.length,
+    });
+    if (res.ok && Array.isArray(res.hits) && res.hits.length > 0) {
+      const matches = res.hits
+        .map((hit) => {
+          const doc = docList[hit.index];
+          if (!doc) {return null;}
+          return {
+            slug: doc.slug,
+            title: doc.title,
+            path: doc.path,
+            score: Number(cosineSimilarity(vector, doc.vector).toFixed(6)),
+            simdScore: hit.rawScore,
+            snippet: snippetOf(doc.body),
+          };
+        })
+        .filter(Boolean);
+      return { matches, searchEngine: "libcf-cpp23-simd128", searchMs: res.execMs };
+    }
+  }
+  const t0 = performance.now();
+  const matches = rankMatches(vector, docs);
+  return { matches, searchEngine: "js-cosine", searchMs: Math.round((performance.now() - t0) * 100) / 100 };
+}
+
 export async function runMemFsLab({
   env,
   action = "demo",
@@ -234,16 +267,24 @@ export async function runMemFsLab({
     return slug;
   };
 
+  let searchEngine = "js-cosine";
+  let searchMs = 0;
+
   const search = async (searchQuery) => {
     const embedded = await embedText(env, searchQuery);
     engine = embedded.engine;
-    return rankMatches(embedded.vector, docs);
+    const ranked = await rankMatchesAccelerated(env, embedded.vector, docs);
+    searchEngine = ranked.searchEngine;
+    searchMs = ranked.searchMs;
+    return ranked.matches;
   };
 
   const writeResult = async (searchQuery, matches) => {
     const payload = {
       v: 1,
       engine,
+      searchEngine,
+      searchMs,
       query: searchQuery,
       docCount: docs.size,
       matches,

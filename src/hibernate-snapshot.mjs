@@ -1,3 +1,5 @@
+import { isLibcfBound, libcfPageDelta } from "./libcf-bridge.mjs";
+
 export const PAGE_BYTES = 4096;
 export const DEFAULT_CHUNK_BYTES = 1 << 20;
 export const DO_SQLITE_MAX_VALUE_BYTES = 2 * 1024 * 1024;
@@ -400,4 +402,45 @@ export class HibernateSnapshotStore {
       this.sql.exec("DELETE FROM hibernate_generations");
     });
   }
+}
+
+export async function capturePageDeltaAccelerated(env, prevMemory, nextMemory, options = {}) {
+  const next = asBytes(nextMemory);
+  const prev = prevMemory ? asBytes(prevMemory) : new Uint8Array(0);
+  assertPageAligned(next.byteLength);
+  if (prev.byteLength > 0) {assertPageAligned(prev.byteLength);}
+  if (isLibcfBound(env) && 4 + prev.byteLength + next.byteLength <= 1024 * 1024) {
+    const res = await libcfPageDelta(env, { prev, next, pageSize: PAGE_BYTES });
+    if (res.ok && Array.isArray(res.changes) && res.memorySha256) {
+      const compress = options.compress !== false;
+      const pages = [];
+      for (const ch of res.changes) {
+        if (ch.kind === "zero") {
+          pages.push({ index: ch.index, encoding: PageEncoding.ZERO, sha256: null, payload: null });
+        } else {
+          const page = pageView(next, ch.index);
+          const encoded = await encodePage(page, compress);
+          pages.push({ index: ch.index, encoding: encoded.encoding, sha256: ch.sha256, payload: encoded.payload });
+        }
+      }
+      return {
+        generation: Number(options.generation ?? 0),
+        totalBytes: next.byteLength,
+        memorySha256: res.memorySha256,
+        pages,
+        engine: "libcf-cpp23-simd128",
+        execMs: res.execMs,
+      };
+    }
+  }
+  const prevHashes = new Map();
+  const prevCount = prev.byteLength / PAGE_BYTES;
+  for (let i = 0; i < prevCount; i++) {
+    const p = pageView(prev, i);
+    if (!isZeroPage(p)) {
+      prevHashes.set(i, await sha256Hex(p));
+    }
+  }
+  const delta = await capturePageDelta(prevCount > 0 ? prevHashes : null, next, options);
+  return { ...delta, engine: "js-webcrypto" };
 }
