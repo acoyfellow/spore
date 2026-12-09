@@ -1,5 +1,6 @@
 import type * as Html from "effect/ui/html/Html";
 import type { AuthState } from "../chrome";
+import { AvatarUploadMount } from "./avatar-upload";
 import { externalIcon, globeIcon, lockIcon, shieldCheckIcon } from "./icons";
 import type { ProfilePageState } from "./stage-profile";
 
@@ -19,6 +20,8 @@ export function renderAccountView<M>(
 ) {
   const { auth, theme, profile } = opts;
   const handle = profile.profile?.handle || auth.user?.handle || auth.user?.email?.split("@")[0] || "dev";
+  const avatarUrl = profile.profile?.avatarUrl || "";
+  const accountInitials = (profile.editDisplayName || handle).trim().slice(0, 2).toUpperCase();
 
   const appearanceSection = h.section.class("sp-surface p-5 sm:p-6 flex items-center justify-between gap-4").children(
     h.div.class("flex flex-col gap-0.5").children(
@@ -99,6 +102,54 @@ export function renderAccountView<M>(
       profile.error
         ? h.div.class("px-3 py-2 rounded-lg text-xs border border-[var(--sp-danger-border)] bg-[var(--sp-danger-tint)] text-[var(--sp-danger)]").children(profile.error)
         : h.span.class("hidden").children(""),
+
+      h.div
+        .id("account-avatar-uploader")
+        .onMount(AvatarUploadMount({ initialUrl: avatarUrl }))
+        .attr("data-avatar-drop", "true")
+        .class("flex items-center gap-3.5 p-3 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)]")
+        .children(
+          h.div
+            .class("w-14 h-14 rounded-full border border-[var(--sp-hairline)] bg-[var(--sp-subtle)] flex items-center justify-center shrink-0 overflow-hidden")
+            .children(
+              h.img
+                .attr("data-profile-avatar-img", "true")
+                .attr("src", avatarUrl || undefined)
+                .attr("alt", "Profile photo preview")
+                .attr("hidden", avatarUrl ? undefined : "true")
+                .class("w-full h-full object-cover"),
+              h.span
+                .attr("data-profile-avatar-initials", "true")
+                .attr("hidden", avatarUrl ? "true" : undefined)
+                .class("text-base font-semibold text-[var(--sp-text)]")
+                .children(accountInitials)
+            ),
+          h.div.class("flex-1 min-w-0 flex flex-col gap-1.5").children(
+            h.div.class("flex flex-wrap items-center gap-2").children(
+              h.input
+                .attr("data-avatar-file", "true")
+                .attr("type", "file")
+                .attr("accept", "image/png,image/jpeg,image/webp,image/gif")
+                .attr("aria-label", "Choose profile photo")
+                .class("hidden"),
+              h.button
+                .attr("type", "button")
+                .attr("data-avatar-trigger", "true")
+                .class("sp-btn sp-btn-secondary sp-btn-xs")
+                .children("Upload photo"),
+              h.button
+                .attr("type", "button")
+                .attr("data-avatar-remove", "true")
+                .attr("hidden", avatarUrl ? undefined : "true")
+                .class("sp-btn sp-btn-ghost sp-btn-xs text-[var(--sp-text-muted)]")
+                .children("Remove")
+            ),
+            h.span
+              .attr("data-avatar-status", "true")
+              .class("text-[11px] font-mono text-[var(--sp-text-muted)]")
+              .children("PNG, JPG, WebP, or GIF · drag & drop or click")
+          )
+        ),
 
       h.form
         .id("account-profile-form")

@@ -24,6 +24,7 @@ import {
   repoIcon,
   starIcon,
 } from "./icons";
+import { AvatarUploadMount } from "./avatar-upload";
 import type { FeedBoxItem } from "./stage-community";
 
 export type ProfileTab = "overview" | "repositories" | "starred";
@@ -41,6 +42,7 @@ export interface PublicProfileData {
   readonly handle: string;
   readonly displayName: string;
   readonly bio: string;
+  readonly avatarUrl?: string;
   readonly location: string;
   readonly company: string;
   readonly website: string;
@@ -276,13 +278,28 @@ export function renderPublicProfileView<M>(
       .on("click", opts.onStarBox(b.name))
       .children(starIcon(h, b.starredByViewer), h.span.children(String(b.stars || 0)));
 
+  const avatarUrl = profile.avatarUrl || "";
+  const initials = initialsFor(profile.displayName, profile.handle);
+
   const avatar = isSporeAccount
     ? h.div
         .class("w-20 h-20 lg:w-52 lg:h-52 rounded-full border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-center shrink-0 overflow-hidden")
         .children(sporeFace(h, { id: "profile-spore-avatar", size: 88, alwaysAwake: true, reach: 640 }))
     : h.div
-        .class("w-20 h-20 lg:w-52 lg:h-52 rounded-full border border-[var(--sp-hairline)] bg-[var(--sp-subtle)] flex items-center justify-center shrink-0 text-2xl lg:text-5xl font-semibold tracking-tight text-[var(--sp-text)]")
-        .children(initialsFor(profile.displayName, profile.handle));
+        .class("w-20 h-20 lg:w-52 lg:h-52 rounded-full border border-[var(--sp-hairline)] bg-[var(--sp-subtle)] flex items-center justify-center shrink-0 overflow-hidden relative")
+        .children(
+          h.img
+            .attr("data-profile-avatar-img", "true")
+            .attr("src", avatarUrl || undefined)
+            .attr("alt", `${profile.displayName || profile.handle} profile photo`)
+            .attr("hidden", avatarUrl ? undefined : "true")
+            .class("w-full h-full object-cover"),
+          h.span
+            .attr("data-profile-avatar-initials", "true")
+            .attr("hidden", avatarUrl ? "true" : undefined)
+            .class("text-2xl lg:text-5xl font-semibold tracking-tight text-[var(--sp-text)]")
+            .children(initials)
+        );
 
   const joinedLabel = formatJoined(profile.createdAt);
 
@@ -314,6 +331,58 @@ export function renderPublicProfileView<M>(
                     .children(closeIcon(h, "w-4 h-4"))
                 ),
                 h.div.class("p-4 flex flex-col gap-3.5 overflow-y-auto").children(
+                  !isSporeAccount
+                    ? h.div
+                        .id("profile-avatar-uploader")
+                        .onMount(AvatarUploadMount({ initialUrl: avatarUrl }))
+                        .attr("data-avatar-drop", "true")
+                        .class("flex items-center gap-3.5 p-3 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)]")
+                        .children(
+                          h.div
+                            .class("w-14 h-14 rounded-full border border-[var(--sp-hairline)] bg-[var(--sp-subtle)] flex items-center justify-center shrink-0 overflow-hidden")
+                            .children(
+                              h.img
+                                .attr("data-profile-avatar-img", "true")
+                                .attr("src", avatarUrl || undefined)
+                                .attr("alt", "Profile photo preview")
+                                .attr("hidden", avatarUrl ? undefined : "true")
+                                .class("w-full h-full object-cover"),
+                              h.span
+                                .attr("data-profile-avatar-initials", "true")
+                                .attr("hidden", avatarUrl ? "true" : undefined)
+                                .class("text-base font-semibold text-[var(--sp-text)]")
+                                .children(initials)
+                            ),
+                          h.div.class("flex-1 min-w-0 flex flex-col gap-1.5").children(
+                            h.div.class("flex flex-wrap items-center gap-2").children(
+                              h.input
+                                .id("profile-avatar-file")
+                                .attr("data-avatar-file", "true")
+                                .attr("type", "file")
+                                .attr("accept", "image/png,image/jpeg,image/webp,image/gif")
+                                .attr("aria-label", "Choose profile photo")
+                                .class("hidden"),
+                              h.button
+                                .id("btn-profile-avatar-upload")
+                                .attr("type", "button")
+                                .attr("data-avatar-trigger", "true")
+                                .class("sp-btn sp-btn-secondary sp-btn-xs")
+                                .children("Upload photo"),
+                              h.button
+                                .id("btn-profile-avatar-remove")
+                                .attr("type", "button")
+                                .attr("data-avatar-remove", "true")
+                                .attr("hidden", avatarUrl ? undefined : "true")
+                                .class("sp-btn sp-btn-ghost sp-btn-xs text-[var(--sp-text-muted)]")
+                                .children("Remove")
+                            ),
+                            h.span
+                              .attr("data-avatar-status", "true")
+                              .class("text-[11px] font-mono text-[var(--sp-text-muted)]")
+                              .children("PNG, JPG, WebP, or GIF · drag & drop or click")
+                          )
+                        )
+                    : h.span.class("hidden").children(""),
                   h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
                     h.label.class("flex flex-col gap-1 text-xs text-[var(--sp-text-subtle)]").children(
                       h.span.class("font-medium text-[var(--sp-text)]").children("Name"),

@@ -15,6 +15,7 @@ const SCHEMA = [
     bio TEXT,
     website TEXT,
     cell_url TEXT,
+    avatar_url TEXT,
     location TEXT,
     company TEXT,
     github TEXT,
@@ -45,6 +46,7 @@ const PROFILE_EXTRA_COLUMNS = [
   "ALTER TABLE profiles ADD COLUMN x_handle TEXT",
   "ALTER TABLE profiles ADD COLUMN pinned_json TEXT",
   "ALTER TABLE profiles ADD COLUMN created_at TEXT",
+  "ALTER TABLE profiles ADD COLUMN avatar_url TEXT",
 ];
 
 const SPORE_EMAIL = "spore@customer0.dev";
@@ -119,6 +121,7 @@ export const DEFAULT_SPORE_PROFILE = Object.freeze({
   website: SPORE_ORIGIN,
   github: "acoyfellow/spore",
   xHandle: "",
+  avatarUrl: "",
   cellUrl: SPORE_ORIGIN,
   pinned: [],
   createdAt: "2026-01-01T00:00:00.000Z",
@@ -166,6 +169,13 @@ function cleanUrl(raw) {
   if (!value) {return "";}
   if (!value.startsWith(URL_PREFIX_HTTP) && !value.startsWith(URL_PREFIX_HTTPS)) {return "";}
   return value.slice(0, 512);
+}
+
+function cleanAvatarUrl(raw) {
+  const value = String(raw ?? "").trim();
+  if (!value) {return "";}
+  if (/^\/api\/avatars\/[a-zA-Z0-9._-]{4,120}$/.test(value)) {return value;}
+  return cleanUrl(value);
 }
 
 function cleanTextField(raw, maxLen) {
@@ -226,6 +236,7 @@ function rowToProfile(row) {
     github: row.github ? String(row.github) : "",
     xHandle: row.x_handle ? String(row.x_handle) : "",
     cellUrl: row.cell_url ? String(row.cell_url) : "",
+    avatarUrl: row.avatar_url ? String(row.avatar_url) : "",
     pinned: parsePinnedJson(row.pinned_json),
     createdAt: row.created_at ? String(row.created_at) : row.updated_at ? String(row.updated_at) : "",
     updatedAt: row.updated_at ? String(row.updated_at) : "",
@@ -305,12 +316,12 @@ export class CommunityStore {
     const clean = sanitizeHandle(handle);
     if (!clean) {return null;}
     const [row] = this.rows(
-      "SELECT handle, email, display_name, bio, location, company, website, github, x_handle, cell_url, pinned_json, created_at, updated_at FROM profiles WHERE handle = ?",
+      "SELECT handle, email, display_name, bio, location, company, website, github, x_handle, cell_url, avatar_url, pinned_json, created_at, updated_at FROM profiles WHERE handle = ?",
       clean
     );
     const profile = rowToProfile(row);
     if (profile) {return profile;}
-    if (clean === DEFAULT_SPORE_PROFILE.handle) {return { ...DEFAULT_SPORE_PROFILE, pinned: [] };}
+    if (clean === DEFAULT_SPORE_PROFILE.handle) {return { ...DEFAULT_SPORE_PROFILE, avatarUrl: "", pinned: [] };}
     return null;
   }
 
@@ -318,7 +329,7 @@ export class CommunityStore {
     const clean = normalizeEmail(email);
     if (!clean) {return null;}
     const [row] = this.rows(
-      "SELECT handle, email, display_name, bio, location, company, website, github, x_handle, cell_url, pinned_json, created_at, updated_at FROM profiles WHERE email = ?",
+      "SELECT handle, email, display_name, bio, location, company, website, github, x_handle, cell_url, avatar_url, pinned_json, created_at, updated_at FROM profiles WHERE email = ?",
       clean
     );
     return rowToProfile(row);
@@ -357,7 +368,7 @@ export class CommunityStore {
     ).map((row) => String(row.box_name));
   }
 
-  upsertProfile({ email, handle, displayName, bio, location, company, website, github, xHandle, cellUrl, pinned, partial = false } = {}) {
+  upsertProfile({ email, handle, displayName, bio, location, company, website, github, xHandle, cellUrl, avatarUrl, pinned, partial = false } = {}) {
     const cleanEmail = normalizeEmail(email);
     if (!cleanEmail) {
       return { ok: false, status: 400, code: "INVALID_EMAIL", error: "A valid email address is required." };
@@ -417,6 +428,7 @@ export class CommunityStore {
             ? existing.xHandle || ""
             : "",
       cellUrl: cellUrl !== undefined ? cleanUrl(cellUrl) : keep ? existing.cellUrl || "" : "",
+      avatarUrl: avatarUrl !== undefined ? cleanAvatarUrl(avatarUrl) : existing?.avatarUrl || "",
       pinnedJson: JSON.stringify(
         pinned !== undefined ? cleanPinnedList(pinned) : existing?.pinned || []
       ),
@@ -425,7 +437,7 @@ export class CommunityStore {
     };
     if (existing) {
       this.sql.exec(
-        "UPDATE profiles SET handle = ?, display_name = ?, bio = ?, location = ?, company = ?, website = ?, github = ?, x_handle = ?, cell_url = ?, pinned_json = ?, updated_at = ? WHERE email = ?",
+        "UPDATE profiles SET handle = ?, display_name = ?, bio = ?, location = ?, company = ?, website = ?, github = ?, x_handle = ?, cell_url = ?, avatar_url = ?, pinned_json = ?, updated_at = ? WHERE email = ?",
         record.handle,
         record.displayName,
         record.bio,
@@ -435,13 +447,14 @@ export class CommunityStore {
         record.github,
         record.xHandle,
         record.cellUrl,
+        record.avatarUrl,
         record.pinnedJson,
         updatedAt,
         cleanEmail
       );
     } else {
       this.sql.exec(
-        "INSERT INTO profiles (handle, email, display_name, bio, location, company, website, github, x_handle, cell_url, pinned_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO profiles (handle, email, display_name, bio, location, company, website, github, x_handle, cell_url, avatar_url, pinned_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         record.handle,
         record.email,
         record.displayName,
@@ -452,6 +465,7 @@ export class CommunityStore {
         record.github,
         record.xHandle,
         record.cellUrl,
+        record.avatarUrl,
         record.pinnedJson,
         createdAt,
         updatedAt

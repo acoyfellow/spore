@@ -23,6 +23,12 @@
       "bucket_name": "spore-bins"
     }
   ],
+  "artifacts": [
+    {
+      "binding": "ARTIFACTS",
+      "namespace": "spore"
+    }
+  ],
   "analytics_engine_datasets": [
     {
       "binding": "ANALYTICS",

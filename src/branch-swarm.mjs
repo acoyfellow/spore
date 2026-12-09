@@ -440,18 +440,110 @@ function escapeHtml(value) {
     .replaceAll("'", "&#39;");
 }
 
-export function buildTriageBranchFiles({ owner, repo, baseSha, baseKey, item, triage, changedFiles = [], ownerHandle = "" }) {
+function findRelevantRepoFiles(item, treeEntries, maxCount = 8) {
+  const entries = Array.isArray(treeEntries) ? treeEntries : [];
+  if (entries.length === 0) {return [];}
+  const stop = new Set([
+    "this", "that", "with", "from", "when", "into", "over", "after", "before", "does", "fails", "fail",
+    "error", "errors", "using", "used", "mode", "only", "always", "never", "returns", "return", "have",
+    "has", "been", "being", "should", "would", "could", "issue", "bug", "fix", "feat", "chore", "docs",
+    "temporarily", "unavailable", "missing", "blocked", "direct", "tools", "client", "web",
+  ]);
+  const rawTokens = `${item?.title || ""} ${String(item?.body || "").slice(0, 600)}`
+    .toLowerCase()
+    .split(/[^a-z0-9_-]+/)
+    .filter((t) => t.length >= 3 && !stop.has(t));
+  const tokens = Array.from(new Set(rawTokens)).slice(0, 14);
+  const scored = [];
+  for (const e of entries) {
+    const p = String(e?.path || "");
+    if (!p || p.startsWith(".") || p.includes("lock") || /\.(png|jpg|jpeg|gif|svg|ico|woff2?|ttf|map)$/i.test(p)) {
+      continue;
+    }
+    const lower = p.toLowerCase();
+    let score = 0;
+    for (const tok of tokens) {
+      if (lower.includes(tok)) {
+        score += tok.length >= 5 ? 5 : 3;
+      }
+    }
+    if (score > 0) {
+      if (/\.(ts|tsx|mjs|js|jsx|py|rs|go|c)$/i.test(p)) {score += 2;}
+      if (p.includes("/src/") || p.startsWith("src/")) {score += 2;}
+      if (lower.includes("test") || lower.includes("spec")) {score -= 1;}
+      scored.push({ path: p, size: Number(e.size || 0), score });
+    }
+  }
+  scored.sort((a, b) => b.score - a.score || a.path.length - b.path.length);
+  const picked = [];
+  const seen = new Set();
+  for (const s of scored.slice(0, maxCount)) {
+    seen.add(s.path);
+    picked.push(s);
+  }
+  const fallbacks = ["README.md", "package.json", "wrangler.jsonc", "wrangler.toml"];
+  if (picked.length < 5) {
+    for (const fb of fallbacks) {
+      const hit = entries.find((e) => e?.path === fb);
+      if (hit && !seen.has(hit.path)) {
+        seen.add(hit.path);
+        picked.push({ path: hit.path, size: Number(hit.size || 0), score: 0 });
+      }
+    }
+  }
+  return picked.slice(0, maxCount);
+}
+
+function renderDiffHtml(patch) {
+  const lines = String(patch || "").split("\n").slice(0, 80);
+  return lines
+    .map((line) => {
+      const cls = line.startsWith("+") && !line.startsWith("+++")
+        ? "dl-add"
+        : line.startsWith("-") && !line.startsWith("---")
+          ? "dl-del"
+          : line.startsWith("@@")
+            ? "dl-hunk"
+            : "dl-ctx";
+      return `<div class="${cls}">${escapeHtml(line)}</div>`;
+    })
+    .join("");
+}
+
+function formatBranchStatusLabel(triage) {
+  if (triage.likelyFixedBy && triage.likelyFixedBy.length > 0) {
+    return { text: `Fixed by #${triage.likelyFixedBy[0].pr}`, dot: "dot-good" };
+  }
+  if (triage.failingChecks && triage.failingChecks.length > 0) {
+    return { text: `CI fail (${triage.failingChecks.length})`, dot: "dot-danger" };
+  }
+  if (triage.hasConflicts) {
+    return { text: "Conflict", dot: "dot-danger" };
+  }
+  if (triage.lane === "p0-bug") {return { text: "P0 bug", dot: "dot-danger" };}
+  if (triage.lane === "quick-win") {return { text: "Quick win", dot: "dot-good" };}
+  if (triage.lane === "stale-dirty") {return { text: "Stale", dot: "dot-warn" };}
+  if (triage.lane === "draft") {return { text: "Draft", dot: "dot-neutral" };}
+  return { text: "Active", dot: "dot-neutral" };
+}
+
+export function buildTriageBranchFiles({
+  owner,
+  repo,
+  ownerHandle = "spore",
+  baseSha,
+  baseKey,
+  item,
+  triage,
+  changedFiles = [],
+  treeEntries = [],
+  baseFileCount = 0,
+}) {
   const slug = `${owner}/${repo}`;
   const kind = item.kind === "pr" ? "pr" : "issue";
   const boxName = item.box;
-  const parentBox = sanitizeBranchSlug(repo) || "repo";
-  const parentHref = ownerHandle
-    ? `/${encodeURIComponent(ownerHandle)}/${encodeURIComponent(parentBox)}`
-    : `/spore/${encodeURIComponent(parentBox)}`;
-  const workbenchHref = ownerHandle
-    ? `/${encodeURIComponent(ownerHandle)}/${encodeURIComponent(boxName)}`
-    : `/spore/${encodeURIComponent(boxName)}`;
   const kindLabel = kind === "pr" ? `PR #${item.number}` : `Issue #${item.number}`;
+  const totalBaseFiles = Number(baseFileCount || treeEntries.length || 0);
   const fileListMd =
     changedFiles.length > 0
       ? changedFiles
@@ -471,7 +563,7 @@ export function buildTriageBranchFiles({ owner, repo, baseSha, baseKey, item, tr
     triage.linkedNumbers?.length
       ? `- **Cross-Linked:** ${triage.linkedNumbers.map((n) => `#${n}`).join(", ")}`
       : null,
-    `- **GitHub:** ${item.htmlUrl}`,
+    `- **Source:** ${item.htmlUrl}`,
     "",
     "## Changed Files / Overlay",
     "",
@@ -527,27 +619,43 @@ export function buildTriageBranchFiles({ owner, repo, baseSha, baseKey, item, tr
     fileHashes: {},
   };
 
-  const pillsHtml = [
-    `<span class="pill pill-live">${escapeHtml(kindLabel)}</span>`,
-    `<span class="pill">${escapeHtml(triage.verdict)}</span>`,
-    `<span class="pill">${escapeHtml(triage.priority)} · ${triage.score}/100</span>`,
-    `<span class="pill">CoW base ${escapeHtml(baseSha.slice(0, 8))}</span>`,
-    ...triage.tags.slice(0, 4).map((t) => `<span class="pill">${escapeHtml(t)}</span>`),
-  ].join("");
+  const statusInfo = formatBranchStatusLabel(triage);
+  const metaParts = [statusInfo.text];
+  if (item.author) {metaParts.push(`@${item.author}`);}
+  if (totalBaseFiles > 0) {metaParts.push(`${totalBaseFiles.toLocaleString("en-US")} files`);}
+  const bodyClean = String(item.body || "").trim().slice(0, 3200);
+  const relevantFiles = changedFiles.length === 0 ? findRelevantRepoFiles(item, treeEntries, 8) : [];
 
-  const changedHtml =
+  const filesSectionTitle = changedFiles.length > 0
+    ? `Changed files (${changedFiles.length.toLocaleString("en-US")})`
+    : relevantFiles.length > 0
+      ? "Relevant files in repo"
+      : "Repository files";
+
+  const filesRowsHtml =
     changedFiles.length > 0
       ? changedFiles
-          .map(
-            (f) =>
-              `<div class="row-item"><code>${escapeHtml(f.filename)}</code><span class="meta">${escapeHtml(
-                f.status || "modified"
-              )} · +${Number(f.additions || 0)} / -${Number(f.deletions || 0)}</span></div>`
-          )
+          .map((f) => {
+            const diffHtml = f.patch ? `<div class="diff-box">${renderDiffHtml(f.patch)}</div>` : "";
+            return `<div class="file-entry"><button type="button" class="file-row" data-open-file="${escapeHtml(
+              f.filename
+            )}"><span class="file-path">${escapeHtml(f.filename)}</span><span class="file-stat"><span class="st-add">+${Number(
+              f.additions || 0
+            )}</span> <span class="st-del">-${Number(f.deletions || 0)}</span></span></button>${diffHtml}</div>`;
+          })
           .join("")
-      : `<div class="row-item"><span>Copy-on-write branch inheriting base commit <code>${escapeHtml(
-          baseSha.slice(0, 10)
-        )}</code> from shared R2 snapshot (0 duplicated base bytes).</span></div>`;
+      : relevantFiles.length > 0
+        ? relevantFiles
+            .map(
+              (f) =>
+                `<div class="file-entry"><button type="button" class="file-row" data-open-file="${escapeHtml(
+                  f.path
+                )}"><span class="file-path">${escapeHtml(f.path)}</span><span class="file-stat">Open →</span></button></div>`
+            )
+            .join("")
+        : `<div class="empty-row">Click <strong>Browse Code</strong> above to explore all ${escapeHtml(
+            totalBaseFiles.toLocaleString("en-US")
+          )} repository files.</div>`;
 
   const fontHref = [
     "https:",
@@ -560,68 +668,81 @@ export function buildTriageBranchFiles({ owner, repo, baseSha, baseKey, item, tr
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>${escapeHtml(kindLabel)} · ${escapeHtml(slug)} · Spore Branch</title>
+<title>${escapeHtml(item.title)} · ${escapeHtml(slug)}</title>
 <link rel="stylesheet" href="${escapeHtml(fontHref)}" />
 <style>
-:root { color-scheme: light; --bg:#ffffff; --surface:#fafafa; --recessed:#f4f4f5; --border:#e4e4e7; --text:#09090b; --subtle:#52525b; --muted:#71717a; --accent:#15803d; --accent-bg:#f0fdf4; --accent-bd:#bbf7d0; --danger:#dc2626; --danger-bg:#fef2f2; --danger-bd:#fecaca; --warn:#b45309; --warn-bg:#fffbeb; --warn-bd:#fde68a; --code:#0b0d12; --code-fg:#e6edf3; }
-html.dark { color-scheme: dark; --bg:#0a0a0a; --surface:#111214; --recessed:#18191d; --border:#23252b; --text:#f4f4f5; --subtle:#a1a1aa; --muted:#71717a; --accent:#4ade80; --accent-bg:rgba(34,197,94,0.12); --accent-bd:rgba(74,222,128,0.28); --danger:#f87171; --danger-bg:rgba(239,68,68,0.12); --danger-bd:rgba(248,113,113,0.28); --warn:#fbbf24; --warn-bg:rgba(245,158,11,0.12); --warn-bd:rgba(251,191,36,0.28); --code:#07090c; --code-fg:#e6edf3; }
-@media (prefers-color-scheme: dark) { html:not(.light) { color-scheme: dark; --bg:#0a0a0a; --surface:#111214; --recessed:#18191d; --border:#23252b; --text:#f4f4f5; --subtle:#a1a1aa; --muted:#71717a; --accent:#4ade80; --accent-bg:rgba(34,197,94,0.12); --accent-bd:rgba(74,222,128,0.28); --danger:#f87171; --danger-bg:rgba(239,68,68,0.12); --danger-bd:rgba(248,113,113,0.28); --warn:#fbbf24; --warn-bg:rgba(245,158,11,0.12); --warn-bd:rgba(251,191,36,0.28); --code:#07090c; --code-fg:#e6edf3; } }
+:root { color-scheme: light; --bg:#ffffff; --surface:#fafafa; --hover:#f4f4f5; --border:#e4e4e7; --cell-border:#ededf0; --text:#09090b; --subtle:#52525b; --muted:#71717a; --accent:#15803d; --danger:#dc2626; --warn:#d97706; --add-bg:#f0fdf4; --add-fg:#166534; --del-bg:#fef2f2; --del-fg:#991b1b; --hunk-bg:#f4f4f5; }
+html.dark { color-scheme: dark; --bg:#0a0a0a; --surface:#111214; --hover:#18191d; --border:#23252b; --cell-border:#1d1f25; --text:#f4f4f5; --subtle:#a1a1aa; --muted:#71717a; --accent:#4ade80; --danger:#f87171; --warn:#fbbf24; --add-bg:rgba(34,197,94,0.12); --add-fg:#86efac; --del-bg:rgba(239,68,68,0.12); --del-fg:#fca5a5; --hunk-bg:#18191d; }
+@media (prefers-color-scheme: dark) { html:not(.light) { color-scheme: dark; --bg:#0a0a0a; --surface:#111214; --hover:#18191d; --border:#23252b; --cell-border:#1d1f25; --text:#f4f4f5; --subtle:#a1a1aa; --muted:#71717a; --accent:#4ade80; --danger:#f87171; --warn:#fbbf24; --add-bg:rgba(34,197,94,0.12); --add-fg:#86efac; --del-bg:rgba(239,68,68,0.12); --del-fg:#fca5a5; --hunk-bg:#18191d; } }
 * { box-sizing:border-box; }
-body { margin:0; background:var(--bg); color:var(--text); font-family:"Google Sans Flex",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; line-height:1.5; -webkit-font-smoothing:antialiased; }
-main { max-width:920px; margin:0 auto; padding:24px 20px 56px; display:flex; flex-direction:column; gap:18px; }
-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding-bottom:14px; border-bottom:1px solid var(--border); }
-.brand { font-family:"Google Sans Code",ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12.5px; font-weight:600; display:inline-flex; align-items:center; gap:8px; color:var(--subtle); }
-.dot { width:7px; height:7px; border-radius:999px; background:var(--accent); }
-.actions { display:flex; flex-wrap:wrap; gap:8px; }
-.btn { display:inline-flex; align-items:center; min-height:32px; padding:0 12px; border-radius:8px; border:1px solid var(--border); background:var(--surface); color:var(--text); font-size:12px; font-weight:600; text-decoration:none; cursor:pointer; }
-.btn:hover { background:var(--recessed); }
+[hidden] { display:none !important; }
+html, body { margin:0; padding:0; max-width:100%; overflow-x:hidden; background:var(--bg); color:var(--text); font-family:"Google Sans Flex",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; -webkit-font-smoothing:antialiased; }
+main { max-width:920px; width:100%; margin:0 auto; padding:28px 24px 72px; display:flex; flex-direction:column; gap:20px; }
+.head { display:flex; flex-direction:column; gap:10px; }
+h1 { margin:0; font-size:clamp(20px,2.5vw,25px); font-weight:600; letter-spacing:-0.025em; line-height:1.25; }
+.sub-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+.meta { display:inline-flex; align-items:center; gap:8px; font-family:"Google Sans Code",ui-monospace,monospace; font-size:12px; color:var(--muted); }
+.dot { width:8px; height:8px; border-radius:999px; display:inline-block; flex-shrink:0; }
+.dot-danger { background:var(--danger); }
+.dot-good { background:var(--accent); }
+.dot-warn { background:var(--warn); }
+.dot-neutral { background:var(--muted); opacity:0.65; }
+.actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.btn { display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:0 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-family:inherit; font-size:12.5px; font-weight:500; text-decoration:none; cursor:pointer; transition:background 120ms ease; }
+.btn:hover { background:var(--hover); }
 .btn-primary { background:var(--text); color:var(--bg); border-color:var(--text); }
 .btn-primary:hover { opacity:0.9; background:var(--text); }
-h1 { margin:0; font-size:clamp(19px,2.8vw,25px); font-weight:600; letter-spacing:-0.02em; line-height:1.25; }
-.pills { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
-.pill { display:inline-flex; align-items:center; min-height:24px; padding:0 9px; border-radius:999px; font-size:11px; font-weight:500; font-family:"Google Sans Code",ui-monospace,SFMono-Regular,Menlo,monospace; border:1px solid var(--border); background:var(--surface); color:var(--subtle); }
-.pill-live { background:var(--accent-bg); color:var(--accent); border-color:var(--accent-bd); }
-.card { border:1px solid var(--border); border-radius:12px; background:var(--surface); overflow:hidden; }
-.card-head { padding:10px 14px; border-bottom:1px solid var(--border); background:var(--bg); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
-.card-title { margin:0; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); font-family:"Google Sans Code",ui-monospace,monospace; }
-.card-body { padding:14px; display:flex; flex-direction:column; gap:10px; }
-.row-item { padding:9px 11px; border:1px solid var(--border); border-radius:8px; background:var(--bg); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; font-size:12px; }
-.meta { font-family:"Google Sans Code",ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; color:var(--muted); }
-pre { margin:0; padding:12px; border-radius:8px; background:var(--code); color:var(--code-fg); font-family:"Google Sans Code",ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; white-space:pre-wrap; word-break:break-word; }
+.panel { border:1px solid var(--border); border-radius:10px; background:var(--bg); overflow:hidden; }
+.panel-head { padding:10px 14px; border-bottom:1px solid var(--cell-border); background:var(--surface); display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.panel-title { margin:0; font-family:"Google Sans Code",ui-monospace,monospace; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); }
+.desc { padding:16px; font-size:13.5px; line-height:1.65; color:var(--text); white-space:pre-wrap; word-break:break-word; }
+.desc-empty { color:var(--muted); font-style:italic; }
+.file-entry { border-bottom:1px solid var(--cell-border); }
+.file-entry:last-child { border-bottom:0; }
+.file-row { width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 14px; border:0; background:transparent; color:var(--text); font-family:"Google Sans Code",ui-monospace,monospace; font-size:12.5px; text-align:left; cursor:pointer; transition:background 100ms ease; }
+.file-row:hover { background:var(--hover); }
+.file-path { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.file-row:hover .file-path { text-decoration:underline; }
+.file-stat { flex-shrink:0; font-size:11.5px; color:var(--muted); }
+.st-add { color:var(--accent); }
+.st-del { color:var(--danger); }
+.diff-box { border-top:1px solid var(--cell-border); background:var(--surface); font-family:"Google Sans Code",ui-monospace,monospace; font-size:11.5px; line-height:1.5; overflow-x:auto; padding:6px 0; }
+.diff-box > div { padding:0 14px; white-space:pre; }
+.dl-add { background:var(--add-bg); color:var(--add-fg); }
+.dl-del { background:var(--del-bg); color:var(--del-fg); }
+.dl-hunk { background:var(--hunk-bg); color:var(--muted); }
+.dl-ctx { color:var(--subtle); }
+.empty-row { padding:16px; font-size:13px; color:var(--muted); }
+@media (max-width: 640px) { main { padding:18px 14px 56px; gap:16px; } }
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <div class="brand"><span class="dot"></span><span>${escapeHtml(slug)} / ${escapeHtml(boxName)}</span></div>
-    <div class="actions">
-      <a class="btn" id="btn-back-parent" href="${escapeHtml(parentHref)}" data-parent="${escapeHtml(parentBox)}" target="_top">← Back to ${escapeHtml(parentBox)}</a>
-      <a class="btn" href="${escapeHtml(item.htmlUrl)}" target="_blank" rel="noopener noreferrer">Source ${escapeHtml(kindLabel)} ↗</a>
-      <a class="btn btn-primary" id="btn-open-workbench" href="${escapeHtml(workbenchHref)}" target="_top">Open Workbench →</a>
+<main data-workbench="/${escapeHtml(ownerHandle)}/${escapeHtml(boxName)}">
+  <header class="head">
+    <h1>${escapeHtml(item.title)}</h1>
+    <div class="sub-bar">
+      <div class="meta"><span class="dot ${statusInfo.dot}"></span><span>${escapeHtml(metaParts.join(" · "))}</span></div>
+      <div class="actions">
+        <button type="button" id="btn-browse-code" class="btn btn-primary">Browse Code</button>
+        <button type="button" id="btn-open-term" class="btn">Open Terminal</button>
+        ${item.htmlUrl ? `<a class="btn" href="${escapeHtml(item.htmlUrl)}" target="_blank" rel="noopener noreferrer">Source ↗</a>` : ""}
+      </div>
     </div>
   </header>
 
-  <section>
-    <h1>${escapeHtml(item.title)}</h1>
-    <div class="pills">${pillsHtml}</div>
+  <section class="panel" aria-labelledby="files-heading">
+    <div class="panel-head">
+      <h2 id="files-heading" class="panel-title">${escapeHtml(filesSectionTitle)}</h2>
+      <span class="meta">Click any file to edit</span>
+    </div>
+    <div>${filesRowsHtml}</div>
   </section>
 
-  <section class="card" aria-labelledby="files-heading">
-    <div class="card-head">
-      <h2 id="files-heading" class="card-title">Copy-on-Write Branch Overlay</h2>
-      <span class="meta">0 containers · DO SQLite overlay + R2 base</span>
+  <section class="panel" aria-labelledby="desc-heading">
+    <div class="panel-head">
+      <h2 id="desc-heading" class="panel-title">Description</h2>
     </div>
-    <div class="card-body">${changedHtml}</div>
-  </section>
-
-  <section class="card" aria-labelledby="runner-heading">
-    <div class="card-head">
-      <h2 id="runner-heading" class="card-title">Live Branch Shell Verification (Linux 7.3 DO)</h2>
-      <button type="button" id="btn-verify-branch" class="btn btn-primary">Run Branch Audit →</button>
-    </div>
-    <div class="card-body">
-      <pre id="branch-out">Click "Run Branch Audit →" to inspect /workspace inside Durable Object ${escapeHtml(boxName)}.</pre>
-    </div>
+    <div class="desc${bodyClean ? "" : " desc-empty"}">${escapeHtml(bodyClean || "No description provided.")}</div>
   </section>
 </main>
 <script>
@@ -631,31 +752,26 @@ pre { margin:0; padding:12px; border-radius:8px; background:var(--code); color:v
     const pDark = inFrame && window.parent.document.documentElement.classList.contains("dark");
     document.documentElement.classList.toggle("dark", Boolean(pDark));
     document.documentElement.classList.toggle("light", !pDark);
-    const wb = document.getElementById("btn-open-workbench");
-    if (inFrame && wb) { wb.hidden = true; }
-    const topPath = (window.top && window.top.location ? window.top.location.pathname : location.pathname) || "";
-    const segs = topPath.split("/").filter(Boolean);
-    const back = document.getElementById("btn-back-parent");
-    if (back && segs.length >= 2 && segs[0] !== "app" && segs[0] !== "_" && segs[0] !== "preview" && segs[0] !== "spore") {
-      const pBox = back.getAttribute("data-parent") || "";
-      if (pBox) { back.setAttribute("href", "/" + encodeURIComponent(segs[0]) + "/" + encodeURIComponent(pBox)); }
-    }
   } catch {}
-  const NL = String.fromCharCode(10);
-  const box = ${JSON.stringify(boxName)};
-  const out = document.getElementById("branch-out");
-  document.getElementById("btn-verify-branch")?.addEventListener("click", async () => {
-    if (out) { out.textContent = "Running inside Linux 7.3 Durable Object " + box + "..."; }
-    const t0 = performance.now();
-    const res = await fetch("/api/exec?box=" + encodeURIComponent(box), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ cmd: "uname -srm && ls -la /workspace && head -n 25 /workspace/TRIAGE.md" }),
-    });
-    const data = await res.json().catch(() => ({ ok: false, error: "HTTP " + res.status }));
-    const txt = [data.stdout, data.stderr].filter(Boolean).join(NL).trim() || JSON.stringify(data, null, 2);
-    if (out) { out.textContent = "exit " + (data.exitCode ?? 0) + " · " + Math.round(performance.now() - t0) + "ms" + NL + NL + txt; }
+  const send = (msg) => {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(msg, window.location.origin);
+      }
+    } catch {}
+  };
+  document.getElementById("btn-browse-code")?.addEventListener("click", () => {
+    send({ type: "spore:open-explorer" });
   });
+  document.getElementById("btn-open-term")?.addEventListener("click", () => {
+    send({ type: "spore:open-terminal" });
+  });
+  for (const btn of document.querySelectorAll("[data-open-file]")) {
+    btn.addEventListener("click", () => {
+      const path = btn.getAttribute("data-open-file") || "";
+      if (path) { send({ type: "spore:open-file", path }); }
+    });
+  }
 })();
 </script>
 </body>
@@ -799,6 +915,51 @@ export async function readCowBaseFiles(env, baseKey) {
   const parsed = await obj.json().catch(() => null);
   if (!parsed || typeof parsed !== "object") {return null;}
   return parsed;
+}
+
+export async function readCowBaseBlob(env, cowMeta, relPath, entry, { fetchImpl = globalThis.fetch } = {}) {
+  const cleanRel = String(relPath || "").replace(/^\/+/, "");
+  const owner = String(cowMeta?.owner || "");
+  const repo = String(cowMeta?.repo || cowMeta?.repoName || "");
+  const baseSha = String(cowMeta?.baseSha || "");
+  const sha = String(entry?.sha || "");
+  if (!cleanRel || !owner || !repo) {return null;}
+
+  const blobKey = sha ? `blobs/${owner}/${repo}/${sha}` : "";
+  if (blobKey && env?.SPORE_BINS && typeof env.SPORE_BINS.get === "function") {
+    const cached = await env.SPORE_BINS.get(blobKey).catch(() => null);
+    if (cached) {
+      return new Uint8Array(await cached.arrayBuffer());
+    }
+  }
+
+  let bytes = null;
+  const encodedPath = cleanRel.split("/").map(encodeURIComponent).join("/");
+  if (baseSha) {
+    const rawUrl = `https:${String.fromCharCode(47, 47)}raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(baseSha)}/${encodedPath}`;
+    const rawRes = await fetchImpl(rawUrl, { headers: { "user-agent": "spore-cow-blob/1.0" } }).catch(() => null);
+    if (rawRes && rawRes.ok) {
+      bytes = new Uint8Array(await rawRes.arrayBuffer());
+    }
+  }
+  if (!bytes && sha) {
+    const apiUrl = `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs/${encodeURIComponent(sha)}`;
+    const token = String(env?.GITHUB_TOKEN || "").trim();
+    const headers = {
+      accept: "application/vnd.github.raw+json",
+      "user-agent": "spore-cow-blob/1.0",
+    };
+    if (token) {headers.authorization = `token ${token}`;}
+    const apiRes = await fetchImpl(apiUrl, { headers }).catch(() => null);
+    if (apiRes && apiRes.ok) {
+      bytes = new Uint8Array(await apiRes.arrayBuffer());
+    }
+  }
+
+  if (bytes && blobKey && env?.SPORE_BINS && typeof env.SPORE_BINS.put === "function") {
+    await env.SPORE_BINS.put(blobKey, bytes).catch(() => {});
+  }
+  return bytes;
 }
 
 export async function mergeCowBaseWithOverlay(env, overlayFileMap) {
@@ -1098,12 +1259,14 @@ export async function syncGitHubTriageSwarm({
         const files = buildTriageBranchFiles({
           owner,
           repo,
+          ownerHandle: ownerHandle || "spore",
           baseSha: baseSnap.baseSha,
           baseKey: baseSnap.baseKey,
           item,
           triage: item,
           changedFiles: item.rawChangedFiles,
-          ownerHandle,
+          treeEntries: baseSnap.treeEntries,
+          baseFileCount: baseSnap.fileCount,
         });
         const seeded = await seedBranchFiles(item.box, files, item);
         if (seeded && typeof seeded === "object") {
@@ -1189,7 +1352,7 @@ export function buildParentRepoSporeFiles({ owner, repo, baseSha, baseKey, board
     `# ${slug}`,
     "",
     `- **Parent Spore:** \`${boxName}\``,
-    `- **Base SHA:** \`${String(baseSha || "").slice(0, 12)}\` (\`${board?.baseFileCount || 0}\` files in shared R2 base, \`0 B\` duplicated)`,
+    `- **Base SHA:** \`${String(baseSha || "").slice(0, 12)}\` (\`${Number(board?.baseFileCount || 0).toLocaleString("en-US")}\` files in shared R2 base, \`0 B\` duplicated)`,
     `- **Live CoW Branches:** \`${summary.totalBranches || 0}\` (\`${summary.openPrs || 0}\` PRs · \`${summary.openIssues || 0}\` Issues)`,
     `- **Action Lanes:** P0 Bugs \`${lanes["p0-bug"] || 0}\` · Quick Wins \`${lanes["quick-win"] || 0}\` · Stale/Dirty \`${lanes["stale-dirty"] || 0}\` · Active \`${lanes.active || 0}\` · Drafts \`${lanes.draft || 0}\``,
     "",
@@ -1308,22 +1471,22 @@ tbody tr:hover .title-txt { text-decoration: underline; }
       <h1>${escapeHtml(slug)}</h1>
       <span class="sha-pill">main · ${escapeHtml(String(baseSha || "").slice(0, 10))}</span>
     </div>
-    <div class="meta">${escapeHtml(String(board?.baseFileCount || 0))} base files in R2 · 0 B duplicated</div>
+    <div class="meta">${escapeHtml(Number(board?.baseFileCount || 0).toLocaleString("en-US"))} base files in R2 · 0 B duplicated</div>
   </header>
 
   <section class="stats" id="stat-bar" aria-label="Filter by status">
-    <button type="button" class="stat" data-filter="all" aria-pressed="true"><span class="stat-top"><span class="lbl">All</span></span><span class="val">${escapeHtml(String(summary.totalBranches || 0))}</span></button>
-    <button type="button" class="stat" data-filter="p0-bug" aria-pressed="false"><span class="stat-top"><span class="dot dot-danger"></span><span class="lbl">P0</span></span><span class="val">${escapeHtml(String(lanes["p0-bug"] || 0))}</span></button>
-    <button type="button" class="stat" data-filter="quick-win" aria-pressed="false"><span class="stat-top"><span class="dot dot-good"></span><span class="lbl">Quick Win</span></span><span class="val">${escapeHtml(String(lanes["quick-win"] || 0))}</span></button>
-    <button type="button" class="stat" data-filter="stale-dirty" aria-pressed="false"><span class="stat-top"><span class="dot dot-warn"></span><span class="lbl">Dirty</span></span><span class="val">${escapeHtml(String(lanes["stale-dirty"] || 0))}</span></button>
-    <button type="button" class="stat" data-filter="active" aria-pressed="false"><span class="stat-top"><span class="dot dot-neutral"></span><span class="lbl">Active</span></span><span class="val">${escapeHtml(String(lanes.active || 0))}</span></button>
-    <button type="button" class="stat" data-filter="draft" aria-pressed="false"><span class="stat-top"><span class="dot dot-neutral"></span><span class="lbl">Draft</span></span><span class="val">${escapeHtml(String(lanes.draft || 0))}</span></button>
+    <button type="button" class="stat" data-filter="all" aria-pressed="true"><span class="stat-top"><span class="lbl">All</span></span><span class="val">${escapeHtml(Number(summary.totalBranches || 0).toLocaleString("en-US"))}</span></button>
+    <button type="button" class="stat" data-filter="p0-bug" aria-pressed="false"><span class="stat-top"><span class="dot dot-danger"></span><span class="lbl">P0</span></span><span class="val">${escapeHtml(Number(lanes["p0-bug"] || 0).toLocaleString("en-US"))}</span></button>
+    <button type="button" class="stat" data-filter="quick-win" aria-pressed="false"><span class="stat-top"><span class="dot dot-good"></span><span class="lbl">Quick Win</span></span><span class="val">${escapeHtml(Number(lanes["quick-win"] || 0).toLocaleString("en-US"))}</span></button>
+    <button type="button" class="stat" data-filter="stale-dirty" aria-pressed="false"><span class="stat-top"><span class="dot dot-warn"></span><span class="lbl">Dirty</span></span><span class="val">${escapeHtml(Number(lanes["stale-dirty"] || 0).toLocaleString("en-US"))}</span></button>
+    <button type="button" class="stat" data-filter="active" aria-pressed="false"><span class="stat-top"><span class="dot dot-neutral"></span><span class="lbl">Active</span></span><span class="val">${escapeHtml(Number(lanes.active || 0).toLocaleString("en-US"))}</span></button>
+    <button type="button" class="stat" data-filter="draft" aria-pressed="false"><span class="stat-top"><span class="dot dot-neutral"></span><span class="lbl">Draft</span></span><span class="val">${escapeHtml(Number(lanes.draft || 0).toLocaleString("en-US"))}</span></button>
   </section>
 
   <section class="table-shell" aria-label="Branches">
     <div class="toolbar">
       <input type="search" id="branch-q" class="search" placeholder="Filter branches…" aria-label="Filter branches" />
-      <span id="visible-count" class="count">${escapeHtml(String(allItems.length))} of ${escapeHtml(String(allItems.length))}</span>
+      <span id="visible-count" class="count">${escapeHtml(Number(allItems.length).toLocaleString("en-US"))} of ${escapeHtml(Number(allItems.length).toLocaleString("en-US"))}</span>
     </div>
     <div class="tbl-wrap">
       <table>
@@ -1383,7 +1546,7 @@ tbody tr:hover .title-txt { text-decoration: underline; }
       if (vis) { shown += 1; }
     }
     if (countEl) {
-      countEl.textContent = shown + " of " + rows.length;
+      countEl.textContent = shown.toLocaleString("en-US") + " of " + rows.length.toLocaleString("en-US");
     }
   };
   for (const btn of document.querySelectorAll("[data-filter]")) {

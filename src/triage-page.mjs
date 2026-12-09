@@ -228,7 +228,7 @@ h1 { margin: 0; font-size: clamp(22px, 3.2vw, 30px); letter-spacing: -0.025em; l
     setText("kpi-issues", s.openIssues ?? 0);
     setText("kpi-linked", s.linkedIssues ?? 0);
     setText("kpi-base", "base: " + String(board.baseSha || "").slice(0, 10));
-    setText("kpi-files", (board.baseFileCount || 0) + " base files in R2");
+    setText("kpi-files", Number(board.baseFileCount || 0).toLocaleString("en-US") + " base files in R2");
 
     const q = (searchInput?.value || "").trim().toLowerCase();
     const visible = board.items.filter((it) => {

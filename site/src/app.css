@@ -219,6 +219,7 @@ body {
   min-width: 0;
 }
 .sp-input-sm, .sp-select-sm { height: 34px; padding: 0 11px; font-size: 13px; }
+textarea.sp-input { height: auto; min-height: 84px; padding: 10px 13px; line-height: 1.5; }
 .sp-input::placeholder { color: var(--sp-text-muted); }
 
 .sp-badge {

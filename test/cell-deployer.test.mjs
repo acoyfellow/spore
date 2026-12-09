@@ -341,6 +341,7 @@ test("the repository's own cloudflare.config.ts passes InputConfigSchema.parse()
   );
   assert.deepEqual(bindingTypes, {
     SPORE_BINS: "r2",
+    ARTIFACTS: "artifacts",
     ANALYTICS: "analytics-engine-dataset",
     AI: "ai",
     LOADER: "worker-loader",

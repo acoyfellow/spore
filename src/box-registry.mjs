@@ -623,6 +623,7 @@ function handleProfileRoute({ request, url, boxRegistry, cellRegistry, community
         github: body.github,
         xHandle: body.xHandle,
         cellUrl: body.cellUrl,
+        avatarUrl: body.avatarUrl,
         pinned: body.pinned,
         partial: Boolean(body.partial),
       });

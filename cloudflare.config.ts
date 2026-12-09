@@ -11,6 +11,7 @@ export default defineConfig({
     observability: { enabled: true },
     env: {
       SPORE_BINS: bindings.r2({ name: "spore-bins" }),
+      ARTIFACTS: bindings.artifacts({ namespace: "spore" }),
       ANALYTICS: bindings.analyticsEngineDataset({ name: "spore_events" }),
       AI: bindings.ai(),
       LOADER: bindings.workerLoader(),

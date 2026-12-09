@@ -59,6 +59,7 @@ import { INITIAL_WAVE_HUB_STATE, applyWaveActionResult, applyWaveFieldChange, ma
 import type { WaveHubState } from './spores/stage-wave-interactive';
 import { renderCommunityFeedView } from "./spores/stage-community";
 import { renderPublicProfileView } from "./spores/stage-profile";
+import { fileIcon } from "./spores/icons";
 import { renderAccountView } from "./spores/stage-account";
 import { attachSporeEventsSocket } from "./spores/spore-events";
 import type { RepoActions } from "./spores/stage-repo";
@@ -5415,7 +5416,20 @@ const SporeApp = Html.component({
                     },
                     displayNode: h.div.class("h-full w-full flex flex-col bg-[var(--sp-base)]").children(
                       h.div.class("h-9 shrink-0 px-3 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2 text-xs font-mono text-[var(--sp-text-muted)]").children(
-                        h.span.class("truncate").children(`/app/${activeBox}/`),
+                        h.div.class("flex items-center gap-2 min-w-0").children(
+                          typed.shell.explorer !== "tree"
+                            ? h.button
+                                .attr("type", "button")
+                                .id("btn-shell-explorer-toggle")
+                                .attr("title", "Show files (⌘B)")
+                                .attr("aria-label", "Show files")
+                                .attr("aria-pressed", "false")
+                                .class("inline-flex items-center justify-center w-6 h-6 rounded-md border border-transparent hover:border-[var(--sp-hairline)] hover:bg-[var(--sp-hover)] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer shrink-0 transition-colors")
+                                .on("click", AppMessage.ShellActionTriggered({ action: "toggle-explorer", arg: "" }))
+                                .children(fileIcon(h, "w-3.5 h-3.5"))
+                            : h.span.class("hidden").children(""),
+                          h.span.class("truncate").children(`/app/${activeBox}/`)
+                        ),
                         h.a
                           .attr("href", `/app/${encodeURIComponent(activeBox)}/`)
                           .attr("target", "_blank")

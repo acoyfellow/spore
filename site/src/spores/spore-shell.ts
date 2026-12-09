@@ -4,6 +4,7 @@ import type { View } from "effect/ui";
 import type * as Html from "effect/ui/html/Html";
 import { animatedSporeMark } from "../chrome";
 import type { SavedBox } from "../chrome";
+import { ArtifactsGitPanelMount } from "./artifacts-git-ui";
 import { GitHubSyncMount } from "./github-sync-ui";
 import { attachEmbeddedPty } from "../pty-embed";
 import {
@@ -483,7 +484,33 @@ const SporeShellInteractionMount = Mount.make("SporeShellInteractionMount", { ar
         else if (preset === "compact") {node.style.setProperty("--sh-term-h", "220px");}
       };
 
+      const onMessage = (ev: MessageEvent) => {
+        if (ev.origin !== window.location.origin) {return;}
+        const data = ev.data as { type?: string; path?: string } | null;
+        if (!data || typeof data.type !== "string") {return;}
+        if (data.type === "spore:open-explorer") {
+          const btn = node.querySelector<HTMLButtonElement>("#btn-shell-explorer-toggle");
+          if (btn && btn.getAttribute("aria-pressed") !== "true") {btn.click();}
+          return;
+        }
+        if (data.type === "spore:open-terminal") {
+          const btn = node.querySelector<HTMLButtonElement>("#btn-shell-terminal-toggle");
+          if (btn && btn.getAttribute("aria-pressed") !== "true") {btn.click();}
+          return;
+        }
+        if (data.type === "spore:open-file" && typeof data.path === "string" && data.path.trim()) {
+          const explorerBtn = node.querySelector<HTMLButtonElement>("#btn-shell-explorer-toggle");
+          if (explorerBtn && explorerBtn.getAttribute("aria-pressed") !== "true") {explorerBtn.click();}
+          const bridge = node.querySelector<HTMLInputElement>("#shell-open-file-bridge");
+          if (bridge) {
+            bridge.value = data.path.trim();
+            bridge.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        }
+      };
+
       window.addEventListener("keydown", onKey);
+      window.addEventListener("message", onMessage);
       node.addEventListener("pointerdown", onPointerDown);
       node.addEventListener("click", onClickPreset);
       window.addEventListener("pointermove", onPointerMove);
@@ -494,6 +521,7 @@ const SporeShellInteractionMount = Mount.make("SporeShellInteractionMount", { ar
       return () => {
         stopDrag();
         window.removeEventListener("keydown", onKey);
+        window.removeEventListener("message", onMessage);
         node.removeEventListener("pointerdown", onPointerDown);
         node.removeEventListener("click", onClickPreset);
         window.removeEventListener("pointermove", onPointerMove);
@@ -547,6 +575,16 @@ const MODAL_NAV_ITEMS: ReadonlyArray<{ readonly id: SporeSettingsSection; readon
   { id: "traces", label: "Live Traces" },
 ];
 
+function parseBranchTrail(rawName: string): { parentName: string | null; leafName: string } {
+  const clean = String(rawName || "").trim();
+  const m = clean.match(/^(.+?)--((?:pr|issue|branch)-.+)$/);
+  if (!m) {
+    return { parentName: null, leafName: clean };
+  }
+  const leaf = m[2].startsWith("branch-") ? m[2].slice("branch-".length) : m[2];
+  return { parentName: m[1], leafName: leaf || m[2] };
+}
+
 export function renderSporeShellView<M>(
   h: Html.H<M>,
   opts: {
@@ -566,6 +604,12 @@ export function renderSporeShellView<M>(
   }
 ) {
   const { meta, shell, repo, repoActions, settings } = opts;
+  const branchTrail = parseBranchTrail(meta.displayName);
+  const effectiveParent = branchTrail.parentName;
+  const effectiveLeaf = branchTrail.leafName;
+  const parentHref = effectiveParent
+    ? `/${encodeURIComponent(meta.ownerHandle)}/${encodeURIComponent(effectiveParent)}`
+    : "/";
   const origin =
     typeof window !== "undefined"
       ? window.location.origin
@@ -644,11 +688,13 @@ export function renderSporeShellView<M>(
     return guides;
   };
 
+  const largeTreeDefaultCollapsed = repo.files.length > 40;
   const renderTreeNodes = (nodes: ReadonlyArray<TreeNode>, depth: number): ReadonlyArray<View.Input<M, never>> => {
     const out: Array<View.Input<M, never>> = [];
     for (const node of nodes) {
       if (node.kind === "dir") {
-        const collapsed = shell.collapsedDirs.includes(node.path);
+        const toggled = shell.collapsedDirs.includes(node.path);
+        const collapsed = largeTreeDefaultCollapsed ? !toggled : toggled;
         const childCount = countFilesInTree(node.children || []);
         out.push(
           h.div
@@ -686,7 +732,7 @@ export function renderSporeShellView<M>(
                     .class(
                       "px-1.5 py-0.5 mr-1.5 rounded-md bg-[var(--sp-recessed)] text-[11px] font-mono text-[var(--sp-text-muted)] tabular-nums shrink-0 group-hover:hidden"
                     )
-                    .children(String(childCount))
+                    .children(childCount.toLocaleString("en-US"))
                 : h.span.class("hidden").children(""),
               h.button
                 .attr("type", "button")
@@ -764,6 +810,21 @@ export function renderSporeShellView<M>(
     return out;
   };
 
+  const renderExplorerToggle = () =>
+    h.button
+      .attr("type", "button")
+      .id("btn-shell-explorer-toggle")
+      .attr("title", shell.explorer === "tree" ? "Hide files (⌘B)" : "Show files (⌘B)")
+      .attr("aria-label", shell.explorer === "tree" ? "Hide files" : "Show files")
+      .attr("aria-pressed", shell.explorer === "tree" ? "true" : "false")
+      .class(
+        shell.explorer === "tree"
+          ? "inline-flex items-center justify-center w-6 h-6 rounded-md border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] text-[var(--sp-accent)] cursor-pointer shrink-0 transition-colors"
+          : "inline-flex items-center justify-center w-6 h-6 rounded-md border border-transparent hover:border-[var(--sp-hairline)] hover:bg-[var(--sp-hover)] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer shrink-0 transition-colors"
+      )
+      .on("click", opts.onShellAction("toggle-explorer"))
+      .children(fileIcon(h, "w-3.5 h-3.5"));
+
   const renderCodePane = (path: string) => {
     const savedContent = repo.fileContent ?? "";
     const activeText = repo.fileContent === null ? "" : repo.draftContent;
@@ -774,7 +835,9 @@ export function renderSporeShellView<M>(
     return h.div.class("h-full flex flex-col min-h-0 bg-[var(--sp-base)]").children(
       h.div.class("h-9 shrink-0 px-3 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2").children(
         h.div.class("flex items-center gap-2 min-w-0").children(
-          fileIcon(h, "w-3.5 h-3.5 text-[var(--sp-text-muted)] shrink-0"),
+          shell.explorer !== "tree"
+            ? renderExplorerToggle()
+            : fileIcon(h, "w-3.5 h-3.5 text-[var(--sp-text-muted)] shrink-0"),
           h.span.class("text-xs font-mono text-[var(--sp-text)] truncate").children(path),
           isDirty
             ? h.span
@@ -972,7 +1035,7 @@ export function renderSporeShellView<M>(
           h.div.class("flex flex-wrap items-center gap-3 pt-1 text-[11px] font-mono text-[var(--sp-text-muted)]").children(
             h.span.children(canonicalPath),
             h.span.children(`DO: ${meta.boxName}`),
-            h.span.children(`${repo.files.length} files`),
+            h.span.children(`${repo.files.length.toLocaleString("en-US")} files`),
             h.span.children(`step #${repo.currentStep}`)
           )
         ),
@@ -1021,7 +1084,13 @@ export function renderSporeShellView<M>(
 
     if (modalSection === "doors") {
       return h.div.class("flex flex-col gap-2.5").children(
-        copyRow("git-clone", "Git Smart HTTP (two-way clone & push)", `git clone ${cloneUrl}`),
+        copyRow("git-clone", "Git Smart HTTP (Cloudflare Artifacts · two-way clone & push)", `git clone ${cloneUrl}`),
+        h.div
+          .key(`artifacts-git-${meta.boxName}`)
+          .attr("data-box", meta.boxName)
+          .class("p-3 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-2")
+          .onMount(ArtifactsGitPanelMount({ boxName: meta.boxName }))
+          .children(""),
         copyRow("mcp-url", "MCP Streamable HTTP", mcpUrl),
         copyRow("http-exec", "HTTP Exec API", `curl -sS -X POST "${origin}/api/exec?box=${encodeURIComponent(meta.boxName)}" -H "content-type: application/json" -d '{"cmd":"ls -la /workspace"}'`),
         copyRow("live-url", "Live Rail Preview", liveUrl),
@@ -1177,7 +1246,7 @@ export function renderSporeShellView<M>(
             : h.span.class("hidden").children("")
         ),
         h.div.class("text-xs font-mono text-[var(--sp-text-muted)]").children(
-          `Workspace: ${repo.files.length} files · step #${repo.currentStep}`
+          `Workspace: ${repo.files.length.toLocaleString("en-US")} files · step #${repo.currentStep}`
         )
       );
     }
@@ -1211,6 +1280,10 @@ export function renderSporeShellView<M>(
     .class("sp-shell-safe w-screen flex flex-col overflow-hidden bg-[var(--sp-canvas)] text-[var(--sp-text)]")
     .children(
       opts.eventsMount ?? h.span.class("hidden").children(""),
+      h.input
+        .id("shell-open-file-bridge")
+        .attr("type", "hidden")
+        .on("change", (ev) => opts.onShellAction("select-file", ev.value)),
 
       h.header
         .class("shrink-0 sp-topbar-safe border-b border-[var(--sp-hairline)] bg-[var(--sp-base)]")
@@ -1232,31 +1305,28 @@ export function renderSporeShellView<M>(
               .class("hidden sm:inline-flex items-center min-h-6 px-1 rounded text-xs font-mono text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer truncate")
               .on("click", opts.onOpenOwner(meta.ownerHandle))
               .children(meta.ownerHandle),
-            h.span.class("text-[var(--sp-text-muted)] text-xs").children("/"),
-            h.button
-              .attr("type", "button")
-              .id("btn-shell-explorer-toggle")
-              .attr("title", "Toggle file explorer (⌘B)")
-              .attr("aria-pressed", shell.explorer === "tree" ? "true" : "false")
-              .class(
-                shell.explorer === "tree"
-                  ? "inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] text-xs font-mono font-semibold text-[var(--sp-accent)] cursor-pointer truncate max-w-[180px] sm:max-w-[240px]"
-                  : "inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-transparent hover:border-[var(--sp-hairline)] hover:bg-[var(--sp-hover)] text-xs font-mono font-semibold text-[var(--sp-text)] cursor-pointer truncate max-w-[180px] sm:max-w-[240px]"
-              )
-              .on("click", opts.onShellAction("toggle-explorer"))
+            h.span
+              .id("branches-parent-trail")
+              .attr("hidden", effectiveParent ? undefined : "true")
+              .class("inline-flex items-center gap-1.5 min-w-0 shrink-0")
               .children(
-                fileIcon(h, "w-3.5 h-3.5 shrink-0 opacity-75"),
-                h.span.class("truncate").children(meta.displayName)
+                h.span.class("text-[var(--sp-text-muted)] text-xs").children("/"),
+                h.a
+                  .id("branches-parent-link")
+                  .attr("href", parentHref)
+                  .class("inline-flex items-center min-h-6 px-1 rounded text-xs font-mono text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline no-underline truncate max-w-[120px] sm:max-w-[180px]")
+                  .children(effectiveParent || "")
+              ),
+            h.span.class("text-[var(--sp-text-muted)] text-xs").children("/"),
+            h.span
+              .class("inline-flex items-center gap-1.5 px-1 py-1 text-xs font-mono font-semibold text-[var(--sp-text)] truncate max-w-[160px] sm:max-w-[240px]")
+              .children(
+                effectiveParent ? gitBranchIcon(h, "w-3.5 h-3.5 shrink-0 opacity-75") : h.span.class("hidden").children(""),
+                h.span.id("shell-breadcrumb-leaf").class("truncate").children(effectiveLeaf)
               ),
             currentVis === "private"
               ? h.span.class("hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border border-[var(--sp-hairline)] text-[10px] text-[var(--sp-text-muted)] shrink-0").children(lockIcon(h, "w-2.5 h-2.5"), "Private")
-              : h.span.class("hidden").children(""),
-            h.a
-              .id("branches-parent-link")
-              .attr("href", "/")
-              .attr("hidden", "true")
-              .class("items-center px-2 py-0.5 min-h-[24px] rounded-full border border-[var(--sp-hairline)] bg-[var(--sp-surface)] text-[10.5px] font-mono text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline shrink-0")
-              .children("")
+              : h.span.class("hidden").children("")
           ),
 
           h.div.class("flex items-center gap-1.5 shrink-0").children(
@@ -1314,15 +1384,16 @@ export function renderSporeShellView<M>(
               .attr("style", "width: var(--sh-explorer-w)")
               .class("shrink-0 border-r border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col min-h-0 overflow-hidden")
               .children(
-                h.div.class("h-10 shrink-0 px-3 border-b border-[var(--sp-hairline)] flex items-center justify-between gap-2").children(
+                h.div.class("h-9 shrink-0 px-3 border-b border-[var(--sp-hairline)] flex items-center justify-between gap-2").children(
                   h.div.class("inline-flex items-center gap-2 min-w-0").children(
+                    renderExplorerToggle(),
                     h.span.class("text-[11px] font-mono uppercase tracking-wider text-[var(--sp-text-muted)] font-medium").children(
                       repo.loading ? "Files…" : "Files"
                     ),
                     !repo.loading
                       ? h.span
                           .class("px-1.5 py-0.5 rounded-md bg-[var(--sp-recessed)] text-[11px] font-mono text-[var(--sp-text-muted)] tabular-nums")
-                          .children(String(visibleFileCount))
+                          .children(visibleFileCount.toLocaleString("en-US"))
                       : h.span.class("hidden").children("")
                   ),
                   h.div.class("flex items-center gap-1 shrink-0").children(
@@ -1531,7 +1602,7 @@ export function renderSporeShellView<M>(
           )
         ),
         h.div.class("flex items-center gap-3 shrink-0").children(
-          h.span.class("hidden md:inline tabular-nums").children(`${visibleFileCount} files · step #${repo.currentStep}`),
+          h.span.class("hidden md:inline tabular-nums").children(`${visibleFileCount.toLocaleString("en-US")} files · step #${repo.currentStep}`),
           h.button
             .attr("type", "button")
             .id("btn-shell-scout")

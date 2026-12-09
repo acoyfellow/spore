@@ -35,6 +35,8 @@ import {
   makeBranchBoxName,
   mergeCowBaseWithOverlay,
   parseTriageRepoSlug,
+  readCowBaseBlob,
+  readCowBaseFiles,
   syncGitHubTriageSwarm,
 } from "./branch-swarm.mjs";
 import { renderTriageBoardHtml } from "./triage-page.mjs";
@@ -158,6 +160,13 @@ import {
 } from "./cell/deployer.mjs";
 import { isValidCellUrl, proxyRequestToUserCell } from "./cell/proxy.mjs";
 import { handleGitInfoRefs, handleGitReceivePack, handleGitUploadPack } from "./git-smart-http.mjs";
+import {
+  forkArtifactsRepo,
+  getArtifactsGitStatus,
+  isArtifactsBound,
+  mintArtifactsGitToken,
+  proxyArtifactsGitHttp,
+} from "./artifacts-git.mjs";
 import {
   computeGitHubWorkspaceDiff,
   importGitHubRepoToWorkspace,
@@ -714,6 +723,41 @@ export class LinuxBox extends DurableObject {
     try {
       await vm.stop?.();
     } catch {}
+  }
+
+  async loadCowBaseState() {
+    const rawMeta = this.workspaceStore.readFile("/.spore/cow-base.json");
+    if (!rawMeta) {return null;}
+    let meta;
+    try {
+      meta = JSON.parse(new TextDecoder().decode(rawMeta));
+    } catch {
+      return null;
+    }
+    const baseKey = String(meta?.baseKey || "");
+    if (!baseKey) {return null;}
+    if (this._cowBaseCache && this._cowBaseCache.baseKey === baseKey) {
+      return this._cowBaseCache;
+    }
+    const snap = await readCowBaseFiles(this.env, baseKey);
+    if (!snap || !Array.isArray(snap.treeEntries)) {return null;}
+    const entryByPath = new Map();
+    for (const entry of snap.treeEntries) {
+      const cleanPath = String(entry?.path || "").replace(/^\/+/, "");
+      if (cleanPath) {entryByPath.set(cleanPath, entry);}
+    }
+    this._cowBaseCache = {
+      baseKey,
+      meta: {
+        ...meta,
+        owner: meta.owner || snap.owner || "",
+        repo: meta.repo || meta.repoName || snap.repo || "",
+        baseSha: meta.baseSha || snap.baseSha || "",
+      },
+      treeEntries: snap.treeEntries,
+      entryByPath,
+    };
+    return this._cowBaseCache;
   }
 
   ensureLabSeedFiles() {
@@ -2886,8 +2930,29 @@ export class LinuxBox extends DurableObject {
 
     if (url.pathname === "/files" && request.method === "GET") {
       this.ensureLabSeedFiles();
-      const files = this.workspaceStore.listFiles();
-      return Response.json({ ok: true, files });
+      const overlayFiles = this.workspaceStore.listFiles();
+      if (url.searchParams.get("overlayOnly") === "1") {
+        return Response.json({ ok: true, files: overlayFiles });
+      }
+      const cowState = await this.loadCowBaseState();
+      if (!cowState || !Array.isArray(cowState.treeEntries) || cowState.treeEntries.length === 0) {
+        return Response.json({ ok: true, files: overlayFiles });
+      }
+      const overlayPaths = new Set(overlayFiles.map((f) => String(f.path || "").replace(/^\/+/, "")));
+      const merged = [...overlayFiles];
+      for (const entry of cowState.treeEntries) {
+        const cleanPath = String(entry?.path || "").replace(/^\/+/, "");
+        if (!cleanPath || overlayPaths.has(cleanPath)) {continue;}
+        merged.push({
+          path: `/${cleanPath}`,
+          kind: "file",
+          size: Number(entry?.size || 0),
+          updatedAt: 0,
+          cowBase: true,
+        });
+      }
+      merged.sort((a, b) => String(a.path).localeCompare(String(b.path)));
+      return Response.json({ ok: true, files: merged });
     }
 
     if (url.pathname.startsWith("/files/")) {
@@ -2898,7 +2963,15 @@ export class LinuxBox extends DurableObject {
         return Response.json({ ok: false, error: String(error?.message || error) }, { status: 400 });
       }
       if (request.method === "GET") {
-        const bytes = this.workspaceStore.readFile(rel);
+        let bytes = this.workspaceStore.readFile(rel);
+        if (!bytes) {
+          const cowState = await this.loadCowBaseState();
+          const cleanRel = rel.replace(/^\/+/, "");
+          const baseEntry = cowState?.entryByPath?.get(cleanRel) || null;
+          if (baseEntry) {
+            bytes = await readCowBaseBlob(this.env, cowState.meta, cleanRel, baseEntry);
+          }
+        }
         if (!bytes) {return Response.json({ ok: false, error: "File not found" }, { status: 404 });}
         const verdict = this.warden.inspect(canonicalizeSporeStep("read_file", rel));
         if (verdict.blocked) {
@@ -3306,7 +3379,7 @@ async function readBoxWorkspaceFileMap(env, box, opts = {}) {
   const query = `?box=${encodeURIComponent(box)}`;
   const internalOrigin = ["https:", "", "spore.internal"].join("/");
   const listing = await stub
-    .fetch(new Request(`${internalOrigin}/files${query}`, { method: "GET" }))
+    .fetch(new Request(`${internalOrigin}/files${query}&overlayOnly=1`, { method: "GET" }))
     .then((res) => res.json())
     .catch(() => ({}));
   const entries = Array.isArray(listing.files) ? listing.files : [];
@@ -3685,6 +3758,47 @@ function gitAuthErrorResponse({ status = 401, code = "AUTH_REQUIRED", error = "A
 }
 
 async function handleGitRoutes(request, env, url) {
+  const gitStatusMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/git$/);
+  if (gitStatusMatch && request.method === "GET") {
+    const rawBox = splitBoxRef(decodeURIComponent(gitStatusMatch[1]));
+    if (!rawBox) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env);
+    if (!target.ok) {
+      return gitAuthErrorResponse({
+        status: target.status || 401,
+        code: target.code || "AUTH_REQUIRED",
+        error: target.error || "Authentication required.",
+      });
+    }
+    const ref = String(url.searchParams.get("ref") || "").trim() || undefined;
+    const limit = Number(url.searchParams.get("limit") || 15);
+    const status = await getArtifactsGitStatus(env, target.box, { ref, limit });
+    return Response.json(
+      { ...status, box: rawBox, cloneUrl: `${url.origin}/git/${encodeURIComponent(rawBox)}.git` },
+      { status: status.ok ? 200 : 502, headers: { "cache-control": "no-store" } }
+    );
+  }
+  const gitTokenMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/git\/token$/);
+  if (gitTokenMatch && request.method === "POST") {
+    const rawBox = splitBoxRef(decodeURIComponent(gitTokenMatch[1]));
+    if (!rawBox) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage: true });
+    if (!target.ok) {
+      return gitAuthErrorResponse({
+        status: target.status || 401,
+        code: target.code || "AUTH_REQUIRED",
+        error: target.error || "Owner access required to mint Git tokens.",
+      });
+    }
+    if (!target.identity?.authenticated) {
+      return gitAuthErrorResponse({ status: 401, code: "AUTH_REQUIRED", error: "Sign in to mint Git tokens." });
+    }
+    const body = await request.json().catch(() => ({}));
+    const scope = String(body?.scope || "write").trim().toLowerCase() === "read" ? "read" : "write";
+    const ttl = Number(body?.ttl || 3600);
+    const minted = await mintArtifactsGitToken(env, target.box, { scope, ttl });
+    return Response.json(minted, { status: minted.ok ? 201 : 503, headers: { "cache-control": "no-store" } });
+  }
   const match = url.pathname.match(/^\/git\/([^/]+)\/(info\/refs|git-upload-pack|git-receive-pack)$/);
   if (!match) {return null;}
   const box = splitBoxRef(decodeURIComponent(match[1]));
@@ -3708,6 +3822,40 @@ async function handleGitRoutes(request, env, url) {
     });
   }
   const resolvedBox = target.box;
+  if (isArtifactsBound(env)) {
+    const seedFileMap = !isWrite ? await readBoxWorkspaceFileMap(env, resolvedBox) : null;
+    const proxied = await proxyArtifactsGitHttp({
+      env,
+      boxName: resolvedBox,
+      action,
+      request,
+      url,
+      isWrite,
+      seedFileMap,
+      onSyncWorkspace: async ({ headOid, files }) => {
+        if (!files || Object.keys(files).length === 0) {return;}
+        const stub = env.SPORE.get(env.SPORE.idFromName(resolvedBox));
+        for (const [relPath, content] of Object.entries(files)) {
+          const encodedPath = relPath.split("/").map(encodeURIComponent).join("/");
+          await stub.fetch(
+            new Request(`https:${String.fromCharCode(47, 47)}spore.internal/files/${encodedPath}?box=${encodeURIComponent(resolvedBox)}`, {
+              method: "PUT",
+              body: content,
+            })
+          );
+        }
+        const seal = await sealCommitImprint({
+          boxName: resolvedBox,
+          commitOid: headOid || `push-${Date.now()}`,
+          fileMap: files,
+        });
+        await persistImprintSeal(env, resolvedBox, seal).catch(() => null);
+      },
+    });
+    if (proxied.ok && proxied.response) {
+      return proxied.response;
+    }
+  }
   const fileMap = await readBoxWorkspaceFileMap(env, resolvedBox);
   if (action === "info/refs" && request.method === "GET") {
     return handleGitInfoRefs({ request, url, box: resolvedBox, fileMap, service });
@@ -3846,6 +3994,102 @@ async function handleCommunityRoutes(request, env, url) {
       savedProfile ? { ...reg.data, profile: savedProfile } : reg.data,
       { status: reg.status }
     );
+  }
+  const avatarMatch = url.pathname.match(/^\/api\/avatars\/([a-zA-Z0-9._-]{4,120})$/);
+  if (avatarMatch && request.method === "GET") {
+    const avatarId = avatarMatch[1];
+    if (!env?.SPORE_BINS || typeof env.SPORE_BINS.get !== "function") {
+      return new Response("Not found", { status: 404 });
+    }
+    const obj = await env.SPORE_BINS.get(`avatars/${avatarId}`).catch(() => null);
+    if (!obj) {return new Response("Not found", { status: 404 });}
+    const ext = avatarId.split(".").pop()?.toLowerCase() || "";
+    const contentType =
+      ext === "png"
+        ? "image/png"
+        : ext === "jpg" || ext === "jpeg"
+          ? "image/jpeg"
+          : ext === "webp"
+            ? "image/webp"
+            : ext === "gif"
+              ? "image/gif"
+              : obj.httpMetadata?.contentType || "application/octet-stream";
+    return new Response(obj.body, {
+      status: 200,
+      headers: {
+        "content-type": contentType,
+        "x-content-type-options": "nosniff",
+        "cache-control": "public, max-age=31536000, immutable",
+      },
+    });
+  }
+  if (url.pathname === "/api/profile/avatar" && (request.method === "POST" || request.method === "DELETE")) {
+    const identity = await resolveIdentity(request, env);
+    const email = identity?.authenticated && identity?.user?.email ? identity.user.email : "";
+    if (!email) {return unauthorizedJson();}
+    const ensured = await callBoxRegistryRoute(env, "POST", "/profile", {
+      ensure: true,
+      email,
+      displayName: identity.user.name || deriveDefaultHandle(email) || "user",
+    });
+    const currentHandle = ensured.data?.profile?.handle || deriveDefaultHandle(email) || "user";
+    if (request.method === "DELETE") {
+      const reg = await callBoxRegistryRoute(env, "PUT", "/profile", {
+        email,
+        handle: currentHandle,
+        avatarUrl: "",
+        partial: true,
+      });
+      const savedProfile = reg.data?.profile ? { ...stripProfileEmail(reg.data.profile), isOwnProfile: true } : null;
+      return Response.json({ ok: true, avatarUrl: "", profile: savedProfile }, { status: 200 });
+    }
+    if (!env?.SPORE_BINS || typeof env.SPORE_BINS.put !== "function") {
+      return Response.json({ ok: false, error: "Avatar storage is not configured." }, { status: 503 });
+    }
+    const rawBytes = new Uint8Array(await request.arrayBuffer());
+    if (rawBytes.length === 0) {
+      return Response.json({ ok: false, error: "Image payload is empty." }, { status: 400 });
+    }
+    if (rawBytes.length > 2 * 1024 * 1024) {
+      return Response.json({ ok: false, error: "Image must be 2 MB or smaller." }, { status: 413 });
+    }
+    let detected = null;
+    if (
+      rawBytes.length >= 8 &&
+      rawBytes[0] === 0x89 && rawBytes[1] === 0x50 && rawBytes[2] === 0x4e && rawBytes[3] === 0x47
+    ) {
+      detected = { ext: "png", contentType: "image/png" };
+    } else if (rawBytes.length >= 3 && rawBytes[0] === 0xff && rawBytes[1] === 0xd8 && rawBytes[2] === 0xff) {
+      detected = { ext: "jpg", contentType: "image/jpeg" };
+    } else if (
+      rawBytes.length >= 12 &&
+      rawBytes[0] === 0x52 && rawBytes[1] === 0x49 && rawBytes[2] === 0x46 && rawBytes[3] === 0x46 &&
+      rawBytes[8] === 0x57 && rawBytes[9] === 0x45 && rawBytes[10] === 0x42 && rawBytes[11] === 0x50
+    ) {
+      detected = { ext: "webp", contentType: "image/webp" };
+    } else if (
+      rawBytes.length >= 6 &&
+      rawBytes[0] === 0x47 && rawBytes[1] === 0x49 && rawBytes[2] === 0x46 && rawBytes[3] === 0x38
+    ) {
+      detected = { ext: "gif", contentType: "image/gif" };
+    }
+    if (!detected) {
+      return Response.json({ ok: false, error: "Upload a PNG, JPEG, WebP, or GIF image." }, { status: 415 });
+    }
+    const scope = await ownerScopeHash(email);
+    const avatarId = `${scope}-${Date.now().toString(36)}.${detected.ext}`;
+    await env.SPORE_BINS.put(`avatars/${avatarId}`, rawBytes, {
+      httpMetadata: { contentType: detected.contentType },
+    });
+    const avatarUrl = `/api/avatars/${avatarId}`;
+    const reg = await callBoxRegistryRoute(env, "PUT", "/profile", {
+      email,
+      handle: currentHandle,
+      avatarUrl,
+      partial: true,
+    });
+    const savedProfile = reg.data?.profile ? { ...stripProfileEmail(reg.data.profile), isOwnProfile: true } : null;
+    return Response.json({ ok: true, avatarUrl, profile: savedProfile }, { status: 200 });
   }
   return null;
 }
@@ -4178,6 +4422,9 @@ async function handlePreviewRoutes(request, env, url) {
       if (typeof v === "string") {overlay[k] = v;}
     }
     await seedBoxOverlayFiles(env, targetDo, overlay);
+    if (isArtifactsBound(env)) {
+      await forkArtifactsRepo(env, sourceTarget.box, targetDo).catch(() => null);
+    }
     return Response.json(
       {
         ok: true,

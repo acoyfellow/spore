@@ -117,7 +117,9 @@ export const BranchesModalMount = Mount.make(
         const statusEl = document.getElementById("branches-modal-status");
         const closeBtn = document.getElementById("btn-branches-close");
         const backdrop = document.getElementById("shell-branches-backdrop");
+        const parentTrail = document.getElementById("branches-parent-trail");
         const parentBanner = document.getElementById("branches-parent-link") as HTMLAnchorElement | null;
+        const leafLabel = document.getElementById("shell-breadcrumb-leaf");
         const toggleActionsBtn = document.getElementById("btn-branches-toggle-actions");
         const actionsDrawer = document.getElementById("branches-actions-drawer");
 
@@ -234,17 +236,19 @@ export const BranchesModalMount = Mount.make(
             if (syncRepoInput && data.repoSlug && !syncRepoInput.value) {
               syncRepoInput.value = data.repoSlug;
             }
-            if (parentBanner) {
+            if (parentTrail && parentBanner) {
               if (data.isChildBranch && data.parentBox) {
                 const routeOwner = ownerHandle && ownerHandle !== "spore" ? ownerHandle : "";
                 const targetOwner = routeOwner || data.ownerHandle || "spore";
                 parentBanner.href = `/${encodeURIComponent(targetOwner)}/${encodeURIComponent(data.parentBox)}`;
-                parentBanner.textContent = `← Back to ${data.parentBox}`;
-                parentBanner.hidden = false;
-                parentBanner.classList.add("inline-flex");
+                parentBanner.textContent = data.parentBox;
+                parentTrail.hidden = false;
+                if (leafLabel && boxName.startsWith(`${data.parentBox}--`)) {
+                  const suffix = boxName.slice(data.parentBox.length + 2);
+                  leafLabel.textContent = suffix.startsWith("branch-") ? suffix.slice("branch-".length) : suffix;
+                }
               } else {
-                parentBanner.hidden = true;
-                parentBanner.classList.remove("inline-flex");
+                parentTrail.hidden = true;
                 parentBanner.textContent = "";
               }
             }
