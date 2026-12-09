@@ -204,6 +204,142 @@ function jsInt8TopK(packed, n, d, k) {
   return scores.slice(0, k);
 }
 
+export async function runLibcfSingleWorkload(env, { workload = "memfs", engine = "libcf", rounds = 4 } = {}) {
+  const cleanWorkload = String(workload || "memfs").toLowerCase();
+  const cleanEngine = String(engine || "libcf").toLowerCase();
+  const iter = Math.max(1, Math.min(12, Number(rounds) || 4));
+  if (cleanEngine === "libcf" && !isLibcfBound(env)) {
+    return { ok: false, error: "env.LIBCF is not bound" };
+  }
+
+  if (cleanWorkload === "memfs") {
+    const nVec = 3800;
+    const dim = 256;
+    const k = 5;
+    const searchBuf = new Uint8Array((nVec + 1) * dim);
+    for (let i = 0; i < searchBuf.length; i++) {
+      searchBuf[i] = ((i * 73 + 19) % 251) - 125;
+    }
+    let lastTop = null;
+    for (let r = 0; r < iter; r++) {
+      if (cleanEngine === "js") {
+        lastTop = jsInt8TopK(searchBuf, nVec, dim, k);
+      } else {
+        const res = await env.LIBCF.fetch(
+          new Request(`${LIBCF_ORIGIN}/search?n=${nVec}&d=${dim}&q=1&k=${k}`, {
+            method: "POST",
+            body: searchBuf,
+          })
+        );
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        lastTop = [];
+        for (let i = 0; i + 8 <= bytes.byteLength; i += 8) {
+          lastTop.push({ index: view.getUint32(i, true), rawScore: view.getInt32(i + 4, true) });
+        }
+      }
+    }
+    return {
+      ok: true,
+      workload: "memfs",
+      engine: cleanEngine,
+      rounds: iter,
+      totalMacs: nVec * dim * iter,
+      topHit: lastTop?.[0] || null,
+      topHits: lastTop,
+    };
+  }
+
+  if (cleanWorkload === "imprint") {
+    const treeEntries = [];
+    for (let i = 0; i < 600; i++) {
+      const p = `src/mod-${String(i).padStart(4, "0")}.mjs`;
+      const body = `export const id = ${i};\nexport const sum = (a, b) => a + b + ${i};\n`;
+      treeEntries.push([p, body]);
+    }
+    const commitOid = "commit-bench-001";
+    let sealHash = "";
+    for (let r = 0; r < iter; r++) {
+      if (cleanEngine === "js") {
+        const leaves = [];
+        for (const [p, body] of treeEntries) {
+          leaves.push(`${p}\0${await sha256Hex(body)}`);
+        }
+        sealHash = await sha256Hex(`imprint-v1\n${commitOid}\n${leaves.join("\n")}`);
+      } else {
+        const res = await libcfTreeHash(env, { commitOid, entries: treeEntries });
+        if (!res.ok) {return res;}
+        sealHash = res.sealHash;
+      }
+    }
+    return {
+      ok: true,
+      workload: "imprint",
+      engine: cleanEngine,
+      rounds: iter,
+      totalFilesHashed: treeEntries.length * iter,
+      sealHash,
+    };
+  }
+
+  if (cleanWorkload === "hibernate") {
+    const pageBytes = 4096;
+    const totalPages = 120;
+    const prevMem = new Uint8Array(totalPages * pageBytes);
+    const nextMem = new Uint8Array(totalPages * pageBytes);
+    for (let p = 0; p < totalPages; p++) {
+      if (p < 40) {continue;}
+      const base = p * pageBytes;
+      for (let j = 0; j < pageBytes; j++) {
+        prevMem[base + j] = (p * 31 + j * 7) & 0xff;
+        nextMem[base + j] = p >= 100 ? ((p * 31 + j * 7 + 1) & 0xff) : prevMem[base + j];
+      }
+    }
+    let dirtyCount = 0;
+    let memorySha256 = "";
+    for (let r = 0; r < iter; r++) {
+      if (cleanEngine === "js") {
+        dirtyCount = 0;
+        for (let p = 0; p < totalPages; p++) {
+          const start = p * pageBytes;
+          const np = nextMem.subarray(start, start + pageBytes);
+          let zero = true;
+          for (let j = 0; j < pageBytes; j++) {
+            if (np[j] !== 0) {zero = false; break;}
+          }
+          if (zero) {continue;}
+          const pp = prevMem.subarray(start, start + pageBytes);
+          let same = true;
+          for (let j = 0; j < pageBytes; j++) {
+            if (pp[j] !== np[j]) {same = false; break;}
+          }
+          if (!same) {
+            dirtyCount++;
+            await sha256Hex(np);
+          }
+        }
+        memorySha256 = await sha256Hex(nextMem);
+      } else {
+        const res = await libcfPageDelta(env, { prev: prevMem, next: nextMem, pageSize: pageBytes });
+        if (!res.ok) {return res;}
+        dirtyCount = res.dirtyCount;
+        memorySha256 = res.memorySha256;
+      }
+    }
+    return {
+      ok: true,
+      workload: "hibernate",
+      engine: cleanEngine,
+      rounds: iter,
+      totalPagesScanned: totalPages * iter,
+      dirtyCount,
+      memorySha256,
+    };
+  }
+
+  return { ok: false, error: `Unknown workload: ${cleanWorkload}` };
+}
+
 export async function runLibcfGainsBenchmark(env) {
   if (!isLibcfBound(env)) {
     return { ok: false, error: "env.LIBCF is not bound" };

@@ -53,18 +53,19 @@ export class LibcfFs {
   }
 
   roHandle(bytes) {
+    const version = this.version;
     return {
       read(offset, length) {
         const start = Math.max(0, Number(offset) || 0);
         if (start >= bytes.byteLength) {return new Uint8Array(0);}
         const end = Math.min(bytes.byteLength, start + Math.max(0, Number(length) || bytes.byteLength));
-        return bytes.subarray(start, end);
+        return bytes.slice(start, end);
       },
       write() {
         throw fsErr("EACCES", "read-only file");
       },
       getattr() {
-        return { type: "file", mode: 0o444, size: bytes.byteLength, mtimeMs: Date.now(), version: this.version };
+        return { type: "file", mode: 0o444, size: bytes.byteLength, mtimeMs: Date.now(), version };
       },
       setattr() {},
       close() {},
@@ -102,7 +103,12 @@ export class LibcfFs {
   }
 
   writeHandle(onFlush) {
-    const buf = { bytes: new Uint8Array(0), wrote: false };
+    const buf = { bytes: new Uint8Array(0), wrote: false, flushed: false };
+    const commit = async () => {
+      if (!buf.wrote || buf.flushed) {return;}
+      buf.flushed = true;
+      await onFlush(buf.bytes);
+    };
     return {
       read() {
         return new Uint8Array(0);
@@ -117,16 +123,15 @@ export class LibcfFs {
         }
         buf.bytes.set(chunk, offset);
         buf.wrote = true;
+        buf.flushed = false;
         return chunk.byteLength;
       },
       getattr() {
         return { type: "file", mode: 0o666, size: buf.bytes.byteLength, mtimeMs: Date.now(), version: 0 };
       },
       setattr() {},
-      async close() {
-        if (!buf.wrote) {return;}
-        await onFlush(buf.bytes);
-      },
+      flush: commit,
+      close: commit,
     };
   }
 

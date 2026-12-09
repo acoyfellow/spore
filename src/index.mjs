@@ -179,7 +179,7 @@ import { runSporeThesisLab } from "./thesis-lab.mjs";
 import { FaultDiskFs } from "./fault-disk-fs.mjs";
 import { SwarmFs } from "./swarm-fs.mjs";
 import { materializeCrossCellProposal } from "./cross-cell.mjs";
-import { runLibcfGainsBenchmark } from "./libcf-bridge.mjs";
+import { runLibcfGainsBenchmark, runLibcfSingleWorkload } from "./libcf-bridge.mjs";
 import { LibcfFs } from "./libcf-fs.mjs";
 import { LlmFs } from "./llm-fs.mjs";
 import { runHeisenbugRoulette, runPowerFailureMicroscope, runValkeyTimeTravel } from "./experiments-p2.mjs";
@@ -6237,6 +6237,14 @@ async function handleSporeWorkerFetch(request, env) {
       const box = rawBox ? sanitizeBoxName(rawBox) : null;
       const langId = String(body.lang || url.searchParams.get("lang") || "sh");
       return Response.json(await runPolyglotPing({ env, box, langId }));
+    }
+    if (url.pathname === "/api/lab/libcf-bench" && (request.method === "POST" || request.method === "GET")) {
+      const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
+      const workload = body.workload || url.searchParams.get("workload") || "memfs";
+      const engine = body.engine || url.searchParams.get("engine") || "libcf";
+      const rounds = Number(body.rounds || url.searchParams.get("rounds") || 4);
+      const res = await runLibcfSingleWorkload(env, { workload, engine, rounds });
+      return Response.json(res, { status: res.ok ? 200 : 400, headers: { "cache-control": "no-store" } });
     }
     if (url.pathname === "/api/lab/libcf-gains" && (request.method === "POST" || request.method === "GET")) {
       const bench = await runLibcfGainsBenchmark(env);

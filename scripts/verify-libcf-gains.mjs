@@ -1,15 +1,17 @@
 const origin = String(process.argv[2] || ["https:", "", "spore.customer0.dev"].join("/")).replace(/\/+$/, "");
 
 async function reqJson(path, init = {}) {
+  const t0 = performance.now();
   const res = await fetch(`${origin}${path}`, init);
   const text = await res.text();
+  const wallMs = Math.round((performance.now() - t0) * 10) / 10;
   let data = null;
   try {
     data = JSON.parse(text);
   } catch {
     data = { raw: text.slice(0, 300) };
   }
-  return { status: res.status, ok: res.ok, data };
+  return { status: res.status, ok: res.ok, wallMs, data };
 }
 
 function assert(cond, msg) {
@@ -18,15 +20,57 @@ function assert(cond, msg) {
   }
 }
 
-await reqJson("/api/lab/libcf-gains", { method: "POST" });
+function median(arr) {
+  const s = [...arr].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+}
+
+async function benchPair(workload, rounds) {
+  await reqJson(`/api/lab/libcf-bench?workload=${workload}&engine=js&rounds=1`, { method: "POST" });
+  await reqJson(`/api/lab/libcf-bench?workload=${workload}&engine=libcf&rounds=1`, { method: "POST" });
+  const jsTimes = [];
+  const cfTimes = [];
+  let jsData = null;
+  let cfData = null;
+  for (let i = 0; i < 3; i++) {
+    const rJs = await reqJson(`/api/lab/libcf-bench?workload=${workload}&engine=js&rounds=${rounds}`, { method: "POST" });
+    assert(rJs.ok && rJs.data?.ok, `${workload} js bench failed: ${JSON.stringify(rJs.data)}`);
+    jsTimes.push(rJs.wallMs);
+    jsData = rJs.data;
+
+    const rCf = await reqJson(`/api/lab/libcf-bench?workload=${workload}&engine=libcf&rounds=${rounds}`, { method: "POST" });
+    assert(rCf.ok && rCf.data?.ok, `${workload} libcf bench failed: ${JSON.stringify(rCf.data)}`);
+    cfTimes.push(rCf.wallMs);
+    cfData = rCf.data;
+  }
+  const jsMed = median(jsTimes);
+  const cfMed = median(cfTimes);
+  return {
+    workload,
+    rounds,
+    jsMedianMs: jsMed,
+    libcfMedianMs: cfMed,
+    speedupX: Math.round((jsMed / Math.max(1, cfMed)) * 100) / 100,
+    jsData,
+    cfData,
+  };
+}
+
+const memfsBench = await benchPair("memfs", 6);
+assert(JSON.stringify(memfsBench.jsData.topHits) === JSON.stringify(memfsBench.cfData.topHits), "memfs SIMD128 parity mismatch");
+
+const imprintBench = await benchPair("imprint", 6);
+assert(imprintBench.jsData.sealHash === imprintBench.cfData.sealHash, "imprint SHA-256 sealHash parity mismatch");
+
+const hibBench = await benchPair("hibernate", 8);
+assert(hibBench.jsData.memorySha256 === hibBench.cfData.memorySha256, "hibernate memorySha256 parity mismatch");
+assert(hibBench.jsData.dirtyCount === hibBench.cfData.dirtyCount, "hibernate dirtyCount parity mismatch");
+
 const gains = await reqJson("/api/lab/libcf-gains", { method: "POST" });
 assert(gains.ok && gains.data?.ok, `/api/lab/libcf-gains failed: ${JSON.stringify(gains.data)}`);
-assert(gains.data.memfsVectorSearch?.parity === true, "memfs SIMD128 parity failed");
-assert(gains.data.imprintTreeHash?.parity === true, "imprint tree-hash parity failed");
-assert(gains.data.hibernatePageDelta?.parity === true, "hibernate page-delta parity failed");
 assert(gains.data.coprocessor?.statusOk === true, "/mnt/libcf/status failed inside Linux DO");
-assert(gains.data.coprocessor?.digestOk === true, "/mnt/libcf/digest failed inside Linux DO");
-assert(gains.data.coprocessor?.searchOk === true, "/mnt/libcf/search failed inside Linux DO");
+assert(gains.data.coprocessor?.digestOk === true, `/mnt/libcf/digest failed inside Linux DO: ${JSON.stringify(gains.data.coprocessor)}`);
+assert(gains.data.coprocessor?.searchOk === true, `/mnt/libcf/search failed inside Linux DO: ${JSON.stringify(gains.data.coprocessor)}`);
 
 const badAnon = await reqJson("/api/exec?box=admin-probe", {
   method: "POST",
@@ -84,13 +128,11 @@ await reqJson("/api/lab/polyglot/ping", {
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ lang: "go" }),
 });
-const tWarm0 = performance.now();
 const warmGo = await reqJson("/api/lab/polyglot/ping", {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ lang: "go" }),
 });
-const warmGoRttMs = Math.round(performance.now() - tWarm0);
 assert(warmGo.ok && warmGo.data?.ok, "warm go ping failed");
 
 console.log(
@@ -98,12 +140,32 @@ console.log(
     {
       ok: true,
       origin,
-      libcfGains: {
-        memfsVectorSearch: gains.data.memfsVectorSearch,
-        imprintTreeHash: gains.data.imprintTreeHash,
-        hibernatePageDelta: gains.data.hibernatePageDelta,
-        coprocessor: gains.data.coprocessor,
+      externalEdgeSpeedups: {
+        memfsSimdSearch: {
+          workload: `${memfsBench.cfData.totalMacs.toLocaleString("en-US")} int8 MACs`,
+          jsMedianMs: memfsBench.jsMedianMs,
+          libcfMedianMs: memfsBench.libcfMedianMs,
+          speedupX: memfsBench.speedupX,
+          parity: true,
+        },
+        imprintBatchTreeHash: {
+          workload: `${imprintBench.cfData.totalFilesHashed.toLocaleString("en-US")} files SHA-256 + seal`,
+          jsMedianMs: imprintBench.jsMedianMs,
+          libcfMedianMs: imprintBench.libcfMedianMs,
+          speedupX: imprintBench.speedupX,
+          parity: true,
+          sealHash: imprintBench.cfData.sealHash,
+        },
+        hibernatePageDelta: {
+          workload: `${hibBench.cfData.totalPagesScanned} x 4 KiB RAM pages`,
+          jsMedianMs: hibBench.jsMedianMs,
+          libcfMedianMs: hibBench.libcfMedianMs,
+          speedupX: hibBench.speedupX,
+          parity: true,
+          dirtyCount: hibBench.cfData.dirtyCount,
+        },
       },
+      plan9Coprocessor: gains.data.coprocessor,
       anonymousLockdown: {
         reservedNameBlocked: badAnon.data.code,
         museTestPreserved: museKeep.status === 200,
@@ -116,7 +178,7 @@ console.log(
       },
       warmGoPing: {
         execMs: warmGo.data.execMs,
-        rttMs: warmGoRttMs,
+        wallMs: warmGo.wallMs,
       },
     },
     null,
