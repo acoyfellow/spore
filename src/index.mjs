@@ -5108,7 +5108,12 @@ async function handleRailAndOsRoutes(request, env, url) {
   const boxBrowserMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/browser$/);
   if ((url.pathname === "/api/browser" || boxBrowserMatch) && request.method === "POST") {
     const body = await request.json().catch(() => ({}));
-    const box = boxBrowserMatch ? splitBoxRef(decodeURIComponent(boxBrowserMatch[1])) : labBoxName(body, "lab-browser");
+    const box = boxBrowserMatch
+      ? splitBoxRef(decodeURIComponent(boxBrowserMatch[1]))
+      : labBoxName(
+          body.box ? body : { ...body, box: url.searchParams.get("box") || undefined },
+          "lab-browser"
+        );
     const lattice = new IfcLattice();
     const res = await runCdpBrowserAction({
       env,
