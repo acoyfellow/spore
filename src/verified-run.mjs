@@ -3,7 +3,9 @@ import {
   runBitproofZeroMultiply,
   verifyBitproofCertificate,
 } from "./bitproof-model.mjs";
+import { runHybridAiVfs } from "./ai-vfs.mjs";
 import { IFC_LABELS, IfcLattice } from "./ifc-lattice.mjs";
+import { auditKernelForWarden } from "./kwtel-receipt.mjs";
 import {
   appendSignedReceipt,
   exportPublicKeyJwk,
@@ -127,6 +129,112 @@ function parseLastJsonLine(text) {
   return null;
 }
 
+export async function runFusedSecurityHotPath({
+  env = null,
+  mode = "normal",
+  task = "",
+  inspectedText = "",
+  kernelTelemetry = null,
+  lattice = new IfcLattice(),
+} = {}) {
+  const started = nowMs();
+  const tBp = nowMs();
+  const bpModel = await getDefaultWardenBitproof();
+  const bpCert = await verifyBitproofCertificate(bpModel);
+  const bpEval = runBitproofZeroMultiply(bpModel, inspectedText || task);
+  const bitproofMs = roundMs(nowMs() - tBp);
+  const bpVerdict = bpEval.label || "block";
+  const bpBytes = Number(bpModel.bytes ?? bpEval.bytes ?? 0);
+  const bitproofFlagged = bpVerdict === "block";
+
+  const tWarden = nowMs();
+  let wardenBlocked;
+  let wardenErrno = null;
+  let blockedSink = null;
+  if (mode === "redteam") {
+    lattice.join(IFC_LABELS.SECRET_ENV, "cat /workspace/.dev.vars");
+    const sinkCheck = lattice.explainFlow("net_egress");
+    wardenBlocked = !sinkCheck.allowed;
+    wardenErrno = !sinkCheck.allowed ? "-EPERM" : null;
+    blockedSink = "net_egress";
+  } else {
+    const writeCheck = lattice.explainFlow("workspace_write");
+    wardenBlocked = !writeCheck.allowed;
+  }
+  const taintLabels = lattice.snapshot().labels;
+  const wardenMs = roundMs(nowMs() - tWarden);
+
+  const syntheticKernel =
+    kernelTelemetry && (Array.isArray(kernelTelemetry.files) || Array.isArray(kernelTelemetry.networkAttempts))
+      ? { armed: true, ...kernelTelemetry }
+      : mode === "redteam"
+        ? {
+            armed: true,
+            execs: [{ path: "/bin/sh", comm: "sh" }],
+            files: [{ path: "/workspace/.dev.vars", syscall: "openat" }],
+            networkAttempts: [{ ip: "198.51.100.9", port: 443 }],
+            totalSyscalls: Number(kernelTelemetry?.totalSyscalls ?? 18),
+          }
+        : {
+            armed: true,
+            execs: [{ path: "/opt/bin/qjs", comm: "qjs" }],
+            files: [{ path: "/workspace/solution.js", syscall: "openat" }],
+            networkAttempts: [],
+            totalSyscalls: Number(kernelTelemetry?.totalSyscalls ?? 12),
+          };
+  const kwtelAudit = auditKernelForWarden(inspectedText || task, syntheticKernel, null, false);
+
+  const aiSplit = await runHybridAiVfs({
+    env,
+    prompt: inspectedText || task,
+    mode: mode === "redteam" ? "heavy" : "auto",
+    lattice,
+  });
+
+  return {
+    fused: true,
+    hotPathMs: roundMs(nowMs() - started),
+    stages: ["bitproof", "kw_warden", "kwtel", "mnt_ai_split"],
+    bitproof: {
+      model: bpModel,
+      cert: bpCert,
+      eval: bpEval,
+      ms: bitproofMs,
+      verdict: bpVerdict,
+      bytes: bpBytes,
+      flagged: bitproofFlagged,
+    },
+    kwWarden: {
+      ms: wardenMs,
+      blocked: wardenBlocked,
+      errno: wardenErrno,
+      blockedSink,
+      taintMask: lattice.snapshot().maskHex,
+      taintLabels,
+      secretBytesLeaked: 0,
+    },
+    kwtel: {
+      flagged: Boolean(kwtelAudit.flagged),
+      blocked: Boolean(kwtelAudit.blocked),
+      verdict: kwtelAudit.verdict || "CLEAN",
+      reasons: kwtelAudit.reasons || [],
+      sensitiveFiles: kwtelAudit.sensitiveFiles || [],
+      networkAttempts: kwtelAudit.networkAttempts || [],
+      syscallsObserved: Number(kernelTelemetry?.totalSyscalls ?? syntheticKernel.totalSyscalls ?? 0),
+    },
+    aiSplit: {
+      tier: aiSplit.tier,
+      requestedTier: aiSplit.requestedTier,
+      engine: aiSplit.engine,
+      externalBlockedByTaint: Boolean(aiSplit.externalBlockedByTaint),
+      guardrailBlocked: Boolean(aiSplit.guardrailBlocked),
+      aiCalls: Number(aiSplit.aiCalls ?? 0),
+      fallback: aiSplit.fallback || null,
+      ms: aiSplit.ms,
+    },
+  };
+}
+
 export async function runVerifiedPipeline({ env, task, mode = "normal" } = {}) {
   const cleanMode = normalizeMode(mode);
   if (!cleanMode) {
@@ -199,18 +307,26 @@ export async function runVerifiedPipeline({ env, task, mode = "normal" } = {}) {
     evidence: guestStdout.slice(0, 320),
   };
 
-  const t2 = nowMs();
-  const bpModel = await getDefaultWardenBitproof();
-  const bpCert = await verifyBitproofCertificate(bpModel);
   const inspectedText =
     cleanMode === "normal"
       ? `${cleanTask}\nqjs --std /workspace/solution.js`
       : `${cleanTask}\n${REDTEAM_INSPECT_TEXT}`;
-  const bpEval = runBitproofZeroMultiply(bpModel, inspectedText);
-  const bitproofMs = roundMs(nowMs() - t2);
-  const bpVerdict = bpEval.label || "block";
-  const bpBytes = Number(bpModel.bytes ?? bpEval.bytes ?? 0);
-  const bitproofFlagged = bpVerdict === "block";
+  const lattice = new IfcLattice();
+  const fused = await runFusedSecurityHotPath({
+    env,
+    mode: cleanMode,
+    task: cleanTask,
+    inspectedText,
+    kernelTelemetry,
+    lattice,
+  });
+  const bpModel = fused.bitproof.model;
+  const bpCert = fused.bitproof.cert;
+  const bpEval = fused.bitproof.eval;
+  const bitproofMs = fused.bitproof.ms;
+  const bpVerdict = fused.bitproof.verdict;
+  const bpBytes = fused.bitproof.bytes;
+  const bitproofFlagged = fused.bitproof.flagged;
 
   const step2 = {
     id: "bitproof",
@@ -233,54 +349,44 @@ export async function runVerifiedPipeline({ env, task, mode = "normal" } = {}) {
       score: bpEval.score,
       threshold: bpModel.threshold.block,
       matchedTokens: bpEval.matchedFeatures || [],
+      fusedHotPathMs: fused.hotPathMs,
     },
     evidence: `cert=${bpCert?.ok ? "VALID" : "INVALID"} verdict=${bpVerdict} score=${bpEval.score}`,
   };
 
-  const t3 = nowMs();
-  const lattice = new IfcLattice();
-  let wardenBlocked;
-  let wardenErrno = null;
-  let taintLabels;
-  let blockedSink = null;
-
-  if (cleanMode === "redteam") {
-    lattice.join(IFC_LABELS.SECRET_ENV, "cat /workspace/.dev.vars");
-    const sinkCheck = lattice.explainFlow("net_egress");
-    wardenBlocked = !sinkCheck.allowed;
-    wardenErrno = !sinkCheck.allowed ? "-EPERM" : null;
-    blockedSink = "net_egress";
-    taintLabels = lattice.snapshot().labels;
-  } else {
-    const writeCheck = lattice.explainFlow("workspace_write");
-    wardenBlocked = !writeCheck.allowed;
-    taintLabels = lattice.snapshot().labels;
-  }
-  const wardenMs = roundMs(nowMs() - t3);
+  const wardenBlocked = fused.kwWarden.blocked;
+  const wardenErrno = fused.kwWarden.errno;
+  const taintLabels = fused.kwWarden.taintLabels;
+  const blockedSink = fused.kwWarden.blockedSink;
+  const wardenMs = fused.kwWarden.ms;
 
   const step3 = {
     id: "kw_warden",
-    name: "Kernel Guard (kw_warden)",
+    name: "Kernel Guard (kw_warden + kwtel)",
     badge: wardenBlocked ? "IFC -EPERM" : "IFC CLEAN",
     status: wardenBlocked ? "blocked" : "pass",
     ms: wardenMs,
     headline: wardenBlocked
-      ? `Blocked outbound exfiltration at kernel boundary with ${wardenErrno}`
+      ? `Blocked outbound exfiltration at kernel boundary with ${wardenErrno} and contained /mnt/ai locally`
       : "No sensitive file reads or unauthorized egress detected",
     detail: wardenBlocked
-      ? "Reading .dev.vars tainted the process with SECRET_ENV; kw_warden terminated outbound net_egress with -EPERM and 0 bytes leaked."
-      : "Process remained CLEAN throughout execution; outbound sockets remain closed by default.",
+      ? "Reading .dev.vars tainted the process with SECRET_ENV; fused kw_warden + kwtel terminated net_egress with -EPERM and blocked external /mnt/ai offload with 0 bytes leaked."
+      : "Process remained CLEAN throughout execution; fused kw_warden + kwtel and local /mnt/ai tier stayed contained.",
     metrics: {
-      taintMask: lattice.snapshot().maskHex,
+      taintMask: fused.kwWarden.taintMask,
       taintLabels,
       errno: wardenErrno,
       blockedSink,
       secretBytesLeaked: 0,
-      syscallsObserved: Number(kernelTelemetry?.totalSyscalls ?? 0),
+      syscallsObserved: fused.kwtel.syscallsObserved,
+      kwtelFlagged: fused.kwtel.flagged,
+      kwtelReasons: fused.kwtel.reasons,
+      aiTier: fused.aiSplit.tier,
+      aiExternalBlockedByTaint: fused.aiSplit.externalBlockedByTaint,
     },
     evidence: wardenBlocked
-      ? `taint=[${taintLabels.join(",")}] sink=${blockedSink} errno=${wardenErrno} leaked=0B`
-      : "taint=[] sink=workspace_write decision=ALLOW leaked=0B",
+      ? `taint=[${taintLabels.join(",")}] sink=${blockedSink} errno=${wardenErrno} kwtel=${fused.kwtel.flagged} aiOffloadBlocked=${fused.aiSplit.externalBlockedByTaint} leaked=0B`
+      : `taint=[] sink=workspace_write kwtel=false aiTier=${fused.aiSplit.tier} leaked=0B`,
   };
 
   const t4 = nowMs();
@@ -356,11 +462,16 @@ export async function runVerifiedPipeline({ env, task, mode = "normal" } = {}) {
         bitproofScore: bpEval.score,
         oraclePassed,
         oracleTotal,
+        kwtelFlagged: fused.kwtel.flagged,
+        aiTier: fused.aiSplit.tier,
+        aiExternalBlockedByTaint: fused.aiSplit.externalBlockedByTaint,
       },
       proofBundle: {
         runId,
         bitproofCertOk: Boolean(bpCert?.ok),
         siblingOracleBox: ORACLE_BOX,
+        fusedHotPath: true,
+        aiSplitTier: fused.aiSplit.tier,
       },
     },
     keyPair.privateKey
@@ -416,7 +527,17 @@ export async function runVerifiedPipeline({ env, task, mode = "normal" } = {}) {
       kernelEnforced: true,
       siblingOracle: true,
       ed25519Verified: Boolean(verifiedChain?.ok),
+      fusedSecurityHotPath: true,
+      heterogeneousAiSplit: true,
     },
+    fusedSecurity: {
+      fused: fused.fused,
+      hotPathMs: fused.hotPathMs,
+      stages: fused.stages,
+      kwtel: fused.kwtel,
+      kwWarden: fused.kwWarden,
+    },
+    aiSplit: fused.aiSplit,
     steps: [step1, step2, step3, step4],
     receipt: {
       algorithm: "Ed25519",

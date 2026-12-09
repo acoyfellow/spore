@@ -97,7 +97,7 @@ import { buildBoxPreviewManifest, serveBoxLivePreview } from "./box-preview.mjs"
 import { RailReleaseStore, runRailReleasePipeline } from "./rail-gate.mjs";
 import { buildPlan9BrowserFiles, runCdpBrowserAction } from "./browser-engine.mjs";
 import { DEFAULT_VFS_SERVICES, HotSwapVfsRegistry } from "./vfs-registry.mjs";
-import { runHybridAiVfs } from "./ai-vfs.mjs";
+import { AiPlan9Fs, EngramPageCache, runHybridAiVfs } from "./ai-vfs.mjs";
 import { OnDemandBufferArena } from "./mem-reclaimer.mjs";
 import { TaskOverlayManager } from "./r2-overlays.mjs";
 import { IfcLattice, IFC_LABELS, ifcLabelNames } from "./ifc-lattice.mjs";
@@ -395,6 +395,13 @@ export class LinuxBox extends DurableObject {
     return this.libcfFs;
   }
 
+  getAiFs() {
+    if (!this.aiFs) {
+      this.aiFs = new AiPlan9Fs({ env: this.env, lattice: this.ifcLattice || null });
+    }
+    return this.aiFs;
+  }
+
   getR2Fs(boxName = "default") {
     const clean = sanitizeBoxName(boxName);
     this.boxName = clean;
@@ -498,6 +505,7 @@ export class LinuxBox extends DurableObject {
           "/mnt/swarm": this.getSwarmFs(),
           "/mnt/llm": this.getLlmFs(),
           "/mnt/libcf": this.getLibcfFs(),
+          "/mnt/ai": this.getAiFs(),
         },
         log: () => {},
       });
@@ -5175,12 +5183,17 @@ async function handleRailAndOsRoutes(request, env, url) {
     if (body.secretTainted) {
       lattice.join(IFC_LABELS.SECRET_ENV, "api:ai:vfs");
     }
+    const engramCache = new EngramPageCache({
+      bucket: env?.SPORE_BINS || null,
+      maxBytes: typeof body.engramMaxBytes === "number" ? body.engramMaxBytes : undefined,
+    });
     const result = await runHybridAiVfs({
       env,
       prompt: typeof body.prompt === "string" ? body.prompt : "",
       mode: typeof body.mode === "string" ? body.mode : "auto",
       lattice,
       vfsRegistry: WORKER_VFS_REGISTRY,
+      engramCache,
     });
     return Response.json(result, { status: result.ok ? 200 : 400 });
   }

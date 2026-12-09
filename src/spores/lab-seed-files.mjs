@@ -93,6 +93,13 @@ const EXTRA_LAB_META = {
     tools: ["/mnt/swarm", "multi-DO", "fork"],
     starters: ["sh /workspace/run.sh", "cat /workspace/spore.json", "ls -la /workspace"],
   },
+  engram: {
+    title: "Engram · R2-Streamed Sparse Memory in /mnt/ai",
+    summary: "Query R2-streamed sparse n-gram embedding tables through a bounded 2-4 MiB hot-page LRU in /mnt/ai using a native C99 tcc client.",
+    runtime: "linux-7.3-do+tcc+plan9",
+    tools: ["/mnt/ai/engram", "R2 range", "tcc C99", "2-4 MiB LRU"],
+    starters: ["sh /workspace/run.sh", "cat /mnt/ai/engram/stats", "cat /mnt/ai/status"],
+  },
 };
 
 function normalizeLabId(boxName) {
@@ -632,6 +639,36 @@ export function buildLabSeedFiles(boxName) {
         summary: meta.summary,
         runtime: meta.runtime,
         entry: "physics.c",
+        files: fileList,
+        tools: meta.tools,
+        starters: meta.starters,
+      }),
+    };
+  }
+
+  if (labId === "engram") {
+    const engramClientC = "#include <stdio.h>\n#include <string.h>\n\nstatic int write_text(const char *path, const char *text) {\n  FILE *f = fopen(path, \"w\");\n  if (!f) return -1;\n  fputs(text, f);\n  fclose(f);\n  return 0;\n}\n\nstatic void dump_file(const char *label, const char *path) {\n  FILE *f = fopen(path, \"r\");\n  if (!f) {\n    printf(\"%s: unavailable\\n\", label);\n    return;\n  }\n  char buf[4096];\n  size_t n = fread(buf, 1, sizeof(buf) - 1, f);\n  buf[n] = 0;\n  fclose(f);\n  printf(\"=== %s ===\\n%s\\n\", label, buf);\n}\n\nint main(int argc, char **argv) {\n  const char *query = (argc > 1 && argv[1][0]) ? argv[1] : \"zero container durable object engram lookup\";\n  if (write_text(\"/mnt/ai/engram/query\", query) != 0) {\n    fprintf(stderr, \"failed to write /mnt/ai/engram/query\\n\");\n    return 1;\n  }\n  dump_file(\"engram_result\", \"/mnt/ai/engram/result.1.json\");\n  dump_file(\"engram_stats\", \"/mnt/ai/engram/stats\");\n  return 0;\n}\n";
+    const runSh = [
+      "#!/bin/sh",
+      "set -eu",
+      "tcc -static -o /workspace/engram_client /workspace/engram_client.c",
+      '/workspace/engram_client "${1:-zero container durable object engram lookup}"',
+      "cat /mnt/ai/status",
+      "",
+    ].join("\n");
+    const fileList = ["README.md", "engram_client.c", "run.sh", "index.html", "spore.json"];
+    return {
+      "engram_client.c": engramClientC,
+      "run.sh": runSh,
+      "spore.json": buildManifestJson(boxName, labId, meta.title, meta.runtime, "engram_client.c"),
+      "README.md": buildGenericReadme(boxName, labId, meta.title, meta.summary, fileList),
+      "index.html": buildLabPreviewHtml({
+        boxName,
+        labId,
+        title: meta.title,
+        summary: meta.summary,
+        runtime: meta.runtime,
+        entry: "engram_client.c",
         files: fileList,
         tools: meta.tools,
         starters: meta.starters,

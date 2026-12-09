@@ -110,6 +110,15 @@ export const SHOWCASE_PUBLIC_BOXES = [
     description: "BoxTracer v2 partitioned NDJSON Iceberg lake export + W3C PROV taint reachability",
     tags: ["iceberg", "r2", "traces"],
   },
+  {
+    name: "lab-engram",
+    ownerEmail: SPORE_EMAIL,
+    ownerHandle: "spore",
+    image: "dev",
+    visibility: "public",
+    description: "Query R2-streamed sparse n-gram embedding tables through a bounded 2-4 MiB hot-page LRU in /mnt/ai using a native C99 tcc client.",
+    tags: ["engram", "ai", "r2", "tcc"],
+  },
 ].map((box) => {
   const labId = box.name.startsWith("lab-") ? box.name.slice(4) : box.name;
   return canonicalDescriptions[labId] ? { ...box, description: canonicalDescriptions[labId] } : box;

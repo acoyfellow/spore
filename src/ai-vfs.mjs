@@ -9,7 +9,19 @@ export const AI_VFS_PATHS = Object.freeze({
   prompt: "/mnt/ai/prompt",
   out: "/mnt/ai/out",
   guardrail: "/mnt/ai/guardrail",
+  engramQuery: "/mnt/ai/engram/query",
+  engramResult: "/mnt/ai/engram/result",
+  engramStats: "/mnt/ai/engram/stats",
 });
+export const ENGRAM_MIN_CACHE_BYTES = 2 * 1024 * 1024;
+export const ENGRAM_MAX_CACHE_BYTES = 4 * 1024 * 1024;
+export const ENGRAM_DEFAULT_CACHE_BYTES = 2 * 1024 * 1024;
+export const ENGRAM_PAGE_BYTES = 65_536;
+export const ENGRAM_TABLE_PAGES = 1024;
+export const ENGRAM_HEADS = 4;
+export const ENGRAM_R2_KEY = "engram/v1/table.bin";
+const ENGRAM_ENC = new TextEncoder();
+const ENGRAM_DEC = new TextDecoder();
 export const AI_TIERS = Object.freeze({
   LOCAL: "local-cpu-ternary",
   OFFLOAD: "workers-ai-offload",
@@ -435,6 +447,7 @@ export async function runHybridAiVfs({
   lattice = null,
   maxLocalChars = LOCAL_PROMPT_CHAR_CEILING,
   vfsRegistry = null,
+  engramCache = null,
 } = {}) {
   const started = clockMs();
   const registry = new HotSwapVfsRegistry();
@@ -491,6 +504,7 @@ export async function runHybridAiVfs({
         label: bp.label,
         score: bp.score,
       },
+      engram: engramCache ? await engramCache.lookup(prompt) : null,
       externalBlockedByTaint: outcome.externalBlockedByTaint,
       guardrailBlocked: outcome.guardrailBlocked || hotBlocked || bp.label === "block",
       fallback: outcome.fallback,
@@ -510,6 +524,7 @@ export async function runHybridAiVfs({
       engine: null,
       output: "",
       guardrail: mount.guardrail,
+      engram: null,
       externalBlockedByTaint: false,
       guardrailBlocked: false,
       fallback: null,
@@ -522,5 +537,429 @@ export async function runHybridAiVfs({
       zeroGuestCodeChanges: true,
       ms: roundMs(clockMs() - started),
     };
+  }
+}
+
+function clampEngramCacheBytes(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) {return ENGRAM_DEFAULT_CACHE_BYTES;}
+  return Math.max(ENGRAM_MIN_CACHE_BYTES, Math.min(ENGRAM_MAX_CACHE_BYTES, Math.floor(n)));
+}
+
+function fnv1a32(str, seed = 0x811c9dc5) {
+  let h = seed >>> 0;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function synthesizeEngramPage(pageIndex, pageBytes = ENGRAM_PAGE_BYTES) {
+  const buf = new Uint8Array(pageBytes);
+  let state = (0x9e3779b9 ^ Math.imul(pageIndex + 1, 0x85ebca6b)) >>> 0;
+  for (let i = 0; i < pageBytes; i += 4) {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    state >>>= 0;
+    buf[i] = state & 0xff;
+    if (i + 1 < pageBytes) {buf[i + 1] = (state >>> 8) & 0xff;}
+    if (i + 2 < pageBytes) {buf[i + 2] = (state >>> 16) & 0xff;}
+    if (i + 3 < pageBytes) {buf[i + 3] = (state >>> 24) & 0xff;}
+  }
+  return buf;
+}
+
+export class EngramPageCache {
+  constructor({
+    bucket = null,
+    key = ENGRAM_R2_KEY,
+    maxBytes = ENGRAM_DEFAULT_CACHE_BYTES,
+    pageBytes = ENGRAM_PAGE_BYTES,
+    totalPages = ENGRAM_TABLE_PAGES,
+  } = {}) {
+    this.bucket = bucket;
+    this.key = String(key || ENGRAM_R2_KEY);
+    this.maxBytes = clampEngramCacheBytes(maxBytes);
+    this.pageBytes = Math.max(4096, Math.min(ENGRAM_PAGE_BYTES, Math.floor(Number(pageBytes) || ENGRAM_PAGE_BYTES)));
+    this.totalPages = Math.max(16, Math.floor(Number(totalPages) || ENGRAM_TABLE_PAGES));
+    this.pages = new Map();
+    this.residentBytes = 0;
+    this.hits = 0;
+    this.misses = 0;
+    this.evictions = 0;
+    this.r2RangeReads = 0;
+    this.r2RangeBytes = 0;
+    this.r2Hits = 0;
+    this.syntheticFallbacks = 0;
+    this.totalLookups = 0;
+  }
+
+  get maxPages() {
+    return Math.max(1, Math.floor(this.maxBytes / this.pageBytes));
+  }
+
+  touch(pageIndex, bytes) {
+    if (this.pages.has(pageIndex)) {
+      const existing = this.pages.get(pageIndex);
+      this.pages.delete(pageIndex);
+      this.pages.set(pageIndex, existing);
+      return existing;
+    }
+    while (this.residentBytes + bytes.byteLength > this.maxBytes && this.pages.size > 0) {
+      const oldestKey = this.pages.keys().next().value;
+      const oldest = this.pages.get(oldestKey);
+      this.pages.delete(oldestKey);
+      this.residentBytes -= oldest.byteLength;
+      this.evictions += 1;
+    }
+    this.pages.set(pageIndex, bytes);
+    this.residentBytes += bytes.byteLength;
+    return bytes;
+  }
+
+  async loadPage(pageIndex) {
+    const idx = ((Math.floor(Number(pageIndex) || 0) % this.totalPages) + this.totalPages) % this.totalPages;
+    if (this.pages.has(idx)) {
+      this.hits += 1;
+      return { pageIndex: idx, bytes: this.touch(idx), source: "lru-hit" };
+    }
+    this.misses += 1;
+    let bytes = null;
+    let source = "synthetic-fallback";
+    if (this.bucket && typeof this.bucket.get === "function") {
+      try {
+        const offset = idx * this.pageBytes;
+        const obj = await this.bucket.get(this.key, { range: { offset, length: this.pageBytes } });
+        this.r2RangeReads += 1;
+        if (obj && typeof obj.arrayBuffer === "function") {
+          const raw = new Uint8Array(await obj.arrayBuffer());
+          if (raw.byteLength > 0) {
+            bytes = raw.byteLength === this.pageBytes ? raw : raw.slice(0, this.pageBytes);
+            this.r2RangeBytes += bytes.byteLength;
+            this.r2Hits += 1;
+            source = "r2-range";
+          }
+        }
+      } catch {
+      }
+    }
+    if (!bytes) {
+      this.syntheticFallbacks += 1;
+      bytes = synthesizeEngramPage(idx, this.pageBytes);
+    }
+    this.touch(idx, bytes);
+    return { pageIndex: idx, bytes, source };
+  }
+
+  async lookup(queryText, { heads = ENGRAM_HEADS } = {}) {
+    const started = clockMs();
+    const text = String(queryText ?? "").trim();
+    const tokens = tokenize(text);
+    const ngrams = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      ngrams.push(tokens[i]);
+      if (i + 1 < tokens.length) {
+        ngrams.push(tokens[i] + "_" + tokens[i + 1]);
+      }
+    }
+    if (ngrams.length === 0) {
+      ngrams.push("empty");
+    }
+    const cappedNgrams = ngrams.slice(0, 12);
+    const numHeads = Math.max(1, Math.min(8, Math.floor(Number(heads) || ENGRAM_HEADS)));
+    const headDim = 8;
+    const accum = new Int32Array(headDim);
+    const touchedPages = [];
+    const topSlots = [];
+
+    for (const ng of cappedNgrams) {
+      for (let h = 0; h < numHeads; h += 1) {
+        const hash = fnv1a32(ng, (0x811c9dc5 ^ Math.imul(h + 1, 0x9e3779b1)) >>> 0);
+        const pageIndex = hash % this.totalPages;
+        const loaded = await this.loadPage(pageIndex);
+        const slotCount = Math.max(1, Math.floor(loaded.bytes.byteLength / headDim));
+        const slot = (hash >>> 8) % slotCount;
+        const base = slot * headDim;
+        let energy = 0;
+        for (let d = 0; d < headDim; d += 1) {
+          const raw = loaded.bytes[base + d] ?? 0;
+          const signed = raw > 127 ? raw - 256 : raw;
+          accum[d] += signed;
+          energy += Math.abs(signed);
+        }
+        touchedPages.push({ pageIndex, source: loaded.source });
+        if (topSlots.length < 8) {
+          topSlots.push({ ngram: ng, head: h, pageIndex, slot, energy, source: loaded.source });
+        }
+      }
+    }
+    this.totalLookups += 1;
+    return {
+      ok: true,
+      query: text.slice(0, 160),
+      ngrams: cappedNgrams.length,
+      heads: numHeads,
+      embeddingInt8: Array.from(accum, (v) => clampInt(Math.round(v / Math.max(1, cappedNgrams.length)), 127)),
+      topSlots,
+      pagesTouched: new Set(touchedPages.map((p) => p.pageIndex)).size,
+      lookupMs: roundMs(clockMs() - started),
+      cache: this.stats(),
+    };
+  }
+
+  stats() {
+    const total = this.hits + this.misses;
+    return {
+      key: this.key,
+      r2Bound: Boolean(this.bucket && typeof this.bucket.get === "function"),
+      pageBytes: this.pageBytes,
+      totalPages: this.totalPages,
+      maxBytes: this.maxBytes,
+      maxPages: this.maxPages,
+      residentBytes: this.residentBytes,
+      residentPages: this.pages.size,
+      bounded: this.residentBytes <= this.maxBytes,
+      hits: this.hits,
+      misses: this.misses,
+      evictions: this.evictions,
+      hitRate: total > 0 ? Math.round((this.hits / total) * 1000) / 1000 : 0,
+      r2RangeReads: this.r2RangeReads,
+      r2RangeBytes: this.r2RangeBytes,
+      r2Hits: this.r2Hits,
+      syntheticFallbacks: this.syntheticFallbacks,
+      totalLookups: this.totalLookups,
+    };
+  }
+
+  clear() {
+    this.pages.clear();
+    this.residentBytes = 0;
+  }
+}
+
+function normalizePlan9Path(raw) {
+  const parts = String(raw || "/")
+    .replaceAll("\\", "/")
+    .split("/")
+    .filter((p) => p && p !== ".");
+  return "/" + parts.join("/");
+}
+
+export class AiPlan9Fs {
+  constructor({ env = null, lattice = null, maxCacheBytes = ENGRAM_DEFAULT_CACHE_BYTES } = {}) {
+    this.env = env;
+    this.lattice = lattice;
+    this.engram = new EngramPageCache({
+      bucket: env?.SPORE_BINS || null,
+      maxBytes: maxCacheBytes,
+    });
+    this.version = 1;
+    this.pending = null;
+    this.lastEngramResult = JSON.stringify({ ok: true, ready: true, cache: this.engram.stats() }, null, 2) + "\n";
+    this.lastPrompt = "";
+    this.lastAiResult = null;
+  }
+
+  statusJson() {
+    return (
+      JSON.stringify(
+        {
+          mountpoint: AI_VFS_MOUNTPOINT,
+          tiers: [AI_TIERS.LOCAL, AI_TIERS.OFFLOAD],
+          engram: this.engram.stats(),
+          lastTier: this.lastAiResult?.tier || null,
+          externalBlockedByTaint: Boolean(this.lastAiResult?.externalBlockedByTaint),
+          endpoints: [
+            "/mnt/ai/status",
+            "/mnt/ai/prompt",
+            "/mnt/ai/route",
+            "/mnt/ai/guardrail",
+            "/mnt/ai/out",
+            "/mnt/ai/engram/query",
+            "/mnt/ai/engram/result",
+            "/mnt/ai/engram/stats",
+          ],
+        },
+        null,
+        2
+      ) + "\n"
+    );
+  }
+
+  readmeText() {
+    return [
+      "Spore Plan 9 /mnt/ai Hybrid Inference + R2-Streamed Engram LRU (2-4 MiB bounded)",
+      "Usage:",
+      "  printf 'kernel taint lattice' > /mnt/ai/engram/query",
+      "  cat /mnt/ai/engram/result",
+      "  cat /mnt/ai/engram/stats",
+      "  printf 'summarize workspace' > /mnt/ai/prompt && cat /mnt/ai/out",
+      "",
+    ].join("\n");
+  }
+
+  roHandle(text) {
+    const bytes = ENGRAM_ENC.encode(String(text || ""));
+    const version = this.version;
+    return {
+      read(offset, length) {
+        const start = Math.max(0, Number(offset) || 0);
+        if (start >= bytes.byteLength) {return new Uint8Array(0);}
+        const end = Math.min(bytes.byteLength, start + Math.max(0, Number(length) || bytes.byteLength));
+        return bytes.slice(start, end);
+      },
+      write() {
+        throw aiErr("EACCES", "read-only /mnt/ai file");
+      },
+      getattr() {
+        return { type: "file", mode: 0o444, size: bytes.byteLength, mtimeMs: Date.now(), version };
+      },
+      setattr() {},
+      close() {},
+    };
+  }
+
+  readTextForPath(p) {
+    if (p === "/README") {return this.readmeText();}
+    if (p === "/status") {return this.statusJson();}
+    if (p === "/engram/stats") {return JSON.stringify(this.engram.stats(), null, 2) + "\n";}
+    if (p === "/engram/result" || /^\/engram\/result\.\d+\.json$/.test(p)) {return this.lastEngramResult;}
+    if (p === "/route") {
+      return (
+        JSON.stringify(
+          {
+            tier: this.lastAiResult?.tier || null,
+            requestedTier: this.lastAiResult?.requestedTier || null,
+            engine: this.lastAiResult?.engine || null,
+            externalBlockedByTaint: Boolean(this.lastAiResult?.externalBlockedByTaint),
+            guardrailBlocked: Boolean(this.lastAiResult?.guardrailBlocked),
+          },
+          null,
+          2
+        ) + "\n"
+      );
+    }
+    if (p === "/guardrail") {
+      return JSON.stringify(this.lastAiResult?.guardrail || { label: "idle" }, null, 2) + "\n";
+    }
+    if (p === "/out" || /^\/out\.\d+\.json$/.test(p)) {
+      return JSON.stringify(this.lastAiResult || { ok: true, output: "" }, null, 2) + "\n";
+    }
+    return null;
+  }
+
+  async getattr(rawPath) {
+    if (this.pending) {await this.pending;}
+    const p = normalizePlan9Path(rawPath);
+    const now = Date.now();
+    if (p === "/" || p === "/engram") {
+      return { type: "dir", mode: 0o755, size: 0, mtimeMs: now };
+    }
+    if (p === "/prompt" || p === "/engram/query") {
+      return { type: "file", mode: 0o666, size: 0, mtimeMs: now, version: this.version };
+    }
+    const text = this.readTextForPath(p);
+    if (text !== null) {
+      return { type: "file", mode: 0o444, size: ENGRAM_ENC.encode(text).byteLength, mtimeMs: now, version: this.version };
+    }
+    throw aiErr("ENOENT", p);
+  }
+
+  readdir(rawPath) {
+    const p = normalizePlan9Path(rawPath);
+    if (p === "/") {
+      return [
+        { name: "README", type: "file" },
+        { name: "status", type: "file" },
+        { name: "prompt", type: "file" },
+        { name: "route", type: "file" },
+        { name: "guardrail", type: "file" },
+        { name: "out", type: "file" },
+        { name: "engram", type: "dir" },
+      ];
+    }
+    if (p === "/engram") {
+      return [
+        { name: "query", type: "file" },
+        { name: "result", type: "file" },
+        { name: "stats", type: "file" },
+      ];
+    }
+    throw aiErr("ENOENT", p);
+  }
+
+  async open(rawPath) {
+    if (this.pending) {await this.pending;}
+    const p = normalizePlan9Path(rawPath);
+    if (p === "/engram/query" || p === "/prompt") {
+      const self = this;
+      const chunks = [];
+      let committed = false;
+      const commit = () => {
+        if (committed) {return;}
+        committed = true;
+        const totalLen = chunks.reduce((acc, c) => acc + c.byteLength, 0);
+        const merged = new Uint8Array(totalLen);
+        let pos = 0;
+        for (const c of chunks) {
+          merged.set(c, pos);
+          pos += c.byteLength;
+        }
+        const body = ENGRAM_DEC.decode(merged).trim();
+        if (!body) {return;}
+        self.pending = (async () => {
+          try {
+            if (p === "/engram/query") {
+              const res = await self.engram.lookup(body);
+              self.lastEngramResult = JSON.stringify(res, null, 2) + "\n";
+            } else {
+              self.lastPrompt = body;
+              self.lastAiResult = await runHybridAiVfs({
+                env: self.env,
+                prompt: body,
+                mode: "auto",
+                lattice: self.lattice,
+              });
+            }
+          } catch (err) {
+            if (p === "/engram/query") {
+              self.lastEngramResult = JSON.stringify({ ok: false, error: String(err?.message || err) }) + "\n";
+            }
+          } finally {
+            self.version += 1;
+            self.pending = null;
+          }
+        })();
+      };
+      return {
+        read() {
+          return new Uint8Array(0);
+        },
+        write(_offset, data) {
+          const buf = data instanceof Uint8Array ? data : ENGRAM_ENC.encode(String(data || ""));
+          chunks.push(buf.slice());
+          return buf.byteLength;
+        },
+        flush() {
+          commit();
+          return self.pending;
+        },
+        getattr() {
+          return { type: "file", mode: 0o666, size: 0, mtimeMs: Date.now(), version: self.version };
+        },
+        setattr() {},
+        close() {
+          commit();
+          return self.pending;
+        },
+      };
+    }
+    const text = this.readTextForPath(p);
+    if (text !== null) {
+      return this.roHandle(text);
+    }
+    throw aiErr("ENOENT", p);
   }
 }
