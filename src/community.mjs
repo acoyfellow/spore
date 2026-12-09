@@ -1,3 +1,4 @@
+import canonicalDescriptions from "../shared/spore-descriptions.json" with { type: "json" };
 import { normalizeBoxKey as normalizeBoxName } from "./core/primitives.mjs";
 
 const SLASH = String.fromCharCode(47);
@@ -109,7 +110,10 @@ export const SHOWCASE_PUBLIC_BOXES = [
     description: "BoxTracer v2 partitioned NDJSON Iceberg lake export + W3C PROV taint reachability",
     tags: ["iceberg", "r2", "traces"],
   },
-];
+].map((box) => {
+  const labId = box.name.startsWith("lab-") ? box.name.slice(4) : box.name;
+  return canonicalDescriptions[labId] ? { ...box, description: canonicalDescriptions[labId] } : box;
+});
 
 export const DEFAULT_SPORE_PROFILE = Object.freeze({
   handle: "spore",

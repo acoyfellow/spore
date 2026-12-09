@@ -1,3 +1,5 @@
+import canonicalDescriptions from "../shared/spore-descriptions.json" with { type: "json" };
+
 export const SPORE_CATEGORIES = [
   { id: "all", label: "All" },
   { id: "experiments", label: "Experiments" },
@@ -297,6 +299,12 @@ export const SPORES = [
     starters: ["uname -a", "ls /opt/spore", "qjs -e 'console.log(6 * 7)'", "spore help"],
   },
 ];
+
+for (const spore of SPORES) {
+  if (canonicalDescriptions[spore.id]) {
+    spore.tagline = canonicalDescriptions[spore.id];
+  }
+}
 
 export function getSporeById(id) {
   return SPORES.find((s) => s.id === id) || null;

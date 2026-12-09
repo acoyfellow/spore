@@ -26,6 +26,7 @@ export class LibcfFs {
     this.digestOut = "";
     this.searchOut = "";
     this.treeHashOut = "";
+    this.pending = null;
   }
 
   stats() {
@@ -72,7 +73,8 @@ export class LibcfFs {
     };
   }
 
-  getattr(rawPath) {
+  async getattr(rawPath) {
+    if (this.pending) {await this.pending;}
     const p = normalizePath(rawPath);
     const now = Date.now();
     if (p === "/") {return { type: "dir", mode: 0o755, size: 0, mtimeMs: now };}
@@ -104,10 +106,17 @@ export class LibcfFs {
 
   writeHandle(onFlush) {
     const buf = { bytes: new Uint8Array(0), wrote: false, flushed: false };
+    const self = this;
     const commit = async () => {
       if (!buf.wrote || buf.flushed) {return;}
       buf.flushed = true;
-      await onFlush(buf.bytes);
+      const run = Promise.resolve().then(() => onFlush(buf.bytes));
+      self.pending = run;
+      try {
+        await run;
+      } finally {
+        if (self.pending === run) {self.pending = null;}
+      }
     };
     return {
       read() {
@@ -135,7 +144,8 @@ export class LibcfFs {
     };
   }
 
-  open(rawPath) {
+  async open(rawPath) {
+    if (this.pending) {await this.pending;}
     const p = normalizePath(rawPath);
     if (p === "/README") {return this.roHandle(ENCODER.encode(this.readmeText()));}
     if (p === "/status") {return this.roHandle(ENCODER.encode(JSON.stringify(this.stats(), null, 2) + "\n"));}

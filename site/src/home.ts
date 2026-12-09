@@ -133,6 +133,8 @@ function renderFeaturedSporeCard<M>(
 ) {
   return h.article
     .key(`home-spore-${item.id}`)
+    .attr("data-scout-entity", `spore:${item.id}`)
+    .attr("data-scout-href", `/spore/${encodeURIComponent(item.id)}`)
     .class(
       "group relative sp-surface p-5 hover:border-[var(--sp-control-hover)] hover:bg-[var(--sp-hover)]/40 transition-colors flex flex-col justify-between gap-4 cursor-pointer"
     )
@@ -169,7 +171,7 @@ function renderFeaturedSporeCard<M>(
         h.div.class("text-[13.5px] font-semibold text-[var(--sp-text)] tracking-tight leading-snug").children(
           item.shortTitle
         ),
-        h.p.class("m-0 text-sm text-[var(--sp-text-subtle)] leading-relaxed line-clamp-2").children(item.summary)
+        h.p.attr("data-scout-field", "description").class("m-0 text-sm text-[var(--sp-text-subtle)] leading-relaxed line-clamp-2").children(item.summary)
       ),
       h.div.class("flex items-center justify-between gap-3 text-xs text-[var(--sp-text-muted)]").children(
         h.span.class("inline-flex items-center gap-1.5 font-mono truncate").children(

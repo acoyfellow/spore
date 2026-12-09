@@ -2,6 +2,7 @@ import { MARIO_FREEZE_DSL, MARIO_POLICY_DSL, buildMarioVmCSource } from "./mario
 import { buildKitchenSinkSeedFiles } from "./kitchen-sink-seed.mjs";
 import { SPLAT_PRESETS } from "./splat.mjs";
 import { PHYSICS_SIM_C } from "./universes.mjs";
+import canonicalDescriptions from "../../shared/spore-descriptions.json" with { type: "json" };
 import { SPORES } from "../spores.mjs";
 
 const SLASH = String.fromCharCode(47);
@@ -110,12 +111,13 @@ function escapeHtml(value) {
 }
 
 function resolveLabCatalogMeta(labId) {
+  const canonical = canonicalDescriptions[labId] || "";
   const extra = EXTRA_LAB_META[labId];
   const fromSpore = SPORES.find((s) => s.id === labId || s.name === labId);
   if (extra) {
     return {
       title: extra.title,
-      summary: extra.summary,
+      summary: canonical || extra.summary,
       runtime: extra.runtime,
       tools: extra.tools,
       starters: extra.starters,
@@ -124,7 +126,7 @@ function resolveLabCatalogMeta(labId) {
   if (fromSpore) {
     return {
       title: `${fromSpore.name} · ${fromSpore.verb}`,
-      summary: fromSpore.tagline || fromSpore.verb,
+      summary: canonical || fromSpore.tagline || fromSpore.verb,
       runtime: "linux-7.3-do",
       tools: Array.isArray(fromSpore.tools) ? fromSpore.tools : ["Linux 7.3", "Durable Object"],
       starters:
@@ -135,7 +137,9 @@ function resolveLabCatalogMeta(labId) {
   }
   return {
     title: `spore / ${labId}`,
-    summary: `Live zero-container Durable Object repository for ${labId}. Inspect files, run commands live, or open the full Workbench.`,
+    summary:
+      canonical ||
+      `Live zero-container Durable Object repository for ${labId}. Inspect files, run commands live, or open the full Workbench.`,
     runtime: "linux-7.3-do",
     tools: ["Linux 7.3", "Durable Object", "zero containers"],
     starters: ["sh /workspace/run.sh", "ls -la /workspace", "cat /workspace/spore.json"],
@@ -467,6 +471,110 @@ export function buildLabSeedFiles(boxName) {
     return buildKitchenSinkSeedFiles(boxName);
   }
   const meta = resolveLabCatalogMeta(labId);
+
+  if (labId === "polyglot") {
+    const workerMjs = [
+      "export default {",
+      "  async fetch(request, env) {",
+      "    const url = new URL(request.url);",
+      '    if (url.pathname === "/health") {',
+      '      return Response.json({ ok: true, spore: "lab-polyglot", runtimes: 12, libcfBound: Boolean(env?.LIBCF) });',
+      "    }",
+      '    if (url.pathname === "/ping" && request.method === "POST") {',
+      "      const body = await request.json().catch(() => ({}));",
+      '      const lang = String(body.lang || "sh");',
+      '      return Response.json({ ok: true, lang, backend: "worker.mjs", endpoint: "/api/lab/polyglot/ping" });',
+      "    }",
+      "    return Response.json({",
+      "      ok: true,",
+      '      spore: "lab-polyglot",',
+      '      routes: ["GET /health", "POST /ping", "POST /api/lab/polyglot/ping", "POST /api/lab/libcf-gains"],',
+      "    });",
+      "  },",
+      "};",
+      "",
+    ].join("\n");
+    const benchSh = [
+      "#!/bin/sh",
+      "set -eu",
+      'echo "=== BusyBox sh ==="',
+      'echo "hello from busybox sh"',
+      'echo "=== QuickJS ==="',
+      "qjs /workspace/hello.js",
+      'echo "=== SQLite 3 ==="',
+      "sqlite3 :memory: < /workspace/hello.sql",
+      'echo "=== Plan 9 /mnt/libcf C++23 Wasm SIMD128 ==="',
+      "cat /mnt/libcf/status",
+      'printf "hello from lab-polyglot" > /mnt/libcf/digest && cat /mnt/libcf/digest.out',
+      "",
+    ].join("\n");
+    const pipeSh = [
+      "#!/bin/sh",
+      "set -eu",
+      "rm -f /workspace/polyglot.db",
+      'sqlite3 /workspace/polyglot.db "CREATE TABLE pipe_events(id INTEGER PRIMARY KEY AUTOINCREMENT, item TEXT, doubled INT, rs_hash TEXT, go_len INT);"',
+      "/opt/spore/micropython /workspace/hello.py | /opt/spore/lua /workspace/hello.lua | qjs /workspace/hello.js",
+      "",
+    ].join("\n");
+    const libcfCoprocSh = [
+      "#!/bin/sh",
+      "set -eu",
+      "cat /mnt/libcf/status",
+      'printf "spore-polyglot-proof" > /mnt/libcf/digest && cat /mnt/libcf/digest.out',
+      "printf '{\"query\":[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],\"vectors\":[[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0]],\"topK\":2}' > /mnt/libcf/search && cat /mnt/libcf/search.out",
+      "",
+    ].join("\n");
+    const helloC = [
+      "#include <stdio.h>",
+      "int main(void) {",
+      String.raw`  printf("hello from TinyCC ARM64 C99\n");`,
+      "  return 0;",
+      "}",
+      "",
+    ].join("\n");
+    const helloJs = 'console.log("hello from quickjs " + JSON.stringify({ ok: true }));\n';
+    const helloPy = 'for x in ["alpha:10", "beta:25", "gamma:40"]:\n    print(x)\n';
+    const helloLua = 'for line in io.lines() do\n  local k, v = line:match("([^:]+):(%d+)")\n  if k then print(k .. "," .. tostring(tonumber(v) * 2)) end\nend\n';
+    const helloSql = 'SELECT "hello from sqlite " || sqlite_version();\n';
+    const fileList = [
+      "README.md",
+      "worker.mjs",
+      "bench.sh",
+      "pipe.sh",
+      "libcf_coproc.sh",
+      "hello.c",
+      "hello.js",
+      "hello.py",
+      "hello.lua",
+      "hello.sql",
+      "index.html",
+      "spore.json",
+    ];
+    return {
+      "worker.mjs": workerMjs,
+      "bench.sh": benchSh,
+      "pipe.sh": pipeSh,
+      "libcf_coproc.sh": libcfCoprocSh,
+      "hello.c": helloC,
+      "hello.js": helloJs,
+      "hello.py": helloPy,
+      "hello.lua": helloLua,
+      "hello.sql": helloSql,
+      "spore.json": buildManifestJson(boxName, labId, meta.title, "linux-7.3-do+libcf-simd128", "worker.mjs"),
+      "README.md": buildGenericReadme(boxName, labId, meta.title, meta.summary, fileList),
+      "index.html": buildLabPreviewHtml({
+        boxName,
+        labId,
+        title: meta.title,
+        summary: meta.summary,
+        runtime: "linux-7.3-do+libcf-simd128",
+        entry: "worker.mjs",
+        files: fileList,
+        tools: meta.tools,
+        starters: ["sh /workspace/bench.sh", "sh /workspace/libcf_coproc.sh", "cat /mnt/libcf/status"],
+      }),
+    };
+  }
 
   if (labId === "mariovm") {
     const fileList = ["README.md", "index.html", "mario_vm.c", "policy.mario", "freeze.mario", "spore.json"];

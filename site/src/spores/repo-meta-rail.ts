@@ -353,7 +353,11 @@ export const RepoMetaRailMount = Mount.make(
           if (disposed) {return;}
           host.textContent = "";
 
+          const canonicalEntityId = args.boxName.startsWith("lab-")
+            ? `spore:${args.boxName.slice(4)}`
+            : `box:${args.boxName}`;
           const aboutSec = document.createElement("section");
+          aboutSec.setAttribute("data-scout-canonical-entity", canonicalEntityId);
           aboutSec.className = "flex flex-col gap-3 pb-4 border-b border-[var(--sp-hairline)]";
 
           const aboutTitle = document.createElement("h2");
@@ -362,6 +366,7 @@ export const RepoMetaRailMount = Mount.make(
           aboutSec.append(aboutTitle);
 
           const descEl = document.createElement("p");
+          descEl.setAttribute("data-scout-canonical-field", "description");
           descEl.className = "text-[13px] leading-relaxed text-[var(--sp-text-subtle)]";
           descEl.textContent =
             state.description ||

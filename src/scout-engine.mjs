@@ -862,3 +862,98 @@ export async function runSporeScoutCheck({
     durationMs: Date.now() - startedAt,
   });
 }
+
+function normalizeEntityCopy(text) {
+  return String(text || "")
+    .replaceAll(/<[^>]+>/g, " ")
+    .replaceAll("&amp;", "&")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll(/\s+/g, " ")
+    .trim();
+}
+
+export function extractScoutEntityFields(html, route = "/") {
+  const source = String(html || "");
+  const references = [];
+  const canonicals = [];
+  const refBlockRe = new RegExp(
+    String.raw`<([a-z0-9-]+)[^>]*\bdata-scout-entity="([^"]+)"[^>]*>([\s\S]*?)<\/\1>`,
+    "gi"
+  );
+  const fieldRe = new RegExp(
+    String.raw`<([a-z0-9-]+)[^>]*\bdata-scout-field="([^"]+)"[^>]*>([\s\S]*?)<\/\1>`,
+    "gi"
+  );
+  for (const m of source.matchAll(refBlockRe)) {
+    const entityId = m[2].trim();
+    const inner = m[3];
+    for (const fm of inner.matchAll(fieldRe)) {
+      references.push({
+        route,
+        entityId,
+        field: fm[2].trim(),
+        value: normalizeEntityCopy(fm[3]),
+      });
+    }
+  }
+  const canBlockRe = new RegExp(
+    String.raw`<([a-z0-9-]+)[^>]*\bdata-scout-canonical-entity="([^"]+)"[^>]*>([\s\S]*?)<\/\1>`,
+    "gi"
+  );
+  const canFieldRe = new RegExp(
+    String.raw`<([a-z0-9-]+)[^>]*\bdata-scout-canonical-field="([^"]+)"[^>]*>([\s\S]*?)<\/\1>`,
+    "gi"
+  );
+  for (const m of source.matchAll(canBlockRe)) {
+    const entityId = m[2].trim();
+    const inner = m[3];
+    for (const fm of inner.matchAll(canFieldRe)) {
+      canonicals.push({
+        route,
+        entityId,
+        field: fm[2].trim(),
+        value: normalizeEntityCopy(fm[3]),
+      });
+    }
+  }
+  return { references, canonicals };
+}
+
+export function auditCrossRouteEntityParity(routeSnapshots) {
+  const pages = Array.isArray(routeSnapshots) ? routeSnapshots : [];
+  const canonicalMap = new Map();
+  const refs = [];
+  for (const page of pages) {
+    const { references, canonicals } = extractScoutEntityFields(page?.html || "", page?.route || "/");
+    refs.push(...references);
+    for (const c of canonicals) {
+      canonicalMap.set(`${c.entityId}::${c.field}`, c);
+    }
+  }
+  const findings = [];
+  for (const ref of refs) {
+    const key = `${ref.entityId}::${ref.field}`;
+    const canonical = canonicalMap.get(key);
+    if (!canonical) {continue;}
+    if (ref.value !== canonical.value) {
+      findings.push({
+        severity: "high",
+        category: "parity",
+        rule: "ENTITY_COPY_DRIFT",
+        title: `${ref.entityId} ${ref.field} drifted between ${ref.route} and ${canonical.route}`,
+        selector: `[data-scout-entity="${ref.entityId}"] [data-scout-field="${ref.field}"]`,
+        detail: `Listing (${ref.route}) shows "${ref.value.slice(0, 120)}" but canonical (${canonical.route}) shows "${canonical.value.slice(0, 120)}".`,
+        fix: "Read both surfaces from one shared canonical entity description source.",
+      });
+    }
+  }
+  return {
+    ok: findings.length === 0,
+    checkedReferences: refs.length,
+    canonicalEntities: canonicalMap.size,
+    findings,
+  };
+}

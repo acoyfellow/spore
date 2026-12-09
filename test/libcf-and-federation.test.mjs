@@ -132,14 +132,14 @@ test("Plan 9 LibcfFs serves status, digest, search, and tree-hash", async () => 
     "tree-hash.out",
   ]);
 
-  const dh = fs.open("/digest");
+  const dh = await fs.open("/digest");
   dh.write(0, new TextEncoder().encode("hello plan9"));
   await dh.close();
-  const dout = JSON.parse(new TextDecoder().decode(fs.open("/digest.out").read(0, 4096)));
+  const dout = JSON.parse(new TextDecoder().decode((await fs.open("/digest.out")).read(0, 4096)));
   assert.equal(dout.ok, true);
   assert.equal(dout.sha256, await sha256Hex(new TextEncoder().encode("hello plan9")));
 
-  const sh = fs.open("/search");
+  const sh = await fs.open("/search");
   sh.write(
     0,
     new TextEncoder().encode(
@@ -154,7 +154,7 @@ test("Plan 9 LibcfFs serves status, digest, search, and tree-hash", async () => 
     )
   );
   await sh.close();
-  const sout = JSON.parse(new TextDecoder().decode(fs.open("/search.out").read(0, 4096)));
+  const sout = JSON.parse(new TextDecoder().decode((await fs.open("/search.out")).read(0, 4096)));
   assert.equal(sout.ok, true);
   assert.equal(sout.hits[0].index, 1);
   assert.equal(fs.stats().calls, 2);
