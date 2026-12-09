@@ -135,33 +135,40 @@ export async function libcfPageDelta(env, { prev, next, pageSize = 4096 }) {
 
 export function packTreeHashPayload(commitOid, entries) {
   const commitBytes = ENCODER.encode(String(commitOid || ""));
-  const encoded = entries.map(([path, content]) => ({
-    pathBytes: ENCODER.encode(String(path)),
-    bodyBytes: typeof content === "string" ? ENCODER.encode(content) : new Uint8Array(content),
-  }));
-  let total = 4 + commitBytes.byteLength + 4;
-  for (const item of encoded) {
-    total += 4 + item.pathBytes.byteLength + 4 + item.bodyBytes.byteLength;
+  let est = 4 + commitBytes.byteLength + 4;
+  for (let i = 0; i < entries.length; i++) {
+    const [p, content] = entries[i];
+    const pLen = String(p).length * 3;
+    const cLen = typeof content === "string" ? content.length * 3 : content.byteLength;
+    est += 8 + pLen + cLen;
   }
-  const out = new Uint8Array(total);
+  const out = new Uint8Array(est);
   let pos = 0;
   writeU32Le(out, pos, commitBytes.byteLength);
   pos += 4;
   out.set(commitBytes, pos);
   pos += commitBytes.byteLength;
-  writeU32Le(out, pos, encoded.length);
+  writeU32Le(out, pos, entries.length);
   pos += 4;
-  for (const item of encoded) {
-    writeU32Le(out, pos, item.pathBytes.byteLength);
-    pos += 4;
-    out.set(item.pathBytes, pos);
-    pos += item.pathBytes.byteLength;
-    writeU32Le(out, pos, item.bodyBytes.byteLength);
-    pos += 4;
-    out.set(item.bodyBytes, pos);
-    pos += item.bodyBytes.byteLength;
+  for (let i = 0; i < entries.length; i++) {
+    const [p, content] = entries[i];
+    const pStart = pos + 4;
+    const pRes = ENCODER.encodeInto(String(p), out.subarray(pStart));
+    writeU32Le(out, pos, pRes.written);
+    pos = pStart + pRes.written;
+    const bStart = pos + 4;
+    if (typeof content === "string") {
+      const bRes = ENCODER.encodeInto(content, out.subarray(bStart));
+      writeU32Le(out, pos, bRes.written);
+      pos = bStart + bRes.written;
+    } else {
+      const bytes = content instanceof Uint8Array ? content : new Uint8Array(content);
+      writeU32Le(out, pos, bytes.byteLength);
+      out.set(bytes, bStart);
+      pos = bStart + bytes.byteLength;
+    }
   }
-  return out;
+  return out.subarray(0, pos);
 }
 
 export async function libcfTreeHash(env, { commitOid, entries }) {
@@ -371,7 +378,7 @@ export async function runLibcfBatchedWorkload(env, { workload = "memfs", engine 
   if (cleanWorkload === "memfs") {
     const nVec = 3800;
     const dim = 256;
-    const q = Math.max(1, Math.min(16, Number(rounds) || 16));
+    const q = Math.max(1, Math.min(32, Number(rounds) || 32));
     const k = 5;
     const searchBuf = new Uint8Array((nVec + q) * dim);
     for (let i = 0; i < searchBuf.length; i++) {
@@ -439,7 +446,7 @@ export async function runLibcfBatchedWorkload(env, { workload = "memfs", engine 
   if (cleanWorkload === "hibernate") {
     const pageBytes = 4096;
     const totalPages = 120;
-    const iters = Math.max(1, Math.min(120, Number(rounds) || 100));
+    const iters = Math.max(1, Math.min(240, Number(rounds) || 240));
     const prevMem = new Uint8Array(totalPages * pageBytes);
     const nextMem = new Uint8Array(totalPages * pageBytes);
     for (let p = 0; p < totalPages; p++) {
