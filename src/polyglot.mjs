@@ -164,9 +164,90 @@ const LANG_WARM_BINS = {
   beam: ["atomvm", "beam-demo.avm"],
 };
 
+function buildLibcfSearchPayload(n = 1024, d = 128, q = 1) {
+  const buf = new Uint8Array((n + q) * d);
+  for (let i = 0; i < buf.length; i++) {
+    buf[i] = (i * 37 + 13) & 0x7f;
+  }
+  return buf;
+}
+
 export async function runPolyglotPing({ env, box = null, langId = "sh" }) {
   const startedAt = Date.now();
   const cleanId = String(langId || "sh").trim().toLowerCase();
+  if (cleanId === "libcf" || cleanId === "libcf-simd") {
+    const isSimd = cleanId === "libcf-simd";
+    const meta = isSimd
+      ? {
+          id: "libcf-simd",
+          name: "libcf C++23 SIMD128",
+          runtime: "C++23 Wasm simd128 (leostera/libcf)",
+          source: "env.LIBCF",
+          binPath: "service:spore-libcf/search",
+        }
+      : {
+          id: "libcf",
+          name: "libcf C++23 Wasm",
+          runtime: "C++23 Wasm (leostera/libcf)",
+          source: "env.LIBCF",
+          binPath: "service:spore-libcf/digest/1",
+        };
+    if (!env?.LIBCF || typeof env.LIBCF.fetch !== "function") {
+      return {
+        ...meta,
+        ok: false,
+        exitCode: 1,
+        execMs: 0,
+        wallMs: Date.now() - startedAt,
+        syscallsTotal: 0,
+        syscallsUnique: 0,
+        faults: 0,
+        stdout: "",
+        stderr: "env.LIBCF service binding is not bound in this runtime.",
+        ts: Date.now(),
+      };
+    }
+    const t0 = performance.now();
+    const targetUrl = isSimd
+      ? ["https:", "", "spore-libcf.internal", "search?n=1024&d=128&q=1&k=4"].join("/")
+      : ["https:", "", "spore-libcf.internal", "digest", "1"].join("/");
+    const res = await env.LIBCF.fetch(
+      new Request(targetUrl, {
+        method: "POST",
+        body: isSimd ? buildLibcfSearchPayload(1024, 128, 1) : "hello from spore",
+      })
+    );
+    let stdout = "";
+    let stderr = "";
+    if (res.ok) {
+      if (isSimd) {
+        const out = new Uint8Array(await res.arrayBuffer());
+        const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+        const topId = out.byteLength >= 4 ? view.getUint32(0, true) : 0;
+        const topScore = out.byteLength >= 8 ? view.getInt32(4, true) : 0;
+        stdout = `1024x128 int8 SIMD top-4 -> id=${topId} score=${topScore} (${out.byteLength}B)`;
+      } else {
+        const digest = (await res.text()).trim();
+        stdout = `sha256=${digest.slice(0, 24)}...`;
+      }
+    } else {
+      stderr = `libcf HTTP ${res.status}: ${(await res.text()).slice(0, 120)}`;
+    }
+    const execMs = Math.max(0, Math.round((performance.now() - t0) * 10) / 10);
+    return {
+      ...meta,
+      ok: res.ok,
+      exitCode: res.ok ? 0 : res.status,
+      execMs,
+      wallMs: Date.now() - startedAt,
+      syscallsTotal: 0,
+      syscallsUnique: 0,
+      faults: 0,
+      stdout,
+      stderr,
+      ts: Date.now(),
+    };
+  }
   if (cleanId === "pipe") {
     const pipeBox = box || "polyglot-pipe";
     await warmBinsBox(env, pipeBox, POLYGLOT_PIPE_BINS);

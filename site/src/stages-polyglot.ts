@@ -79,12 +79,14 @@ interface LangSpec {
 }
 
 const LIVE_LANGS: ReadonlyArray<LangSpec> = [
+  { id: "libcf", label: "libcf C++23", color: "#f97316", fast: true },
+  { id: "libcf-simd", label: "libcf SIMD128", color: "#fb923c", fast: false },
   { id: "sh", label: "BusyBox sh", color: "#16a34a", fast: true },
   { id: "qjs", label: "QuickJS", color: "#eab308", fast: true },
   { id: "sqlite3", label: "SQLite 3", color: "#0284c7", fast: true },
   { id: "lua", label: "Lua 5.4", color: "#6366f1", fast: false },
   { id: "micropython", label: "MicroPython", color: "#3b82f6", fast: false },
-  { id: "rust", label: "Rust", color: "#ea580c", fast: false },
+  { id: "rust", label: "Rust", color: "#dc2626", fast: false },
   { id: "janet", label: "Janet", color: "#a855f7", fast: false },
   { id: "go", label: "Go", color: "#06b6d4", fast: false },
   { id: "c", label: "TinyCC C", color: "#64748b", fast: false },
@@ -134,7 +136,7 @@ const PolyglotLiveChartMount = Mount.make("PolyglotLiveChartMount", { args: {} }
       let alive = true;
       let running = false;
       let sweepMode = false;
-      let scope: "fast" | "all" | string = "fast";
+      let scope: "fast" | "h2h" | "all" | string = "h2h";
       let seq = 0;
       let cursor = 0;
       let inFlight = false;
@@ -145,6 +147,10 @@ const PolyglotLiveChartMount = Mount.make("PolyglotLiveChartMount", { args: {} }
       const latestByLang = new Map<string, PingSample>();
 
       const getActiveQueue = (): ReadonlyArray<LangSpec> => {
+        if (scope === "h2h") {
+          const ids = new Set(["libcf", "libcf-simd", "sh", "qjs", "rust", "go"]);
+          return LIVE_LANGS.filter((l) => ids.has(l.id));
+        }
         if (scope === "fast") {return LIVE_LANGS.filter((l) => l.fast);}
         if (scope === "all") {return LIVE_LANGS;}
         const found = LIVE_LANGS.find((l) => l.id === scope);
@@ -276,8 +282,9 @@ const PolyglotLiveChartMount = Mount.make("PolyglotLiveChartMount", { args: {} }
           return btn;
         };
 
-        chipsRow.append(makeChip("fast", "Fast 3 (sh · js · sqlite)"));
-        chipsRow.append(makeChip("all", "All 10 runtimes"));
+        chipsRow.append(makeChip("h2h", "Head-to-head: libcf C++23 vs Spore DO"));
+        chipsRow.append(makeChip("fast", "Fast 4 (libcf · sh · js · sqlite)"));
+        chipsRow.append(makeChip("all", "All 12 runtimes"));
         for (const lang of LIVE_LANGS) {
           chipsRow.append(makeChip(lang.id, lang.label, lang.color));
         }
@@ -536,6 +543,29 @@ const PolyglotLiveChartMount = Mount.make("PolyglotLiveChartMount", { args: {} }
 
         chartCard.append(chartBody);
         wrap.append(chartCard);
+
+        const libcfExecs = okSamples.filter((s) => s.id === "libcf" || s.id === "libcf-simd").map((s) => s.execMs);
+        const sporeExecs = okSamples.filter((s) => s.id !== "libcf" && s.id !== "libcf-simd").map((s) => s.execMs);
+        if (libcfExecs.length > 0 && sporeExecs.length > 0) {
+          const libcfP50 = median(libcfExecs);
+          const sporeP50 = median(sporeExecs);
+          const h2h = document.createElement("div");
+          h2h.className = "rounded-xl border border-orange-500/30 bg-orange-500/5 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs font-mono";
+          const left = document.createElement("div");
+          left.className = "flex flex-wrap items-center gap-2";
+          const badge = document.createElement("span");
+          badge.className = "px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-400 font-semibold";
+          badge.textContent = "Head-to-Head · leostera/libcf vs Spore Linux DO";
+          const detail = document.createElement("span");
+          detail.className = "text-[var(--sp-text)] tabular-nums";
+          detail.textContent = `libcf C++23 Wasm p50 ${libcfP50}ms (${libcfExecs.length} pings)  vs  Spore ARM64 Linux DO p50 ${sporeP50}ms (${sporeExecs.length} pings)`;
+          left.append(badge, detail);
+          const note = document.createElement("span");
+          note.className = "text-[11px] text-[var(--sp-text-muted)]";
+          note.textContent = "Native Wasm SIMD128 (env.LIBCF) vs unmodified static Linux/arm64 ELF";
+          h2h.append(left, note);
+          wrap.append(h2h);
+        }
 
         if (latestByLang.size > 0) {
           const tblWrap = document.createElement("div");

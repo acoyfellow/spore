@@ -50,6 +50,10 @@
     {
       "binding": "SCOUT",
       "service": "scout"
+    },
+    {
+      "binding": "LIBCF",
+      "service": "spore-libcf"
     }
   ],
   "version_metadata": {

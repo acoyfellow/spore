@@ -127,4 +127,37 @@ describe("runPolyglotPing", () => {
     assert.equal(res.execMs, 41);
     assert.equal(res.stdout, "ALPHA 20");
   });
+
+  it("pings env.LIBCF C++23 Wasm and SIMD128 vector search endpoints", async () => {
+    const outBuf = new ArrayBuffer(32);
+    const dv = new DataView(outBuf);
+    dv.setUint32(0, 77, true);
+    dv.setInt32(4, 12345, true);
+
+    const env = {
+      LIBCF: {
+        fetch: async (req) => {
+          const url = new URL(req.url);
+          if (url.pathname === "/search") {
+            return new Response(outBuf, { status: 200 });
+          }
+          return new Response("a".repeat(64), { status: 200 });
+        },
+      },
+    };
+
+    const digestRes = await runPolyglotPing({ env, langId: "libcf" });
+    assert.equal(digestRes.ok, true);
+    assert.equal(digestRes.id, "libcf");
+    assert.match(digestRes.stdout, /^sha256=a{24}.../);
+
+    const simdRes = await runPolyglotPing({ env, langId: "libcf-simd" });
+    assert.equal(simdRes.ok, true);
+    assert.equal(simdRes.id, "libcf-simd");
+    assert.match(simdRes.stdout, /id=77 score=12345 \(32B\)/);
+
+    const unbound = await runPolyglotPing({ env: {}, langId: "libcf" });
+    assert.equal(unbound.ok, false);
+    assert.match(unbound.stderr, /not bound/);
+  });
 });
