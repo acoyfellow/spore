@@ -5,7 +5,7 @@
       "spec": "specs/auth-session.spec.mjs",
       "specSha256": "e77ecee67f0f16b4daf7b9231466bc4421ce26d26aedd401ec57d39cbc52b4af",
       "ownerFiles": {
-        "src/auth.mjs": "1b1e181a4c66114c4fa640ca73d40f2bbc851619a2b0b920af190959fe79dd80"
+        "src/auth.mjs": "9a286dfaa4b00540db94c1b36d19aaabcea1fdacad7d2aa0e46fa77a525aa8b5"
       }
     },
     "box-rbac-registry": {
@@ -28,7 +28,7 @@
       "spec": "specs/git-smart-http.spec.mjs",
       "specSha256": "9c39170929aba4dcb62566eaeef8f39c49ad89b0dc4acde24da2f95b3f5d262c",
       "ownerFiles": {
-        "src/git-smart-http.mjs": "d5b74f59971e914923c47f28f43fc2143084c49750367310a39b75842d68bc57"
+        "src/git-smart-http.mjs": "6486cf7eb2e3113a16ac90e0e9e4e0bad1a20506f2a8a31756c26f9bb49c0134"
       }
     },
     "security-ifc-verified-run": {

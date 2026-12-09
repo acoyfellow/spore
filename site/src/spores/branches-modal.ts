@@ -52,24 +52,42 @@ interface SyncApiResult {
 }
 
 const LANE_LABEL: Record<string, string> = {
-  "quick-win": "Quick Win",
-  "p0-bug": "P0 Bug",
+  "quick-win": "Quick win",
+  "p0-bug": "P0 bug",
   active: "Active",
-  "stale-dirty": "Stale / Dirty",
+  "stale-dirty": "Stale",
   draft: "Draft",
 };
 
-function badgeClassForItem(item: BranchItem): string {
+function dotColorClassForItem(item: BranchItem): string {
   if (item.verdict === "ci-failing" || item.verdict === "merge-conflict" || item.lane === "p0-bug") {
-    return "px-2 py-0.5 rounded-full text-[10.5px] font-mono bg-[var(--sp-danger-tint)] text-[var(--sp-danger)] border border-[var(--sp-danger-border)]";
+    return "bg-[var(--sp-danger)]";
   }
   if (item.verdict === "likely-fixed" || item.lane === "quick-win") {
-    return "px-2 py-0.5 rounded-full text-[10.5px] font-mono bg-[var(--sp-accent-tint)] text-[var(--sp-accent)] border border-[var(--sp-accent-border)]";
+    return "bg-[var(--sp-accent)]";
   }
   if (item.lane === "stale-dirty") {
-    return "px-2 py-0.5 rounded-full text-[10.5px] font-mono bg-[var(--sp-warn-tint)] text-[var(--sp-warn)] border border-[var(--sp-hairline)]";
+    return "bg-[var(--sp-warn)]";
   }
-  return "px-2 py-0.5 rounded-full text-[10.5px] font-mono bg-[var(--sp-recessed)] text-[var(--sp-text-subtle)] border border-[var(--sp-hairline)]";
+  return "bg-[var(--sp-text-muted)]/60";
+}
+
+function statusTextForItem(item: BranchItem): string {
+  if (item.likelyFixedBy && item.likelyFixedBy.length > 0) {
+    return `Fixed by #${item.likelyFixedBy[0].pr}`;
+  }
+  if (item.failingChecks && item.failingChecks.length > 0) {
+    return `CI fail (${item.failingChecks.length})`;
+  }
+  if (item.hasConflicts) {
+    return typeof item.behindBy === "number" && item.behindBy > 0 ? `Conflict · ${item.behindBy} behind` : "Conflict";
+  }
+  if (typeof item.behindBy === "number" && item.behindBy >= 30) {
+    return `${item.behindBy} behind`;
+  }
+  if (item.isDocsOnly) {return "Docs · quick win";}
+  if (item.isTestOnly) {return "Tests · quick win";}
+  return LANE_LABEL[item.lane || ""] || item.verdict || "Active";
 }
 
 export const BranchesModalMount = Mount.make(
@@ -100,7 +118,8 @@ export const BranchesModalMount = Mount.make(
         const closeBtn = document.getElementById("btn-branches-close");
         const backdrop = document.getElementById("shell-branches-backdrop");
         const parentBanner = document.getElementById("branches-parent-link") as HTMLAnchorElement | null;
-        const fullBoardLink = document.getElementById("branches-full-board") as HTMLAnchorElement | null;
+        const toggleActionsBtn = document.getElementById("btn-branches-toggle-actions");
+        const actionsDrawer = document.getElementById("branches-actions-drawer");
 
         let payload: BranchesPayload | null = null;
         let activeFilter = "all";
@@ -109,8 +128,8 @@ export const BranchesModalMount = Mount.make(
           if (!statusEl) {return;}
           statusEl.textContent = msg;
           statusEl.className = isErr
-            ? "text-[11px] font-mono text-[var(--sp-danger)]"
-            : "text-[11px] font-mono text-[var(--sp-text-muted)]";
+            ? "px-4 py-1.5 text-[11px] font-mono text-[var(--sp-danger)] border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] empty:hidden shrink-0"
+            : "px-4 py-1.5 text-[11px] font-mono text-[var(--sp-text-muted)] border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] empty:hidden shrink-0";
         };
 
         const renderList = () => {
@@ -118,130 +137,82 @@ export const BranchesModalMount = Mount.make(
           listEl.textContent = "";
           if (!payload) {
             const d = document.createElement("div");
-            d.className = "py-8 text-center text-xs text-[var(--sp-text-muted)]";
+            d.className = "py-10 text-center text-xs text-[var(--sp-text-muted)]";
             d.textContent = "Loading branches…";
             listEl.append(d);
             return;
           }
           const q = (searchEl?.value || "").trim().toLowerCase();
           const items = (payload.items || []).filter((it) => {
-            if (activeFilter === "pr" && it.kind !== "pr") {return false;}
-            if (activeFilter === "issue" && it.kind !== "issue") {return false;}
             if (activeFilter === "quick-win" && it.lane !== "quick-win" && it.verdict !== "likely-fixed") {return false;}
             if (activeFilter === "p0-bug" && it.lane !== "p0-bug") {return false;}
             if (activeFilter === "stale-dirty" && it.lane !== "stale-dirty") {return false;}
+            if (activeFilter === "active" && it.lane !== "active") {return false;}
             if (q) {
-              const hay = `${it.number} ${it.title} ${it.box} ${it.author || ""} ${it.verdict || ""} ${it.lane || ""}`.toLowerCase();
+              const hay = `${it.number} ${it.title} ${it.box} ${it.author || ""} ${statusTextForItem(it)}`.toLowerCase();
               if (!hay.includes(q)) {return false;}
             }
             return true;
           });
 
           if (metaEl) {
-            const baseShort = payload.baseSha ? payload.baseSha.slice(0, 10) : "";
-            const pieces = [
-              `${items.length} of ${payload.totalBranches} branches`,
-              payload.repoSlug || payload.parentBox,
-              baseShort ? `base ${baseShort} (${payload.baseFileCount} files, 0 B dup)` : "copy-on-write",
-            ];
-            metaEl.textContent = pieces.join(" · ");
+            metaEl.textContent =
+              items.length === payload.totalBranches
+                ? String(payload.totalBranches)
+                : `${items.length} / ${payload.totalBranches}`;
           }
 
           if (items.length === 0) {
             const d = document.createElement("div");
-            d.className = "py-8 text-center text-xs text-[var(--sp-text-muted)]";
+            d.className = "py-10 text-center text-xs text-[var(--sp-text-muted)]";
             d.textContent =
               payload.totalBranches === 0
-                ? "No CoW branches yet. Fork one above or sync a GitHub repo."
-                : "No branches match the active filter.";
+                ? "No branches yet. Click + New to create or sync."
+                : "No branches match this filter.";
             listEl.append(d);
             return;
           }
 
-          const resolvedHandle = payload.ownerHandle || ownerHandle || "spore";
+          const routeOwner = ownerHandle && ownerHandle !== "spore" ? ownerHandle : "";
+          const resolvedHandle = routeOwner || payload.ownerHandle || "spore";
           for (const it of items) {
-            const row = document.createElement("div");
-            row.className =
-              "px-3 py-2.5 border-b border-[var(--sp-hairline)] last:border-b-0 flex flex-wrap items-center justify-between gap-2 hover:bg-[var(--sp-hover)] transition-colors";
+            const statusText = statusTextForItem(it);
+            const isCurrent = it.box === boxName;
+            const row = document.createElement("a");
+            row.href = `/${encodeURIComponent(resolvedHandle)}/${encodeURIComponent(it.box)}`;
+            row.className = isCurrent
+              ? "grid grid-cols-[36px_minmax(0,1fr)] items-center border-b border-[var(--sp-hairline)] last:border-b-0 bg-[var(--sp-surface)] hover:bg-[var(--sp-hover)] transition-colors no-underline text-inherit"
+              : "grid grid-cols-[36px_minmax(0,1fr)] items-center border-b border-[var(--sp-hairline)] last:border-b-0 hover:bg-[var(--sp-hover)] transition-colors no-underline text-inherit";
 
-            const left = document.createElement("div");
-            left.className = "min-w-0 flex-1 flex flex-col gap-1";
+            const dotCell = document.createElement("div");
+            dotCell.className = "flex items-center justify-center self-stretch border-r border-[var(--sp-hairline)]/70";
+            const dot = document.createElement("span");
+            dot.className = `w-2 h-2 rounded-full ${dotColorClassForItem(it)}`;
+            dot.title = statusText;
+            dot.setAttribute("aria-label", statusText);
+            dotCell.append(dot);
 
-            const top = document.createElement("div");
-            top.className = "flex flex-wrap items-center gap-1.5";
-
-            const kindBadge = document.createElement("span");
-            kindBadge.className =
-              "px-1.5 py-0.5 rounded font-mono text-[10.5px] font-semibold bg-[var(--sp-recessed)] text-[var(--sp-text)] border border-[var(--sp-hairline)]";
-            kindBadge.textContent =
-              it.kind === "pr" ? `PR #${it.number}` : it.kind === "issue" ? `Issue #${it.number}` : "Branch";
-            top.append(kindBadge);
-
-            const laneBadge = document.createElement("span");
-            laneBadge.className = badgeClassForItem(it);
-            let badgeText = LANE_LABEL[it.lane || ""] || it.verdict || "active";
-            if (it.likelyFixedBy && it.likelyFixedBy.length > 0) {
-              badgeText = `Fixed by #${it.likelyFixedBy[0].pr}`;
-            } else if (it.failingChecks && it.failingChecks.length > 0) {
-              badgeText = `CI Fail (${it.failingChecks.length})`;
-            } else if (it.hasConflicts) {
-              badgeText = typeof it.behindBy === "number" && it.behindBy > 0 ? `Conflict · ${it.behindBy} behind` : "Conflict";
-            } else if (typeof it.behindBy === "number" && it.behindBy >= 30) {
-              badgeText = `${it.behindBy} behind`;
-            } else if (it.isDocsOnly) {
-              badgeText = "Docs · Quick Win";
-            } else if (it.isTestOnly) {
-              badgeText = "Tests · Quick Win";
-            }
-            laneBadge.textContent = badgeText;
-            top.append(laneBadge);
+            const branchCell = document.createElement("div");
+            branchCell.className = "min-w-0 px-3.5 py-2.5 flex flex-col gap-0.5";
 
             const title = document.createElement("span");
-            title.className = "text-xs font-medium text-[var(--sp-text)] break-words";
+            title.className = "text-[13px] font-medium text-[var(--sp-text)] truncate";
             title.textContent = it.title;
-            top.append(title);
 
-            const sub = document.createElement("div");
-            sub.className = "text-[11px] font-mono text-[var(--sp-text-muted)] flex flex-wrap items-center gap-2";
-            const metaBits = [it.box];
-            if (it.author) {metaBits.push(`@${it.author}`);}
-            if (it.linkedNumbers && it.linkedNumbers.length > 0) {
-              metaBits.push(`links ${it.linkedNumbers.map((n) => `#${n}`).join(", ")}`);
-            }
-            sub.textContent = metaBits.join(" · ");
+            const subParts = [statusText];
+            if (it.author) {subParts.push(`@${it.author}`);}
+            subParts.push(it.box);
+            if (isCurrent) {subParts.push("current");}
 
-            left.append(top);
-            left.append(sub);
+            const sub = document.createElement("span");
+            sub.className = "text-[11px] font-mono text-[var(--sp-text-muted)] truncate";
+            sub.textContent = subParts.join(" · ");
 
-            const actions = document.createElement("div");
-            actions.className = "flex items-center gap-1.5 shrink-0";
+            branchCell.append(title);
+            branchCell.append(sub);
 
-            const openLink = document.createElement("a");
-            openLink.href = `/${encodeURIComponent(resolvedHandle)}/${encodeURIComponent(it.box)}`;
-            openLink.className = "sp-btn sp-btn-primary sp-btn-xs no-underline";
-            openLink.textContent = it.box === boxName ? "Current" : "Open →";
-            actions.append(openLink);
-
-            const appLink = document.createElement("a");
-            appLink.href = `/app/${encodeURIComponent(it.box)}/`;
-            appLink.target = "_blank";
-            appLink.rel = "noopener noreferrer";
-            appLink.className = "sp-btn sp-btn-secondary sp-btn-xs no-underline";
-            appLink.textContent = "App ↗";
-            actions.append(appLink);
-
-            if (it.htmlUrl) {
-              const ghLink = document.createElement("a");
-              ghLink.href = it.htmlUrl;
-              ghLink.target = "_blank";
-              ghLink.rel = "noopener noreferrer";
-              ghLink.className = "sp-btn sp-btn-ghost sp-btn-xs no-underline";
-              ghLink.textContent = "GitHub";
-              actions.append(ghLink);
-            }
-
-            row.append(left);
-            row.append(actions);
+            row.append(dotCell);
+            row.append(branchCell);
             listEl.append(row);
           }
         };
@@ -265,7 +236,8 @@ export const BranchesModalMount = Mount.make(
             }
             if (parentBanner) {
               if (data.isChildBranch && data.parentBox) {
-                const targetOwner = data.ownerHandle || ownerHandle || "spore";
+                const routeOwner = ownerHandle && ownerHandle !== "spore" ? ownerHandle : "";
+                const targetOwner = routeOwner || data.ownerHandle || "spore";
                 parentBanner.href = `/${encodeURIComponent(targetOwner)}/${encodeURIComponent(data.parentBox)}`;
                 parentBanner.textContent = `← Back to ${data.parentBox}`;
                 parentBanner.hidden = false;
@@ -276,17 +248,19 @@ export const BranchesModalMount = Mount.make(
                 parentBanner.textContent = "";
               }
             }
-            if (fullBoardLink) {
-              if (data.repoSlug) {
-                fullBoardLink.href = `/triage/${data.repoSlug}`;
-                fullBoardLink.hidden = false;
-              } else {
-                fullBoardLink.hidden = true;
-              }
-            }
             renderList();
           } catch {}
         };
+
+        if (toggleActionsBtn && actionsDrawer) {
+          const onToggleActions = () => {
+            const nextOpen = actionsDrawer.hidden;
+            actionsDrawer.hidden = !nextOpen;
+            toggleActionsBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
+          };
+          toggleActionsBtn.addEventListener("click", onToggleActions);
+          cleanups.push(() => toggleActionsBtn.removeEventListener("click", onToggleActions));
+        }
 
         const openModal = () => {
           if (!modal) {return;}
@@ -349,7 +323,7 @@ export const BranchesModalMount = Mount.make(
             const rawName = (forkInput?.value || "").trim() || `exp-${Date.now().toString(36).slice(-4)}`;
             const sourceBox = payload?.parentBox || boxName;
             forkBtn.disabled = true;
-            setStatus(`Forking CoW branch ${rawName} from ${sourceBox}…`);
+            setStatus(`Creating branch ${rawName}…`);
             try {
               const res = await fetch("/api/swarm/fork", {
                 method: "POST",
@@ -359,10 +333,10 @@ export const BranchesModalMount = Mount.make(
               });
               const d = (await res.json()) as ForkApiResult;
               if (!res.ok || !d.ok) {
-                setStatus(d.error || "Fork failed", true);
+                setStatus(d.error || "Create failed", true);
               } else {
                 if (forkInput) {forkInput.value = "";}
-                setStatus(`Forked ${d.box || rawName} (0 B base copied)`);
+                setStatus(`Created ${d.box || rawName}`);
                 await loadBranches();
               }
             } catch (err) {
@@ -387,7 +361,7 @@ export const BranchesModalMount = Mount.make(
             }
             const token = (syncTokenInput?.value || "").trim();
             syncBtn.disabled = true;
-            setStatus(`Syncing ${repo} PRs & issues as CoW branches…`);
+            setStatus(`Syncing ${repo}…`);
             try {
               const headers: Record<string, string> = { "content-type": "application/json" };
               if (token) {headers["x-github-token"] = token;}

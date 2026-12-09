@@ -1552,7 +1552,7 @@ export function renderSporeShellView<M>(
         .id("shell-branches-modal")
         .attr("role", "dialog")
         .attr("aria-modal", "true")
-        .attr("aria-label", "Copy-on-Write branches and triage lanes")
+        .attr("aria-label", "Branches")
         .class("hidden fixed inset-0 z-50 flex items-start justify-center px-3 sp-modal-safe sm:pt-16")
         .children(
           h.div
@@ -1561,89 +1561,92 @@ export function renderSporeShellView<M>(
             .class("fixed inset-0 bg-black/45 backdrop-blur-[2px]")
             .children(""),
           h.div
-            .class("relative z-10 w-full max-w-3xl max-h-[82vh] rounded-2xl border border-[var(--sp-hairline)] bg-[var(--sp-base)] shadow-2xl overflow-hidden flex flex-col")
+            .class("relative z-10 w-full max-w-2xl max-h-[80vh] rounded-2xl border border-[var(--sp-hairline)] bg-[var(--sp-base)] shadow-2xl overflow-hidden flex flex-col")
             .children(
-              h.div.class("h-11 shrink-0 px-4 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2").children(
+              h.div.class("h-12 shrink-0 px-4 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-3").children(
                 h.div.class("flex items-center gap-2 min-w-0").children(
-                  gitBranchIcon(h, "w-3.5 h-3.5 text-[var(--sp-accent)]"),
-                  h.span.class("text-xs font-semibold text-[var(--sp-text)]").children("Branches & Triage"),
-                  h.span.id("branches-modal-meta").class("hidden sm:inline text-[11px] font-mono text-[var(--sp-text-muted)] truncate").children("")
+                  gitBranchIcon(h, "w-3.5 h-3.5 text-[var(--sp-text-subtle)] shrink-0"),
+                  h.span.class("text-sm font-semibold text-[var(--sp-text)] whitespace-nowrap").children("Branches"),
+                  h.span.id("branches-modal-meta").class("text-xs font-mono text-[var(--sp-text-muted)] tabular-nums truncate").children("")
                 ),
-                h.div.class("flex items-center gap-2 shrink-0").children(
-                  h.a
-                    .id("branches-full-board")
-                    .attr("href", "/triage")
-                    .attr("target", "_blank")
-                    .attr("rel", "noopener noreferrer")
-                    .attr("hidden", "true")
-                    .class("sp-btn sp-btn-ghost sp-btn-xs no-underline")
-                    .children("Full Board ↗"),
+                h.div.class("flex items-center gap-1.5 shrink-0").children(
+                  h.button
+                    .attr("type", "button")
+                    .id("btn-branches-toggle-actions")
+                    .attr("aria-expanded", "false")
+                    .class("sp-btn sp-btn-ghost sp-btn-xs")
+                    .children("+ New"),
                   h.button
                     .attr("type", "button")
                     .id("btn-branches-close")
                     .attr("aria-label", "Close branches modal")
-                    .class("inline-flex items-center justify-center min-w-6 min-h-6 p-1 rounded hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
+                    .class("inline-flex items-center justify-center min-w-7 min-h-7 p-1 rounded-md hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
                     .children(closeIcon(h, "w-3.5 h-3.5"))
                 )
               ),
-              h.div.class("p-3 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)]/50 flex flex-col gap-2.5 shrink-0").children(
-                h.div.class("flex flex-wrap items-center gap-2").children(
-                  h.input
-                    .id("branches-modal-search")
-                    .attrs({ type: "search", placeholder: "Filter by #number, title, author, lane…", "aria-label": "Filter branches" })
-                    .class("sp-input sp-input-sm flex-1 min-w-[180px]"),
-                  h.div.class("flex flex-wrap items-center gap-1").children(
-                    ...[
-                      ["all", "All"],
-                      ["quick-win", "Quick Wins"],
-                      ["p0-bug", "P0 Bugs"],
-                      ["stale-dirty", "Stale / Dirty"],
-                      ["pr", "PRs"],
-                      ["issue", "Issues"],
-                    ].map(([key, label]) =>
-                      h.button
-                        .key(key)
-                        .attr("type", "button")
-                        .attr("data-branch-filter", key)
-                        .attr("aria-pressed", key === "all" ? "true" : "false")
-                        .class(
-                          "px-2.5 h-7 rounded-md text-[11px] font-medium border border-[var(--sp-hairline)] bg-[var(--sp-base)] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] aria-pressed:bg-[var(--sp-accent-tint)] aria-pressed:text-[var(--sp-accent)] aria-pressed:border-[var(--sp-accent-border)] cursor-pointer"
-                        )
-                        .children(label)
-                    )
+              h.div.class("px-4 py-2.5 border-b border-[var(--sp-hairline)] bg-[var(--sp-base)] flex flex-wrap items-center gap-2 shrink-0").children(
+                h.input
+                  .id("branches-modal-search")
+                  .attrs({ type: "search", placeholder: "Filter branches…", "aria-label": "Filter branches" })
+                  .class("sp-input sp-input-sm flex-1 min-w-[160px]"),
+                h.div.class("flex flex-wrap items-center gap-1").children(
+                  ...[
+                    ["all", "All"],
+                    ["p0-bug", "P0"],
+                    ["quick-win", "Quick Win"],
+                    ["stale-dirty", "Dirty"],
+                    ["active", "Active"],
+                  ].map(([key, label]) =>
+                    h.button
+                      .key(key)
+                      .attr("type", "button")
+                      .attr("data-branch-filter", key)
+                      .attr("aria-pressed", key === "all" ? "true" : "false")
+                      .class(
+                        "px-2.5 h-7 rounded-md text-[11px] font-medium border border-[var(--sp-hairline)] bg-[var(--sp-surface)] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] aria-pressed:bg-[var(--sp-text)] aria-pressed:text-[var(--sp-base)] aria-pressed:border-[var(--sp-text)] cursor-pointer"
+                      )
+                      .children(label)
+                  )
+                )
+              ),
+              h.div
+                .id("branches-actions-drawer")
+                .attr("hidden", "true")
+                .class("px-4 py-3 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-2 shrink-0")
+                .children(
+                  h.div.class("flex flex-wrap items-center gap-2").children(
+                    h.input
+                      .id("branches-fork-name")
+                      .attrs({ type: "text", placeholder: "New branch name…", "aria-label": "New branch name" })
+                      .class("sp-input sp-input-sm flex-1 min-w-[160px]"),
+                    h.button
+                      .attr("type", "button")
+                      .id("btn-branches-fork")
+                      .class("sp-btn sp-btn-secondary sp-btn-xs")
+                      .children("Create branch")
+                  ),
+                  h.div.class("flex flex-wrap items-center gap-2").children(
+                    h.input
+                      .id("branches-sync-repo")
+                      .attrs({ type: "text", placeholder: "owner/repo", "aria-label": "Repository slug" })
+                      .class("sp-input sp-input-sm flex-1 min-w-[140px] font-mono text-xs"),
+                    h.input
+                      .id("branches-sync-token")
+                      .attrs({ type: "password", placeholder: "Token (optional)", autocomplete: "off", "aria-label": "Access token" })
+                      .class("sp-input sp-input-sm w-36 font-mono text-xs"),
+                    h.button
+                      .attr("type", "button")
+                      .id("btn-branches-sync")
+                      .class("sp-btn sp-btn-primary sp-btn-xs")
+                      .children("Sync")
                   )
                 ),
-                h.div.class("flex flex-wrap items-center gap-2").children(
-                  h.input
-                    .id("branches-fork-name")
-                    .attrs({ type: "text", placeholder: "New CoW branch name…", "aria-label": "New branch name" })
-                    .class("sp-input sp-input-sm w-44"),
-                  h.button
-                    .attr("type", "button")
-                    .id("btn-branches-fork")
-                    .class("sp-btn sp-btn-secondary sp-btn-xs")
-                    .children("+ Fork CoW"),
-                  h.input
-                    .id("branches-sync-repo")
-                    .attrs({ type: "text", placeholder: "owner/repo (e.g. cloudflare/mcp)", "aria-label": "GitHub repository" })
-                    .class("sp-input sp-input-sm flex-1 min-w-[170px] font-mono text-xs"),
-                  h.input
-                    .id("branches-sync-token")
-                    .attrs({ type: "password", placeholder: "Optional GitHub token", autocomplete: "off", "aria-label": "Optional GitHub token" })
-                    .class("sp-input sp-input-sm w-40 font-mono text-xs"),
-                  h.button
-                    .attr("type", "button")
-                    .id("btn-branches-sync")
-                    .class("sp-btn sp-btn-primary sp-btn-xs")
-                    .children("Sync GitHub")
-                ),
-                h.div.id("branches-modal-status").class("text-[11px] font-mono text-[var(--sp-text-muted)] empty:hidden").children("")
-              ),
+              h.div.id("branches-modal-status").class("px-4 py-1.5 text-[11px] font-mono text-[var(--sp-text-muted)] border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] empty:hidden shrink-0").children(""),
               h.div
                 .id("branches-modal-list")
                 .class("flex-1 min-h-0 overflow-y-auto")
                 .children(
-                  h.div.class("py-8 text-center text-xs text-[var(--sp-text-muted)]").children("Loading branches…")
+                  h.div.class("py-10 text-center text-xs text-[var(--sp-text-muted)]").children("Loading branches…")
                 )
             )
         ),

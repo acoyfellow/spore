@@ -595,7 +595,7 @@ pre { margin:0; padding:12px; border-radius:8px; background:var(--code); color:v
   <header>
     <div class="brand"><span class="dot"></span><span>${escapeHtml(slug)} / ${escapeHtml(boxName)}</span></div>
     <div class="actions">
-      <a class="btn" href="${escapeHtml(parentHref)}" target="_top">← Back to ${escapeHtml(parentBox)}</a>
+      <a class="btn" id="btn-back-parent" href="${escapeHtml(parentHref)}" data-parent="${escapeHtml(parentBox)}" target="_top">← Back to ${escapeHtml(parentBox)}</a>
       <a class="btn" href="${escapeHtml(item.htmlUrl)}" target="_blank" rel="noopener noreferrer">Source ${escapeHtml(kindLabel)} ↗</a>
       <a class="btn btn-primary" id="btn-open-workbench" href="${escapeHtml(workbenchHref)}" target="_top">Open Workbench →</a>
     </div>
@@ -633,6 +633,13 @@ pre { margin:0; padding:12px; border-radius:8px; background:var(--code); color:v
     document.documentElement.classList.toggle("light", !pDark);
     const wb = document.getElementById("btn-open-workbench");
     if (inFrame && wb) { wb.hidden = true; }
+    const topPath = (window.top && window.top.location ? window.top.location.pathname : location.pathname) || "";
+    const segs = topPath.split("/").filter(Boolean);
+    const back = document.getElementById("btn-back-parent");
+    if (back && segs.length >= 2 && segs[0] !== "app" && segs[0] !== "_" && segs[0] !== "preview" && segs[0] !== "spore") {
+      const pBox = back.getAttribute("data-parent") || "";
+      if (pBox) { back.setAttribute("href", "/" + encodeURIComponent(segs[0]) + "/" + encodeURIComponent(pBox)); }
+    }
   } catch {}
   const NL = String.fromCharCode(10);
   const box = ${JSON.stringify(boxName)};
@@ -1192,41 +1199,42 @@ export function buildParentRepoSporeFiles({ owner, repo, baseSha, baseKey, board
 
   const describeBadge = (it) => {
     if (Array.isArray(it.likelyFixedBy) && it.likelyFixedBy.length > 0) {
-      return { text: `Fixed by #${it.likelyFixedBy[0].pr}`, tone: "pill-good" };
+      return { text: `Fixed by #${it.likelyFixedBy[0].pr}`, dot: "dot-good" };
     }
     if (Array.isArray(it.failingChecks) && it.failingChecks.length > 0) {
-      return { text: `CI Fail (${it.failingChecks.length})`, tone: "pill-danger" };
+      return { text: `CI fail (${it.failingChecks.length})`, dot: "dot-danger" };
     }
     if (it.hasConflicts) {
       const behind = typeof it.behindBy === "number" && it.behindBy > 0 ? ` · ${it.behindBy} behind` : "";
-      return { text: `Conflict${behind}`, tone: "pill-danger" };
+      return { text: `Conflict${behind}`, dot: "dot-danger" };
     }
     if (it.lane === "p0-bug") {
-      return { text: "P0 Bug", tone: "pill-danger" };
+      return { text: "P0 bug", dot: "dot-danger" };
     }
     if (it.lane === "quick-win") {
-      if (it.isDocsOnly) {return { text: "Docs · Quick Win", tone: "pill-good" };}
-      if (it.isTestOnly) {return { text: "Tests · Quick Win", tone: "pill-good" };}
-      return { text: "Quick Win", tone: "pill-good" };
+      if (it.isDocsOnly) {return { text: "Docs · quick win", dot: "dot-good" };}
+      if (it.isTestOnly) {return { text: "Tests · quick win", dot: "dot-good" };}
+      return { text: "Quick win", dot: "dot-good" };
     }
     if (it.lane === "stale-dirty") {
       const label = typeof it.behindBy === "number" && it.behindBy >= 30 ? `${it.behindBy} behind` : "Stale";
-      return { text: label, tone: "pill-warn" };
+      return { text: label, dot: "dot-warn" };
     }
     if (it.lane === "draft" || it.draft) {
-      return { text: "Draft", tone: "pill-neutral" };
+      return { text: "Draft", dot: "dot-neutral" };
     }
-    return { text: "Active", tone: "pill-neutral" };
+    return { text: "Active", dot: "dot-neutral" };
   };
 
   const rowsHtml = allItems
     .map((it) => {
-      const kind = it.kind === "pr" ? `PR #${it.number}` : `Issue #${it.number}`;
       const href = `${handlePrefix}/${encodeURIComponent(it.box)}`;
       const badge = describeBadge(it);
-      const author = it.author ? `@${it.author}` : "";
+      const metaParts = [badge.text];
+      if (it.author) {metaParts.push(`@${it.author}`);}
+      metaParts.push(it.box);
       const searchText = `${it.number} ${it.title || ""} ${it.box || ""} ${it.author || ""} ${badge.text}`.toLowerCase();
-      return `<div class="row" data-lane="${escapeHtml(it.lane || "active")}" data-kind="${escapeHtml(it.kind || "branch")}" data-search="${escapeHtml(searchText)}"><div class="row-main"><div class="row-top"><span class="pill pill-id">${escapeHtml(kind)}</span><span class="pill ${badge.tone}">${escapeHtml(badge.text)}</span><span class="row-title">${escapeHtml(it.title)}</span></div><div class="row-sub">${escapeHtml(it.box)}${author ? ` · ${escapeHtml(author)}` : ""}</div></div><a class="btn" href="${escapeHtml(href)}" target="_top">Open →</a></div>`;
+      return `<tr data-lane="${escapeHtml(it.lane || "active")}" data-kind="${escapeHtml(it.kind || "branch")}" data-box="${escapeHtml(it.box)}" data-search="${escapeHtml(searchText)}" data-href="${escapeHtml(href)}"><td class="c-dot"><span class="dot ${badge.dot}" title="${escapeHtml(badge.text)}" aria-label="${escapeHtml(badge.text)}"></span></td><td class="c-branch"><a class="branch-link" href="${escapeHtml(href)}" data-box="${escapeHtml(it.box)}" target="_top"><span class="title-txt">${escapeHtml(it.title)}</span><span class="sub">${escapeHtml(metaParts.join(" · "))}</span></a></td></tr>`;
     })
     .join("\n");
 
@@ -1238,50 +1246,57 @@ export function buildParentRepoSporeFiles({ owner, repo, baseSha, baseKey, board
 <title>${escapeHtml(slug)} · Spore Repo &amp; Branches</title>
 <link rel="stylesheet" href="${escapeHtml(fontHref)}" />
 <style>
-:root { color-scheme: light; --bg: #ffffff; --surface: #fafafa; --recessed: #f4f4f5; --border: #e4e4e7; --text: #09090b; --subtle: #52525b; --muted: #71717a; --accent: #15803d; --accent-bg: #f0fdf4; --accent-bd: #bbf7d0; --danger: #dc2626; --danger-bg: #fef2f2; --danger-bd: #fecaca; --warn: #b45309; --warn-bg: #fffbeb; --warn-bd: #fde68a; }
-html.dark { color-scheme: dark; --bg: #0a0a0a; --surface: #111214; --recessed: #18191d; --border: #23252b; --text: #f4f4f5; --subtle: #a1a1aa; --muted: #71717a; --accent: #4ade80; --accent-bg: rgba(34,197,94,0.12); --accent-bd: rgba(74,222,128,0.28); --danger: #f87171; --danger-bg: rgba(239,68,68,0.12); --danger-bd: rgba(248,113,113,0.28); --warn: #fbbf24; --warn-bg: rgba(245,158,11,0.12); --warn-bd: rgba(251,191,36,0.28); }
-@media (prefers-color-scheme: dark) { html:not(.light) { color-scheme: dark; --bg: #0a0a0a; --surface: #111214; --recessed: #18191d; --border: #23252b; --text: #f4f4f5; --subtle: #a1a1aa; --muted: #71717a; --accent: #4ade80; --accent-bg: rgba(34,197,94,0.12); --accent-bd: rgba(74,222,128,0.28); --danger: #f87171; --danger-bg: rgba(239,68,68,0.12); --danger-bd: rgba(248,113,113,0.28); --warn: #fbbf24; --warn-bg: rgba(245,158,11,0.12); --warn-bd: rgba(251,191,36,0.28); } }
+:root { color-scheme: light; --bg: #ffffff; --surface: #fafafa; --recessed: #f4f4f5; --border: #e4e4e7; --cell-border: #ededf0; --text: #09090b; --subtle: #52525b; --muted: #71717a; --accent: #16a34a; --danger: #dc2626; --warn: #d97706; --neutral-dot: #a1a1aa; }
+html.dark { color-scheme: dark; --bg: #0a0a0a; --surface: #111214; --recessed: #18191d; --border: #23252b; --cell-border: #1d1f25; --text: #f4f4f5; --subtle: #a1a1aa; --muted: #71717a; --accent: #4ade80; --danger: #f87171; --warn: #fbbf24; --neutral-dot: #52525b; }
+@media (prefers-color-scheme: dark) { html:not(.light) { color-scheme: dark; --bg: #0a0a0a; --surface: #111214; --recessed: #18191d; --border: #23252b; --cell-border: #1d1f25; --text: #f4f4f5; --subtle: #a1a1aa; --muted: #71717a; --accent: #4ade80; --danger: #f87171; --warn: #fbbf24; --neutral-dot: #52525b; } }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: "Google Sans Flex", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; -webkit-font-smoothing: antialiased; }
-main { max-width: 960px; margin: 0 auto; padding: 24px 20px 64px; display: flex; flex-direction: column; gap: 16px; }
-.head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
-h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
-.meta { font-family: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--muted); }
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
-.stat { padding: 11px 14px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
+main { max-width: 980px; margin: 0 auto; padding: 36px 24px 80px; display: flex; flex-direction: column; gap: 24px; }
+.head { display: flex; flex-direction: column; gap: 6px; }
+.title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.2; }
+.sha-pill { display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-family: "Google Sans Code", ui-monospace, monospace; font-size: 11px; color: var(--subtle); }
+.meta { font-family: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+.stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 12px; background: var(--bg); overflow: hidden; }
+.stat { appearance: none; border: 0; border-right: 1px solid var(--cell-border); background: transparent; padding: 14px 16px; text-align: left; display: flex; flex-direction: column; gap: 4px; cursor: pointer; color: inherit; transition: background 0.12s ease; }
 .stat:last-child { border-right: 0; }
-.val { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-.val-danger { color: var(--danger); }
-.val-accent { color: var(--accent); }
-.val-warn { color: var(--warn); }
-.lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-family: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace; }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { min-height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--subtle); font-family: "Google Sans Code", ui-monospace, monospace; font-size: 11px; font-weight: 500; cursor: pointer; }
-.chip:hover { color: var(--text); background: var(--recessed); }
-.chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
-.search { min-height: 32px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 12px; width: 220px; max-width: 100%; }
-.list { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
-.row { padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--bg); }
-.row:hover { background: var(--surface); }
-.row:last-child { border-bottom: 0; }
-.row[hidden] { display: none; }
-.row-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
-.row-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.row-title { font-size: 13px; font-weight: 500; color: var(--text); word-break: break-word; }
-.row-sub { font-family: "Google Sans Code", ui-monospace, monospace; font-size: 11px; color: var(--muted); }
-.pill { display: inline-flex; align-items: center; min-height: 20px; padding: 0 7px; border-radius: 999px; font-family: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 500; border: 1px solid var(--border); white-space: nowrap; }
-.pill-id { background: var(--recessed); color: var(--text); }
-.pill-good { background: var(--accent-bg); color: var(--accent); border-color: var(--accent-bd); }
-.pill-danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-bd); }
-.pill-warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-bd); }
-.pill-neutral { background: var(--surface); color: var(--subtle); }
-.btn { display: inline-flex; align-items: center; min-height: 30px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); text-decoration: none; font-size: 12px; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
-.btn:hover { background: var(--recessed); }
-.empty { padding: 28px 16px; text-align: center; font-size: 12.5px; color: var(--muted); }
-@media (max-width: 640px) {
-  .stat { border-right: 0; border-bottom: 1px solid var(--border); }
-  .stat:last-child { border-bottom: 0; }
+.stat:hover { background: var(--surface); }
+.stat[aria-pressed="true"] { background: var(--surface); box-shadow: inset 0 -2px 0 var(--text); }
+.stat-top { display: flex; align-items: center; gap: 6px; }
+.val { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.15; }
+.lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-family: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+.table-shell { border: 1px solid var(--border); border-radius: 12px; background: var(--bg); overflow: hidden; display: flex; flex-direction: column; }
+.toolbar { padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.search { min-height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 12.5px; width: 280px; max-width: 100%; }
+.search:focus { outline: 2px solid var(--border); outline-offset: 1px; }
+.count { font-family: "Google Sans Code", ui-monospace, monospace; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tbl-wrap { width: 100%; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+thead th { padding: 9px 14px; text-align: left; font-family: "Google Sans Code", ui-monospace, monospace; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); background: var(--surface); border-bottom: 1px solid var(--border); border-right: 1px solid var(--cell-border); }
+thead th:first-child { text-align: center; padding: 9px 0; }
+thead th:last-child { border-right: 0; }
+tbody tr { cursor: pointer; }
+tbody td { padding: 0; vertical-align: middle; border-bottom: 1px solid var(--cell-border); border-right: 1px solid var(--cell-border); }
+tbody td:last-child { border-right: 0; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background: var(--surface); }
+tbody tr[hidden] { display: none; }
+.c-dot { width: 42px; text-align: center; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; vertical-align: middle; }
+.dot-good { background: var(--accent); }
+.dot-danger { background: var(--danger); }
+.dot-warn { background: var(--warn); }
+.dot-neutral { background: var(--neutral-dot); }
+.c-branch { width: auto; max-width: 0; overflow: hidden; }
+.branch-link { display: flex; flex-direction: column; gap: 2px; padding: 13px 16px; color: inherit; text-decoration: none; min-height: 48px; min-width: 0; max-width: 100%; overflow: hidden; justify-content: center; }
+.title-txt { display: block; font-size: 13.5px; font-weight: 500; color: var(--text); line-height: 1.38; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+tbody tr:hover .title-txt { text-decoration: underline; }
+.sub { display: block; font-family: "Google Sans Code", ui-monospace, monospace; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty { padding: 36px 16px; text-align: center; font-size: 13px; color: var(--muted); }
+@media (max-width: 720px) {
+  main { padding: 20px 14px 64px; gap: 18px; }
+  .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stat { border-bottom: 1px solid var(--cell-border); padding: 12px 12px; }
   .search { width: 100%; }
 }
 </style>
@@ -1289,59 +1304,99 @@ h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
 <body>
 <main>
   <header class="head">
-    <h1>${escapeHtml(slug)}</h1>
-    <div class="meta">base ${escapeHtml(String(baseSha || "").slice(0, 12))} · ${escapeHtml(String(board?.baseFileCount || 0))} files in R2 · 0 B dup</div>
-  </header>
-  <section class="stats" aria-label="Branch summary">
-    <div class="stat"><span class="lbl">Branches</span><span class="val">${escapeHtml(String(summary.totalBranches || 0))}</span></div>
-    <div class="stat"><span class="lbl">P0 Bugs</span><span class="val val-danger">${escapeHtml(String(lanes["p0-bug"] || 0))}</span></div>
-    <div class="stat"><span class="lbl">Quick Wins</span><span class="val val-accent">${escapeHtml(String(lanes["quick-win"] || 0))}</span></div>
-    <div class="stat"><span class="lbl">Stale / Dirty</span><span class="val val-warn">${escapeHtml(String(lanes["stale-dirty"] || 0))}</span></div>
-    <div class="stat"><span class="lbl">Active</span><span class="val">${escapeHtml(String(lanes.active || 0))}</span></div>
-  </section>
-  <section class="toolbar" aria-label="Filter branches">
-    <div class="chips" id="lane-chips">
-      <button type="button" class="chip" data-filter="all" aria-pressed="true">All (${escapeHtml(String(allItems.length))})</button>
-      <button type="button" class="chip" data-filter="p0-bug" aria-pressed="false">P0 Bugs (${escapeHtml(String(lanes["p0-bug"] || 0))})</button>
-      <button type="button" class="chip" data-filter="quick-win" aria-pressed="false">Quick Wins (${escapeHtml(String(lanes["quick-win"] || 0))})</button>
-      <button type="button" class="chip" data-filter="stale-dirty" aria-pressed="false">Stale / Dirty (${escapeHtml(String(lanes["stale-dirty"] || 0))})</button>
-      <button type="button" class="chip" data-filter="active" aria-pressed="false">Active (${escapeHtml(String(lanes.active || 0))})</button>
-      <button type="button" class="chip" data-filter="draft" aria-pressed="false">Draft (${escapeHtml(String(lanes.draft || 0))})</button>
+    <div class="title-row">
+      <h1>${escapeHtml(slug)}</h1>
+      <span class="sha-pill">main · ${escapeHtml(String(baseSha || "").slice(0, 10))}</span>
     </div>
-    <input type="search" id="branch-q" class="search" placeholder="Filter #number, title, author…" aria-label="Filter branches" />
+    <div class="meta">${escapeHtml(String(board?.baseFileCount || 0))} base files in R2 · 0 B duplicated</div>
+  </header>
+
+  <section class="stats" id="stat-bar" aria-label="Filter by status">
+    <button type="button" class="stat" data-filter="all" aria-pressed="true"><span class="stat-top"><span class="lbl">All</span></span><span class="val">${escapeHtml(String(summary.totalBranches || 0))}</span></button>
+    <button type="button" class="stat" data-filter="p0-bug" aria-pressed="false"><span class="stat-top"><span class="dot dot-danger"></span><span class="lbl">P0</span></span><span class="val">${escapeHtml(String(lanes["p0-bug"] || 0))}</span></button>
+    <button type="button" class="stat" data-filter="quick-win" aria-pressed="false"><span class="stat-top"><span class="dot dot-good"></span><span class="lbl">Quick Win</span></span><span class="val">${escapeHtml(String(lanes["quick-win"] || 0))}</span></button>
+    <button type="button" class="stat" data-filter="stale-dirty" aria-pressed="false"><span class="stat-top"><span class="dot dot-warn"></span><span class="lbl">Dirty</span></span><span class="val">${escapeHtml(String(lanes["stale-dirty"] || 0))}</span></button>
+    <button type="button" class="stat" data-filter="active" aria-pressed="false"><span class="stat-top"><span class="dot dot-neutral"></span><span class="lbl">Active</span></span><span class="val">${escapeHtml(String(lanes.active || 0))}</span></button>
+    <button type="button" class="stat" data-filter="draft" aria-pressed="false"><span class="stat-top"><span class="dot dot-neutral"></span><span class="lbl">Draft</span></span><span class="val">${escapeHtml(String(lanes.draft || 0))}</span></button>
   </section>
-  <section class="list" id="branch-list" aria-label="Synced branches">
-    ${rowsHtml || '<div class="empty">No branches synced yet.</div>'}
+
+  <section class="table-shell" aria-label="Branches">
+    <div class="toolbar">
+      <input type="search" id="branch-q" class="search" placeholder="Filter branches…" aria-label="Filter branches" />
+      <span id="visible-count" class="count">${escapeHtml(String(allItems.length))} of ${escapeHtml(String(allItems.length))}</span>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th class="c-dot" aria-label="Status"></th>
+            <th class="c-branch">Branch</th>
+          </tr>
+        </thead>
+        <tbody id="branch-list">
+          ${rowsHtml || '<tr><td colspan="2" class="empty">No branches synced yet.</td></tr>'}
+        </tbody>
+      </table>
+    </div>
   </section>
 </main>
 <script>
 (() => {
+  let liveOwner = "";
   try {
-    const pDark = window.parent && window.parent !== window && window.parent.document.documentElement.classList.contains("dark");
+    const inFrame = window.parent && window.parent !== window;
+    const pDark = inFrame && window.parent.document.documentElement.classList.contains("dark");
     document.documentElement.classList.toggle("dark", Boolean(pDark));
     document.documentElement.classList.toggle("light", !pDark);
+    const topPath = (window.top && window.top.location ? window.top.location.pathname : location.pathname) || "";
+    const segs = topPath.split("/").filter(Boolean);
+    if (segs.length >= 2 && segs[0] !== "app" && segs[0] !== "_" && segs[0] !== "preview" && segs[0] !== "spore") {
+      liveOwner = segs[0];
+    }
   } catch {}
   let active = "all";
   const qEl = document.getElementById("branch-q");
-  const rows = Array.from(document.querySelectorAll("#branch-list .row"));
-  const apply = () => {
+  const countEl = document.getElementById("visible-count");
+  const rows = Array.from(document.querySelectorAll("#branch-list tr[data-lane]"));
+  if (liveOwner) {
+    for (const r of rows) {
+      const box = r.getAttribute("data-box");
+      if (!box) { continue; }
+      const nextHref = "/" + encodeURIComponent(liveOwner) + "/" + encodeURIComponent(box);
+      r.setAttribute("data-href", nextHref);
+      const a = r.querySelector("a.branch-link");
+      if (a) { a.setAttribute("href", nextHref); }
+    }
+  }
+  const setFilter = (next) => {
+    active = next || "all";
+    for (const b of document.querySelectorAll("[data-filter]")) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-filter") === active ? "true" : "false");
+    }
     const q = (qEl && qEl.value ? qEl.value : "").trim().toLowerCase();
+    let shown = 0;
     for (const r of rows) {
       const laneOk = active === "all" || r.getAttribute("data-lane") === active;
       const qOk = !q || (r.getAttribute("data-search") || "").includes(q);
-      r.hidden = !(laneOk && qOk);
+      const vis = laneOk && qOk;
+      r.hidden = !vis;
+      if (vis) { shown += 1; }
+    }
+    if (countEl) {
+      countEl.textContent = shown + " of " + rows.length;
     }
   };
-  for (const btn of document.querySelectorAll("#lane-chips .chip")) {
-    btn.addEventListener("click", () => {
-      active = btn.getAttribute("data-filter") || "all";
-      for (const b of document.querySelectorAll("#lane-chips .chip")) {
-        b.setAttribute("aria-pressed", b === btn ? "true" : "false");
-      }
-      apply();
+  for (const btn of document.querySelectorAll("[data-filter]")) {
+    btn.addEventListener("click", () => setFilter(btn.getAttribute("data-filter") || "all"));
+  }
+  for (const r of rows) {
+    r.addEventListener("click", (e) => {
+      if (e.target && e.target.closest && e.target.closest("a")) { return; }
+      const href = r.getAttribute("data-href");
+      if (href && window.top) { window.top.location.assign(href); }
     });
   }
-  if (qEl) { qEl.addEventListener("input", apply); }
+  if (qEl) { qEl.addEventListener("input", () => setFilter(active)); }
 })();
 </script>
 </body>

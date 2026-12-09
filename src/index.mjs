@@ -130,6 +130,7 @@ import {
   handleOAuthCallback,
   injectBootPayloadIntoHtml,
   isPrivateMode,
+  ownerScopeHash,
   resolveIdentity,
   resolveScopedBoxName,
 } from "./auth.mjs";
@@ -3490,6 +3491,28 @@ async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage 
       }
       return { ok: true, box: reg.data.record.doName, record: reg.data.record, identity };
     }
+    if (/^u-[0-9a-f]{8,32}--/i.test(cleanRaw)) {
+      if (!identity?.authenticated || !identity?.user) {
+        return {
+          ok: false,
+          status: 401,
+          code: "AUTH_REQUIRED",
+          error: "Private box requires sign-in.",
+          loginUrl: "/auth/login",
+        };
+      }
+      if (!identity.user.isAdmin) {
+        const expectedPrefix = `${await ownerScopeHash(identity.user.email)}--`;
+        if (!cleanRaw.toLowerCase().startsWith(expectedPrefix.toLowerCase())) {
+          return {
+            ok: false,
+            status: 403,
+            code: "FORBIDDEN_PRIVATE_BOX",
+            error: "You do not have access to this private box.",
+          };
+        }
+      }
+    }
   }
   const fallback = await resolveScopedBoxName(sanitizeBoxName(cleanRaw), request, env);
   return { ok: true, box: fallback, record: null, identity };
@@ -3653,29 +3676,55 @@ async function handleCellRoutes(request, env, url) {
   return null;
 }
 
+function gitAuthErrorResponse({ status = 401, code = "AUTH_REQUIRED", error = "Authentication required for Git access." }) {
+  const headers = { "cache-control": "no-store" };
+  if (status === 401) {
+    headers["www-authenticate"] = 'Basic realm="Spore Git", charset="UTF-8"';
+  }
+  return Response.json({ ok: false, code, error }, { status, headers });
+}
+
 async function handleGitRoutes(request, env, url) {
   const match = url.pathname.match(/^\/git\/([^/]+)\/(info\/refs|git-upload-pack|git-receive-pack)$/);
   if (!match) {return null;}
   const box = splitBoxRef(decodeURIComponent(match[1]));
   const action = match[2];
   if (!box) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
-  const fileMap = await readBoxWorkspaceFileMap(env, box);
+  const service = action === "info/refs" ? String(url.searchParams.get("service") || "").trim() : "";
+  const isWrite = action === "git-receive-pack" || (action === "info/refs" && service === "git-receive-pack");
+  const target = await resolveAuthorizedBoxTarget(box, request, env, { requireManage: isWrite });
+  if (!target.ok) {
+    return gitAuthErrorResponse({
+      status: target.status || 401,
+      code: target.code || "AUTH_REQUIRED",
+      error: target.error || "Authentication required for Git access.",
+    });
+  }
+  if (isWrite && !target.record && !target.identity?.authenticated) {
+    return gitAuthErrorResponse({
+      status: 401,
+      code: "AUTH_REQUIRED",
+      error: "Sign in or provide a Git access token to push.",
+    });
+  }
+  const resolvedBox = target.box;
+  const fileMap = await readBoxWorkspaceFileMap(env, resolvedBox);
   if (action === "info/refs" && request.method === "GET") {
-    return handleGitInfoRefs({ request, url, box, fileMap, service: url.searchParams.get("service") });
+    return handleGitInfoRefs({ request, url, box: resolvedBox, fileMap, service });
   }
   if (action === "git-upload-pack" && request.method === "POST") {
     const reqBody = new Uint8Array(await request.arrayBuffer());
-    return handleGitUploadPack({ request, url, box, fileMap, requestBody: reqBody });
+    return handleGitUploadPack({ request, url, box: resolvedBox, fileMap, requestBody: reqBody });
   }
   if (action === "git-receive-pack" && request.method === "POST") {
     const body = new Uint8Array(await request.arrayBuffer());
-    const res = await handleGitReceivePack({ request, url, box, existingFileMap: fileMap, bodyBytes: body });
+    const res = await handleGitReceivePack({ request, url, box: resolvedBox, existingFileMap: fileMap, bodyBytes: body });
     if (res.ok && res.pushedFiles) {
-      const stub = env.SPORE.get(env.SPORE.idFromName(box));
+      const stub = env.SPORE.get(env.SPORE.idFromName(resolvedBox));
       for (const [relPath, content] of Object.entries(res.pushedFiles)) {
         const encodedPath = relPath.split("/").map(encodeURIComponent).join("/");
         await stub.fetch(
-          new Request(`https:${String.fromCharCode(47, 47)}spore.internal/files/${encodedPath}?box=${encodeURIComponent(box)}`, {
+          new Request(`https:${String.fromCharCode(47, 47)}spore.internal/files/${encodedPath}?box=${encodeURIComponent(resolvedBox)}`, {
             method: "PUT",
             body: content,
           }),
@@ -3684,11 +3733,11 @@ async function handleGitRoutes(request, env, url) {
       const baseEntries = fileMap instanceof Map ? Object.fromEntries(fileMap) : (fileMap || {});
       const mergedMap = { ...baseEntries, ...res.pushedFiles };
       const seal = await sealCommitImprint({
-        boxName: box,
+        boxName: resolvedBox,
         commitOid: typeof res.newOid === "string" && res.newOid ? res.newOid : `push-${Date.now()}`,
         fileMap: mergedMap,
       });
-      await persistImprintSeal(env, box, seal).catch(() => null);
+      await persistImprintSeal(env, resolvedBox, seal).catch(() => null);
     }
     return new Response(res.responseBytes, {
       status: 200,
@@ -6259,6 +6308,27 @@ async function handleSporeWorkerFetch(request, env) {
       }
       const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
       return stub.fetch(new Request(`https://spore.internal${innerPath}${url.search}`, request));
+    }
+    const sporeLegacyMatch = request.method === "GET" ? url.pathname.match(/^\/spore\/([a-z0-9][a-z0-9._-]{0,63})\/?$/i) : null;
+    if (sporeLegacyMatch) {
+      const candidateBox = splitBoxRef(sporeLegacyMatch[1]);
+      if (candidateBox) {
+        const target = await resolveAuthorizedBoxTarget(candidateBox, request, env).catch(() => null);
+        if (target?.ok && target.boxRecord) {
+          const email = target.identity?.user?.email || target.boxRecord.ownerEmail || "";
+          let targetHandle = "";
+          if (email) {
+            const prof = await callBoxRegistryRoute(env, "GET", `/profile?email=${encodeURIComponent(email)}`).catch(() => null);
+            targetHandle = prof?.data?.profile?.handle || deriveDefaultHandle(email) || "";
+          }
+          if (targetHandle) {
+            return Response.redirect(
+              `${url.origin}/${encodeURIComponent(targetHandle)}/${encodeURIComponent(candidateBox)}${url.search}`,
+              302
+            );
+          }
+        }
+      }
     }
     const accept = request.headers.get("accept") || "";
     if (accept.includes("text/html")) {

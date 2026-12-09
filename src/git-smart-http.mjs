@@ -874,3 +874,50 @@ function readPackHeader(packBytes) {
   }
   return { version: readUint32(packBytes, 4), count: readUint32(packBytes, 8) };
 }
+
+export function gitAuthErrorResponse({
+  status = 401,
+  code = "AUTH_REQUIRED",
+  error = "Authentication required for Git access.",
+} = {}) {
+  const headers = { "cache-control": "no-store" };
+  if (status === 401) {
+    headers["www-authenticate"] = 'Basic realm="Spore Git", charset="UTF-8"';
+  }
+  return Response.json({ ok: false, code, error }, { status, headers });
+}
+
+export async function authorizeGitRequest({ box, action, service = "", request, env, resolveTarget }) {
+  const cleanService = String(service || "").trim();
+  const isWrite = action === "git-receive-pack" || (action === "info/refs" && cleanService === "git-receive-pack");
+  const target = await resolveTarget(box, request, env, { requireManage: isWrite });
+  if (!target || !target.ok) {
+    return {
+      ok: false,
+      isWrite,
+      response: gitAuthErrorResponse({
+        status: target?.status || 401,
+        code: target?.code || "AUTH_REQUIRED",
+        error: target?.error || "Authentication required for Git access.",
+      }),
+    };
+  }
+  if (isWrite && !target.record && !target.identity?.authenticated) {
+    return {
+      ok: false,
+      isWrite,
+      response: gitAuthErrorResponse({
+        status: 401,
+        code: "AUTH_REQUIRED",
+        error: "Sign in or provide a Git access token to push.",
+      }),
+    };
+  }
+  return {
+    ok: true,
+    isWrite,
+    box: target.box,
+    record: target.record || null,
+    identity: target.identity || null,
+  };
+}

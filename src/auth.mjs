@@ -35,16 +35,59 @@ function fromBase64Url(str) {
   return out;
 }
 
-function parseCookies(cookieHeader) {
+const COOKIE_NAME_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+function trimAsciiOws(value) {
+  let start = 0;
+  let end = value.length;
+  while (start < end && (value.charCodeAt(start) === 0x20 || value.charCodeAt(start) === 0x09)) {
+    start += 1;
+  }
+  while (end > start && (value.charCodeAt(end - 1) === 0x20 || value.charCodeAt(end - 1) === 0x09)) {
+    end -= 1;
+  }
+  return value.slice(start, end);
+}
+
+function hasControlChar(value) {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {return true;}
+  }
+  return false;
+}
+
+function isSensitiveCookieName(name) {
+  return (
+    name === SESSION_COOKIE_NAME ||
+    name === SHARED_SESSION_COOKIE_NAME ||
+    name === OAUTH_TX_COOKIE_NAME ||
+    name.startsWith("__Host-") ||
+    name.startsWith("__Secure-")
+  );
+}
+
+export function parseCookies(cookieHeader) {
   const map = new Map();
+  const seen = new Set();
   const raw = String(cookieHeader || "");
   if (!raw) {return map;}
   for (const part of raw.split(";")) {
     const idx = part.indexOf("=");
     if (idx <= 0) {continue;}
-    const k = part.slice(0, idx).trim();
-    const v = part.slice(idx + 1).trim();
-    if (k) {map.set(k, v);}
+    const k = trimAsciiOws(part.slice(0, idx));
+    const v = trimAsciiOws(part.slice(idx + 1));
+    if (!k || !COOKIE_NAME_TOKEN_RE.test(k)) {continue;}
+    if (hasControlChar(v)) {continue;}
+    if (seen.has(k)) {
+      if (isSensitiveCookieName(k)) {
+        return new Map();
+      }
+      map.delete(k);
+      continue;
+    }
+    seen.add(k);
+    map.set(k, v);
   }
   return map;
 }
@@ -134,11 +177,28 @@ export async function ownerScopeHash(seed) {
   return `u-${hex}`;
 }
 
+export function extractBasicAuthToken(request) {
+  const auth = request.headers.get("authorization") || "";
+  if (!auth.toLowerCase().startsWith("basic ")) {return "";}
+  try {
+    const decoded = atob(auth.slice(6).trim());
+    const colon = decoded.indexOf(":");
+    if (colon < 0) {return decoded.trim();}
+    const pass = decoded.slice(colon + 1).trim();
+    const user = decoded.slice(0, colon).trim();
+    return pass || user;
+  } catch {
+    return "";
+  }
+}
+
 export function extractAuthToken(request) {
   const auth = request.headers.get("authorization") || "";
   if (auth.toLowerCase().startsWith("bearer ")) {
     return auth.slice(7).trim();
   }
+  const basic = extractBasicAuthToken(request);
+  if (basic) {return basic;}
   const hdr = request.headers.get("x-spore-token");
   if (hdr) {return hdr.trim();}
   try {
@@ -376,7 +436,9 @@ export async function resolveIdentity(request, env) {
 
   const secret = resolveSessionSecret(env, request);
   const cookies = parseCookies(request.headers.get("cookie") || "");
-  const sessionToken = cookies.get(SHARED_SESSION_COOKIE_NAME) || cookies.get(SESSION_COOKIE_NAME);
+  const cookieSessionToken = cookies.get(SHARED_SESSION_COOKIE_NAME) || cookies.get(SESSION_COOKIE_NAME);
+  const headerSessionToken = cookieSessionToken ? "" : extractAuthToken(request);
+  const sessionToken = cookieSessionToken || headerSessionToken;
   if (sessionToken && secret) {
     const parsed = await verifyTokenPayload(sessionToken, secret);
     if (parsed && parsed.sub && parsed.email) {
@@ -393,7 +455,11 @@ export async function resolveIdentity(request, env) {
       return {
         ...baseInfo,
         authenticated: true,
-        authMode: cookies.get(SHARED_SESSION_COOKIE_NAME) ? "c0-session" : "session",
+        authMode: cookieSessionToken
+          ? cookies.get(SHARED_SESSION_COOKIE_NAME)
+            ? "c0-session"
+            : "session"
+          : "token-session",
         user: buildUserObject(parsed, env),
       };
     }
