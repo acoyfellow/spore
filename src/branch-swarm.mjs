@@ -444,6 +444,10 @@ export function buildTriageBranchFiles({ owner, repo, baseSha, baseKey, item, tr
   const slug = `${owner}/${repo}`;
   const kind = item.kind === "pr" ? "pr" : "issue";
   const boxName = item.box;
+  const parentBox = sanitizeBranchSlug(repo) || "repo";
+  const parentHref = ownerHandle
+    ? `/${encodeURIComponent(ownerHandle)}/${encodeURIComponent(parentBox)}`
+    : `/spore/${encodeURIComponent(parentBox)}`;
   const workbenchHref = ownerHandle
     ? `/${encodeURIComponent(ownerHandle)}/${encodeURIComponent(boxName)}`
     : `/spore/${encodeURIComponent(boxName)}`;
@@ -545,35 +549,45 @@ export function buildTriageBranchFiles({ owner, repo, baseSha, baseKey, item, tr
           baseSha.slice(0, 10)
         )}</code> from shared R2 snapshot (0 duplicated base bytes).</span></div>`;
 
+  const fontHref = [
+    "https:",
+    "",
+    "fonts.googleapis.com",
+    "css2?family=Google+Sans+Code:wght@400;500;600&family=Google+Sans+Flex:wght@400;500;600;700&display=swap",
+  ].join("/");
   const indexHtml = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>${escapeHtml(kindLabel)} · ${escapeHtml(slug)} · Spore Branch</title>
+<link rel="stylesheet" href="${escapeHtml(fontHref)}" />
 <style>
-:root { --bg:#fafafa; --surface:#fff; --border:#e4e4e7; --text:#18181b; --muted:#52525b; --accent:#15803d; --accent-bg:#f0fdf4; --code:#0b0d12; --code-fg:#e6edf3; }
-@media (prefers-color-scheme: dark) { :root { --bg:#0a0b0e; --surface:#12151b; --border:#252b36; --text:#f3f4f6; --muted:#9ca3af; --accent:#22c55e; --accent-bg:rgba(34,197,94,0.12); --code:#07090c; --code-fg:#e6edf3; } }
+:root { color-scheme: light; --bg:#ffffff; --surface:#fafafa; --recessed:#f4f4f5; --border:#e4e4e7; --text:#09090b; --subtle:#52525b; --muted:#71717a; --accent:#15803d; --accent-bg:#f0fdf4; --accent-bd:#bbf7d0; --danger:#dc2626; --danger-bg:#fef2f2; --danger-bd:#fecaca; --warn:#b45309; --warn-bg:#fffbeb; --warn-bd:#fde68a; --code:#0b0d12; --code-fg:#e6edf3; }
+html.dark { color-scheme: dark; --bg:#0a0a0a; --surface:#111214; --recessed:#18191d; --border:#23252b; --text:#f4f4f5; --subtle:#a1a1aa; --muted:#71717a; --accent:#4ade80; --accent-bg:rgba(34,197,94,0.12); --accent-bd:rgba(74,222,128,0.28); --danger:#f87171; --danger-bg:rgba(239,68,68,0.12); --danger-bd:rgba(248,113,113,0.28); --warn:#fbbf24; --warn-bg:rgba(245,158,11,0.12); --warn-bd:rgba(251,191,36,0.28); --code:#07090c; --code-fg:#e6edf3; }
+@media (prefers-color-scheme: dark) { html:not(.light) { color-scheme: dark; --bg:#0a0a0a; --surface:#111214; --recessed:#18191d; --border:#23252b; --text:#f4f4f5; --subtle:#a1a1aa; --muted:#71717a; --accent:#4ade80; --accent-bg:rgba(34,197,94,0.12); --accent-bd:rgba(74,222,128,0.28); --danger:#f87171; --danger-bg:rgba(239,68,68,0.12); --danger-bd:rgba(248,113,113,0.28); --warn:#fbbf24; --warn-bg:rgba(245,158,11,0.12); --warn-bd:rgba(251,191,36,0.28); --code:#07090c; --code-fg:#e6edf3; } }
 * { box-sizing:border-box; }
-body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; line-height:1.5; }
-main { max-width:940px; margin:0 auto; padding:24px 16px 56px; display:flex; flex-direction:column; gap:18px; }
+body { margin:0; background:var(--bg); color:var(--text); font-family:"Google Sans Flex",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; line-height:1.5; -webkit-font-smoothing:antialiased; }
+main { max-width:920px; margin:0 auto; padding:24px 20px 56px; display:flex; flex-direction:column; gap:18px; }
 header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding-bottom:14px; border-bottom:1px solid var(--border); }
-.brand { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; font-weight:700; display:inline-flex; align-items:center; gap:8px; }
-.dot { width:8px; height:8px; border-radius:999px; background:var(--accent); }
+.brand { font-family:"Google Sans Code",ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12.5px; font-weight:600; display:inline-flex; align-items:center; gap:8px; color:var(--subtle); }
+.dot { width:7px; height:7px; border-radius:999px; background:var(--accent); }
 .actions { display:flex; flex-wrap:wrap; gap:8px; }
-.btn { display:inline-flex; align-items:center; min-height:36px; padding:0 14px; border-radius:8px; border:1px solid var(--border); background:var(--surface); color:var(--text); font-size:13px; font-weight:600; text-decoration:none; cursor:pointer; }
+.btn { display:inline-flex; align-items:center; min-height:32px; padding:0 12px; border-radius:8px; border:1px solid var(--border); background:var(--surface); color:var(--text); font-size:12px; font-weight:600; text-decoration:none; cursor:pointer; }
+.btn:hover { background:var(--recessed); }
 .btn-primary { background:var(--text); color:var(--bg); border-color:var(--text); }
-h1 { margin:0; font-size:clamp(20px,3.2vw,28px); line-height:1.25; }
-.pills { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
-.pill { display:inline-flex; align-items:center; min-height:24px; padding:0 9px; border-radius:999px; font-size:11px; font-weight:600; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; border:1px solid var(--border); background:var(--surface); }
-.pill-live { background:var(--accent-bg); color:var(--accent); border-color:transparent; }
+.btn-primary:hover { opacity:0.9; background:var(--text); }
+h1 { margin:0; font-size:clamp(19px,2.8vw,25px); font-weight:600; letter-spacing:-0.02em; line-height:1.25; }
+.pills { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+.pill { display:inline-flex; align-items:center; min-height:24px; padding:0 9px; border-radius:999px; font-size:11px; font-weight:500; font-family:"Google Sans Code",ui-monospace,SFMono-Regular,Menlo,monospace; border:1px solid var(--border); background:var(--surface); color:var(--subtle); }
+.pill-live { background:var(--accent-bg); color:var(--accent); border-color:var(--accent-bd); }
 .card { border:1px solid var(--border); border-radius:12px; background:var(--surface); overflow:hidden; }
-.card-head { padding:11px 14px; border-bottom:1px solid var(--border); background:var(--bg); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
-.card-title { margin:0; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); }
+.card-head { padding:10px 14px; border-bottom:1px solid var(--border); background:var(--bg); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.card-title { margin:0; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); font-family:"Google Sans Code",ui-monospace,monospace; }
 .card-body { padding:14px; display:flex; flex-direction:column; gap:10px; }
-.row-item { padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--bg); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; font-size:12px; }
-.meta { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; color:var(--muted); }
-pre { margin:0; padding:12px; border-radius:8px; background:var(--code); color:var(--code-fg); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; white-space:pre-wrap; word-break:break-word; }
+.row-item { padding:9px 11px; border:1px solid var(--border); border-radius:8px; background:var(--bg); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; font-size:12px; }
+.meta { font-family:"Google Sans Code",ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; color:var(--muted); }
+pre { margin:0; padding:12px; border-radius:8px; background:var(--code); color:var(--code-fg); font-family:"Google Sans Code",ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; white-space:pre-wrap; word-break:break-word; }
 </style>
 </head>
 <body>
@@ -581,9 +595,9 @@ pre { margin:0; padding:12px; border-radius:8px; background:var(--code); color:v
   <header>
     <div class="brand"><span class="dot"></span><span>${escapeHtml(slug)} / ${escapeHtml(boxName)}</span></div>
     <div class="actions">
-      <a class="btn" href="/triage?repo=${encodeURIComponent(slug)}" target="_top">← Triage Board</a>
-      <a class="btn" href="${escapeHtml(item.htmlUrl)}" target="_blank" rel="noopener noreferrer">GitHub ${escapeHtml(kindLabel)} ↗</a>
-      <a class="btn btn-primary" href="${escapeHtml(workbenchHref)}" target="_top">Open Workbench →</a>
+      <a class="btn" href="${escapeHtml(parentHref)}" target="_top">← Back to ${escapeHtml(parentBox)}</a>
+      <a class="btn" href="${escapeHtml(item.htmlUrl)}" target="_blank" rel="noopener noreferrer">Source ${escapeHtml(kindLabel)} ↗</a>
+      <a class="btn btn-primary" id="btn-open-workbench" href="${escapeHtml(workbenchHref)}" target="_top">Open Workbench →</a>
     </div>
   </header>
 
@@ -612,6 +626,14 @@ pre { margin:0; padding:12px; border-radius:8px; background:var(--code); color:v
 </main>
 <script>
 (() => {
+  try {
+    const inFrame = window.parent && window.parent !== window;
+    const pDark = inFrame && window.parent.document.documentElement.classList.contains("dark");
+    document.documentElement.classList.toggle("dark", Boolean(pDark));
+    document.documentElement.classList.toggle("light", !pDark);
+    const wb = document.getElementById("btn-open-workbench");
+    if (inFrame && wb) { wb.hidden = true; }
+  } catch {}
   const NL = String.fromCharCode(10);
   const box = ${JSON.stringify(boxName)};
   const out = document.getElementById("branch-out");
@@ -1148,7 +1170,13 @@ export function buildParentRepoSporeFiles({ owner, repo, baseSha, baseKey, board
   const summary = board?.summary || {};
   const lanes = summary.lanes || {};
   const handlePrefix = ownerHandle ? `/${encodeURIComponent(ownerHandle)}` : "/spore";
-  const topItems = Array.isArray(board?.items) ? board.items.slice(0, 12) : [];
+  const allItems = Array.isArray(board?.items) ? board.items : [];
+  const fontHref = [
+    "https:",
+    "",
+    "fonts.googleapis.com",
+    "css2?family=Google+Sans+Code:wght@400;500;600&family=Google+Sans+Flex:wght@400;500;600;700&display=swap",
+  ].join("/");
 
   const readmeLines = [
     `# ${slug}`,
@@ -1156,17 +1184,49 @@ export function buildParentRepoSporeFiles({ owner, repo, baseSha, baseKey, board
     `- **Parent Spore:** \`${boxName}\``,
     `- **Base SHA:** \`${String(baseSha || "").slice(0, 12)}\` (\`${board?.baseFileCount || 0}\` files in shared R2 base, \`0 B\` duplicated)`,
     `- **Live CoW Branches:** \`${summary.totalBranches || 0}\` (\`${summary.openPrs || 0}\` PRs · \`${summary.openIssues || 0}\` Issues)`,
-    `- **Action Lanes:** Quick Wins \`${lanes["quick-win"] || 0}\` · P0 Bugs \`${lanes["p0-bug"] || 0}\` · Active \`${lanes.active || 0}\` · Stale/Dirty \`${lanes["stale-dirty"] || 0}\` · Drafts \`${lanes.draft || 0}\``,
+    `- **Action Lanes:** P0 Bugs \`${lanes["p0-bug"] || 0}\` · Quick Wins \`${lanes["quick-win"] || 0}\` · Stale/Dirty \`${lanes["stale-dirty"] || 0}\` · Active \`${lanes.active || 0}\` · Drafts \`${lanes.draft || 0}\``,
     "",
     "Open **Branches** in the Workbench header to inspect, filter by lane, fork a new CoW branch, or jump into any PR/Issue sandbox.",
     "",
   ];
 
-  const rowsHtml = topItems
+  const describeBadge = (it) => {
+    if (Array.isArray(it.likelyFixedBy) && it.likelyFixedBy.length > 0) {
+      return { text: `Fixed by #${it.likelyFixedBy[0].pr}`, tone: "pill-good" };
+    }
+    if (Array.isArray(it.failingChecks) && it.failingChecks.length > 0) {
+      return { text: `CI Fail (${it.failingChecks.length})`, tone: "pill-danger" };
+    }
+    if (it.hasConflicts) {
+      const behind = typeof it.behindBy === "number" && it.behindBy > 0 ? ` · ${it.behindBy} behind` : "";
+      return { text: `Conflict${behind}`, tone: "pill-danger" };
+    }
+    if (it.lane === "p0-bug") {
+      return { text: "P0 Bug", tone: "pill-danger" };
+    }
+    if (it.lane === "quick-win") {
+      if (it.isDocsOnly) {return { text: "Docs · Quick Win", tone: "pill-good" };}
+      if (it.isTestOnly) {return { text: "Tests · Quick Win", tone: "pill-good" };}
+      return { text: "Quick Win", tone: "pill-good" };
+    }
+    if (it.lane === "stale-dirty") {
+      const label = typeof it.behindBy === "number" && it.behindBy >= 30 ? `${it.behindBy} behind` : "Stale";
+      return { text: label, tone: "pill-warn" };
+    }
+    if (it.lane === "draft" || it.draft) {
+      return { text: "Draft", tone: "pill-neutral" };
+    }
+    return { text: "Active", tone: "pill-neutral" };
+  };
+
+  const rowsHtml = allItems
     .map((it) => {
       const kind = it.kind === "pr" ? `PR #${it.number}` : `Issue #${it.number}`;
       const href = `${handlePrefix}/${encodeURIComponent(it.box)}`;
-      return `<div class="row"><div><span class="pill">${escapeHtml(kind)}</span> <span class="pill">${escapeHtml(it.lane || it.verdict || "active")}</span> <strong>${escapeHtml(it.title)}</strong></div><a class="btn" href="${escapeHtml(href)}" target="_top">Open →</a></div>`;
+      const badge = describeBadge(it);
+      const author = it.author ? `@${it.author}` : "";
+      const searchText = `${it.number} ${it.title || ""} ${it.box || ""} ${it.author || ""} ${badge.text}`.toLowerCase();
+      return `<div class="row" data-lane="${escapeHtml(it.lane || "active")}" data-kind="${escapeHtml(it.kind || "branch")}" data-search="${escapeHtml(searchText)}"><div class="row-main"><div class="row-top"><span class="pill pill-id">${escapeHtml(kind)}</span><span class="pill ${badge.tone}">${escapeHtml(badge.text)}</span><span class="row-title">${escapeHtml(it.title)}</span></div><div class="row-sub">${escapeHtml(it.box)}${author ? ` · ${escapeHtml(author)}` : ""}</div></div><a class="btn" href="${escapeHtml(href)}" target="_top">Open →</a></div>`;
     })
     .join("\n");
 
@@ -1176,42 +1236,114 @@ export function buildParentRepoSporeFiles({ owner, repo, baseSha, baseKey, board
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>${escapeHtml(slug)} · Spore Repo &amp; Branches</title>
+<link rel="stylesheet" href="${escapeHtml(fontHref)}" />
 <style>
-:root { color-scheme: light dark; --bg: #fafafa; --surface: #fff; --border: #e4e4e7; --text: #18181b; --muted: #52525b; --accent: #15803d; --accent-bg: #f0fdf4; }
-@media (prefers-color-scheme: dark) { :root { --bg: #0b0d10; --surface: #13161c; --border: #252b36; --text: #f3f4f6; --muted: #9ca3af; --accent: #22c55e; --accent-bg: rgba(34,197,94,0.12); } }
+:root { color-scheme: light; --bg: #ffffff; --surface: #fafafa; --recessed: #f4f4f5; --border: #e4e4e7; --text: #09090b; --subtle: #52525b; --muted: #71717a; --accent: #15803d; --accent-bg: #f0fdf4; --accent-bd: #bbf7d0; --danger: #dc2626; --danger-bg: #fef2f2; --danger-bd: #fecaca; --warn: #b45309; --warn-bg: #fffbeb; --warn-bd: #fde68a; }
+html.dark { color-scheme: dark; --bg: #0a0a0a; --surface: #111214; --recessed: #18191d; --border: #23252b; --text: #f4f4f5; --subtle: #a1a1aa; --muted: #71717a; --accent: #4ade80; --accent-bg: rgba(34,197,94,0.12); --accent-bd: rgba(74,222,128,0.28); --danger: #f87171; --danger-bg: rgba(239,68,68,0.12); --danger-bd: rgba(248,113,113,0.28); --warn: #fbbf24; --warn-bg: rgba(245,158,11,0.12); --warn-bd: rgba(251,191,36,0.28); }
+@media (prefers-color-scheme: dark) { html:not(.light) { color-scheme: dark; --bg: #0a0a0a; --surface: #111214; --recessed: #18191d; --border: #23252b; --text: #f4f4f5; --subtle: #a1a1aa; --muted: #71717a; --accent: #4ade80; --accent-bg: rgba(34,197,94,0.12); --accent-bd: rgba(74,222,128,0.28); --danger: #f87171; --danger-bg: rgba(239,68,68,0.12); --danger-bd: rgba(248,113,113,0.28); --warn: #fbbf24; --warn-bg: rgba(245,158,11,0.12); --warn-bd: rgba(251,191,36,0.28); } }
 * { box-sizing: border-box; }
-body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
-main { max-width: 920px; margin: 0 auto; padding: 24px 16px 64px; display: flex; flex-direction: column; gap: 16px; }
-h1 { margin: 0; font-size: clamp(20px, 3vw, 28px); }
-.meta { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
-.card { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 12px 14px; }
-.val { font-size: 22px; font-weight: 700; display: block; }
-.lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+body { margin: 0; font-family: "Google Sans Flex", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; -webkit-font-smoothing: antialiased; }
+main { max-width: 960px; margin: 0 auto; padding: 24px 20px 64px; display: flex; flex-direction: column; gap: 16px; }
+.head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+.meta { font-family: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--muted); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.stat { padding: 11px 14px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
+.stat:last-child { border-right: 0; }
+.val { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.val-danger { color: var(--danger); }
+.val-accent { color: var(--accent); }
+.val-warn { color: var(--warn); }
+.lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-family: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { min-height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--subtle); font-family: "Google Sans Code", ui-monospace, monospace; font-size: 11px; font-weight: 500; cursor: pointer; }
+.chip:hover { color: var(--text); background: var(--recessed); }
+.chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+.search { min-height: 32px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 12px; width: 220px; max-width: 100%; }
 .list { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
-.row { padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.row { padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--bg); }
+.row:hover { background: var(--surface); }
 .row:last-child { border-bottom: 0; }
-.pill { display: inline-flex; padding: 2px 8px; border-radius: 999px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; background: var(--accent-bg); color: var(--accent); }
-.btn { display: inline-flex; align-items: center; min-height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg); color: var(--text); text-decoration: none; font-size: 12px; font-weight: 600; }
+.row[hidden] { display: none; }
+.row-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.row-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.row-title { font-size: 13px; font-weight: 500; color: var(--text); word-break: break-word; }
+.row-sub { font-family: "Google Sans Code", ui-monospace, monospace; font-size: 11px; color: var(--muted); }
+.pill { display: inline-flex; align-items: center; min-height: 20px; padding: 0 7px; border-radius: 999px; font-family: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 500; border: 1px solid var(--border); white-space: nowrap; }
+.pill-id { background: var(--recessed); color: var(--text); }
+.pill-good { background: var(--accent-bg); color: var(--accent); border-color: var(--accent-bd); }
+.pill-danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-bd); }
+.pill-warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-bd); }
+.pill-neutral { background: var(--surface); color: var(--subtle); }
+.btn { display: inline-flex; align-items: center; min-height: 30px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); text-decoration: none; font-size: 12px; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
+.btn:hover { background: var(--recessed); }
+.empty { padding: 28px 16px; text-align: center; font-size: 12.5px; color: var(--muted); }
+@media (max-width: 640px) {
+  .stat { border-right: 0; border-bottom: 1px solid var(--border); }
+  .stat:last-child { border-bottom: 0; }
+  .search { width: 100%; }
+}
 </style>
 </head>
 <body>
 <main>
-  <div>
+  <header class="head">
     <h1>${escapeHtml(slug)}</h1>
-    <div class="meta">base ${escapeHtml(String(baseSha || "").slice(0, 12))} · ${escapeHtml(String(board?.baseFileCount || 0))} files in R2 · 0 B duplicated · 0 containers</div>
-  </div>
-  <div class="grid">
-    <div class="card"><span class="lbl">Branches</span><span class="val">${escapeHtml(String(summary.totalBranches || 0))}</span></div>
-    <div class="card"><span class="lbl">Open PRs</span><span class="val">${escapeHtml(String(summary.openPrs || 0))}</span></div>
-    <div class="card"><span class="lbl">Open Issues</span><span class="val">${escapeHtml(String(summary.openIssues || 0))}</span></div>
-    <div class="card"><span class="lbl">Quick Wins</span><span class="val">${escapeHtml(String(lanes["quick-win"] || 0))}</span></div>
-    <div class="card"><span class="lbl">Stale / Dirty</span><span class="val">${escapeHtml(String(lanes["stale-dirty"] || 0))}</span></div>
-  </div>
-  <div class="list">
-    ${rowsHtml || '<div class="row">No branches synced yet.</div>'}
-  </div>
+    <div class="meta">base ${escapeHtml(String(baseSha || "").slice(0, 12))} · ${escapeHtml(String(board?.baseFileCount || 0))} files in R2 · 0 B dup</div>
+  </header>
+  <section class="stats" aria-label="Branch summary">
+    <div class="stat"><span class="lbl">Branches</span><span class="val">${escapeHtml(String(summary.totalBranches || 0))}</span></div>
+    <div class="stat"><span class="lbl">P0 Bugs</span><span class="val val-danger">${escapeHtml(String(lanes["p0-bug"] || 0))}</span></div>
+    <div class="stat"><span class="lbl">Quick Wins</span><span class="val val-accent">${escapeHtml(String(lanes["quick-win"] || 0))}</span></div>
+    <div class="stat"><span class="lbl">Stale / Dirty</span><span class="val val-warn">${escapeHtml(String(lanes["stale-dirty"] || 0))}</span></div>
+    <div class="stat"><span class="lbl">Active</span><span class="val">${escapeHtml(String(lanes.active || 0))}</span></div>
+  </section>
+  <section class="toolbar" aria-label="Filter branches">
+    <div class="chips" id="lane-chips">
+      <button type="button" class="chip" data-filter="all" aria-pressed="true">All (${escapeHtml(String(allItems.length))})</button>
+      <button type="button" class="chip" data-filter="p0-bug" aria-pressed="false">P0 Bugs (${escapeHtml(String(lanes["p0-bug"] || 0))})</button>
+      <button type="button" class="chip" data-filter="quick-win" aria-pressed="false">Quick Wins (${escapeHtml(String(lanes["quick-win"] || 0))})</button>
+      <button type="button" class="chip" data-filter="stale-dirty" aria-pressed="false">Stale / Dirty (${escapeHtml(String(lanes["stale-dirty"] || 0))})</button>
+      <button type="button" class="chip" data-filter="active" aria-pressed="false">Active (${escapeHtml(String(lanes.active || 0))})</button>
+      <button type="button" class="chip" data-filter="draft" aria-pressed="false">Draft (${escapeHtml(String(lanes.draft || 0))})</button>
+    </div>
+    <input type="search" id="branch-q" class="search" placeholder="Filter #number, title, author…" aria-label="Filter branches" />
+  </section>
+  <section class="list" id="branch-list" aria-label="Synced branches">
+    ${rowsHtml || '<div class="empty">No branches synced yet.</div>'}
+  </section>
 </main>
+<script>
+(() => {
+  try {
+    const pDark = window.parent && window.parent !== window && window.parent.document.documentElement.classList.contains("dark");
+    document.documentElement.classList.toggle("dark", Boolean(pDark));
+    document.documentElement.classList.toggle("light", !pDark);
+  } catch {}
+  let active = "all";
+  const qEl = document.getElementById("branch-q");
+  const rows = Array.from(document.querySelectorAll("#branch-list .row"));
+  const apply = () => {
+    const q = (qEl && qEl.value ? qEl.value : "").trim().toLowerCase();
+    for (const r of rows) {
+      const laneOk = active === "all" || r.getAttribute("data-lane") === active;
+      const qOk = !q || (r.getAttribute("data-search") || "").includes(q);
+      r.hidden = !(laneOk && qOk);
+    }
+  };
+  for (const btn of document.querySelectorAll("#lane-chips .chip")) {
+    btn.addEventListener("click", () => {
+      active = btn.getAttribute("data-filter") || "all";
+      for (const b of document.querySelectorAll("#lane-chips .chip")) {
+        b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+      }
+      apply();
+    });
+  }
+  if (qEl) { qEl.addEventListener("input", apply); }
+})();
+</script>
 </body>
 </html>
 `;

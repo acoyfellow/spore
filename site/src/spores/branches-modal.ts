@@ -268,17 +268,20 @@ export const BranchesModalMount = Mount.make(
                 const targetOwner = data.ownerHandle || ownerHandle || "spore";
                 parentBanner.href = `/${encodeURIComponent(targetOwner)}/${encodeURIComponent(data.parentBox)}`;
                 parentBanner.textContent = `← Back to ${data.parentBox}`;
-                parentBanner.classList.remove("hidden");
+                parentBanner.hidden = false;
+                parentBanner.classList.add("inline-flex");
               } else {
-                parentBanner.classList.add("hidden");
+                parentBanner.hidden = true;
+                parentBanner.classList.remove("inline-flex");
+                parentBanner.textContent = "";
               }
             }
             if (fullBoardLink) {
               if (data.repoSlug) {
                 fullBoardLink.href = `/triage/${data.repoSlug}`;
-                fullBoardLink.classList.remove("hidden");
+                fullBoardLink.hidden = false;
               } else {
-                fullBoardLink.classList.add("hidden");
+                fullBoardLink.hidden = true;
               }
             }
             renderList();

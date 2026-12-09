@@ -4191,6 +4191,7 @@ async function handlePreviewRoutes(request, env, url) {
       origin: url.origin,
       subpath,
       preferBrowser,
+      isPrivate: Boolean(target.boxRecord?.visibility === "private"),
       refresh,
       persist: body?.persist !== false,
     });

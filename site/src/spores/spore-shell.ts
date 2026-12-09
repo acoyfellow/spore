@@ -1254,7 +1254,8 @@ export function renderSporeShellView<M>(
             h.a
               .id("branches-parent-link")
               .attr("href", "/")
-              .class("hidden inline-flex items-center px-2 py-0.5 rounded-full border border-[var(--sp-hairline)] bg-[var(--sp-surface)] text-[10.5px] font-mono text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline shrink-0")
+              .attr("hidden", "true")
+              .class("items-center px-2 py-0.5 min-h-[24px] rounded-full border border-[var(--sp-hairline)] bg-[var(--sp-surface)] text-[10.5px] font-mono text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline shrink-0")
               .children("")
           ),
 
@@ -1574,7 +1575,8 @@ export function renderSporeShellView<M>(
                     .attr("href", "/triage")
                     .attr("target", "_blank")
                     .attr("rel", "noopener noreferrer")
-                    .class("hidden sp-btn sp-btn-ghost sp-btn-xs no-underline")
+                    .attr("hidden", "true")
+                    .class("sp-btn sp-btn-ghost sp-btn-xs no-underline")
                     .children("Full Board ↗"),
                   h.button
                     .attr("type", "button")

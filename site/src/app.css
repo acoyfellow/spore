@@ -22,6 +22,10 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 :root {
   color-scheme: light;
   --sp-r-sm: 6px;

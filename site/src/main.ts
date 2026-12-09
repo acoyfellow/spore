@@ -5420,7 +5420,7 @@ const SporeApp = Html.component({
                           .attr("href", `/app/${encodeURIComponent(activeBox)}/`)
                           .attr("target", "_blank")
                           .attr("rel", "noreferrer")
-                          .class("text-[var(--sp-accent)] hover:underline shrink-0")
+                          .class("inline-flex items-center min-h-[26px] px-2 rounded-md text-[var(--sp-accent)] hover:bg-[var(--sp-hover)] hover:underline shrink-0")
                           .children("Open ↗")
                       ),
                       h.iframe

@@ -758,6 +758,7 @@ export async function runSporeScoutCheck({
   subpath = "/",
   targetUrl = "",
   preferBrowser = true,
+  isPrivate = false,
   refresh = false,
   persist = true,
 }) {
@@ -796,10 +797,15 @@ export async function runSporeScoutCheck({
     });
   }
 
-  if (preferBrowser && env?.SCOUT && typeof env.SCOUT.scan === "function" && previewUrl.startsWith("https:")) {
+  if (!isPrivate && preferBrowser && env?.SCOUT && typeof env.SCOUT.scan === "function" && previewUrl.startsWith("https:")) {
     try {
       const bound = await runScoutServiceBinding(env.SCOUT, previewUrl, { refresh, persist });
-      if (bound) {
+      const hitAuthGate =
+        bound &&
+        httpStatus === 200 &&
+        Array.isArray(bound.findings) &&
+        bound.findings.some((f) => String(f?.title || "").includes("401") || String(f?.detail || "").includes("401"));
+      if (bound && !hitAuthGate) {
         return buildScoutReport([...staticFindings, ...bound.findings], {
           box: safeBox,
           engine: "scout-service-binding",
@@ -824,7 +830,7 @@ export async function runSporeScoutCheck({
     }
   }
 
-  if (preferBrowser && env?.BROWSER && typeof env.BROWSER.fetch === "function" && previewUrl.startsWith("https:")) {
+  if (!isPrivate && preferBrowser && env?.BROWSER && typeof env.BROWSER.fetch === "function" && previewUrl.startsWith("https:")) {
     try {
       const headless = await runHeadlessBrowserScout(env.BROWSER, previewUrl, DEFAULT_VIEWPORTS);
       return buildScoutReport([...staticFindings, ...headless.findings], {
