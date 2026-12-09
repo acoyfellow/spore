@@ -389,17 +389,24 @@ export async function runLibcfBatchedWorkload(env, { workload = "memfs", engine 
       topHits = jsInt8TopKBatch(searchBuf, nVec, dim, q, k);
     } else {
       topHits = [];
-      const res = await env.LIBCF.fetch(
-        new Request(`${LIBCF_ORIGIN}/search?n=${nVec}&d=${dim}&q=${q}&k=${k}`, {
-          method: "POST",
-          body: searchBuf,
-        })
-      );
-      if (!res.ok) {return { ok: false, error: `libcf search HTTP ${res.status}` };}
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      for (let i = 0; i + 8 <= bytes.byteLength; i += 8) {
-        topHits.push({ index: view.getUint32(i, true), rawScore: view.getInt32(i + 4, true) });
+      const corpusBytes = nVec * dim;
+      for (let qOffset = 0; qOffset < q; qOffset += 16) {
+        const chunkQ = Math.min(16, q - qOffset);
+        const chunkBuf = new Uint8Array((nVec + chunkQ) * dim);
+        chunkBuf.set(searchBuf.subarray(0, corpusBytes), 0);
+        chunkBuf.set(searchBuf.subarray((nVec + qOffset) * dim, (nVec + qOffset + chunkQ) * dim), corpusBytes);
+        const res = await env.LIBCF.fetch(
+          new Request(`${LIBCF_ORIGIN}/search?n=${nVec}&d=${dim}&q=${chunkQ}&k=${k}`, {
+            method: "POST",
+            body: chunkBuf,
+          })
+        );
+        if (!res.ok) {return { ok: false, error: `libcf search HTTP ${res.status}` };}
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        for (let i = 0; i + 8 <= bytes.byteLength; i += 8) {
+          topHits.push({ index: view.getUint32(i, true), rawScore: view.getInt32(i + 4, true) });
+        }
       }
     }
     return {
