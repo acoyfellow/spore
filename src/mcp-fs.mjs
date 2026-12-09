@@ -95,7 +95,7 @@ export function generateServerCodemodeModule(server) {
   }
   const baseDir = "/mnt/mcp/" + serverName;
   return [
-    'import * as std from "std";',
+    'import * as std from "qjs:std";',
     "export const server = " + JSON.stringify(serverName) + ";",
     "const TOOL_CATALOG = " + JSON.stringify(catalog) + ";",
     "let callSeq = 0;",

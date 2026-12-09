@@ -25,7 +25,7 @@ Full tool list mode remains available at `https://spore.customer0.dev/mcp?box=<b
 Every mounted MCP server exposes an auto-generated ESM module at `/mnt/mcp/<server>/index.mjs` callable from QuickJS (`qjs --std -m`) in a single turn:
 
 ```sh
-qjs --std -m -e '
+qjs -m -e '
 import peer from "/mnt/mcp/peer/index.mjs";
 const tools = peer.listTools();
 print(JSON.stringify({ count: tools.length }));

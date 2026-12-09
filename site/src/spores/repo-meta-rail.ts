@@ -39,7 +39,7 @@ export function buildAgentInstructionText(opts: { origin: string; boxName?: stri
     slugLine,
     "1. MCP (compact discovery mode, 4 meta-tools): " + origin + "/mcp?box=" + encodeURIComponent(box) + "&mode=compact",
     "2. Git Smart HTTP: git clone " + origin + "/git/" + encodeURIComponent(box) + ".git",
-    "3. Codemode-over-MCPFS inside Linux: import peer from '/mnt/mcp/peer/index.mjs' with qjs --std -m",
+    "3. Codemode-over-MCPFS inside Linux: import peer from '/mnt/mcp/peer/index.mjs' with qjs -m",
     "4. Semantic browserfs v2: POST " + origin + "/api/browser?box=" + encodeURIComponent(box) + ' with {"action":"goto","url":"https:...","fidelity":"fast"} and read /workspace/browser/snapshot.txt',
     "5. Verified CI proof gate: POST " + origin + "/api/verified-run (or GitHub Action acoyfellow/spore@main)",
   ].join("\n");

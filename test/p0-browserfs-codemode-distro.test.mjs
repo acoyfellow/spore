@@ -210,7 +210,7 @@ test("P0.2: McpFs generates executable /mnt/mcp/<server>/index.mjs codemode modu
     },
   };
   const bodySrc = code
-    .replace('import * as std from "std";\n', "")
+    .replace('import * as std from "qjs:std";\n', "")
     .replaceAll(/^export /gm, "")
     .replace(/default\s+\{/, "return {");
   const factory = new Function("std", bodySrc);
