@@ -794,15 +794,16 @@ export class LinuxBox extends DurableObject {
       existingPaths.has("src/index.js") ||
       existingPaths.has("src/index.mjs");
     const needsLabPreviewBackfill =
-      !hasPreviewEntry &&
-      typeof seedMap["index.html"] === "string" &&
-      (existingPaths.has("spore.json") || !existingPaths.has("README.md"));
+      (!hasPreviewEntry &&
+        typeof seedMap["index.html"] === "string" &&
+        (existingPaths.has("spore.json") || !existingPaths.has("README.md"))) ||
+      (typeof seedMap["worker.mjs"] === "string" && !existingPaths.has("worker.mjs") && existingPaths.has("run.sh"));
     if (needsLabPreviewBackfill) {
       const beforeMap = this.workspaceStore.captureMap();
       let added = 0;
       for (const [relPath, text] of Object.entries(seedMap)) {
         const clean = relPath.replace(/^\/+/, "");
-        if (!existingPaths.has(clean)) {
+        if (!existingPaths.has(clean) || (typeof seedMap["worker.mjs"] === "string" && (clean === "README.md" || clean === "spore.json"))) {
           this.workspaceStore.putFile(`/${clean}`, enc.encode(text));
           added += 1;
         }
@@ -6264,7 +6265,8 @@ async function handleSporeWorkerFetch(request, env) {
           return r.json();
         };
         const statusRes = await runGuest("cat /mnt/libcf/status");
-        const digestRes = await runGuest("printf 'spore-coproc-proof' > /mnt/libcf/digest && cat /mnt/libcf/digest.out");
+        const coprocSeq = Date.now();
+        const digestRes = await runGuest(`printf 'spore-coproc-proof' > /mnt/libcf/digest && cat /mnt/libcf/digest.${coprocSeq}.json`);
         const qjsBenchCmd =
           "qjs -e 'const n=2048,d=128,qs=4;const a=new Int8Array((n+qs)*d);for(let i=0;i<a.length;i++)a[i]=(i*37+13)&127;const t0=Date.now();let best=-1,bi=0;for(let qi=0;qi<qs;qi++){const q=(n+qi)*d;for(let i=0;i<n;i++){let s=0,b=i*d;for(let j=0;j<d;j++)s+=a[b+j]*a[q+j];if(s>best){best=s;bi=i;}}}print(JSON.stringify({macs:n*d*qs,bestId:bi,bestScore:best,guestMs:Date.now()-t0}));'";
         const guestLoopRes = await runGuest(qjsBenchCmd);
@@ -6278,7 +6280,7 @@ async function handleSporeWorkerFetch(request, env) {
           topK: 2,
         });
         const coprocSearchRes = await runGuest(
-          `printf '%s' '${searchPayload}' > /mnt/libcf/search && cat /mnt/libcf/search.out`
+          `printf '%s' '${searchPayload}' > /mnt/libcf/search && cat /mnt/libcf/search.${coprocSeq}.json`
         );
         coprocessor = {
           mount: "/mnt/libcf",

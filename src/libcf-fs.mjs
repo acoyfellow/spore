@@ -26,6 +26,9 @@ export class LibcfFs {
     this.digestOut = "";
     this.searchOut = "";
     this.treeHashOut = "";
+    this.digestSeq = 0;
+    this.searchSeq = 0;
+    this.treeHashSeq = 0;
     this.pending = null;
   }
 
@@ -83,9 +86,9 @@ export class LibcfFs {
     if (p === "/digest" || p === "/search" || p === "/tree-hash") {
       return { type: "file", mode: 0o666, size: 0, mtimeMs: now, version: this.version };
     }
-    if (p === "/digest.out") {return { type: "file", mode: 0o444, size: ENCODER.encode(this.digestOut).byteLength, mtimeMs: now, version: this.version };}
-    if (p === "/search.out") {return { type: "file", mode: 0o444, size: ENCODER.encode(this.searchOut).byteLength, mtimeMs: now, version: this.version };}
-    if (p === "/tree-hash.out") {return { type: "file", mode: 0o444, size: ENCODER.encode(this.treeHashOut).byteLength, mtimeMs: now, version: this.version };}
+    if (p === "/digest.out" || /^\/digest\.\d+\.json$/.test(p)) {return { type: "file", mode: 0o444, size: ENCODER.encode(this.digestOut).byteLength, mtimeMs: now, version: this.version };}
+    if (p === "/search.out" || /^\/search\.\d+\.json$/.test(p)) {return { type: "file", mode: 0o444, size: ENCODER.encode(this.searchOut).byteLength, mtimeMs: now, version: this.version };}
+    if (p === "/tree-hash.out" || /^\/tree-hash\.\d+\.json$/.test(p)) {return { type: "file", mode: 0o444, size: ENCODER.encode(this.treeHashOut).byteLength, mtimeMs: now, version: this.version };}
     throw fsErr("ENOENT", p);
   }
 
@@ -149,15 +152,16 @@ export class LibcfFs {
     const p = normalizePath(rawPath);
     if (p === "/README") {return this.roHandle(ENCODER.encode(this.readmeText()));}
     if (p === "/status") {return this.roHandle(ENCODER.encode(JSON.stringify(this.stats(), null, 2) + "\n"));}
-    if (p === "/digest.out") {return this.roHandle(ENCODER.encode(this.digestOut));}
-    if (p === "/search.out") {return this.roHandle(ENCODER.encode(this.searchOut));}
-    if (p === "/tree-hash.out") {return this.roHandle(ENCODER.encode(this.treeHashOut));}
+    if (p === "/digest.out" || /^\/digest\.\d+\.json$/.test(p)) {return this.roHandle(ENCODER.encode(this.digestOut));}
+    if (p === "/search.out" || /^\/search\.\d+\.json$/.test(p)) {return this.roHandle(ENCODER.encode(this.searchOut));}
+    if (p === "/tree-hash.out" || /^\/tree-hash\.\d+\.json$/.test(p)) {return this.roHandle(ENCODER.encode(this.treeHashOut));}
 
     if (p === "/digest") {
       return this.writeHandle(async (bytes) => {
         this.calls += 1;
         const res = await libcfDigest(this.env, bytes);
         this.lastExecMs = Number(res.execMs || 0);
+        this.digestSeq += 1;
         this.digestOut = JSON.stringify(res) + "\n";
         this.version += 1;
       });
@@ -170,6 +174,7 @@ export class LibcfFs {
           const req = JSON.parse(DECODER.decode(bytes));
           const res = await libcfSearchVectors(this.env, req);
           this.lastExecMs = Number(res.execMs || 0);
+          this.searchSeq += 1;
           this.searchOut = JSON.stringify(res) + "\n";
         } catch (err) {
           this.searchOut = JSON.stringify({ ok: false, error: String(err?.message || err) }) + "\n";
@@ -185,6 +190,7 @@ export class LibcfFs {
           const req = JSON.parse(DECODER.decode(bytes));
           const res = await libcfTreeHash(this.env, req);
           this.lastExecMs = Number(res.execMs || 0);
+          this.treeHashSeq += 1;
           this.treeHashOut = JSON.stringify(res) + "\n";
         } catch (err) {
           this.treeHashOut = JSON.stringify({ ok: false, error: String(err?.message || err) }) + "\n";
