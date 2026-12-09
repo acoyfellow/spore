@@ -56,15 +56,20 @@ async function benchPair(workload, rounds) {
   };
 }
 
-const memfsBench = await benchPair("memfs", 6);
+const memfsBench = await benchPair("memfs", 16);
 assert(JSON.stringify(memfsBench.jsData.topHits) === JSON.stringify(memfsBench.cfData.topHits), "memfs SIMD128 parity mismatch");
+assert(memfsBench.speedupX > 1.2, `expected memfs speedup > 1.2x, got ${memfsBench.speedupX}x`);
 
-const imprintBench = await benchPair("imprint", 6);
+const imprintBench = await benchPair("imprint", 2500);
 assert(imprintBench.jsData.sealHash === imprintBench.cfData.sealHash, "imprint SHA-256 sealHash parity mismatch");
+assert(imprintBench.speedupX > 1.1, `expected imprint speedup > 1.1x, got ${imprintBench.speedupX}x`);
 
-const hibBench = await benchPair("hibernate", 8);
+const hibBench = await benchPair("hibernate", 100);
 assert(hibBench.jsData.memorySha256 === hibBench.cfData.memorySha256, "hibernate memorySha256 parity mismatch");
 assert(hibBench.jsData.dirtyCount === hibBench.cfData.dirtyCount, "hibernate dirtyCount parity mismatch");
+assert(hibBench.jsData.zeroCount === hibBench.cfData.zeroCount, "hibernate zeroCount parity mismatch");
+assert(hibBench.jsData.unchangedCount === hibBench.cfData.unchangedCount, "hibernate unchangedCount parity mismatch");
+assert(hibBench.speedupX > 1.2, `expected hibernate speedup > 1.2x, got ${hibBench.speedupX}x`);
 
 const gains = await reqJson("/api/lab/libcf-gains", { method: "POST" });
 assert(gains.ok && gains.data?.ok, `/api/lab/libcf-gains failed: ${JSON.stringify(gains.data)}`);

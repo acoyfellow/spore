@@ -179,7 +179,7 @@ import { runSporeThesisLab } from "./thesis-lab.mjs";
 import { FaultDiskFs } from "./fault-disk-fs.mjs";
 import { SwarmFs } from "./swarm-fs.mjs";
 import { materializeCrossCellProposal } from "./cross-cell.mjs";
-import { runLibcfGainsBenchmark, runLibcfSingleWorkload } from "./libcf-bridge.mjs";
+import { runLibcfBatchedWorkload, runLibcfGainsBenchmark } from "./libcf-bridge.mjs";
 import { LibcfFs } from "./libcf-fs.mjs";
 import { LlmFs } from "./llm-fs.mjs";
 import { runHeisenbugRoulette, runPowerFailureMicroscope, runValkeyTimeTravel } from "./experiments-p2.mjs";
@@ -6243,7 +6243,7 @@ async function handleSporeWorkerFetch(request, env) {
       const workload = body.workload || url.searchParams.get("workload") || "memfs";
       const engine = body.engine || url.searchParams.get("engine") || "libcf";
       const rounds = Number(body.rounds || url.searchParams.get("rounds") || 4);
-      const res = await runLibcfSingleWorkload(env, { workload, engine, rounds });
+      const res = await runLibcfBatchedWorkload(env, { workload, engine, rounds });
       return Response.json(res, { status: res.ok ? 200 : 400, headers: { "cache-control": "no-store" } });
     }
     if (url.pathname === "/api/lab/libcf-gains" && (request.method === "POST" || request.method === "GET")) {
@@ -6266,7 +6266,7 @@ async function handleSporeWorkerFetch(request, env) {
         const statusRes = await runGuest("cat /mnt/libcf/status");
         const digestRes = await runGuest("printf 'spore-coproc-proof' > /mnt/libcf/digest && cat /mnt/libcf/digest.out");
         const qjsBenchCmd =
-          "qjs -e 'const n=512,d=128;const a=new Int8Array((n+1)*d);for(let i=0;i<a.length;i++)a[i]=(i*37+13)&127;const t0=Date.now();let best=-1,bi=0;const q=n*d;for(let i=0;i<n;i++){let s=0,b=i*d;for(let j=0;j<d;j++)s+=a[b+j]*a[q+j];if(s>best){best=s;bi=i;}}print(JSON.stringify({bestId:bi,bestScore:best,guestMs:Date.now()-t0}));'";
+          "qjs -e 'const n=2048,d=128,qs=4;const a=new Int8Array((n+qs)*d);for(let i=0;i<a.length;i++)a[i]=(i*37+13)&127;const t0=Date.now();let best=-1,bi=0;for(let qi=0;qi<qs;qi++){const q=(n+qi)*d;for(let i=0;i<n;i++){let s=0,b=i*d;for(let j=0;j<d;j++)s+=a[b+j]*a[q+j];if(s>best){best=s;bi=i;}}}print(JSON.stringify({macs:n*d*qs,bestId:bi,bestScore:best,guestMs:Date.now()-t0}));'";
         const guestLoopRes = await runGuest(qjsBenchCmd);
         const searchPayload = JSON.stringify({
           query: Array.from({ length: 16 }, (_, i) => (i === 0 ? 1 : 0)),
