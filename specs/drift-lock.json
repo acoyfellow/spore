@@ -36,8 +36,8 @@
       "specSha256": "47fb9dc1ee17ca4cc1ae4ef1e085f8195d005b1b33b1422729bdb4520f8c9ea1",
       "ownerFiles": {
         "src/bitproof-model.mjs": "c977a285829320b61a71718ee7e30f41726b02a05e900977676a90af114b68fa",
-        "src/ifc-lattice.mjs": "9305f505fb84c88409d62a648fe9e023d6aecd15543fb7c20822d8dcd9cbc4ac",
-        "src/kw-warden-host.mjs": "0aea85350ae29ea860ccd1997277bd430aa0b882c90d4ad30cdbab17f68cddde",
+        "src/ifc-lattice.mjs": "f7299cdb4675911aefd991cbd1284052ec5e817567d7a036890b50cd8c281125",
+        "src/kw-warden-host.mjs": "2c0a9f1ba30e6767f6f079a7b9acf00b32a2bf3b0350566b8de6a59af4866e7e",
         "src/net-proxy.mjs": "ac671891a3aa0adc4283f4a847f82bfc1463eed6a3c79d9e78f223bd37afba70",
         "src/receipt-chain.mjs": "176475077772697e96c05d65b4e9b970d49fa07df154a069647ec6ab031597b0",
         "src/verified-run.mjs": "da91a266dbcc93fbf22e0536871d02e892c04969cbcff5374f59811b2879041b"
@@ -57,7 +57,7 @@
       "spec": "specs/community-explore-profile.spec.mjs",
       "specSha256": "643f8410a2a158af2f7937a657bc02b86ae9b7c5168149088317f1d631164f36",
       "ownerFiles": {
-        "site/src/spores/stage-community.ts": "f8f8a8e802fe102a43c1555026a561b02f219ba8c5ef975fd2217ec5fb937dbc",
+        "site/src/spores/stage-community.ts": "599129257f1769922a5a5474ea918bf3bb335b1031ed7617871a9c8b19cb3665",
         "site/src/spores/stage-profile.ts": "a0bbc62557ab5dfe819b36b9fa9456df0890144b9e1709e96fb456c4fbfd1efb",
         "site/src/spores/stage-repo.ts": "f84d8deb41d3c9704379b56f85c17462e36e63874ee2bebf216490d7667655ff",
         "src/community.mjs": "bea07a6c5acf39c460ff9874ab0c9826a9650d882c1dcb7c9a9f2079f7ceb12f"

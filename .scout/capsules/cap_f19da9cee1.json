@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "cap_f19da9cee1",
+  "createdAt": "2026-12-09T11:41:40.377Z",
+  "url": "http://127.0.0.1:8842/acoyfellow/mcp--issue-329",
+  "seed": "scout-v1",
+  "layers": [
+    "cdp:coverage",
+    "net:hygiene",
+    "ui:matrix",
+    "a11y:wcag",
+    "sec:hygiene",
+    "spec:spock",
+    "static:semguard"
+  ],
+  "storage": {
+    "url": "http://127.0.0.1:8842/acoyfellow/mcp--issue-329",
+    "localStorage": {},
+    "sessionStorage": {}
+  },
+  "trace": [],
+  "findings": [
+    {
+      "id": "f_c02f65b6",
+      "layer": "cdp:coverage",
+      "severity": "high",
+      "title": "Unused JS on boot: 980KB (82% of 1200.3KB) in /assets/index-CFXFgmsI.js"
+    },
+    {
+      "id": "f_bfc064da",
+      "layer": "core:perf",
+      "severity": "high",
+      "title": "long_animation_frame: Long animation frame 315ms (blocking 265ms) attributed to main thread script"
+    },
+    {
+      "id": "f_3447b6c6",
+      "layer": "core:invariants",
+      "severity": "high",
+      "title": "[zero_failed_fetches] No failed or swallowed HTTP requests"
+    },
+    {
+      "id": "f_32d10484",
+      "layer": "core:perf",
+      "severity": "medium",
+      "title": "slow_resource: Slow link fonts.googleapis.com/css2 (312ms, 2.3KB)"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "id": "f_c02f65b6",
+  "layer": "cdp:coverage",
+  "kind": "perf",
+  "severity": "high",
+  "confidence": 0.95,
+  "impactScore": 130,
+  "title": "Unused JS on boot: 974.9KB (81% of 1200.3KB) in /assets/index-CFXFgmsI.js",
+  "attribution": "http://127.0.0.1:8842/assets/index-CFXFgmsI.js",
+  "detail": "Parsed 1200.3KB of JS on cold load, but 974.9KB (81%) never executed during boot or interaction.",
+  "metric": {
+    "name": "unused_js_kb",
+    "value": 974.9,
+    "unit": "KB",
+    "threshold": 60
+  },
+  "fixHint": "Code-split lazy modals, drawers, and secondary tabs out of /assets/index-CFXFgmsI.js with dynamic import().",
+  "verifySpec": {
+    "url": "http://127.0.0.1:8842/acoyfellow/mcp--issue-329",
+    "layer": "cdp:coverage",
+    "checkId": "unused-js:/assets/index-CFXFgmsI.js",
+    "baselineValue": 974.9
+  }
+}

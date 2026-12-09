@@ -29,7 +29,7 @@ test("join is monotonic and idempotent", () => {
 });
 
 test("join rejects unknown labels", () => {
-  assert.throws(() => new IfcLattice().join(16, "x"), /unknown IFC label/);
+  assert.throws(() => new IfcLattice().join(32, "x"), /unknown IFC label/);
 });
 
 test("SECRET_ENV blocks net_egress and email_out", () => {
@@ -125,7 +125,8 @@ test("runDualVerifyLab succeeds against mocked guest", async () => {
 const EXPECTED_BLOCKS = {
   net_egress: ["SECRET_ENV"],
   email_out: ["SECRET_ENV"],
-  mcp_write: ["UNTRUSTED_WEB", "UNTRUSTED_MAIL"],
+  chat_out: ["SECRET_ENV"],
+  mcp_write: ["UNTRUSTED_WEB", "UNTRUSTED_MAIL", "UNTRUSTED_CHAT"],
   workspace_write: [],
 };
 
@@ -167,7 +168,7 @@ test("join over all label pairs is commutative, idempotent and monotonic", () =>
 });
 
 test("join rejects every unknown bit and CLEAN with a coded error", () => {
-  for (const bad of [0, 3, 16, -1, "x", undefined, NaN]) {
+  for (const bad of [0, 3, 32, -1, "x", undefined, NaN]) {
     const lattice = new IfcLattice();
     assert.throws(() => lattice.join(bad), { code: "IFC_UNKNOWN_LABEL" });
     assert.equal(lattice.labelMask(), 0);
@@ -258,9 +259,9 @@ test("audit log is bounded at 128 entries", () => {
 
 test("helpers: names, hex, matrix and fingerprint are deterministic", () => {
   assert.deepEqual(ifcLabelNames(0), ["CLEAN"]);
-  assert.deepEqual(ifcLabelNames(16), ["CLEAN"]);
+  assert.deepEqual(ifcLabelNames(32), ["CLEAN"]);
   assert.deepEqual(ifcLabelNames("junk"), ["CLEAN"]);
-  assert.deepEqual(ifcLabelNames(15), IFC_LABEL_ORDER.map((entry) => entry.name));
+  assert.deepEqual(ifcLabelNames(31), IFC_LABEL_ORDER.map((entry) => entry.name));
   assert.equal(ifcBitName(4), "SECRET_ENV");
   assert.equal(ifcBitName(0), "CLEAN");
   assert.equal(ifcMaskHex(5), "0x00000005");

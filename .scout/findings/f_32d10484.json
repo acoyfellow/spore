@@ -1,0 +1,21 @@
+{
+  "id": "f_32d10484",
+  "layer": "core:perf",
+  "kind": "perf",
+  "severity": "medium",
+  "confidence": 0.94,
+  "impactScore": 71,
+  "title": "slow_resource: Slow link fonts.googleapis.com/css2 (312ms, 2.3KB)",
+  "attribution": "/css2",
+  "detail": "Slow link fonts.googleapis.com/css2 (312ms, 2.3KB)",
+  "metric": {
+    "name": "slow_resource",
+    "value": 312,
+    "unit": "ms"
+  },
+  "verifySpec": {
+    "url": "http://127.0.0.1:8842/acoyfellow/mcp--issue-329",
+    "layer": "core:perf",
+    "checkId": "slow_resource:Slow link fonts.googleapis.com/css2 (312ms, 2.3KB)"
+  }
+}

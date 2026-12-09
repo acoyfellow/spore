@@ -1,0 +1,57 @@
+{
+  "url": "http://127.0.0.1:8842/app/mcp--issue-329/",
+  "timestamp": "2026-12-09T11:42:06.135Z",
+  "durationMs": 2735,
+  "findings": [],
+  "layers": [
+    {
+      "id": "cdp:coverage",
+      "status": "ok",
+      "durationMs": 18,
+      "findingsCount": 0
+    },
+    {
+      "id": "net:hygiene",
+      "status": "ok",
+      "durationMs": 0,
+      "findingsCount": 0
+    },
+    {
+      "id": "ui:matrix",
+      "status": "ok",
+      "durationMs": 570,
+      "findingsCount": 0
+    },
+    {
+      "id": "a11y:wcag",
+      "status": "ok",
+      "durationMs": 2,
+      "findingsCount": 0
+    },
+    {
+      "id": "sec:hygiene",
+      "status": "ok",
+      "durationMs": 2,
+      "findingsCount": 0
+    },
+    {
+      "id": "spec:spock",
+      "status": "ok",
+      "durationMs": 0,
+      "findingsCount": 0
+    },
+    {
+      "id": "static:semguard",
+      "status": "ok",
+      "durationMs": 0,
+      "findingsCount": 0
+    }
+  ],
+  "summary": {
+    "total": 0,
+    "bugs": 0,
+    "perf": 0,
+    "critical": 0,
+    "high": 0
+  }
+}

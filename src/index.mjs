@@ -98,6 +98,8 @@ import { RailReleaseStore, runRailReleasePipeline } from "./rail-gate.mjs";
 import { buildPlan9BrowserFiles, runCdpBrowserAction } from "./browser-engine.mjs";
 import { DEFAULT_VFS_SERVICES, HotSwapVfsRegistry } from "./vfs-registry.mjs";
 import { AiPlan9Fs, EngramPageCache, runHybridAiVfs } from "./ai-vfs.mjs";
+import { computeWorkspaceDiff } from "./box-diff.mjs";
+import { ChatFs } from "./chat-fs.mjs";
 import { OnDemandBufferArena } from "./mem-reclaimer.mjs";
 import { TaskOverlayManager } from "./r2-overlays.mjs";
 import { IfcLattice, IFC_LABELS, ifcLabelNames } from "./ifc-lattice.mjs";
@@ -402,6 +404,19 @@ export class LinuxBox extends DurableObject {
     return this.aiFs;
   }
 
+  getChatFs() {
+    if (!this.chatFs) {
+      this.chatFs = new ChatFs({
+        lattice: this.ifcLattice || null,
+        isSecretTainted: () => Boolean(this.kwWarden?.tainted && this.kwWarden?.lastTaintReason !== "UNTRUSTED_CHAT"),
+        onTaint: (info) => {
+          this.kwWarden?.markTainted(info?.label || "UNTRUSTED_CHAT");
+        },
+      });
+    }
+    return this.chatFs;
+  }
+
   getR2Fs(boxName = "default") {
     const clean = sanitizeBoxName(boxName);
     this.boxName = clean;
@@ -506,6 +521,7 @@ export class LinuxBox extends DurableObject {
           "/mnt/llm": this.getLlmFs(),
           "/mnt/libcf": this.getLibcfFs(),
           "/mnt/ai": this.getAiFs(),
+          "/mnt/chat": this.getChatFs(),
         },
         log: () => {},
       });
@@ -2768,6 +2784,37 @@ export class LinuxBox extends DurableObject {
         }
       });
       return Response.json({ ok: true, reset: true, wiped: wipe });
+    }
+
+    if (url.pathname === "/chat") {
+      const chatFs = this.getChatFs();
+      if (request.method === "GET") {
+        return Response.json({
+          ok: true,
+          box: this.boxName,
+          status: chatFs.status(),
+          inbox: chatFs.inbox,
+          outbox: chatFs.outbox,
+        });
+      }
+      if (request.method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const action = String(body.action || "ingest").trim().toLowerCase();
+        if (action === "send" || action === "outbox") {
+          const sent = chatFs.sendOutbound({
+            channel: body.channel,
+            text: body.text,
+            replyTo: body.replyTo,
+          });
+          return Response.json({ ...sent, status: chatFs.status() }, { status: sent.ok ? 200 : sent.blocked ? 403 : 400 });
+        }
+        const ingested = chatFs.ingest({
+          channel: body.channel,
+          sender: body.sender,
+          text: body.text,
+        });
+        return Response.json({ ...ingested, status: chatFs.status() }, { status: ingested.ok ? 200 : 400 });
+      }
     }
 
     if (url.pathname === "/bins/status" && request.method === "GET") {
@@ -5175,6 +5222,44 @@ async function handleRailAndOsRoutes(request, env, url) {
       }
       return Response.json({ ok: true, services: WORKER_VFS_REGISTRY.list() });
     }
+  }
+
+  if (url.pathname === "/api/diff" && request.method === "GET") {
+    const baseRaw = String(url.searchParams.get("base") || "").trim();
+    const headRaw = String(url.searchParams.get("head") || "").trim();
+    if (!baseRaw || !headRaw) {
+      return Response.json({ ok: false, error: "base and head query params are required" }, { status: 400 });
+    }
+    const baseTarget = await resolveAuthorizedBoxTarget(splitBoxRef(baseRaw), request, env);
+    if (!baseTarget.ok) {return Response.json(baseTarget, { status: baseTarget.status || 401 });}
+    const headTarget = await resolveAuthorizedBoxTarget(splitBoxRef(headRaw), request, env);
+    if (!headTarget.ok) {return Response.json(headTarget, { status: headTarget.status || 401 });}
+    const [baseFiles, headFiles] = await Promise.all([
+      readBoxWorkspaceFileMap(env, baseTarget.box),
+      readBoxWorkspaceFileMap(env, headTarget.box),
+    ]);
+    const diff = computeWorkspaceDiff({ base: baseRaw, head: headRaw, baseFiles, headFiles });
+    return Response.json({
+      ...diff,
+      basePreviewUrl: `/app/${encodeURIComponent(baseRaw)}/`,
+      headPreviewUrl: `/app/${encodeURIComponent(headRaw)}/`,
+    });
+  }
+
+  if (url.pathname === "/api/chat" && (request.method === "GET" || request.method === "POST")) {
+    const box = splitBoxRef(url.searchParams.get("box") || "default");
+    const target = await resolveAuthorizedBoxTarget(box, request, env);
+    if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+    const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+    const fwdUrl = new URL(request.url);
+    fwdUrl.pathname = "/chat";
+    return stub.fetch(
+      new Request(fwdUrl.toString(), {
+        method: request.method,
+        headers: request.headers,
+        body: request.method === "POST" ? await request.text() : undefined,
+      })
+    );
   }
 
   if (url.pathname === "/api/ai/vfs" && request.method === "POST") {

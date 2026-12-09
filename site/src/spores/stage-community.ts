@@ -2,6 +2,7 @@ import type * as Html from "effect/ui/html/Html";
 import type { ActiveLabId } from "../droplet";
 import { LAB_CATALOG } from "../labs-catalog";
 import type { LabCatalogEntry, LabCategoryId } from "../labs-catalog";
+import { FleetCanvasToggleMount } from "./fleet-canvas";
 import { arrowRightIcon, forkIcon, repoIcon, starIcon } from "./icons";
 
 export interface FeedBoxItem {
@@ -299,6 +300,32 @@ export function renderCommunityFeedView<M>(
         )
       )
     ),
+
+    h.div
+      .key("explore-fleet-gpucanvas-" + st.scope + "-" + (visibleCommunity.length + visibleSpore.length))
+      .onMount(
+        FleetCanvasToggleMount({
+          itemsJson: JSON.stringify([
+            ...visibleCommunity.slice(0, 24).map((b) => ({
+              id: b.name,
+              name: b.name,
+              owner: b.ownerHandle,
+              href: "/" + encodeURIComponent(b.ownerHandle) + "/" + encodeURIComponent(b.name),
+              runtime: b.image,
+              stars: b.stars,
+            })),
+            ...visibleSpore.slice(0, 24).map((s) => ({
+              id: s.id,
+              name: s.id,
+              owner: "spore",
+              href: "/spore/" + encodeURIComponent(s.id),
+              runtime: "linux-do",
+              stars: 1,
+            })),
+          ]),
+        })
+      )
+      .children(""),
 
     st.error
       ? h.div

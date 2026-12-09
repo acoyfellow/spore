@@ -1,0 +1,21 @@
+{
+  "id": "f_bfc064da",
+  "layer": "core:perf",
+  "kind": "perf",
+  "severity": "high",
+  "confidence": 0.94,
+  "impactScore": 102,
+  "title": "long_animation_frame: Long animation frame 315ms (blocking 265ms) attributed to main thread script",
+  "attribution": "long_animation_frame",
+  "detail": "Long animation frame 315ms (blocking 265ms) attributed to main thread script",
+  "metric": {
+    "name": "long_animation_frame",
+    "value": 315,
+    "unit": "ms"
+  },
+  "verifySpec": {
+    "url": "http://127.0.0.1:8842/acoyfellow/mcp--issue-329",
+    "layer": "core:perf",
+    "checkId": "long_animation_frame:Long animation frame 315ms (blocking 265ms) attributed to ma"
+  }
+}

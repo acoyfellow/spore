@@ -1,0 +1,16 @@
+{
+  "id": "f_3447b6c6",
+  "layer": "core:invariants",
+  "kind": "bug",
+  "severity": "high",
+  "confidence": 0.97,
+  "impactScore": 90,
+  "title": "[zero_failed_fetches] No failed or swallowed HTTP requests",
+  "attribution": "zero_failed_fetches",
+  "detail": "GET /api/boxes/mcp--issue-329/branches -> 401; GET /api/files?box=mcp--issue-329 -> 401; GET /api/history?box=mcp--issue-329 -> 401; GET /api/boxes/mcp--issue-329 -> 401",
+  "verifySpec": {
+    "url": "http://127.0.0.1:8842/acoyfellow/mcp--issue-329",
+    "layer": "core:invariants",
+    "checkId": "zero_failed_fetches"
+  }
+}

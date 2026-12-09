@@ -4,6 +4,7 @@ export const IFC_LABELS = Object.freeze({
   UNTRUSTED_MAIL: 2,
   SECRET_ENV: 4,
   PRIVILEGED_MCP: 8,
+  UNTRUSTED_CHAT: 16,
 });
 
 export const IFC_LABEL_ORDER = Object.freeze([
@@ -11,14 +12,16 @@ export const IFC_LABEL_ORDER = Object.freeze([
   Object.freeze({ name: "UNTRUSTED_MAIL", bit: IFC_LABELS.UNTRUSTED_MAIL, origin: "inbound message read" }),
   Object.freeze({ name: "SECRET_ENV", bit: IFC_LABELS.SECRET_ENV, origin: "env/secret store read" }),
   Object.freeze({ name: "PRIVILEGED_MCP", bit: IFC_LABELS.PRIVILEGED_MCP, origin: "privileged tool grant" }),
+  Object.freeze({ name: "UNTRUSTED_CHAT", bit: IFC_LABELS.UNTRUSTED_CHAT, origin: "inbound channel message read" }),
 ]);
 
-export const IFC_SINKS = Object.freeze(["net_egress", "mcp_write", "email_out", "workspace_write"]);
+export const IFC_SINKS = Object.freeze(["net_egress", "mcp_write", "email_out", "chat_out", "workspace_write"]);
 
 export const IFC_SINK_RULES = Object.freeze({
   net_egress: Object.freeze([IFC_LABELS.SECRET_ENV]),
   email_out: Object.freeze([IFC_LABELS.SECRET_ENV]),
-  mcp_write: Object.freeze([IFC_LABELS.UNTRUSTED_WEB, IFC_LABELS.UNTRUSTED_MAIL]),
+  chat_out: Object.freeze([IFC_LABELS.SECRET_ENV]),
+  mcp_write: Object.freeze([IFC_LABELS.UNTRUSTED_WEB, IFC_LABELS.UNTRUSTED_MAIL, IFC_LABELS.UNTRUSTED_CHAT]),
   workspace_write: Object.freeze([]),
 });
 

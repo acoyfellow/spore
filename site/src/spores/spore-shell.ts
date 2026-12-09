@@ -37,6 +37,7 @@ import {
 } from "./icons";
 import type { RepoActions, RepoBrowserState, SporeWorkbenchMeta } from "./stage-repo";
 import { BranchesModalMount } from "./branches-modal";
+import { SplitDiffMount } from "./split-diff-view";
 import { SporeScoutMount } from "./scout-sensor";
 import { detectLanguage, tokenizeSource } from "./syntax";
 
@@ -53,7 +54,8 @@ export type SporeShellStage =
   | { readonly kind: "files"; readonly dir: string }
   | { readonly kind: "display" }
   | { readonly kind: "file"; readonly path: string }
-  | { readonly kind: "split"; readonly path: string };
+  | { readonly kind: "split"; readonly path: string }
+  | { readonly kind: "diff"; readonly baseBox: string };
 
 export type SporeShellOverlay =
   | { readonly kind: "none" }
@@ -181,6 +183,14 @@ export function reduceSporeShellState(
       ...st,
       stage: { kind: "split", path },
       collapsedDirs: st.collapsedDirs.filter((d) => !ancestors.has(d)),
+      overlay: { kind: "none" },
+    };
+  }
+  if (action === "stage-diff") {
+    return {
+      ...st,
+      stage: { kind: "diff", baseBox: arg || "lab-kitchen-sink" },
+      explorer: "closed",
       overlay: { kind: "none" },
     };
   }
@@ -974,6 +984,12 @@ export function renderSporeShellView<M>(
                       gitBranchIcon(h, "w-3.5 h-3.5 text-[var(--sp-text-subtle)]"),
                       h.span.children(effectiveParent ? effectiveLeaf : "main")
                     ),
+                  h.button
+                    .attr("type", "button")
+                    .id("btn-shell-split-diff")
+                    .class("inline-flex items-center gap-1.5 min-h-8 px-2.5 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)] hover:bg-[var(--sp-hover)] text-xs font-mono text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer transition-colors shrink-0")
+                    .on("click", opts.onShellAction("stage-diff", effectiveParent || meta.boxName))
+                    .children("Split diff"),
                   dirSegments.length > 0
                     ? h.div.class("flex items-center gap-1 text-xs font-mono min-w-0").children(
                         h.button
@@ -1262,6 +1278,7 @@ export function renderSporeShellView<M>(
     })),
     { group: "View", label: "Show Display", hint: "Default", action: () => opts.onShellAction("stage-display") },
     { group: "View", label: `Side-by-side with ${activeFilePath || firstFile}`, hint: "Desktop", action: () => opts.onShellAction("stage-split", activeFilePath || firstFile) },
+    { group: "View", label: "Side-by-side main vs fork live diff", hint: "Split diff", action: () => opts.onShellAction("stage-diff", effectiveParent || meta.boxName) },
     { group: "Layout", label: shell.explorer === "tree" ? "Hide Explorer" : "Show Explorer", hint: "⌘B", action: () => opts.onShellAction("toggle-explorer") },
     { group: "Layout", label: shell.terminal.open ? "Hide Terminal dock" : "Open Terminal dock", hint: "⌃`", action: () => opts.onShellAction("toggle-terminal") },
     { group: "Settings", label: "General & visibility", hint: currentVis, action: () => opts.onShellAction("open-modal", "general") },
@@ -1807,6 +1824,12 @@ export function renderSporeShellView<M>(
               ? renderFilesHomePane(shell.stage.dir)
               : shell.stage.kind === "display"
               ? h.div.class("h-full w-full overflow-y-auto").children(opts.displayNode)
+              : shell.stage.kind === "diff"
+                ? h.div
+                    .key("split-diff-" + shell.stage.baseBox + "-" + meta.boxName)
+                    .class("h-full w-full overflow-hidden")
+                    .onMount(SplitDiffMount({ baseBox: shell.stage.baseBox || meta.boxName, headBox: meta.boxName }))
+                    .children("")
               : shell.stage.kind === "file"
                 ? renderCodePane(shell.stage.path || firstFile)
                 : h.div

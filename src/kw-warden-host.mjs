@@ -28,6 +28,7 @@ export const DEFAULT_SENSITIVE_PATHS = [
   /^\/etc\/shadow$/,
   /^\/proc\/self\/environ$/,
   /^\/mnt\/mcp\/(github|untrusted)(\/|$)/,
+  /^\/mnt\/chat\/inbox(\/|$)/,
 ];
 
 export const DEFAULT_DENIED_EXECS = [/(^|\/)(nc|ncat|socat)$/];
@@ -184,11 +185,15 @@ export class KwWardenHost {
     if (op === KW_WARDEN_OP_OPENAT) {
       const sensitive = matchesAny(this.sensitivePaths, subject);
       if (sensitive) {
-        const isUntrustedMount = /^\/mnt\/mcp\/(github|untrusted)(\/|$)/.test(subject);
+        const isUntrustedChat = /^\/mnt\/chat\/inbox(\/|$)/.test(subject);
+        const isUntrustedMount = isUntrustedChat || /^\/mnt\/mcp\/(github|untrusted)(\/|$)/.test(subject);
         this.bitboard.step(isUntrustedMount ? EV_OPEN_UNTRUSTED : EV_OPEN_SENSITIVE);
         if (!this.tainted) {
           this.tainted = true;
           this.metrics.taints++;
+        }
+        if (isUntrustedChat) {
+          this.lastTaintReason = "UNTRUSTED_CHAT";
         }
         if (this.denySensitiveOpen) {
           return { allow: false, reason: "policy:kpatch-secret-read", verdict: { action: "DENY" } };
