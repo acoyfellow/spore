@@ -407,7 +407,7 @@ export async function runLibcfBatchedWorkload(env, { workload = "memfs", engine 
   }
 
   if (cleanWorkload === "imprint") {
-    const fileCount = Math.max(100, Math.min(2500, Number(rounds) || 2500));
+    const fileCount = Math.max(100, Math.min(8000, Number(rounds) || 8000));
     const treeEntries = [];
     for (let i = 0; i < fileCount; i++) {
       const p = `src/mod-${String(i).padStart(4, "0")}.mjs`;

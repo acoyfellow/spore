@@ -60,7 +60,7 @@ const memfsBench = await benchPair("memfs", 16);
 assert(JSON.stringify(memfsBench.jsData.topHits) === JSON.stringify(memfsBench.cfData.topHits), "memfs SIMD128 parity mismatch");
 assert(memfsBench.speedupX > 1.2, `expected memfs speedup > 1.2x, got ${memfsBench.speedupX}x`);
 
-const imprintBench = await benchPair("imprint", 2500);
+const imprintBench = await benchPair("imprint", 8000);
 assert(imprintBench.jsData.sealHash === imprintBench.cfData.sealHash, "imprint SHA-256 sealHash parity mismatch");
 assert(imprintBench.speedupX > 1.1, `expected imprint speedup > 1.1x, got ${imprintBench.speedupX}x`);
 
