@@ -173,6 +173,123 @@ export const StarButtonMount = Mount.make(
     ).pipe(Effect.as(Component.noop))
 );
 
+export const LatestCommitBarMount = Mount.make(
+  "LatestCommitBarMount",
+  {
+    args: {
+      boxName: Schema.String,
+      ownerHandle: Schema.String,
+      stepCount: Schema.Number,
+      itemCount: Schema.Number,
+    },
+  },
+  (node: HTMLElement, args) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        let disposed = false;
+
+        const fmtRelative = (ts?: number | string) => {
+          const ms = typeof ts === "number" ? (ts < 1e12 ? ts * 1000 : ts) : Date.parse(String(ts || ""));
+          if (!Number.isFinite(ms) || ms <= 0) {return "";}
+          const diffSec = Math.max(0, Math.round((Date.now() - ms) / 1000));
+          if (diffSec < 60) {return "just now";}
+          if (diffSec < 3600) {return `${Math.floor(diffSec / 60)}m ago`;}
+          if (diffSec < 86400) {return `${Math.floor(diffSec / 3600)}h ago`;}
+          return `${Math.floor(diffSec / 86400)}d ago`;
+        };
+
+        const renderBar = (payload?: {
+          author?: string;
+          message?: string;
+          hash?: string;
+          timestamp?: number | string;
+          commitCount?: number;
+        }) => {
+          if (disposed) {return;}
+          node.textContent = "";
+
+          const left = document.createElement("div");
+          left.className = "flex items-center gap-2 min-w-0";
+
+          const avatar = document.createElement("span");
+          avatar.className = "w-5 h-5 rounded-full bg-[var(--sp-accent-tint)] border border-[var(--sp-accent-border)] text-[var(--sp-accent)] text-[10px] font-mono font-semibold inline-flex items-center justify-center shrink-0 uppercase";
+          const authorName = payload?.author || args.ownerHandle;
+          avatar.textContent = authorName.slice(0, 1);
+
+          const authorEl = document.createElement("span");
+          authorEl.className = "font-semibold text-[var(--sp-text)] shrink-0";
+          authorEl.textContent = authorName;
+
+          const msgEl = document.createElement("span");
+          msgEl.className = "text-[var(--sp-text-subtle)] truncate";
+          msgEl.textContent = payload?.message || `Latest workspace snapshot · step #${args.stepCount}`;
+
+          const checkEl = document.createElement("span");
+          checkEl.className = "inline-flex items-center text-[var(--sp-accent)] shrink-0";
+          checkEl.title = "Verified DO workspace";
+          checkEl.append(makeSvgIcon("M5 13l4 4L19 7", { className: "w-3.5 h-3.5" }));
+
+          left.append(avatar, authorEl, msgEl, checkEl);
+
+          const right = document.createElement("div");
+          right.className = "flex items-center gap-2.5 shrink-0 text-[11px] font-mono text-[var(--sp-text-muted)] tabular-nums";
+
+          if (payload?.hash) {
+            const shaEl = document.createElement("span");
+            shaEl.className = "text-[var(--sp-text-subtle)]";
+            const rel = fmtRelative(payload.timestamp);
+            shaEl.textContent = rel ? `${payload.hash.slice(0, 7)} · ${rel}` : payload.hash.slice(0, 7);
+            right.append(shaEl);
+          }
+
+          const countBtn = document.createElement("button");
+          countBtn.type = "button";
+          countBtn.className = "inline-flex items-center gap-1 min-h-6 px-1.5 rounded font-medium text-[var(--sp-text)] hover:bg-[var(--sp-hover)] cursor-pointer transition-colors";
+          countBtn.append(
+            makeSvgIcon("M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", { className: "w-3.5 h-3.5 text-[var(--sp-text-muted)]" }),
+            document.createTextNode(
+              payload?.commitCount
+                ? `${payload.commitCount.toLocaleString("en-US")} ${payload.commitCount === 1 ? "Commit" : "Commits"}`
+                : `${args.itemCount.toLocaleString("en-US")} ${args.itemCount === 1 ? "item" : "items"}`
+            )
+          );
+          countBtn.addEventListener("click", () => {
+            document.getElementById("btn-shell-settings")?.click();
+          });
+          right.append(countBtn);
+
+          node.append(left, right);
+        };
+
+        renderBar();
+
+        fetch(`/api/boxes/${encodeURIComponent(args.boxName)}/git?limit=20`, { credentials: "same-origin" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((raw) => {
+            const data = raw as {
+              ok?: boolean;
+              commits?: ReadonlyArray<{ hash?: string; message?: string; author?: { name?: string; timestamp?: number | string } }>;
+            } | null;
+            if (disposed || !data?.ok || !Array.isArray(data.commits) || data.commits.length === 0) {return;}
+            const head = data.commits[0];
+            renderBar({
+              author: head.author?.name || args.ownerHandle,
+              message: String(head.message || "").split("\n")[0] || "Initial snapshot",
+              hash: head.hash || "",
+              timestamp: head.author?.timestamp,
+              commitCount: data.commits.length,
+            });
+          })
+          .catch(() => undefined);
+
+        return () => {
+          disposed = true;
+        };
+      }),
+      (cleanup) => Effect.sync(cleanup)
+    ).pipe(Effect.as(Component.noop))
+);
+
 export const RepoMetaRailMount = Mount.make(
   "RepoMetaRailMount",
   {
