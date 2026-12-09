@@ -138,28 +138,36 @@ function renderFeaturedSporeCard<M>(
     )
     .children(
       h.div.class("flex flex-col gap-2 min-w-0").children(
-        h.div.class("flex items-center gap-1.5 text-[15px] tracking-tight min-w-0").children(
-          repoIcon(h),
-          h.button
-            .attr("type", "button")
-            .class("relative z-10 inline-flex items-center min-h-6 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer shrink-0")
-            .on("click", opts.onOpenProfile("spore"))
-            .children("spore"),
-          h.span.class("text-[var(--sp-control)] shrink-0").children("/"),
-          h.a
-            .attr("href", `/spore/${encodeURIComponent(item.id)}`)
-            .class(
-              "inline-flex items-center min-h-6 font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
-            )
-            .on(
-              "click",
-              (ev) => {
-                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                return opts.onOpenLab(item.id);
-              },
-              { preventDefault: true }
-            )
-            .children(item.id)
+        h.div.class("flex items-center justify-between gap-2 min-w-0").children(
+          h.div.class("flex items-center gap-1.5 text-[15px] tracking-tight min-w-0").children(
+            repoIcon(h),
+            h.button
+              .attr("type", "button")
+              .class("relative z-10 inline-flex items-center min-h-6 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer shrink-0")
+              .on("click", opts.onOpenProfile("spore"))
+              .children("spore"),
+            h.span.class("text-[var(--sp-control)] shrink-0").children("/"),
+            h.a
+              .attr("href", `/spore/${encodeURIComponent(item.id)}`)
+              .class(
+                "inline-flex items-center min-h-6 font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
+              )
+              .on(
+                "click",
+                (ev) => {
+                  if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                  return opts.onOpenLab(item.id);
+                },
+                { preventDefault: true }
+              )
+              .children(item.id)
+          ),
+          h.span
+            .class("shrink-0 px-2 py-0.5 rounded-full text-[10.5px] font-mono border border-[var(--sp-hairline)] bg-[var(--sp-surface)] text-[var(--sp-text-subtle)]")
+            .children(item.badge)
+        ),
+        h.div.class("text-[13.5px] font-semibold text-[var(--sp-text)] tracking-tight leading-snug").children(
+          item.shortTitle
         ),
         h.p.class("m-0 text-sm text-[var(--sp-text-subtle)] leading-relaxed line-clamp-2").children(item.summary)
       ),

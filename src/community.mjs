@@ -503,6 +503,21 @@ export class CommunityStore {
     return { stars: Number(starRow?.n ?? 0), forks: Number(forkRow?.n ?? 0) };
   }
 
+  getForkSource(targetBox) {
+    const box = normalizeBoxName(targetBox);
+    if (!box) {return null;}
+    const [row] = this.rows(
+      "SELECT source_box, actor_handle, created_at FROM forks WHERE target_box = ? ORDER BY id DESC LIMIT 1",
+      box
+    );
+    if (!row?.source_box) {return null;}
+    return {
+      sourceBox: String(row.source_box),
+      actorHandle: String(row.actor_handle || ""),
+      createdAt: String(row.created_at || ""),
+    };
+  }
+
   recordFork({ sourceBox, targetBox, actorHandle } = {}) {
     const source = normalizeBoxName(sourceBox);
     const target = normalizeBoxName(targetBox);

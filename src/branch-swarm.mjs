@@ -440,7 +440,7 @@ function escapeHtml(value) {
     .replaceAll("'", "&#39;");
 }
 
-function findRelevantRepoFiles(item, treeEntries, maxCount = 8) {
+export function findRelevantRepoFiles(item, treeEntries, maxCount = 8) {
   const entries = Array.isArray(treeEntries) ? treeEntries : [];
   if (entries.length === 0) {return [];}
   const stop = new Set([
@@ -508,6 +508,167 @@ function renderDiffHtml(patch) {
       return `<div class="${cls}">${escapeHtml(line)}</div>`;
     })
     .join("");
+}
+
+const HTTPS_PREFIX = `https:${String.fromCharCode(47, 47)}`;
+const HTTP_PREFIX = `http:${String.fromCharCode(47, 47)}`;
+
+function isSafeHttpUrl(raw) {
+  const s = String(raw || "").trim();
+  return s.startsWith(HTTPS_PREFIX) || s.startsWith(HTTP_PREFIX);
+}
+
+function renderInlineMarkdown(escapedLine, tokens) {
+  let out = escapedLine;
+  const codeSpans = [];
+  out = out.replace(/`([^`\n]+)`/g, (_, code) => {
+    const idx = codeSpans.length;
+    codeSpans.push(`<code>${code}</code>`);
+    return `\u0000CODE${idx}\u0000`;
+  });
+  out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (full, alt, rawUrl) => {
+    const cleanUrl = rawUrl.replaceAll("&amp;", "&");
+    if (!isSafeHttpUrl(cleanUrl)) {return full;}
+    return `<img class="md-img" src="${escapeHtml(cleanUrl)}" alt="${alt || "Image"}" loading="lazy" />`;
+  });
+  out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (full, label, rawUrl) => {
+    const cleanUrl = rawUrl.replaceAll("&amp;", "&");
+    if (!isSafeHttpUrl(cleanUrl)) {return label;}
+    return `<a href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+  });
+  const bareUrlRe = new RegExp(`(^|[\\s(])(https?:${String.fromCharCode(47, 47)}[^\\s<>")]+)`, "g");
+  out = out.replace(bareUrlRe, (_, lead, rawUrl) => {
+    const trimmed = rawUrl.replace(/[.,;:!?]+$/, "");
+    const trail = rawUrl.slice(trimmed.length);
+    const cleanUrl = trimmed.replaceAll("&amp;", "&");
+    return `${lead}<a href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">${trimmed}</a>${trail}`;
+  });
+  out = out.replace(new RegExp(String.raw`\*\*([^*\n]+)\*\*`, "g"), "<strong>$1</strong>");
+  out = out.replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
+  out = out.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+  out = out.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeSpans[Number(idx)] || "");
+  out = out.replace(/\u0000IMG(\d+)\u0000/g, (_, idx) => tokens[Number(idx)] || "");
+  return out;
+}
+
+export function renderMarkdownToSafeHtml(rawText) {
+  const input = String(rawText || "").replaceAll("\r\n", "\n").trim();
+  if (!input) {return "";}
+  const imgTokens = [];
+  const imgTagRe = new RegExp(`<img\\b([^>]*?)\\s*${String.fromCharCode(47)}?>`, "gi");
+  const withImgTokens = input.replace(imgTagRe, (full, attrs) => {
+    const srcMatch = attrs.match(/\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+    const altMatch = attrs.match(/\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    const src = String(srcMatch?.[1] || srcMatch?.[2] || "").trim();
+    if (!isSafeHttpUrl(src)) {return "";}
+    const alt = String(altMatch?.[1] || altMatch?.[2] || "Image").trim();
+    const idx = imgTokens.length;
+    imgTokens.push(`<img class="md-img" src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy" />`);
+    return `\n\u0000IMG${idx}\u0000\n`;
+  });
+
+  const lines = withImgTokens.split("\n");
+  const blocks = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+    if (trimmed.startsWith("```")) {
+      const codeLines = [];
+      i += 1;
+      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) {i += 1;}
+      blocks.push(`<pre class="md-pre"><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+      continue;
+    }
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      blocks.push("<hr class=\"md-hr\" />");
+      i += 1;
+      continue;
+    }
+    const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      const level = Math.min(4, Math.max(2, headingMatch[1].length + 1));
+      const textHtml = renderInlineMarkdown(escapeHtml(headingMatch[2].trim()), imgTokens);
+      blocks.push(`<h${level} class="md-h${level}">${textHtml}</h${level}>`);
+      i += 1;
+      continue;
+    }
+    if (trimmed.startsWith(">")) {
+      const quoteLines = [];
+      while (i < lines.length && lines[i].trim().startsWith(">")) {
+        quoteLines.push(lines[i].trim().replace(/^>\s?/, ""));
+        i += 1;
+      }
+      const qHtml = quoteLines
+        .map((l) => renderInlineMarkdown(escapeHtml(l), imgTokens))
+        .join("<br />");
+      blocks.push(`<blockquote class="md-quote">${qHtml}</blockquote>`);
+      continue;
+    }
+    if (/^[-*+]\s+/.test(trimmed)) {
+      const items = [];
+      while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
+        const body = lines[i].trim().replace(/^[-*+]\s+/, "");
+        const checkMatch = body.match(/^\[([ xX])\]\s+(.+)$/);
+        if (checkMatch) {
+          const checked = checkMatch[1].toLowerCase() === "x";
+          items.push(
+            `<li class="md-task"><span class="md-box${checked ? " md-box-on" : ""}">${checked ? "✓" : ""}</span><span>${renderInlineMarkdown(escapeHtml(checkMatch[2]), imgTokens)}</span></li>`
+          );
+        } else {
+          items.push(`<li>${renderInlineMarkdown(escapeHtml(body), imgTokens)}</li>`);
+        }
+        i += 1;
+      }
+      blocks.push(`<ul class="md-list">${items.join("")}</ul>`);
+      continue;
+    }
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items = [];
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        const body = lines[i].trim().replace(/^\d+\.\s+/, "");
+        items.push(`<li>${renderInlineMarkdown(escapeHtml(body), imgTokens)}</li>`);
+        i += 1;
+      }
+      blocks.push(`<ol class="md-olist">${items.join("")}</ol>`);
+      continue;
+    }
+    if (/^\u0000IMG\d+\u0000$/.test(trimmed)) {
+      const idx = Number(trimmed.slice(4, -1));
+      blocks.push(`<p class="md-p">${imgTokens[idx] || ""}</p>`);
+      i += 1;
+      continue;
+    }
+    const paraLines = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !lines[i].trim().startsWith("```") &&
+      !/^#{1,4}\s+/.test(lines[i].trim()) &&
+      !lines[i].trim().startsWith(">") &&
+      !/^[-*+]\s+/.test(lines[i].trim()) &&
+      !/^\d+\.\s+/.test(lines[i].trim()) &&
+      !/^(-{3,}|\*{3,}|_{3,})$/.test(lines[i].trim())
+    ) {
+      paraLines.push(lines[i].trim());
+      i += 1;
+    }
+    const paraHtml = paraLines
+      .map((l) => renderInlineMarkdown(escapeHtml(l), imgTokens))
+      .join("<br />");
+    blocks.push(`<p class="md-p">${paraHtml}</p>`);
+  }
+
+  return blocks.join("\n");
 }
 
 function formatBranchStatusLabel(triage) {
@@ -623,39 +784,30 @@ export function buildTriageBranchFiles({
   const metaParts = [statusInfo.text];
   if (item.author) {metaParts.push(`@${item.author}`);}
   if (totalBaseFiles > 0) {metaParts.push(`${totalBaseFiles.toLocaleString("en-US")} files`);}
-  const bodyClean = String(item.body || "").trim().slice(0, 3200);
-  const relevantFiles = changedFiles.length === 0 ? findRelevantRepoFiles(item, treeEntries, 8) : [];
+  const bodyClean = String(item.body || "").trim().slice(0, 6000);
+  const bodyRenderedHtml = bodyClean
+    ? renderMarkdownToSafeHtml(bodyClean)
+    : "<p class=\"md-p desc-empty\">No description provided.</p>";
 
-  const filesSectionTitle = changedFiles.length > 0
-    ? `Changed files (${changedFiles.length.toLocaleString("en-US")})`
-    : relevantFiles.length > 0
-      ? "Relevant files in repo"
-      : "Repository files";
-
-  const filesRowsHtml =
+  const changedFilesSectionHtml =
     changedFiles.length > 0
-      ? changedFiles
-          .map((f) => {
-            const diffHtml = f.patch ? `<div class="diff-box">${renderDiffHtml(f.patch)}</div>` : "";
-            return `<div class="file-entry"><button type="button" class="file-row" data-open-file="${escapeHtml(
-              f.filename
-            )}"><span class="file-path">${escapeHtml(f.filename)}</span><span class="file-stat"><span class="st-add">+${Number(
-              f.additions || 0
-            )}</span> <span class="st-del">-${Number(f.deletions || 0)}</span></span></button>${diffHtml}</div>`;
-          })
-          .join("")
-      : relevantFiles.length > 0
-        ? relevantFiles
-            .map(
-              (f) =>
-                `<div class="file-entry"><button type="button" class="file-row" data-open-file="${escapeHtml(
-                  f.path
-                )}"><span class="file-path">${escapeHtml(f.path)}</span><span class="file-stat">Open →</span></button></div>`
-            )
-            .join("")
-        : `<div class="empty-row">Click <strong>Browse Code</strong> above to explore all ${escapeHtml(
-            totalBaseFiles.toLocaleString("en-US")
-          )} repository files.</div>`;
+      ? `<section class="panel" aria-labelledby="files-heading">
+    <div class="panel-head">
+      <h2 id="files-heading" class="panel-title">Changed files (${escapeHtml(changedFiles.length.toLocaleString("en-US"))})</h2>
+      <span class="meta">Click any file to edit</span>
+    </div>
+    <div>${changedFiles
+      .map((f) => {
+        const diffHtml = f.patch ? `<div class="diff-box">${renderDiffHtml(f.patch)}</div>` : "";
+        return `<div class="file-entry"><button type="button" class="file-row" data-open-file="${escapeHtml(
+          f.filename
+        )}"><span class="file-path">${escapeHtml(f.filename)}</span><span class="file-stat"><span class="st-add">+${Number(
+          f.additions || 0
+        )}</span> <span class="st-del">-${Number(f.deletions || 0)}</span></span></button>${diffHtml}</div>`;
+      })
+      .join("")}</div>
+  </section>`
+      : "";
 
   const fontHref = [
     "https:",
@@ -695,8 +847,25 @@ h1 { margin:0; font-size:clamp(20px,2.5vw,25px); font-weight:600; letter-spacing
 .panel { border:1px solid var(--border); border-radius:10px; background:var(--bg); overflow:hidden; }
 .panel-head { padding:10px 14px; border-bottom:1px solid var(--cell-border); background:var(--surface); display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .panel-title { margin:0; font-family:"Google Sans Code",ui-monospace,monospace; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); }
-.desc { padding:16px; font-size:13.5px; line-height:1.65; color:var(--text); white-space:pre-wrap; word-break:break-word; }
+.desc { padding:16px 18px; font-size:13.5px; line-height:1.65; color:var(--text); word-break:break-word; display:flex; flex-direction:column; gap:10px; }
 .desc-empty { color:var(--muted); font-style:italic; }
+.md-p { margin:0; }
+.md-h2, .md-h3, .md-h4 { margin:8px 0 2px; font-weight:600; letter-spacing:-0.015em; color:var(--text); line-height:1.3; }
+.md-h2 { font-size:16px; }
+.md-h3 { font-size:14.5px; }
+.md-h4 { font-size:13.5px; color:var(--subtle); }
+.md-p:first-child, .md-h2:first-child, .md-h3:first-child, .md-h4:first-child { margin-top:0; }
+.md-pre { margin:0; padding:12px 14px; border-radius:8px; border:1px solid var(--cell-border); background:var(--surface); overflow-x:auto; font-family:"Google Sans Code",ui-monospace,monospace; font-size:12px; line-height:1.55; }
+.md-pre code { background:transparent; padding:0; border:0; font-size:inherit; }
+.desc code { font-family:"Google Sans Code",ui-monospace,monospace; font-size:12px; padding:1.5px 5px; border-radius:5px; background:var(--surface); border:1px solid var(--cell-border); color:var(--text); }
+.md-list, .md-olist { margin:0; padding-left:20px; display:flex; flex-direction:column; gap:4px; }
+.md-task { list-style:none; margin-left:-18px; display:flex; align-items:flex-start; gap:7px; }
+.md-box { width:15px; height:15px; margin-top:3px; border-radius:4px; border:1px solid var(--border); display:inline-flex; align-items:center; justify-content:center; font-size:10px; flex-shrink:0; background:var(--surface); }
+.md-box-on { background:var(--accent); border-color:var(--accent); color:#fff; }
+.md-quote { margin:0; padding:6px 12px; border-left:3px solid var(--border); color:var(--subtle); background:var(--surface); border-radius:0 6px 6px 0; }
+.md-hr { border:0; border-top:1px solid var(--cell-border); margin:4px 0; }
+.md-img { display:block; max-width:100%; height:auto; border-radius:8px; border:1px solid var(--border); margin:4px 0; }
+.desc a { color:var(--accent); text-decoration:underline; text-underline-offset:2px; }
 .file-entry { border-bottom:1px solid var(--cell-border); }
 .file-entry:last-child { border-bottom:0; }
 .file-row { width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 14px; border:0; background:transparent; color:var(--text); font-family:"Google Sans Code",ui-monospace,monospace; font-size:12.5px; text-align:left; cursor:pointer; transition:background 100ms ease; }
@@ -730,19 +899,13 @@ h1 { margin:0; font-size:clamp(20px,2.5vw,25px); font-weight:600; letter-spacing
     </div>
   </header>
 
-  <section class="panel" aria-labelledby="files-heading">
-    <div class="panel-head">
-      <h2 id="files-heading" class="panel-title">${escapeHtml(filesSectionTitle)}</h2>
-      <span class="meta">Click any file to edit</span>
-    </div>
-    <div>${filesRowsHtml}</div>
-  </section>
+  ${changedFilesSectionHtml}
 
   <section class="panel" aria-labelledby="desc-heading">
     <div class="panel-head">
       <h2 id="desc-heading" class="panel-title">Description</h2>
     </div>
-    <div class="desc${bodyClean ? "" : " desc-empty"}">${escapeHtml(bodyClean || "No description provided.")}</div>
+    <div class="desc">${bodyRenderedHtml}</div>
   </section>
 </main>
 <script>

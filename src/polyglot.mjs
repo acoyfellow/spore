@@ -164,6 +164,57 @@ const LANG_WARM_BINS = {
   beam: ["atomvm", "beam-demo.avm"],
 };
 
+export async function runPolyglotPing({ env, box = null, langId = "sh" }) {
+  const startedAt = Date.now();
+  const cleanId = String(langId || "sh").trim().toLowerCase();
+  if (cleanId === "pipe") {
+    const pipeBox = box || "polyglot-pipe";
+    await warmBinsBox(env, pipeBox, POLYGLOT_PIPE_BINS);
+    const pipeRes = await execBox(env, pipeBox, POLYGLOT_PIPE_CMD, 25_000);
+    const pipeK = pipeRes?.kernel || {};
+    return {
+      ok: (pipeRes?.exitCode ?? -1) === 0,
+      id: "pipe",
+      name: "7-Stage POSIX Pipe",
+      runtime: "py | lua | qjs | rs | go | awk | sqlite",
+      source: "pipeline",
+      exitCode: pipeRes?.exitCode ?? -1,
+      execMs: Number(pipeRes?.execMs ?? 0),
+      wallMs: Date.now() - startedAt,
+      syscallsTotal: Number(pipeK.syscalls?.total ?? 0),
+      syscallsUnique: Number(pipeK.syscalls?.unique ?? 0),
+      faults: Number(pipeK.faults ?? 0),
+      stdout: String(pipeRes?.stdout || "").trim().slice(0, 260),
+      stderr: String(pipeRes?.stderr || "").trim().slice(0, 160),
+      ts: Date.now(),
+    };
+  }
+  const lang = POLYGLOT_LANGUAGES.find((l) => l.id === cleanId) || POLYGLOT_LANGUAGES[0];
+  const targetBox = box || `polyglot-lang-${lang.id}`;
+  const bins = LANG_WARM_BINS[lang.id];
+  if (bins?.length) {await warmBinsBox(env, targetBox, bins);}
+  const res = await execBox(env, targetBox, lang.cmd, 20_000);
+  const k = res?.kernel || {};
+  return {
+    ok: (res?.exitCode ?? -1) === 0,
+    id: lang.id,
+    name: lang.name,
+    runtime: lang.runtime,
+    source: lang.source,
+    binPath: lang.binPath,
+    exitCode: res?.exitCode ?? -1,
+    execMs: Number(res?.execMs ?? 0),
+    wallMs: Date.now() - startedAt,
+    syscallsTotal: Number(k.syscalls?.total ?? 0),
+    syscallsUnique: Number(k.syscalls?.unique ?? 0),
+    faults: Number(k.faults ?? 0),
+    stdout: String(res?.stdout || "").trim().slice(0, 160),
+    stderr: String(res?.stderr || "").trim().slice(0, 160),
+    agentRole: lang.agentRole,
+    ts: Date.now(),
+  };
+}
+
 export async function runPolyglotBenchmark({ env, box = null }) {
   const startedAt = Date.now();
 

@@ -190,7 +190,7 @@ import {
   runSyscallXray,
   runTccRaytracer,
 } from "./experiments-p4.mjs";
-import { runPolyglotBenchmark } from "./polyglot.mjs";
+import { runPolyglotBenchmark, runPolyglotPing } from "./polyglot.mjs";
 import { runAssayRewindLab } from "./assay-rewind.mjs";
 import { createPassportAuthority, HOSTILE_GITHUB_ISSUE, runPassportLab } from "./mcp-trust.mjs";
 import { TCC_WRAPPER_SH } from "./tcc-wrapper.mjs";
@@ -2625,13 +2625,28 @@ export class LinuxBox extends DurableObject {
         }
         const readCheck = canReadBox(record, identity);
         const manageCheck = canManageBox(record, identity);
+        let serialized = readCheck.allow ? serializeBoxForCaller(record, identity) : null;
+        if (serialized) {
+          const { communityStore } = this.getRegistryServices();
+          const stats = communityStore.getBoxSocialStats(record.name);
+          const viewerEmail = identity?.authenticated ? identity?.user?.email || "" : "";
+          const starredSet = viewerEmail ? new Set(communityStore.listStarredBoxNames(viewerEmail)) : new Set();
+          const forkSource = communityStore.getForkSource(record.name);
+          serialized = {
+            ...serialized,
+            stars: stats.stars,
+            forks: stats.forks,
+            starred: starredSet.has(record.name),
+            forkedFrom: forkSource?.sourceBox || "",
+          };
+        }
         return Response.json({
           ok: true,
           found: true,
           record,
           readCheck,
           manageCheck,
-          box: readCheck.allow ? serializeBoxForCaller(record, identity) : null,
+          box: serialized,
         });
       }
 
@@ -6151,6 +6166,13 @@ async function handleSporeWorkerFetch(request, env) {
           source: typeof body.source === "string" && body.source.trim() ? body.source : undefined,
         })
       );
+    }
+    if (url.pathname === "/api/lab/polyglot/ping" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const rawBox = body.box || url.searchParams.get("box") || "";
+      const box = rawBox ? sanitizeBoxName(rawBox) : null;
+      const langId = String(body.lang || url.searchParams.get("lang") || "sh");
+      return Response.json(await runPolyglotPing({ env, box, langId }));
     }
     if (url.pathname === "/api/lab/polyglot" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));

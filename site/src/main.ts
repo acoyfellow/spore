@@ -59,7 +59,6 @@ import { INITIAL_WAVE_HUB_STATE, applyWaveActionResult, applyWaveFieldChange, ma
 import type { WaveHubState } from './spores/stage-wave-interactive';
 import { renderCommunityFeedView } from "./spores/stage-community";
 import { renderPublicProfileView } from "./spores/stage-profile";
-import { fileIcon } from "./spores/icons";
 import { renderAccountView } from "./spores/stage-account";
 import { attachSporeEventsSocket } from "./spores/spore-events";
 import type { RepoActions } from "./spores/stage-repo";
@@ -4806,7 +4805,7 @@ const SporeApp = Html.component({
         }
         const wantsFile =
           (action === "select-file" || action === "stage-file" || action === "stage-split") &&
-          nextShell.stage.kind !== "display"
+          (nextShell.stage.kind === "file" || nextShell.stage.kind === "split")
             ? nextShell.stage.path
             : null;
         const cleanWants = wantsFile ? wantsFile.replace(/^\/+/, "") : null;
@@ -4972,9 +4971,9 @@ const SporeApp = Html.component({
         if (action === "repo.delete" && p.ok) {
           const curShell = $.model.shell as SporeShellState;
           const deletedPath = String(p.deletedPath || arg || "").replace(/^\/+/, "");
-          const openPath = curShell.stage.kind === "display" ? "" : curShell.stage.path.replace(/^\/+/, "");
+          const openPath = curShell.stage.kind === "file" || curShell.stage.kind === "split" ? curShell.stage.path.replace(/^\/+/, "") : "";
           const closedOverlay = reduceSporeShellState(curShell, "close-overlay");
-          const nextShell = openPath === deletedPath ? reduceSporeShellState(closedOverlay, "stage-display") : closedOverlay;
+          const nextShell = openPath === deletedPath ? reduceSporeShellState(closedOverlay, "stage-files", "") : closedOverlay;
           return $.set({ ...$.model, shell: nextShell, waveHub: nextHub });
         }
         if (action === "community.fork" && p.ok && typeof p.target === "string") {
@@ -5414,36 +5413,12 @@ const SporeApp = Html.component({
                       onTakeSnapshot: () => AppMessage.SnapshotTakeClicked(),
                       onDeleteSpore: () => AppMessage.DestroyedBox(),
                     },
-                    displayNode: h.div.class("h-full w-full flex flex-col bg-[var(--sp-base)]").children(
-                      h.div.class("h-9 shrink-0 px-3 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-2 text-xs font-mono text-[var(--sp-text-muted)]").children(
-                        h.div.class("flex items-center gap-2 min-w-0").children(
-                          typed.shell.explorer !== "tree"
-                            ? h.button
-                                .attr("type", "button")
-                                .id("btn-shell-explorer-toggle")
-                                .attr("title", "Show files (⌘B)")
-                                .attr("aria-label", "Show files")
-                                .attr("aria-pressed", "false")
-                                .class("inline-flex items-center justify-center w-6 h-6 rounded-md border border-transparent hover:border-[var(--sp-hairline)] hover:bg-[var(--sp-hover)] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] cursor-pointer shrink-0 transition-colors")
-                                .on("click", AppMessage.ShellActionTriggered({ action: "toggle-explorer", arg: "" }))
-                                .children(fileIcon(h, "w-3.5 h-3.5"))
-                            : h.span.class("hidden").children(""),
-                          h.span.class("truncate").children(`/app/${activeBox}/`)
-                        ),
-                        h.a
-                          .attr("href", `/app/${encodeURIComponent(activeBox)}/`)
-                          .attr("target", "_blank")
-                          .attr("rel", "noreferrer")
-                          .class("inline-flex items-center min-h-[26px] px-2 rounded-md text-[var(--sp-accent)] hover:bg-[var(--sp-hover)] hover:underline shrink-0")
-                          .children("Open ↗")
-                      ),
-                      h.iframe
-                        .key(`app-${activeBox}-${typed.shell.displayRev}`)
-                        .attr("src", `/app/${encodeURIComponent(activeBox)}/?rev=${typed.shell.displayRev}&scout=1`)
-                        .attr("title", `Live app for ${activeBox}`)
-                        .class("flex-1 w-full border-0 bg-[var(--sp-base)]")
-                        .children("")
-                    ),
+                    displayNode: h.iframe
+                      .key(`app-${activeBox}-${typed.shell.displayRev}`)
+                      .attr("src", `/app/${encodeURIComponent(activeBox)}/?rev=${typed.shell.displayRev}&scout=1`)
+                      .attr("title", `Live app for ${activeBox}`)
+                      .class("h-full w-full border-0 bg-[var(--sp-base)] block")
+                      .children(""),
                     onShellAction: (action, arg = "") => AppMessage.ShellActionTriggered({ action, arg }),
                     onHome: () => AppMessage.NavigatedHome(),
                     onOpenOwner: (handle) => AppMessage.NavigatedProfile({ handle }),

@@ -1,0 +1,522 @@
+import { Effect, Schema } from "effect";
+import { Component, Mount } from "effect/ui";
+
+interface BoxMetaPayload {
+  ok?: boolean;
+  box?: {
+    name?: string;
+    description?: string;
+    image?: string;
+    visibility?: string;
+    stars?: number;
+    forks?: number;
+    starred?: boolean;
+    forkedFrom?: string;
+    labTags?: ReadonlyArray<string>;
+    createdAt?: string;
+    updatedAt?: string;
+  };
+}
+
+interface GitStatusPayload {
+  ok?: boolean;
+  backend?: string;
+  defaultBranch?: string;
+  remote?: string;
+  commits?: ReadonlyArray<{ hash?: string; message?: string; author?: { name?: string } }>;
+}
+
+const STAR_PATH =
+  "M8 1.5l1.95 3.95 4.35.63-3.15 3.07.74 4.35L8 11.45 4.11 13.5l.74-4.35L1.7 6.08l4.35-.63L8 1.5z";
+
+function makeSvgIcon(pathD: string, opts: { filled?: boolean; className?: string } = {}): Element {
+  const ns = `http:${String.fromCharCode(47, 47)}www.w3.org/2000/svg`;
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", opts.className || "w-3.5 h-3.5 shrink-0");
+  svg.setAttribute("fill", opts.filled ? "currentColor" : "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.4");
+  svg.setAttribute("stroke-linejoin", "round");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", pathD);
+  svg.append(path);
+  return svg;
+}
+
+export const StarButtonMount = Mount.make(
+  "StarButtonMount",
+  { args: { boxName: Schema.String } },
+  (host: HTMLElement, args: { readonly boxName: string }) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const boxName = String(args.boxName || "").trim();
+        if (!boxName) {return () => undefined;}
+        let disposed = false;
+        let starred = false;
+        let stars = 0;
+        let busy = false;
+
+        const render = () => {
+          if (disposed) {return;}
+          host.textContent = "";
+          host.setAttribute("aria-pressed", starred ? "true" : "false");
+          host.setAttribute("title", starred ? "Unstar this spore" : "Star this spore");
+          host.className = starred
+            ? "sp-btn sp-btn-secondary sp-btn-xs inline-flex items-center gap-1.5 border-[var(--sp-warn)]/40 bg-[var(--sp-warn)]/10 text-[var(--sp-text)]"
+            : "sp-btn sp-btn-ghost sp-btn-xs inline-flex items-center gap-1.5";
+          const icon = makeSvgIcon(STAR_PATH, {
+            filled: starred,
+            className: starred ? "w-3.5 h-3.5 shrink-0 text-amber-500" : "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-subtle)]",
+          });
+          const label = document.createElement("span");
+          label.className = "hidden sm:inline";
+          label.textContent = starred ? "Starred" : "Star";
+          const badge = document.createElement("span");
+          badge.className =
+            "px-1.5 py-0.5 rounded-full bg-[var(--sp-recessed)] text-[10px] font-mono text-[var(--sp-text-muted)] tabular-nums";
+          badge.textContent = stars.toLocaleString("en-US");
+          host.append(icon, label, badge);
+        };
+
+        const syncDetail = (next: { stars?: number; starred?: boolean; forks?: number }) => {
+          if (typeof next.stars === "number") {stars = next.stars;}
+          if (typeof next.starred === "boolean") {starred = next.starred;}
+          render();
+        };
+
+        const onSyncEvent = (ev: Event) => {
+          const detail = (ev as CustomEvent<{ boxName?: string; stars?: number; starred?: boolean }>).detail;
+          if (detail?.boxName === boxName) {
+            syncDetail(detail);
+          }
+        };
+
+        const onClick = () => {
+          if (busy) {return;}
+          busy = true;
+          const prevStarred = starred;
+          const prevStars = stars;
+          starred = !prevStarred;
+          stars = Math.max(0, prevStars + (starred ? 1 : -1));
+          render();
+          void fetch(`/api/boxes/${encodeURIComponent(boxName)}/star`, {
+            method: "POST",
+            credentials: "same-origin",
+          })
+            .then(async (res) => {
+              const data = (await res.json().catch(() => ({}))) as {
+                ok?: boolean;
+                starred?: boolean;
+                starCount?: number;
+              };
+              if (!res.ok || !data.ok) {
+                starred = prevStarred;
+                stars = prevStars;
+              } else {
+                starred = Boolean(data.starred);
+                stars = Number(data.starCount ?? stars);
+              }
+              render();
+              window.dispatchEvent(
+                new CustomEvent("spore:box-meta-sync", {
+                  detail: { boxName, stars, starred },
+                })
+              );
+            })
+            .catch(() => {
+              starred = prevStarred;
+              stars = prevStars;
+              render();
+            })
+            .finally(() => {
+              busy = false;
+            });
+        };
+
+        host.addEventListener("click", onClick);
+        window.addEventListener("spore:box-meta-sync", onSyncEvent);
+        render();
+
+        void fetch(`/api/boxes/${encodeURIComponent(boxName)}`, { credentials: "same-origin" })
+          .then((res) => (res.ok ? (res.json() as Promise<BoxMetaPayload>) : null))
+          .then((data) => {
+            if (disposed || !data?.box) {return;}
+            stars = Number(data.box.stars ?? 0);
+            starred = Boolean(data.box.starred);
+            render();
+            window.dispatchEvent(
+              new CustomEvent("spore:box-meta-sync", {
+                detail: {
+                  boxName,
+                  stars,
+                  starred,
+                  forks: Number(data.box.forks ?? 0),
+                  forkedFrom: data.box.forkedFrom || "",
+                  description: data.box.description || "",
+                  image: data.box.image || "",
+                  labTags: data.box.labTags || [],
+                },
+              })
+            );
+          })
+          .catch(() => undefined);
+
+        return () => {
+          disposed = true;
+          host.removeEventListener("click", onClick);
+          window.removeEventListener("spore:box-meta-sync", onSyncEvent);
+        };
+      }),
+      (cleanup) => Effect.sync(cleanup)
+    ).pipe(Effect.as(Component.noop))
+);
+
+export const RepoMetaRailMount = Mount.make(
+  "RepoMetaRailMount",
+  {
+    args: {
+      boxName: Schema.String,
+      ownerHandle: Schema.String,
+      parentRepo: Schema.String,
+      displayName: Schema.String,
+      description: Schema.String,
+      runtime: Schema.String,
+      visibility: Schema.String,
+      fileCount: Schema.Number,
+      readmeName: Schema.String,
+      langsJson: Schema.String,
+    },
+  },
+  (
+    host: HTMLElement,
+    args: {
+      readonly boxName: string;
+      readonly ownerHandle: string;
+      readonly parentRepo: string;
+      readonly displayName: string;
+      readonly description: string;
+      readonly runtime: string;
+      readonly visibility: string;
+      readonly fileCount: number;
+      readonly readmeName: string;
+      readonly langsJson: string;
+    }
+  ) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const boxName = String(args.boxName || "").trim();
+        if (!boxName) {return () => undefined;}
+        let disposed = false;
+
+        const state = {
+          description: args.description || "",
+          runtime: args.runtime || "linux-do",
+          visibility: args.visibility || "private",
+          stars: 0,
+          forks: 0,
+          starred: false,
+          forkedFrom: "",
+          tags: [] as string[],
+          branchCount: 0,
+          gitBackend: "cloudflare-artifacts",
+          defaultBranch: "main",
+          latestCommit: null as { hash: string; message: string; author: string } | null,
+          copiedClone: false,
+        };
+
+        let langs: Array<{ label: string; pct: number; color: string }> = [];
+        try {
+          const parsed = JSON.parse(args.langsJson || "[]") as Array<{ label: string; pct: number; color: string }>;
+          if (Array.isArray(parsed)) {langs = parsed;}
+        } catch {}
+
+        const render = () => {
+          if (disposed) {return;}
+          host.textContent = "";
+
+          const aboutSec = document.createElement("section");
+          aboutSec.className = "flex flex-col gap-3 pb-4 border-b border-[var(--sp-hairline)]";
+
+          const aboutTitle = document.createElement("h2");
+          aboutTitle.className = "text-[13px] font-semibold text-[var(--sp-text)]";
+          aboutTitle.textContent = "About";
+          aboutSec.append(aboutTitle);
+
+          const descEl = document.createElement("p");
+          descEl.className = "text-[13px] leading-relaxed text-[var(--sp-text-subtle)]";
+          descEl.textContent =
+            state.description ||
+            (args.parentRepo
+              ? `Copy-on-write branch of ${args.ownerHandle}/${args.parentRepo} backed by Cloudflare Artifacts and Durable Object storage.`
+              : `Programmable Spore repository backed by Cloudflare Artifacts and zero-container Durable Object storage.`);
+          aboutSec.append(descEl);
+
+          if (args.parentRepo || state.forkedFrom) {
+            const originSlug = args.parentRepo || state.forkedFrom;
+            const originLink = document.createElement("a");
+            originLink.href = `/${encodeURIComponent(args.ownerHandle)}/${encodeURIComponent(originSlug)}`;
+            originLink.className =
+              "inline-flex items-center gap-1.5 min-h-6 text-[12px] font-mono text-[var(--sp-accent)] hover:underline";
+            originLink.textContent = args.parentRepo
+              ? `Branch of ${args.ownerHandle}/${args.parentRepo}`
+              : `Forked from ${state.forkedFrom}`;
+            aboutSec.append(originLink);
+          }
+
+          const pillWrap = document.createElement("div");
+          pillWrap.className = "flex flex-wrap gap-1.5";
+          const cleanTags = state.tags
+            .filter(
+              (t) =>
+                !t.startsWith("parent:") &&
+                !t.startsWith("forked:") &&
+                !t.startsWith("repo:") &&
+                !t.startsWith("cow:") &&
+                !t.startsWith("source:") &&
+                !t.startsWith("kind:") &&
+                !t.startsWith("lane:") &&
+                !t.startsWith("verdict:")
+            )
+            .map((t) => (t.startsWith("runtime:") ? t.slice("runtime:".length) : t));
+          const runtimePill = state.runtime && state.runtime !== "blank" ? state.runtime : "";
+          const visibleTags = [runtimePill, "artifacts-git", ...cleanTags].filter(Boolean);
+          const uniqueTags = Array.from(new Set(visibleTags)).slice(0, 6);
+          for (const tag of uniqueTags) {
+            const pill = document.createElement("span");
+            pill.className =
+              "px-2 py-0.5 rounded-full text-[11px] font-mono bg-[var(--sp-accent-tint)] text-[var(--sp-accent)] border border-[var(--sp-accent-border)]";
+            pill.textContent = tag;
+            pillWrap.append(pill);
+          }
+          if (uniqueTags.length > 0) {aboutSec.append(pillWrap);}
+
+          const rows = document.createElement("div");
+          rows.className = "flex flex-col gap-1.5 pt-1 text-[12.5px] text-[var(--sp-text-subtle)]";
+
+          const addStatRow = (label: string, opts: { onClick?: () => void; accent?: boolean } = {}) => {
+            if (opts.onClick) {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className =
+                "w-full min-h-7 px-1 -mx-1 rounded-md flex items-center gap-2 text-left text-[12.5px] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-hover)] cursor-pointer transition-colors";
+              btn.textContent = label;
+              btn.onclick = opts.onClick;
+              rows.append(btn);
+            } else {
+              const div = document.createElement("div");
+              div.className = "min-h-6 flex items-center gap-2 text-[12.5px] text-[var(--sp-text-subtle)]";
+              div.textContent = label;
+              rows.append(div);
+            }
+          };
+
+          if (args.readmeName) {
+            addStatRow(`Readme · ${args.readmeName}`, {
+              onClick: () => {
+                document.getElementById("shell-readme-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+              },
+            });
+          }
+          addStatRow(`${state.stars.toLocaleString("en-US")} ${state.stars === 1 ? "star" : "stars"}`, {
+            onClick: () => {
+              document.getElementById("btn-shell-star")?.click();
+            },
+          });
+          addStatRow(`${state.forks.toLocaleString("en-US")} ${state.forks === 1 ? "fork" : "forks"}`, {
+            onClick: () => {
+              document.getElementById("btn-shell-fork")?.click();
+            },
+          });
+          if (state.branchCount > 0) {
+            addStatRow(`${state.branchCount.toLocaleString("en-US")} branches`, {
+              onClick: () => {
+                document.getElementById("btn-shell-branches")?.click();
+              },
+            });
+          }
+          addStatRow(`${args.fileCount.toLocaleString("en-US")} files · ${state.visibility}`);
+          aboutSec.append(rows);
+          host.append(aboutSec);
+
+          const gitSec = document.createElement("section");
+          gitSec.className = "flex flex-col gap-2.5 py-4 border-b border-[var(--sp-hairline)]";
+          const gitHead = document.createElement("div");
+          gitHead.className = "flex items-center justify-between gap-2";
+          const gitTitle = document.createElement("h2");
+          gitTitle.className = "text-[13px] font-semibold text-[var(--sp-text)]";
+          gitTitle.textContent = "Git · Artifacts";
+          const branchBadge = document.createElement("span");
+          branchBadge.className =
+            "px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-[var(--sp-recessed)] text-[var(--sp-text-muted)]";
+          branchBadge.textContent = state.defaultBranch || "main";
+          gitHead.append(gitTitle, branchBadge);
+          gitSec.append(gitHead);
+
+          if (state.latestCommit) {
+            const commitCard = document.createElement("div");
+            commitCard.className =
+              "p-2.5 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-1";
+            const msgLine = document.createElement("div");
+            msgLine.className = "text-[12px] font-medium text-[var(--sp-text)] truncate";
+            msgLine.textContent = state.latestCommit.message;
+            const metaLine = document.createElement("div");
+            metaLine.className = "flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--sp-text-muted)]";
+            const sha = document.createElement("span");
+            sha.className = "text-[var(--sp-accent)]";
+            sha.textContent = state.latestCommit.hash.slice(0, 7);
+            const author = document.createElement("span");
+            author.className = "truncate";
+            author.textContent = state.latestCommit.author;
+            metaLine.append(sha, author);
+            commitCard.append(msgLine, metaLine);
+            gitSec.append(commitCard);
+          }
+
+          const cloneUrl = `${window.location.origin}/git/${encodeURIComponent(boxName)}.git`;
+          const gitActions = document.createElement("div");
+          gitActions.className = "flex items-center gap-1.5";
+          const copyBtn = document.createElement("button");
+          copyBtn.type = "button";
+          copyBtn.className = "sp-btn sp-btn-secondary sp-btn-xs flex-1 justify-center font-mono";
+          copyBtn.textContent = state.copiedClone ? "Copied clone cmd" : "Copy git clone";
+          copyBtn.onclick = () => {
+            void navigator.clipboard?.writeText(`git clone ${cloneUrl}`);
+            state.copiedClone = true;
+            render();
+            window.setTimeout(() => {
+              state.copiedClone = false;
+              render();
+            }, 1800);
+          };
+          const doorsBtn = document.createElement("button");
+          doorsBtn.type = "button";
+          doorsBtn.className = "sp-btn sp-btn-ghost sp-btn-xs";
+          doorsBtn.textContent = "Tokens";
+          doorsBtn.onclick = () => {
+            document.getElementById("btn-shell-settings")?.click();
+          };
+          gitActions.append(copyBtn, doorsBtn);
+          gitSec.append(gitActions);
+          host.append(gitSec);
+
+          if (langs.length > 0) {
+            const langSec = document.createElement("section");
+            langSec.className = "flex flex-col gap-2.5 pt-4";
+            const langTitle = document.createElement("h2");
+            langTitle.className = "text-[13px] font-semibold text-[var(--sp-text)]";
+            langTitle.textContent = "Languages";
+            langSec.append(langTitle);
+
+            const bar = document.createElement("div");
+            bar.className = "h-2 w-full rounded-full overflow-hidden flex gap-0.5 bg-[var(--sp-recessed)]";
+            for (const l of langs) {
+              const seg = document.createElement("div");
+              seg.style.width = `${Math.max(2, l.pct)}%`;
+              seg.style.background = l.color;
+              seg.title = `${l.label} ${l.pct}%`;
+              bar.append(seg);
+            }
+            langSec.append(bar);
+
+            const legend = document.createElement("div");
+            legend.className = "flex flex-wrap gap-x-3 gap-y-1.5 text-[11.5px]";
+            for (const l of langs) {
+              const item = document.createElement("span");
+              item.className = "inline-flex items-center gap-1.5 text-[var(--sp-text-subtle)]";
+              const dot = document.createElement("span");
+              dot.className = "w-2 h-2 rounded-full shrink-0";
+              dot.style.background = l.color;
+              const name = document.createElement("span");
+              name.className = "font-medium text-[var(--sp-text)]";
+              name.textContent = l.label;
+              const pct = document.createElement("span");
+              pct.className = "font-mono text-[11px] text-[var(--sp-text-muted)] tabular-nums";
+              pct.textContent = `${l.pct}%`;
+              item.append(dot, name, pct);
+              legend.append(item);
+            }
+            langSec.append(legend);
+            host.append(langSec);
+          }
+        };
+
+        const onSync = (ev: Event) => {
+          const detail = (
+            ev as CustomEvent<{
+              boxName?: string;
+              stars?: number;
+              starred?: boolean;
+              forks?: number;
+              forkedFrom?: string;
+              description?: string;
+              image?: string;
+              labTags?: ReadonlyArray<string>;
+            }>
+          ).detail;
+          if (detail?.boxName !== boxName) {return;}
+          if (typeof detail.stars === "number") {state.stars = detail.stars;}
+          if (typeof detail.starred === "boolean") {state.starred = detail.starred;}
+          if (typeof detail.forks === "number") {state.forks = detail.forks;}
+          if (typeof detail.forkedFrom === "string" && detail.forkedFrom) {state.forkedFrom = detail.forkedFrom;}
+          if (typeof detail.description === "string" && detail.description) {state.description = detail.description;}
+          if (typeof detail.image === "string" && detail.image) {state.runtime = detail.image;}
+          if (Array.isArray(detail.labTags)) {state.tags = [...detail.labTags];}
+          render();
+        };
+
+        window.addEventListener("spore:box-meta-sync", onSync);
+        render();
+
+        void fetch(`/api/boxes/${encodeURIComponent(boxName)}`, { credentials: "same-origin" })
+          .then((res) => (res.ok ? (res.json() as Promise<BoxMetaPayload>) : null))
+          .then((data) => {
+            if (disposed || !data?.box) {return;}
+            state.stars = Number(data.box.stars ?? state.stars);
+            state.forks = Number(data.box.forks ?? state.forks);
+            state.starred = Boolean(data.box.starred);
+            state.forkedFrom = data.box.forkedFrom || state.forkedFrom;
+            if (data.box.description) {state.description = data.box.description;}
+            if (data.box.image) {state.runtime = data.box.image;}
+            if (data.box.visibility) {state.visibility = data.box.visibility;}
+            if (Array.isArray(data.box.labTags)) {state.tags = [...data.box.labTags];}
+            render();
+          })
+          .catch(() => undefined);
+
+        void fetch(`/api/boxes/${encodeURIComponent(boxName)}/branches`, { credentials: "same-origin" })
+          .then((res) => (res.ok ? (res.json() as Promise<{ totalBranches?: number }>) : null))
+          .then((data) => {
+            if (disposed || !data) {return;}
+            state.branchCount = Number(data.totalBranches || 0);
+            render();
+          })
+          .catch(() => undefined);
+
+        void fetch(`/api/boxes/${encodeURIComponent(boxName)}/git?limit=1`, { credentials: "same-origin" })
+          .then((res) => (res.ok ? (res.json() as Promise<GitStatusPayload>) : null))
+          .then((data) => {
+            if (disposed || !data?.ok) {return;}
+            state.gitBackend = data.backend || state.gitBackend;
+            state.defaultBranch = data.defaultBranch || "main";
+            const head = Array.isArray(data.commits) ? data.commits[0] : null;
+            if (head?.hash) {
+              state.latestCommit = {
+                hash: String(head.hash),
+                message: String(head.message || "").split("\n")[0] || "(commit)",
+                author: String(head.author?.name || ""),
+              };
+            }
+            render();
+          })
+          .catch(() => undefined);
+
+        return () => {
+          disposed = true;
+          window.removeEventListener("spore:box-meta-sync", onSync);
+        };
+      }),
+      (cleanup) => Effect.sync(cleanup)
+    ).pipe(Effect.as(Component.noop))
+);

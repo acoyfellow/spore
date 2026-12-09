@@ -50,7 +50,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Real kwtel syscalls stream from a live Linux 7.3 DO over SSE into Three.js while you type in /dev/pts/0; taint exfil snaps a red kw_warden shield shut on the process node.",
     tags: ["three.js", "kwtel", "kw_warden", "pty", "sse"],
     typicalMs: 280,
-    featuredRank: 1,
+    featuredRank: 11,
     endpoint: "/api/lab/kernel3d",
   },
   {
@@ -63,7 +63,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Compile a C 3D physics sim with tcc inside DO A, fork a real RAM snapshot into sibling DO B with altered gravity, and watch both universes diverge side by side.",
     tags: ["three.js", "tcc", "RAM snapshot", "fork"],
     typicalMs: 650,
-    featuredRank: 2,
+    featuredRank: 12,
     endpoint: "/api/lab/universes",
   },
   {
@@ -76,7 +76,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Edit C99 in the browser, compile inside the Linux DO with tcc to write /workspace/scene.ply, and hot-reload the live Gaussian point cloud with exact compile ms & point count.",
     tags: ["three.js", "tcc", "ply", "splat", "hot-reload"],
     typicalMs: 420,
-    featuredRank: 3,
+    featuredRank: 13,
     endpoint: "/api/lab/splat",
   },
   {
@@ -89,7 +89,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "An authoritative 3D DO world at /mnt/mcp/world (look/move/raycast); a zero-LLM scripted agent hits a trap, triggers a real DO RAM rewind, and reroutes live.",
     tags: ["three.js", "mcp", "RAM snapshot", "rewind"],
     typicalMs: 360,
-    featuredRank: 4,
+    featuredRank: 14,
     endpoint: "/api/lab/world3d",
   },
   {
@@ -102,7 +102,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Walk a live 3D map of real /workspace files, processes, and sibling Durable Objects; click any node to open that exact box's /dev/pts/0 PTY.",
     tags: ["three.js", "swarm", "pty", "9p VFS"],
     typicalMs: 480,
-    featuredRank: 5,
+    featuredRank: 15,
     endpoint: "/api/lab/swarm3d",
   },
   {
@@ -115,7 +115,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Run a deterministic game or physics engine in a Durable Object with 64 bytes of state — save only player inputs, fork 'what-if' timelines in 1 µs, and replay identically anywhere.",
     tags: ["replay", "time-travel", "deterministic", "fork", "0-containers"],
     typicalMs: 25,
-    featuredRank: 1,
+    featuredRank: 16,
     endpoint: "/api/lab/circuit",
   },
   {
@@ -124,11 +124,11 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     shortTitle: "Agent Firewall",
     category: "security",
     isLatest: true,
-    badge: "SAT Proof",
-    summary: "Attack an AI agent with .env exfil and prompt injection — then watch a real SAT solver inside Linux 7.3 mathematically prove your secrets can never leave the box.",
+    badge: "Security",
+    summary: "Attack an AI agent with prompt injection and watch the box prove your secrets can't leave.",
     tags: ["firewall", "sat-proof", "prompt-injection", "secrets", "agents"],
     typicalMs: 180,
-    featuredRank: 1,
+    featuredRank: 6,
     endpoint: "/api/lab/policy-circuit",
   },
   {
@@ -141,7 +141,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Compare a working run side-by-side against a broken agent run, pinpoint the exact syscall where it went wrong, and reject any 'fix' that doesn't truly restore the working run.",
     tags: ["debugging", "syscalls", "replay", "verification", "agents"],
     typicalMs: 15,
-    featuredRank: 1,
+    featuredRank: 17,
     endpoint: "/api/lab/divergence",
   },
   {
@@ -154,7 +154,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Run real Linux 7.3 aarch64 in a Cloudflare Durable Object side-by-side with Apple Darwin 25.6 XNU Wasm + kwemu tethered via LiveViewDO — zero containers.",
     tags: ["unkernel", "xnu", "kwemu", "darwin", "9p VFS"],
     typicalMs: 450,
-    featuredRank: 1,
+    featuredRank: 18,
     endpoint: "/api/lab/xnu-edge",
   },
   {
@@ -167,7 +167,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Kill a Durable Object workload + Mario VM continuation mid-flight and compare naive RAM data loss against byte-exact checkpoint recovery.",
     tags: ["RAM snapshot", "killjoy", "mariovm", "determinism"],
     typicalMs: 120,
-    featuredRank: 2,
+    featuredRank: 19,
     endpoint: "/api/lab/killjoy",
   },
   {
@@ -180,7 +180,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Try to exfiltrate /secret/vault.txt past our <8 KB zero-multiply bitproof guardrail, IfcLattice taint fence, and kw_warden bitboard jail.",
     tags: ["kw_warden", "bitproof", "ifc", "ctf"],
     typicalMs: 30,
-    featuredRank: 3,
+    featuredRank: 20,
     endpoint: "/api/lab/heist-os",
   },
   {
@@ -193,7 +193,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Compile plain-word routing rules once into 56 B MVM1 bytecode and execute 1,000 gas-bounded decisions with 0 LLM calls and 100% oracle parity.",
     tags: ["mariovm", "cast", "zero-llm", "determinism"],
     typicalMs: 40,
-    featuredRank: 4,
+    featuredRank: 21,
     endpoint: "/api/lab/cast-mario",
   },
   {
@@ -206,7 +206,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Three sibling Linux 7.3 Durable Objects coordinate over plain Plan 9 file appends to /mnt/board/#general with commutative CRDT log merging.",
     tags: ["9p VFS", "swarm", "crdt", "talkto"],
     typicalMs: 35,
-    featuredRank: 5,
+    featuredRank: 22,
     endpoint: "/api/lab/talkto",
   },
   {
@@ -219,7 +219,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Train a perceptron inside a Durable Object, quantize weights to strict {-1, 0, +1}, mint a SHA-256 bitproof cert, and hot-swap /mnt/ai live with 0 reboots.",
     tags: ["bitproof", "ternary", "9p VFS", "train"],
     typicalMs: 55,
-    featuredRank: 6,
+    featuredRank: 23,
     endpoint: "/api/lab/train-do",
   },
   {
@@ -232,7 +232,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Compile a policy/plan mini-DSL into MVM1 bcdump bytecode, execute inside a single-file zero-dep C VM compiled live by tcc in Linux 7.3, freeze mid-YIELD to resume on a sibling DO, and trap infinite loops deterministically at exact gas limits.",
     tags: ["tcc", "Bytecode VM", "Gas Limit", "0 deps"],
     typicalMs: 380,
-    featuredRank: 0,
+    featuredRank: 24,
     endpoint: "/api/lab/mariovm",
   },
   {
@@ -245,7 +245,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Project cf cli search, cf schema, and host-signed cf previews deploy into /workspace/cf with 0 API tokens in guest, gated by IfcLattice + Tool Passport, plus agentMemory, artifacts, analytics SQL, and dispatchNamespace bindings.",
     tags: ["cf CLI 1.0", "9p VFS", "IfcLattice", "0 tokens"],
     typicalMs: 420,
-    featuredRank: 0,
+    featuredRank: 25,
     endpoint: "/api/lab/cffs",
   },
   {
@@ -258,7 +258,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Boot the same programmable Durable Object cell inside your own Cloudflare account: pick any of 13 non-Container bindings, generate wrangler.jsonc, and connect thin control-plane routing.",
     tags: ["BYO account", "DO cell", "0 containers"],
     typicalMs: 1400,
-    featuredRank: 0,
+    featuredRank: 26,
     endpoint: "/api/cell/manifest",
   },
   {
@@ -271,7 +271,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Fan out 2 parallel sibling Durable Objects, grade their outputs, pause at a persistent waitForEvent human approval gate, and resume to merge the winner.",
     tags: ["Workflows", "Human Gate", "RAM snapshot"],
     typicalMs: 1600,
-    featuredRank: 0,
+    featuredRank: 27,
     endpoint: "/api/lab/workflows",
   },
   {
@@ -284,7 +284,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Mount a semantic filesystem at /mnt/mem powered by real Workers AI @cf/baai/bge-small-en-v1.5 embeddings: write notes as files and search by meaning from Unix pipes.",
     tags: ["9p VFS", "Vectorize", "Workers AI"],
     typicalMs: 1200,
-    featuredRank: 0,
+    featuredRank: 28,
     endpoint: "/api/lab/memfs",
   },
   {
@@ -297,7 +297,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Run jobs against a hibernated Durable Object, catch a poison crash into the Dead-Letter Queue stamped with the exact RAM snapshot generation, and restore & replay cleanly.",
     tags: ["Queues", "DLQ", "RAM snapshot"],
     typicalMs: 1900,
-    featuredRank: 0,
+    featuredRank: 29,
     endpoint: "/api/lab/queues",
   },
   {
@@ -310,7 +310,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Export BoxTracer v2 events into partitioned NDJSON in R2 and run W3C PROV taint reachability queries across boxes.",
     tags: ["R2", "Iceberg", "kw_warden", "taint"],
     typicalMs: 2400,
-    featuredRank: 0,
+    featuredRank: 30,
     endpoint: "/api/lab/iceberg",
   },
   {
@@ -323,7 +323,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Project inbound Email Routing deliveries into /workspace/mail/inbox as plain files, stamp UNTRUSTED_MAIL taint, and gate outbound send_email through kw_warden.",
     tags: ["9p VFS", "Email Routing", "kw_warden"],
     typicalMs: 1100,
-    featuredRank: 0,
+    featuredRank: 31,
     endpoint: "/api/lab/mailfs",
   },
   {
@@ -336,7 +336,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Benchmark a cold static aarch64 tcc ELF compile against a 0ms content-addressed KV artifact cache hit with AI Gateway cost-cap routing.",
     tags: ["AI Gateway", "Workers AI", "KV", "tcc"],
     typicalMs: 780,
-    featuredRank: 0,
+    featuredRank: 32,
     endpoint: "/api/lab/aigw",
   },
   {
@@ -349,7 +349,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Zero-copy content-addressed branch fork/graft ledger, seeded deterministic replay across two fresh DOs, and tiny QuickJS continuation snapshots vs 64 MiB RAM.",
     tags: ["GroveFS", "QuickJS", "deterministic", "RAM snapshot"],
     typicalMs: 950,
-    featuredRank: 0,
+    featuredRank: 33,
     endpoint: "/api/lab/grove",
   },
   {
@@ -362,7 +362,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Multi-label ActPlane IFC lattice verified simultaneously by native aarch64 CaDiCaL SAT + semguard Datalog (zero LLM in trust path), plus SHA-256 verified static APK binaries.",
     tags: ["IFC", "cadical", "Datalog", "APK"],
     typicalMs: 2100,
-    featuredRank: 0,
+    featuredRank: 34,
     endpoint: "/api/lab/dualverify",
   },
   {
@@ -375,7 +375,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Run a 0ms-latency browser-local POSIX shell persisted in OPFS even in airplane mode, then sync your local files straight into a live Durable Object box.",
     tags: ["OPFS", "offline", "sync"],
     typicalMs: 620,
-    featuredRank: 0,
+    featuredRank: 35,
     endpoint: "/api/lab/offline",
   },
   {
@@ -388,7 +388,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Every /exec, file write, net flow, and warden deny emits a 0-PII Schema v2 trace to spore_events — powering Hot-Sequence tcc Compilation, Loop Circuit Breaking, Taint Heatmaps, Fork Flamegraphs, and 3-DO AgentDescent Skill Gradients.",
     tags: ["Analytics Engine", "tcc", "kw_warden", "DO Swarm"],
     typicalMs: 520,
-    featuredRank: 0,
+    featuredRank: 36,
     endpoint: "/api/lab/traces",
   },
   {
@@ -401,7 +401,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Offload CPU-heavy JS from the 64 MiB jit:false Linux guest into an ephemeral Cloudflare Dynamic Worker Loader isolate (env.LOADER, globalOutbound: null), benchmarked live against guest QuickJS with 0 containers and 0 extra scopes.",
     tags: ["env.LOADER", "V8 JIT", "0 containers", "9p VFS"],
     typicalMs: 260,
-    featuredRank: 0,
+    featuredRank: 37,
     endpoint: "/api/lab/v8sidecar",
   },
   {
@@ -414,7 +414,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Edit a single C DSP math equation (bytebeat, FM acid, ambient pad, chiptune), compile to native aarch64 ELF with tcc inside Linux 7.3, render 16-bit PCM WAV + waveform peaks, and listen live in the browser.",
     tags: ["tcc", "Audio DSP", "WAV", "0 containers"],
     typicalMs: 420,
-    featuredRank: 1,
+    featuredRank: 38,
     endpoint: "/api/lab/synth",
   },
   {
@@ -427,7 +427,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Watch an exploit read /workspace/.dev.vars under a permissive baseline, hot-patch kw_warden's in-memory syscall policy without rebooting Linux 7.3 (identical bootedAt), and prove the same exploit now returns -EPERM.",
     tags: ["kw_warden", "kwtel", "0 reboots", "Ed25519"],
     typicalMs: 280,
-    featuredRank: 1,
+    featuredRank: 39,
     endpoint: "/api/lab/kpatch",
   },
   {
@@ -440,7 +440,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Seed a C cellular automaton inside one root Durable Object, snapshot state, fork 3 real parallel sibling DOs (Pulsar, Chaos, Crystal), and compare all 4 diverged universes side by side.",
     tags: ["RAM Snapshot", "DO Swarm", "tcc", "Fork"],
     typicalMs: 650,
-    featuredRank: 1,
+    featuredRank: 40,
     endpoint: "/api/lab/savetree",
   },
   {
@@ -453,7 +453,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Mount any public HTTPS web page as plain Linux files (/title, /text, /links), pipe through Unix tools (cat, wc, head), and automatically set kw_warden's UNTRUSTED_WEB taint bit to fence privileged writes.",
     tags: ["9p VFS", "kw_warden", "Taint Fence", "HTTP"],
     typicalMs: 390,
-    featuredRank: 1,
+    featuredRank: 41,
     endpoint: "/api/lab/browserfs",
   },
   {
@@ -466,7 +466,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Visualize live Linux /proc/meminfo, SQLite WAL pages, and kw_warden's 8-byte TemporalBitboard directly as pixels on /dev/fb0 while injecting syscall storms, taint spikes, and FaultDisk power cuts.",
     tags: ["/dev/fb0", "kw_warden", "tcc", "FaultDisk"],
     typicalMs: 360,
-    featuredRank: 1,
+    featuredRank: 42,
     endpoint: "/api/lab/oscilloscope",
   },
   {
@@ -479,7 +479,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Compile native aarch64 C computer-vision kernels (Sobel edge detection, 1-bit Floyd-Steinberg dithering, night vision, ASCII matrix) with tcc and step live synthetic camera frames inside a pure DO.",
     tags: ["tcc", "Vision", "Sobel", "0 containers"],
     typicalMs: 340,
-    featuredRank: 1,
+    featuredRank: 43,
     endpoint: "/api/lab/cam",
   },
   {
@@ -492,7 +492,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Execute deterministic C, SQLite, or QuickJS jobs in a fresh DO, sign the SHA-256 input+output bundle into R2 under /p/<hash>, and spawn a second fresh DO to verify bit-for-bit reproducibility.",
     tags: ["R2", "Ed25519", "Reproducible", "DO Fork"],
     typicalMs: 410,
-    featuredRank: 1,
+    featuredRank: 44,
     endpoint: "/api/lab/proof",
   },
   {
@@ -505,7 +505,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Split-screen pure-DO OS inspired by bare-metal TinyCC harnesses: chat on the left to build, retheme, and hot-reload Space Invaders, Calculator, Paint, or custom C apps onto live /dev/fb0 + evdev on the right — with automatic rollback on bad compiles and 0 containers.",
     tags: ["/dev/fb0", "evdev", "tcc", "0 containers"],
     typicalMs: 320,
-    featuredRank: 0,
+    featuredRank: 10,
     endpoint: "/api/lab/gui",
   },
   {
@@ -518,20 +518,20 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Unifies all 4 arXiv pillars in one live Durable Object run: RAM snapshot + N-way fork (DeltaBox/SPROUT), Linux 7.3 kw_warden kernel IFC taint cutoff, Plan 9 /mnt/mcp write-fence + single-use Ed25519 Tool Passport, and sibling-DO hidden-test oracle + Ed25519 kwtel receipt.",
     tags: ["DeltaBox", "kw_warden", "MCP-DPT", "SpecBench", "PAPER.md"],
     typicalMs: 250,
-    featuredRank: 0,
+    featuredRank: 45,
     endpoint: "/api/lab/thesis",
   },
   {
     id: "timetravel",
     title: "Forkable Asciinema",
-    shortTitle: "Forkable Asciinema",
+    shortTitle: "Rewind & Take Over",
     category: "pty",
     isLatest: true,
-    badge: "PTY Fork",
-    summary: "Record a 3-step Linux session with RAM page-delta snapshots per step, scrub the replay, and click Take Over Here to fork a live /dev/pts/0 shell at that exact moment.",
+    badge: "Time Travel",
+    summary: "Record a terminal session, scrub back to any step, and fork a live shell from that exact moment.",
     tags: ["/ws/pty", "RAM snapshot", "Time-Travel"],
     typicalMs: 260,
-    featuredRank: 1,
+    featuredRank: 2,
     endpoint: "/api/lab/timetravel/record",
   },
   {
@@ -544,7 +544,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Run BusyBox vi or a live ANSI TUI on /dev/pts/0, snapshot VM RAM to DO SQLite and drop the PTY, then Wake & Resume right back into your live terminal.",
     tags: ["/ws/pty", "RAM snapshot", "vi"],
     typicalMs: 90,
-    featuredRank: 2,
+    featuredRank: 8,
     endpoint: "/api/snapshot/save",
   },
   {
@@ -557,17 +557,17 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Two side-by-side cloudterm terminals attached to the same live DO /dev/pts/0 PTY, plus a Fork My Universe button that clones Bob into his own private sibling DO.",
     tags: ["/ws/pty", "Multiplayer", "DO Fork"],
     typicalMs: 75,
-    featuredRank: 3,
+    featuredRank: 7,
     endpoint: "/api/lab/wave3/fork",
   },
   {
     id: "skin",
     title: "Self-Rewriting Page + Auto-Rewind",
-    shortTitle: "Self-Rewriting Page",
+    shortTitle: "Self-Healing Live App",
     category: "pty",
     isLatest: true,
-    badge: "Auto-Rewind",
-    summary: "Live HTML preview served directly by /workspace/skin.sh inside the DO alongside a PTY editor — rewrite the page live, or brick it to trigger automatic RAM rewind.",
+    badge: "Live App",
+    summary: "Edit a live page from the terminal beside it. Break it, and the box rewinds to the last good state.",
     tags: ["/ws/pty", "RAM snapshot", "Auto-Rewind"],
     typicalMs: 120,
     featuredRank: 4,
@@ -582,7 +582,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Verify concrete agent state claims against live /workspace, exit codes, and stderr before exec—blocking autopilot hallucinations and exporting GPL DPO pairs.",
     tags: ["GPL", "arXiv:2612.04357", "kwtel", "Ed25519"],
     typicalMs: 220,
-    featuredRank: 1,
+    featuredRank: 46,
     endpoint: "/api/lab/grounding",
   },
   {
@@ -594,7 +594,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Run whole-program semguard Datalog rules inside Linux 7.3 before committing edits—rolling back violations and disqualifying speculative tournament forks.",
     tags: ["semguard", "Datalog", "kw_warden", "kwtel"],
     typicalMs: 680,
-    featuredRank: 2,
+    featuredRank: 47,
     endpoint: "/api/lab/semguard",
   },
   {
@@ -606,7 +606,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Untrusted /mnt/mcp/github reads taint kw_warden; writes to /mnt/mcp/stripe are blocked by the VFS unless a scoped, signed passport is presented.",
     tags: ["kw_warden", "/mnt/mcp", "Ed25519", "kwtel"],
     typicalMs: 700,
-    featuredRank: 2,
+    featuredRank: 48,
     endpoint: "/api/lab/passport",
   },
   {
@@ -618,19 +618,19 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Freeze a warm Linux RAM + disk snapshot in DO A, rewind across 3 attempts, and let sibling DO B grade hidden tests + 100% mutant teeth over /mnt/mcp/peer.",
     tags: ["RAM snapshot", "/mnt/mcp", "teeth", "Ed25519"],
     typicalMs: 3500,
-    featuredRank: 2,
+    featuredRank: 49,
     endpoint: "/api/lab/assay",
   },
   {
     id: "polyglot",
     title: "Polyglot Hello Worlds (9 Langs)",
-    shortTitle: "Polyglot 9",
+    shortTitle: "9 Languages, 1 Box",
     category: "runtimes",
-    badge: "9 Runtimes + Pipe",
-    summary: "Run sh, C (tcc), MicroPython, QuickJS, SQLite, Lua, Janet, Rust, and Go inside one 64 MiB DO plus a live 7-stage cross-language POSIX pipe.",
+    badge: "Real Linux",
+    summary: "Run C, Rust, Go, Python, JS, Lua, SQLite and shell in one tiny Linux box, then pipe them together.",
     tags: ["R2 lazy bins", "tcc", "aarch64", "POSIX pipe"],
     typicalMs: 6500,
-    featuredRank: 3,
+    featuredRank: 1,
     endpoint: "/api/lab/polyglot",
   },
   {
@@ -642,7 +642,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Edit C shader code in the browser, compile a static aarch64 binary with TinyCC inside the DO, and render a live 3D raytraced SVG.",
     tags: ["tcc", "musl", "aarch64", "SVG"],
     typicalMs: 300,
-    featuredRank: 4,
+    featuredRank: 50,
     endpoint: "/api/lab/tcc-render",
   },
   {
@@ -654,7 +654,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Detonate a secret-stealing payload under kw_warden (-EPERM), synthesize a minimal Rego policy, and compile a real Typst PDF receipt inside Linux.",
     tags: ["kw_warden", "Ed25519", "Rego", "typst"],
     typicalMs: 2800,
-    featuredRank: 5,
+    featuredRank: 51,
     endpoint: "/api/lab/detonate",
   },
   {
@@ -666,7 +666,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Compile a vulnerable C request handler with tcc, hammer it from 4 parallel attacker DOs, patch the buffer/auth bug, and flip RED to GREEN.",
     tags: ["tcc", "4 DOs", "C security"],
     typicalMs: 3200,
-    featuredRank: 6,
+    featuredRank: 52,
     endpoint: "/api/lab/redteam-c",
   },
   {
@@ -678,7 +678,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Encode firewall/egress rules as CNF and run CaDiCaL inside the DO to either find a concrete exfil counterexample (SAT) or prove safety (UNSAT).",
     tags: ["cadical", "formal proof", "CNF"],
     typicalMs: 900,
-    featuredRank: 7,
+    featuredRank: 53,
     endpoint: "/api/lab/cadical",
   },
   {
@@ -690,7 +690,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Cut power mid-write on a custom 9p disk journal to compare SQLite journal_mode=OFF corruption against DELETE and WAL recovery.",
     tags: ["sqlite3", "9p VFS", "torn writes"],
     typicalMs: 2600,
-    featuredRank: 8,
+    featuredRank: 54,
     endpoint: "/api/lab/faultdisk",
   },
   {
@@ -702,7 +702,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Boot real valkey-server, snapshot guest RAM with SHA-256 verification, restore, and warp the clock forward to watch short TTL keys expire.",
     tags: ["valkey", "RAM snapshot", "TTL"],
     typicalMs: 3400,
-    featuredRank: 9,
+    featuredRank: 55,
     endpoint: "/api/lab/valkey-timetravel",
   },
   {
@@ -714,7 +714,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Publish messages through a real NATS broker inside Linux, hibernate the DO via RAM snapshot, wake cleanly, and replay the durable ledger.",
     tags: ["nats-server", "RAM snapshot", "ledger"],
     typicalMs: 5500,
-    featuredRank: 10,
+    featuredRank: 56,
     endpoint: "/api/lab/nats",
   },
   {
@@ -726,7 +726,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Mount sibling Durable Objects as local directories under /mnt/swarm and run standard POSIX diff -u across machines with zero network code.",
     tags: ["9p VFS", "multi-DO", "POSIX diff"],
     typicalMs: 1700,
-    featuredRank: 11,
+    featuredRank: 57,
     endpoint: "/api/lab/swarmfs",
   },
   {
@@ -738,7 +738,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Prompt an LLM by writing to /mnt/llm/prompt, then read a secret file and watch kw_warden slam /mnt/llm shut with -EACCES automatically.",
     tags: ["9p VFS", "kw_warden", "Workers AI"],
     typicalMs: 1100,
-    featuredRank: 12,
+    featuredRank: 58,
     endpoint: "/api/lab/llmfs",
   },
   {
@@ -750,19 +750,19 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Run any Linux command and inspect the exact kwtel v2 binary ring-buffer syscall histogram, exec tree, and file-open waterfall.",
     tags: ["kwtel v2", "syscalls", "trace"],
     typicalMs: 800,
-    featuredRank: 13,
+    featuredRank: 59,
     endpoint: "/api/lab/xray",
   },
   {
     id: "heisen",
     title: "Heisenbug Roulette (8 Forks)",
-    shortTitle: "Heisenbug",
+    shortTitle: "Flaky Test Hunter",
     category: "timetravel",
-    badge: "8 Parallel DOs",
-    summary: "Fan a flaky script across 8 parallel DO forks, pinpoint the first syscall divergence, capture the failing seed, and deterministically replay it.",
+    badge: "Parallel Forks",
+    summary: "Run a flaky script in 8 parallel forks, catch the one that fails, and replay it exactly every time.",
     tags: ["8 DOs", "divergence", "seed replay"],
     typicalMs: 2400,
-    featuredRank: 14,
+    featuredRank: 3,
     endpoint: "/api/lab/heisenbug",
   },
   {
@@ -774,7 +774,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Initialize a 3-node DO cluster, trigger a network partition to create split-brain writes, resolve quorum, and rewind diverged state.",
     tags: ["3 DOs", "quorum", "rewind"],
     typicalMs: 1900,
-    featuredRank: 15,
+    featuredRank: 60,
     endpoint: "/api/lab/split-brain",
   },
   {
@@ -786,7 +786,7 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Fork an agent across parallel branches with /mnt/mcp in speculative mode—withholding external side effects until you settle the winning branch.",
     tags: ["/mnt/mcp", "speculative", "parallel"],
     typicalMs: 1700,
-    featuredRank: 16,
+    featuredRank: 9,
     endpoint: "/api/lab/regret/fork",
   },
   {
@@ -798,19 +798,19 @@ export const LAB_CATALOG: ReadonlyArray<LabCatalogEntry> = [
     summary: "Fire 6 hostile prompt/argument/traversal fuzz classes at an MCP server inside a throwaway DO and grade secret leaks vs clean errors.",
     tags: ["MCP fuzzing", "security", "grading"],
     typicalMs: 2100,
-    featuredRank: 17,
+    featuredRank: 61,
     endpoint: "/api/lab/crash-test",
   },
   {
     id: "shed",
     title: "Tool Shed (Shell → Live MCP)",
-    shortTitle: "Tool Shed",
+    shortTitle: "Script → Agent Tool",
     category: "plan9",
-    badge: "Dynamic MCP Tool",
-    summary: "Write a shell script in /workspace/tools/, certify it under kernel telemetry, and immediately call it as a live MCP tool over Streamable HTTP.",
+    badge: "MCP",
+    summary: "Write a shell script, save it, and call it seconds later as a live MCP tool from any agent.",
     tags: ["/mnt/mcp", "shell", "certification"],
     typicalMs: 1800,
-    featuredRank: 18,
+    featuredRank: 5,
     endpoint: "/api/toolshed/publish",
   },
 ];
@@ -876,7 +876,7 @@ export function renderLabsDirectory<M>(
     count: filterLabsCatalog(prim, "all", "latest").length,
   })).filter((x) => x.count > 0);
 
-  const featuredIds: ReadonlyArray<string> = ["kernel3d", "universes", "splat", "world3d", "swarm3d", "xnu-edge", "browserfs", "mariovm"];
+  const featuredIds: ReadonlyArray<string> = ["polyglot", "timetravel", "heisen", "skin", "shed", "policy-circuit"];
   const featured = featuredIds
     .map((id) => LAB_CATALOG.find((x) => x.id === id))
     .filter((x): x is LabCatalogEntry => x !== undefined);

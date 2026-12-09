@@ -1,0 +1,295 @@
+import { Effect, Schema } from "effect";
+import { Component, Mount } from "effect/ui";
+
+const HTTPS_PREFIX = `https:${String.fromCharCode(47, 47)}`;
+const HTTP_PREFIX = `http:${String.fromCharCode(47, 47)}`;
+
+function isSafeUrl(raw: string): boolean {
+  const s = raw.trim();
+  return s.startsWith(HTTPS_PREFIX) || s.startsWith(HTTP_PREFIX);
+}
+
+function appendInlineNodes(target: HTMLElement, text: string, imgNodes: ReadonlyArray<{ src: string; alt: string }>): void {
+  const tokenRe = new RegExp(
+    `(\`[^\`\\n]+\`|!\\[[^\\]]*\\]\\([^)\\s]+\\)|\\[[^\\]]+\\]\\([^)\\s]+\\)|\\*\\*[^*\\n]+\\*\\*|~~[^~\\n]+~~|\\*[^*\\n]+\\*|\\u0000IMG\\d+\\u0000|https?:${String.fromCharCode(47, 47)}[^\\s<>")]+)`,
+    "g"
+  );
+  let lastIdx = 0;
+  let match: RegExpExecArray | null = tokenRe.exec(text);
+  while (match !== null) {
+    if (match.index > lastIdx) {
+      target.append(document.createTextNode(text.slice(lastIdx, match.index)));
+    }
+    const tok = match[0];
+    if (tok.startsWith("`") && tok.endsWith("`")) {
+      const code = document.createElement("code");
+      code.className = "px-1.5 py-0.5 rounded bg-[var(--sp-surface)] border border-[var(--sp-hairline)] font-mono text-[12px] text-[var(--sp-text)]";
+      code.textContent = tok.slice(1, -1);
+      target.append(code);
+    } else if (tok.startsWith("![")) {
+      const m = tok.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
+      if (m && isSafeUrl(m[2])) {
+        const img = document.createElement("img");
+        img.src = m[2];
+        img.alt = m[1] || "Image";
+        img.loading = "lazy";
+        img.className = "block max-w-full h-auto rounded-lg border border-[var(--sp-hairline)] my-2";
+        target.append(img);
+      } else {
+        target.append(document.createTextNode(tok));
+      }
+    } else if (tok.startsWith("[")) {
+      const m = tok.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
+      if (m && isSafeUrl(m[2])) {
+        const a = document.createElement("a");
+        a.href = m[2];
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.className = "inline-block py-1 text-[var(--sp-accent)] underline underline-offset-2 hover:opacity-85";
+        a.textContent = m[1];
+        target.append(a);
+      } else {
+        target.append(document.createTextNode(m ? m[1] : tok));
+      }
+    } else if (tok.startsWith("**") && tok.endsWith("**")) {
+      const strong = document.createElement("strong");
+      strong.className = "font-semibold text-[var(--sp-text)]";
+      strong.textContent = tok.slice(2, -2);
+      target.append(strong);
+    } else if (tok.startsWith("~~") && tok.endsWith("~~")) {
+      const del = document.createElement("del");
+      del.className = "line-through text-[var(--sp-text-muted)]";
+      del.textContent = tok.slice(2, -2);
+      target.append(del);
+    } else if (tok.startsWith("*") && tok.endsWith("*") && tok.length > 2) {
+      const em = document.createElement("em");
+      em.textContent = tok.slice(1, -1);
+      target.append(em);
+    } else if (tok.startsWith("\u0000IMG") && tok.endsWith("\u0000")) {
+      const idx = Number(tok.slice(4, -1));
+      const spec = imgNodes[idx];
+      if (spec && isSafeUrl(spec.src)) {
+        const img = document.createElement("img");
+        img.src = spec.src;
+        img.alt = spec.alt || "Image";
+        img.loading = "lazy";
+        img.className = "block max-w-full h-auto rounded-lg border border-[var(--sp-hairline)] my-2";
+        target.append(img);
+      }
+    } else if (isSafeUrl(tok)) {
+      const trimmed = tok.replace(/[.,;:!?]+$/, "");
+      const trail = tok.slice(trimmed.length);
+      const a = document.createElement("a");
+      a.href = trimmed;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.className = "inline-block py-1 text-[var(--sp-accent)] underline underline-offset-2 hover:opacity-85 break-all";
+      a.textContent = trimmed;
+      target.append(a);
+      if (trail) {target.append(document.createTextNode(trail));}
+    } else {
+      target.append(document.createTextNode(tok));
+    }
+    lastIdx = match.index + tok.length;
+    match = tokenRe.exec(text);
+  }
+  if (lastIdx < text.length) {
+    target.append(document.createTextNode(text.slice(lastIdx)));
+  }
+}
+
+export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string): void {
+  host.textContent = "";
+  const input = String(rawMarkdown || "").replaceAll("\r\n", "\n").trim();
+  if (!input) {
+    const empty = document.createElement("p");
+    empty.className = "text-xs text-[var(--sp-text-muted)] italic";
+    empty.textContent = "Empty document.";
+    host.append(empty);
+    return;
+  }
+
+  const imgNodes: Array<{ src: string; alt: string }> = [];
+  const imgTagRe = new RegExp(`<img\\b([^>]*?)\\s*${String.fromCharCode(47)}?>`, "gi");
+  const normalized = input.replace(imgTagRe, (_, attrs: string) => {
+    const srcMatch = attrs.match(/\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+    const altMatch = attrs.match(/\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    const src = String(srcMatch?.[1] || srcMatch?.[2] || "").trim();
+    if (!isSafeUrl(src)) {return "";}
+    const alt = String(altMatch?.[1] || altMatch?.[2] || "Image").trim();
+    const idx = imgNodes.length;
+    imgNodes.push({ src, alt });
+    return `\n\u0000IMG${idx}\u0000\n`;
+  });
+
+  const lines = normalized.split("\n");
+  let i = 0;
+  while (i < lines.length) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+    if (trimmed.startsWith("```")) {
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) {i += 1;}
+      const pre = document.createElement("pre");
+      pre.className = "p-3.5 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)] overflow-x-auto text-[12px] font-mono leading-relaxed text-[var(--sp-text)]";
+      const code = document.createElement("code");
+      code.textContent = codeLines.join("\n");
+      pre.append(code);
+      host.append(pre);
+      continue;
+    }
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      const hr = document.createElement("hr");
+      hr.className = "border-0 border-t border-[var(--sp-hairline)] my-2";
+      host.append(hr);
+      continue;
+    }
+    const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      const depth = headingMatch[1].length;
+      const tag = depth <= 1 ? "h2" : depth === 2 ? "h3" : "h4";
+      const heading = document.createElement(tag);
+      heading.className =
+        depth <= 1
+          ? "text-[18px] font-semibold tracking-tight text-[var(--sp-text)] pb-1.5 border-b border-[var(--sp-hairline)] mt-2 first:mt-0"
+          : depth === 2
+            ? "text-[15px] font-semibold tracking-tight text-[var(--sp-text)] mt-3 first:mt-0"
+            : "text-[13.5px] font-semibold text-[var(--sp-text)] mt-2.5 first:mt-0";
+      appendInlineNodes(heading, headingMatch[2].trim(), imgNodes);
+      host.append(heading);
+      i += 1;
+      continue;
+    }
+    if (trimmed.startsWith(">")) {
+      const quote = document.createElement("blockquote");
+      quote.className = "pl-3 py-1 border-l-2 border-[var(--sp-hairline)] text-[13px] text-[var(--sp-text-subtle)] bg-[var(--sp-surface)]/50 rounded-r-md";
+      let first = true;
+      while (i < lines.length && lines[i].trim().startsWith(">")) {
+        if (!first) {quote.append(document.createElement("br"));}
+        first = false;
+        appendInlineNodes(quote, lines[i].trim().replace(/^>\s?/, ""), imgNodes);
+        i += 1;
+      }
+      host.append(quote);
+      continue;
+    }
+    if (/^[-*+]\s+/.test(trimmed)) {
+      const ul = document.createElement("ul");
+      ul.className = "list-disc pl-5 flex flex-col gap-1 text-[13.5px] leading-relaxed text-[var(--sp-text)]";
+      while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
+        const body = lines[i].trim().replace(/^[-*+]\s+/, "");
+        const li = document.createElement("li");
+        const checkMatch = body.match(/^\[([ xX])\]\s+(.+)$/);
+        if (checkMatch) {
+          li.className = "list-none -ml-4 flex items-start gap-2";
+          const checked = checkMatch[1].toLowerCase() === "x";
+          const box = document.createElement("span");
+          box.className = checked
+            ? "mt-1 inline-flex items-center justify-center w-3.5 h-3.5 rounded bg-[var(--sp-accent)] text-white text-[10px] shrink-0"
+            : "mt-1 inline-flex items-center justify-center w-3.5 h-3.5 rounded border border-[var(--sp-hairline)] bg-[var(--sp-surface)] shrink-0";
+          box.textContent = checked ? "✓" : "";
+          const span = document.createElement("span");
+          appendInlineNodes(span, checkMatch[2], imgNodes);
+          li.append(box, span);
+        } else {
+          appendInlineNodes(li, body, imgNodes);
+        }
+        ul.append(li);
+        i += 1;
+      }
+      host.append(ul);
+      continue;
+    }
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const ol = document.createElement("ol");
+      ol.className = "list-decimal pl-5 flex flex-col gap-1 text-[13.5px] leading-relaxed text-[var(--sp-text)]";
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        const body = lines[i].trim().replace(/^\d+\.\s+/, "");
+        const li = document.createElement("li");
+        appendInlineNodes(li, body, imgNodes);
+        ol.append(li);
+        i += 1;
+      }
+      host.append(ol);
+      continue;
+    }
+    const p = document.createElement("p");
+    p.className = "text-[13.5px] leading-relaxed text-[var(--sp-text)]";
+    let first = true;
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !lines[i].trim().startsWith("```") &&
+      !/^#{1,4}\s+/.test(lines[i].trim()) &&
+      !lines[i].trim().startsWith(">") &&
+      !/^[-*+]\s+/.test(lines[i].trim()) &&
+      !/^\d+\.\s+/.test(lines[i].trim()) &&
+      !/^(-{3,}|\*{3,}|_{3,})$/.test(lines[i].trim())
+    ) {
+      if (!first) {p.append(document.createElement("br"));}
+      first = false;
+      appendInlineNodes(p, lines[i].trim(), imgNodes);
+      i += 1;
+    }
+    host.append(p);
+  }
+}
+
+export const RepoMarkdownMount = Mount.make(
+  "RepoMarkdownMount",
+  { args: { boxName: Schema.String, docPath: Schema.String } },
+  (host: HTMLElement, args: { readonly boxName: string; readonly docPath: string }) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const boxName = String(args.boxName || "").trim();
+        const docPath = String(args.docPath || "").trim();
+        if (!boxName || !docPath) {return () => undefined;}
+        let disposed = false;
+
+        host.textContent = "";
+        const loading = document.createElement("p");
+        loading.className = "text-xs font-mono text-[var(--sp-text-muted)]";
+        loading.textContent = `Loading ${docPath}…`;
+        host.append(loading);
+
+        const encodedPath = docPath.split("/").map(encodeURIComponent).join("/");
+        void fetch(`/api/files/${encodedPath}?box=${encodeURIComponent(boxName)}`, {
+          credentials: "same-origin",
+        })
+          .then((res) => (res.ok ? res.text() : ""))
+          .then((text) => {
+            if (disposed) {return;}
+            if (!text.trim()) {
+              host.textContent = "";
+              const empty = document.createElement("p");
+              empty.className = "text-xs text-[var(--sp-text-muted)] italic";
+              empty.textContent = `No content in ${docPath}.`;
+              host.append(empty);
+              return;
+            }
+            renderMarkdownIntoElement(host, text);
+          })
+          .catch(() => {
+            if (disposed) {return;}
+            host.textContent = "";
+            const err = document.createElement("p");
+            err.className = "text-xs text-[var(--sp-text-muted)]";
+            err.textContent = `Could not load ${docPath}.`;
+            host.append(err);
+          });
+
+        return () => {
+          disposed = true;
+        };
+      }),
+      (cleanup) => Effect.sync(cleanup)
+    ).pipe(Effect.as(Component.noop))
+);
