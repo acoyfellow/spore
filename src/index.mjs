@@ -5114,9 +5114,11 @@ async function handleRailAndOsRoutes(request, env, url) {
       env,
       action: typeof body.action === "string" ? body.action : "goto",
       url: typeof body.url === "string" ? body.url : undefined,
+      ref: typeof body.ref === "string" ? body.ref : undefined,
       selector: typeof body.selector === "string" ? body.selector : undefined,
       text: typeof body.text === "string" ? body.text : undefined,
       expression: typeof body.expression === "string" ? body.expression : undefined,
+      fidelity: typeof body.fidelity === "string" ? body.fidelity : undefined,
       viewport: body.viewport && typeof body.viewport === "object" ? body.viewport : undefined,
       lattice,
     });

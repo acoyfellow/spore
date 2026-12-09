@@ -2,6 +2,7 @@ import { Context, Effect, Schema } from "effect";
 import {
   AmberInput,
   BinsStatusInput,
+  BrowserActionInput,
   EvalJsInput,
   ExecInput,
   ForkInput,
@@ -216,6 +217,13 @@ export const SPORE_OPERATIONS = [
       "Run zero-inference deterministic frontend QA (runtime errors, HTTP failures, horizontal overflow, WCAG 2.2 AA labels/contrast/touch targets, broken images) against this Spore's live preview and return Grade A-F plus structured selectors and fixes.",
     method: "scoutCheck",
     schema: ScoutCheckInput,
+  },
+  {
+    name: "browser_action",
+    description:
+      "Drive headless browserfs v2 (goto, click, type, eval, screenshot, a11y, console) using @e1..@eN semantic refs, fidelity fast|visual, automatic next-snapshot return, UNTRUSTED_WEB tainting, and Plan 9 projection to /workspace/browser/snapshot.txt.",
+    method: "browserAction",
+    schema: BrowserActionInput,
   },
 ];
 

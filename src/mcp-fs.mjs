@@ -37,6 +37,88 @@ function sanitizeToolSegment(name) {
     .slice(0, 80);
 }
 
+const RESERVED_JS_IDS = new Set([
+  "default",
+  "delete",
+  "export",
+  "function",
+  "import",
+  "return",
+  "class",
+  "const",
+  "let",
+  "var",
+  "callTool",
+  "listTools",
+  "server",
+]);
+
+function toJsExportIdentifier(segment, used) {
+  let id = String(segment || "tool")
+    .replaceAll(/[^a-zA-Z0-9_$]+/g, "_")
+    .replace(/^[^a-zA-Z_$]+/, "fn_");
+  if (!id || RESERVED_JS_IDS.has(id)) {
+    id = "tool_" + id;
+  }
+  let candidate = id;
+  let n = 2;
+  while (used.has(candidate)) {
+    candidate = id + "_" + n;
+    n += 1;
+  }
+  used.add(candidate);
+  return candidate;
+}
+
+export function generateServerCodemodeModule(server) {
+  const serverName = String(server?.name || "peer");
+  const toolsList = server?.tools instanceof Map ? [...server.tools.values()] : [];
+  toolsList.sort((a, b) => (a.segment < b.segment ? -1 : a.segment > b.segment ? 1 : 0));
+  const used = new Set();
+  const catalog = [];
+  const fnLines = [];
+  const exportKeys = [];
+  for (const tool of toolsList) {
+    const jsId = toJsExportIdentifier(tool.segment, used);
+    const req = Array.isArray(tool.inputSchema?.required) ? tool.inputSchema.required : [];
+    catalog.push({
+      name: tool.name,
+      segment: tool.segment,
+      exportName: jsId,
+      description: String(tool.description || "").slice(0, 160),
+      required: req,
+    });
+    fnLines.push(
+      "export function " + jsId + "(args = {}) { return callTool(" + JSON.stringify(tool.segment) + ", args); }"
+    );
+    exportKeys.push(jsId);
+  }
+  const baseDir = "/mnt/mcp/" + serverName;
+  return [
+    'import * as std from "std";',
+    "export const server = " + JSON.stringify(serverName) + ";",
+    "const TOOL_CATALOG = " + JSON.stringify(catalog) + ";",
+    "let callSeq = 0;",
+    "export function listTools() { return TOOL_CATALOG; }",
+    "export function callTool(segment, args = {}) {",
+    '  const clean = String(segment || "").replaceAll(/[^a-zA-Z0-9._-]+/g, "_");',
+    "  if (!clean) { throw new Error('Tool name is required'); }",
+    "  const callPath = " + JSON.stringify(baseDir + "/tools/") + ' + clean + "/call";',
+    '  const f = std.open(callPath, "w");',
+    '  if (!f) { throw new Error("Failed to open " + callPath); }',
+    "  f.puts(JSON.stringify(args && typeof args === 'object' ? args : {}));",
+    "  f.close();",
+    "  callSeq += 1;",
+    "  const outPath = " + JSON.stringify(baseDir + "/tools/") + ' + clean + "/last." + Date.now() + "_" + callSeq + ".json";',
+    "  const raw = std.loadFile(outPath) || std.loadFile(" + JSON.stringify(baseDir + "/tools/") + ' + clean + "/last.json") || "{}";',
+    "  try { return JSON.parse(raw); } catch { return { ok: false, raw }; }",
+    "}",
+    ...fnLines,
+    "export default { server, listTools, callTool" + (exportKeys.length ? ", " + exportKeys.join(", ") : "") + " };",
+    "",
+  ].join(String.fromCharCode(10));
+}
+
 function parseJsonRpcPayload(contentType, rawText) {
   const ct = String(contentType || "").toLowerCase();
   if (ct.includes("text/event-stream") || rawText.trimStart().startsWith("event:") || rawText.trimStart().startsWith("data:")) {
@@ -722,6 +804,9 @@ export class McpFs {
         "  echo '{\"cmd\":\"uname -srm\"}' > /mnt/mcp/peer/tools/exec/call",
         "  cat /mnt/mcp/peer/tools/exec/last.txt",
         "",
+        "Or use Codemode-over-MCPFS in one QuickJS turn via auto-generated /mnt/mcp/<server>/index.mjs:",
+        "  qjs --std -m -e 'import peer from \"/mnt/mcp/peer/index.mjs\"; print(JSON.stringify(peer.listTools()));'",
+        "",
         "Mount remote HTTPS MCP servers via POST /api/mcpfs/mount or `spore mcpfs mount <name> <url>`.",
         "Host-side auth headers never enter Linux; kw_warden taint cuts off external MCP calls automatically.",
         "",
@@ -797,6 +882,9 @@ export class McpFs {
     await this.ensureDiscovered(server);
 
     if (parts.length === 2) {
+      if (parts[1] === "index.mjs") {
+        return { kind: "file", bytes: ENC.encode(generateServerCodemodeModule(server)), mode: 0o444 };
+      }
       if (parts[1] === "info.json") {
         return { kind: "file", bytes: this.serverInfoBytes(server), mode: 0o444 };
       }
@@ -900,6 +988,7 @@ export class McpFs {
     if (node.kind === "server-dir") {
       return [
         { name: "calls.jsonl", type: "file" },
+        { name: "index.mjs", type: "file" },
         { name: "info.json", type: "file" },
         { name: "passport", type: "file" },
         { name: "resources", type: "dir" },

@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
 import {
   AmberInput,
+  BrowserActionInput,
   EvalJsInput,
   ExecInput,
   ForkInput,
@@ -219,6 +220,13 @@ const boxGroup = HttpApiGroup.make("box")
       payload: ScoutCheckInput,
       success: Schema.Unknown,
     })
+  )
+  .add(
+    HttpApiEndpoint.post("browserAction", "/api/browser", {
+      query: BoxQuery,
+      payload: BrowserActionInput,
+      success: Schema.Unknown,
+    })
   );
 
 export const SporeHttpApi = HttpApi.make("spore").add(boxGroup);
@@ -231,7 +239,7 @@ export function buildOpenApiSpec(origin = "https://spore.customer0.dev") {
       title: "spore — Linux 7.3 inside a Cloudflare Durable Object",
       version: "0.2.0",
       description:
-        "Single Effect v4 SporeBox core exposed identically via REST/OpenAPI, Streamable HTTP MCP (28 tools), WebSocket/SSH interactive shell, CLI, and Browser.",
+        "Single Effect v4 SporeBox core exposed identically via REST/OpenAPI, Streamable HTTP MCP (29 tools + compact mode), WebSocket/SSH interactive shell, CLI, and Browser.",
     },
     servers: [{ url: origin }],
   };

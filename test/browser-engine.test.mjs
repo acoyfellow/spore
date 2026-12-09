@@ -272,6 +272,8 @@ test("buildPlan9BrowserFiles emits parseable a11y.json and taint stamp", () => {
   assert.deepEqual(Object.keys(files).toSorted(), [
     "/workspace/browser/a11y.json",
     "/workspace/browser/console.log",
+    "/workspace/browser/refs.json",
+    "/workspace/browser/snapshot.txt",
     "/workspace/browser/taint",
     "/workspace/browser/text",
     "/workspace/browser/title",

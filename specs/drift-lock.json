@@ -19,7 +19,7 @@
       "spec": "specs/workspace-core-loop.spec.mjs",
       "specSha256": "087835101ce7d08a7d09f63d28bc7f7cec1ef479280350c7c1d81051e43e7300",
       "ownerFiles": {
-        "src/mcp.mjs": "56d42ba8167a6e02a318c61d7b564353a4c054d20962f293f59026b087039609",
+        "src/mcp.mjs": "940573b44e6f4e92cba79472418acba249ef5d4f67936fb490afa6a50f42004f",
         "src/shell.mjs": "933fd124b844f05be5faaa9a572a407543eb0942ec1b20c6fae5bd134f911aa7",
         "src/workspace-store.mjs": "db6bdd1bb166bc01e6040af9956101a6ec52bba4c0ff347022795f2520c0cb44"
       }

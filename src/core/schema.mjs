@@ -202,6 +202,28 @@ export const ScoutCheckInput = Schema.Struct({
   ),
 });
 
+export const BrowserActionInput = Schema.Struct({
+  action: Schema.Literals(["goto", "click", "type", "eval", "screenshot", "a11y", "console"]).annotate({
+    description: "Browser action to execute (always returns next @e1..@eN semantic snapshot and writes /workspace/browser/snapshot.txt)",
+  }),
+  url: Schema.optionalKey(Schema.String.annotate({ description: "Public HTTPS URL to navigate to" })),
+  ref: Schema.optionalKey(Schema.String.annotate({ description: "Semantic element ref from previous snapshot (e.g. @e1, @e4)" })),
+  selector: Schema.optionalKey(Schema.String.annotate({ description: "CSS selector or @eN ref for click/type" })),
+  text: Schema.optionalKey(Schema.String.annotate({ description: "Text to insert for type action" })),
+  expression: Schema.optionalKey(Schema.String.annotate({ description: "JavaScript expression for eval action" })),
+  fidelity: Schema.optionalKey(
+    Schema.Literals(["fast", "visual"]).annotate({
+      description: "Snapshot fidelity: 'fast' (default, compact @e1..@eN text/refs) or 'visual' (also captures PNG screenshot)",
+    })
+  ),
+  viewport: Schema.optionalKey(
+    Schema.Struct({
+      width: Schema.optionalKey(Schema.Number),
+      height: Schema.optionalKey(Schema.Number),
+    })
+  ),
+});
+
 export function toToolInputSchema(schema) {
   const doc = Schema.toJsonSchemaDocument(schema);
   const raw = doc?.schema || { type: "object", properties: {} };

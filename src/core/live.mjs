@@ -1,5 +1,7 @@
 import { Effect, Layer } from "effect";
+import { buildPlan9BrowserFiles, runCdpBrowserAction } from "../browser-engine.mjs";
 import { runForkRace } from "../fork-judge.mjs";
+import { IfcLattice, ifcLabelNames } from "../ifc-lattice.mjs";
 import { decodeExportedFileMap, runSporeScoutCheck } from "../scout-engine.mjs";
 import { runSwarm } from "../swarm.mjs";
 import { normalizeWorkspacePath, sanitizeBoxName } from "../shell.mjs";
@@ -377,6 +379,46 @@ export function makeSporeBoxLayer({ env, box }) {
         catch: (err) =>
           new SporeError({
             code: "SCOUT_CHECK_FAILED",
+            status: 500,
+            message: String(err?.message || err),
+          }),
+      }),
+
+    browserAction: (input) =>
+      Effect.tryPromise({
+        try: async () => {
+          const lattice = new IfcLattice();
+          const res = await runCdpBrowserAction({
+            env,
+            action: input?.action || "goto",
+            url: input?.url,
+            ref: input?.ref,
+            selector: input?.selector,
+            text: input?.text,
+            expression: input?.expression,
+            fidelity: input?.fidelity,
+            viewport: input?.viewport,
+            lattice,
+          });
+          if (res.ok && stub) {
+            const files = buildPlan9BrowserFiles(res);
+            for (const [relPath, content] of Object.entries(files)) {
+              const clean = relPath.startsWith("/workspace/") ? relPath.slice("/workspace/".length) : relPath.replace(/^\/+/, "");
+              const enc = clean.split("/").map((seg) => encodeURIComponent(seg)).join("/");
+              await callStubJson(stub, "/files/" + enc + "?box=" + encodeURIComponent(safeBox), {
+                method: "PUT",
+                body: content,
+              });
+            }
+          }
+          return {
+            status: res.ok ? 200 : 400,
+            body: { ...res, box: safeBox, taintLabels: ifcLabelNames(lattice.mask) },
+          };
+        },
+        catch: (err) =>
+          new SporeError({
+            code: "BROWSER_ACTION_FAILED",
             status: 500,
             message: String(err?.message || err),
           }),

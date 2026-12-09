@@ -3,6 +3,9 @@ import { IFC_LABELS } from "./ifc-lattice.mjs";
 const SLASHES = String.fromCharCode(47, 47);
 const FAKE_HOST = "https:" + SLASHES + "fake.host";
 const ACTIONS = Object.freeze(["goto", "click", "type", "eval", "screenshot", "a11y", "console"]);
+const FIDELITIES = Object.freeze(["fast", "visual"]);
+const SEMANTIC_REF_RE = /^@e([1-9]\d{0,3})$/;
+const MAX_REFS = 80;
 const MAX_SELECTOR = 512;
 const MAX_EXPRESSION = 4096;
 const MAX_TEXT = 8192;
@@ -51,6 +54,109 @@ function extractLinks(html, baseUrl) {
     match = pattern.exec(String(html || ""));
   }
   return out;
+}
+
+function readHtmlAttr(attrs, name) {
+  const rx = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i");
+  const m = String(attrs || "").match(rx);
+  return m ? (m[1] ?? m[2] ?? m[3] ?? "").trim() : "";
+}
+
+export function extractSemanticRefsFromHtml(html, baseUrl) {
+  const refs = [];
+  const src = String(html || "");
+  const rx = /<(a|button|input|textarea|select)\b([^>]*)>([\s\S]*?)<\/\1>|<(input)\b([^>]*)\/?>/gi;
+  let match = rx.exec(src);
+  while (match && refs.length < MAX_REFS) {
+    const tag = String(match[1] || match[4] || "").toLowerCase();
+    const attrs = String(match[2] || match[5] || "");
+    const inner = stripHtmlToText(match[3] || "").slice(0, 120);
+    const idAttr = readHtmlAttr(attrs, "id");
+    const nameAttr = readHtmlAttr(attrs, "name");
+    const ariaLabel = readHtmlAttr(attrs, "aria-label");
+    const placeholder = readHtmlAttr(attrs, "placeholder");
+    const inputType = tag === "input" ? (readHtmlAttr(attrs, "type") || "text").toLowerCase() : "";
+    if (tag === "input" && inputType === "hidden") {
+      match = rx.exec(src);
+      continue;
+    }
+    let href;
+    if (tag === "a") {
+      const rawHref = readHtmlAttr(attrs, "href");
+      if (!rawHref) {
+        match = rx.exec(src);
+        continue;
+      }
+      try {
+        const resolved = new URL(rawHref, baseUrl || "https:" + SLASHES + "example.com").toString();
+        if (!validateBrowserUrl(resolved, { allowHttp: true }).ok) {
+          match = rx.exec(src);
+          continue;
+        }
+        href = resolved;
+      } catch {
+        match = rx.exec(src);
+        continue;
+      }
+    }
+    const role =
+      tag === "a"
+        ? "link"
+        : tag === "button" || (tag === "input" && (inputType === "submit" || inputType === "button"))
+          ? "button"
+          : tag === "select"
+            ? "combobox"
+            : "textbox";
+    const label = ariaLabel || inner || placeholder || nameAttr || idAttr || href || tag;
+    const selector = idAttr
+      ? `#${idAttr}`
+      : nameAttr
+        ? `${tag}[name="${nameAttr.replaceAll('"', String.raw`\"`)}"]`
+        : `${tag}:nth-of-type(${refs.length + 1})`;
+    const ref = `@e${refs.length + 1}`;
+    const entry = {
+      ref,
+      role,
+      tag,
+      name: String(label).slice(0, 120),
+      selector,
+    };
+    if (href) {entry.href = href;}
+    if (inputType) {entry.inputType = inputType;}
+    refs.push(entry);
+    match = rx.exec(src);
+  }
+  return refs;
+}
+
+export function formatBrowserSnapshotText({
+  url = "",
+  title = "",
+  fidelity = "fast",
+  refs = [],
+  text = "",
+  taint = "UNTRUSTED_WEB",
+} = {}) {
+  const lines = [
+    `URL: ${String(url || "")}`,
+    `TITLE: ${String(title || "")}`,
+    `FIDELITY: ${String(fidelity || "fast")}`,
+    `TAINT: ${String(taint || "UNTRUSTED_WEB")}`,
+    `ELEMENTS (${Array.isArray(refs) ? refs.length : 0}):`,
+  ];
+  const list = Array.isArray(refs) ? refs : [];
+  for (const item of list) {
+    const roleLabel = item.inputType ? `${item.role}:${item.inputType}` : item.role || item.tag || "node";
+    const namePart = item.name ? ` "${String(item.name).replaceAll(/\s+/g, " ").slice(0, 100)}"` : "";
+    const hrefPart = item.href ? ` (${item.href})` : "";
+    lines.push(`${item.ref} [${roleLabel}]${namePart}${hrefPart}`);
+  }
+  const cleanText = String(text || "").trim().slice(0, 4000);
+  if (cleanText) {
+    lines.push("TEXT:");
+    lines.push(cleanText);
+  }
+  return lines.join("\n") + "\n";
 }
 
 export function validateBrowserUrl(raw, { allowHttp = false } = {}) {
@@ -105,18 +211,34 @@ export function validateBrowserAction(input) {
   if (!ACTIONS.includes(action)) {
     return { ok: false, error: "Unknown browser action." };
   }
-  const value = { action, viewport: clampViewport(source.viewport) };
+  const rawFidelity = source.fidelity === undefined || source.fidelity === null || source.fidelity === "" ? "fast" : String(source.fidelity).toLowerCase();
+  if (!FIDELITIES.includes(rawFidelity)) {
+    return { ok: false, error: "fidelity must be 'fast' or 'visual'." };
+  }
+  const value = { action, fidelity: rawFidelity, viewport: clampViewport(source.viewport) };
   if (source.url !== undefined && source.url !== null && source.url !== "") {
     const checked = validateBrowserUrl(source.url, { allowHttp: source.allowHttp === true });
     if (!checked.ok) {return checked;}
     value.url = checked.url;
   }
-  if (source.selector !== undefined) {
+  if (source.ref !== undefined && source.ref !== null && source.ref !== "") {
+    const ref = String(source.ref).trim();
+    if (!SEMANTIC_REF_RE.test(ref)) {
+      return { ok: false, error: "ref must match @e1..@e9999." };
+    }
+    value.ref = ref;
+  }
+  if (source.selector !== undefined && source.selector !== null && source.selector !== "") {
     const selector = String(source.selector);
     if (selector.length === 0 || selector.length > MAX_SELECTOR) {
       return { ok: false, error: "Selector must be 1-" + MAX_SELECTOR + " characters." };
     }
     value.selector = selector;
+    if (!value.ref && SEMANTIC_REF_RE.test(selector.trim())) {
+      value.ref = selector.trim();
+    }
+  } else if (value.ref) {
+    value.selector = value.ref;
   }
   if (source.expression !== undefined) {
     const expression = String(source.expression);
@@ -134,7 +256,7 @@ export function validateBrowserAction(input) {
   }
   if (action === "goto" && !value.url) {return { ok: false, error: "goto requires url." };}
   if ((action === "click" || action === "type") && !value.selector) {
-    return { ok: false, error: action + " requires selector." };
+    return { ok: false, error: action + " requires selector or ref (@eN)." };
   }
   if (action === "type" && value.text === undefined) {return { ok: false, error: "type requires text." };}
   if (action === "eval" && !value.expression) {return { ok: false, error: "eval requires expression." };}
@@ -284,8 +406,49 @@ async function findNodeId(cdp, selector) {
   return found.nodeId;
 }
 
+const COLLECT_CDP_REFS_EXPR = `(function(){
+  if (typeof document === "undefined" || !document.querySelectorAll) return [];
+  var nodes = document.querySelectorAll('a[href],button,input:not([type="hidden"]),textarea,select,[role="button"],[role="link"],[role="textbox"]');
+  var out = [];
+  for (var i = 0; i < nodes.length && out.length < ${MAX_REFS}; i++) {
+    var el = nodes[i];
+    var ref = "@e" + (out.length + 1);
+    try { el.setAttribute("data-spore-ref", ref); } catch (e) {}
+    var tag = (el.tagName || "").toLowerCase();
+    var role = el.getAttribute("role") || (tag === "a" ? "link" : (tag === "button" ? "button" : (tag === "select" ? "combobox" : "textbox")));
+    var name = (el.getAttribute("aria-label") || el.innerText || el.getAttribute("placeholder") || el.getAttribute("name") || el.id || el.getAttribute("href") || tag || "").trim().slice(0, 120);
+    var item = { ref: ref, role: role, tag: tag, name: name, selector: '[data-spore-ref="' + ref + '"]' };
+    if (tag === "a" && el.href) item.href = String(el.href);
+    if (tag === "input" && el.type) item.inputType = String(el.type).toLowerCase();
+    out.push(item);
+  }
+  return out;
+})()`;
+
+async function collectCdpSemanticRefs(cdp) {
+  try {
+    const raw = await evaluateValue(cdp, COLLECT_CDP_REFS_EXPR);
+    if (Array.isArray(raw)) {
+      return raw.slice(0, MAX_REFS);
+    }
+  } catch {
+    return [];
+  }
+  return [];
+}
+
+async function resolveCdpSelector(cdp, selector) {
+  const trimmed = String(selector || "").trim();
+  if (SEMANTIC_REF_RE.test(trimmed)) {
+    await collectCdpSemanticRefs(cdp);
+    return `[data-spore-ref="${trimmed}"]`;
+  }
+  return selector;
+}
+
 async function clickNode(cdp, selector) {
-  const nodeId = await findNodeId(cdp, selector);
+  const target = await resolveCdpSelector(cdp, selector);
+  const nodeId = await findNodeId(cdp, target);
   const box = await cdp.send("DOM.getBoxModel", { nodeId });
   const quad = box.model.content;
   const x = (quad[0] + quad[2] + quad[4] + quad[6]) / 4;
@@ -296,7 +459,8 @@ async function clickNode(cdp, selector) {
 }
 
 async function typeIntoNode(cdp, selector, text) {
-  const nodeId = await findNodeId(cdp, selector);
+  const target = await resolveCdpSelector(cdp, selector);
+  const nodeId = await findNodeId(cdp, target);
   await cdp.send("DOM.focus", { nodeId });
   await cdp.send("Input.insertText", { text });
 }
@@ -310,7 +474,7 @@ function flattenAxTree(tree) {
 }
 
 async function driveCdp(cdp, request) {
-  const { action, url, selector, text, expression, viewport } = request;
+  const { action, url, selector, text, expression, viewport, fidelity } = request;
   await cdp.send("Page.enable");
   await cdp.send("Runtime.enable");
   await cdp.send("Emulation.setDeviceMetricsOverride", {
@@ -332,21 +496,42 @@ async function driveCdp(cdp, request) {
     (await evaluateValue(cdp, "document.body ? document.body.innerText : ''")) ?? "",
   );
   const pageUrl = String((await evaluateValue(cdp, "location.href")) ?? url ?? "");
+  const refs = await collectCdpSemanticRefs(cdp);
+  const clippedText = pageText.slice(0, MAX_TEXT_OUT);
   const snapshot = {
     title,
-    text: pageText.slice(0, MAX_TEXT_OUT),
+    text: clippedText,
     url: pageUrl,
+    fidelity,
+    refs,
+    refCount: refs.length,
+    snapshotText: formatBrowserSnapshotText({
+      url: pageUrl,
+      title,
+      fidelity,
+      refs,
+      text: clippedText,
+    }),
     screenshotBase64: null,
     a11y: [],
     evalValue,
   };
-  if (action === "screenshot") {
+  if (action === "screenshot" || fidelity === "visual") {
     const shot = await cdp.send("Page.captureScreenshot", { format: "png" });
     snapshot.screenshotBase64 = String(shot.data || "");
   }
   if (action === "a11y") {
     snapshot.a11y = flattenAxTree(await cdp.send("Accessibility.getFullAXTree"));
   }
+  snapshot.nextSnapshot = {
+    url: snapshot.url,
+    title: snapshot.title,
+    fidelity: snapshot.fidelity,
+    refCount: snapshot.refCount,
+    refs: snapshot.refs,
+    snapshotText: snapshot.snapshotText,
+    hasScreenshot: Boolean(snapshot.screenshotBase64),
+  };
   return snapshot;
 }
 
@@ -354,13 +539,55 @@ async function runFallback(request) {
   if (!request.url) {throw new Error("Fallback engine requires url.");}
   const response = await fetch(request.url, { redirect: "manual", headers: { Accept: "text/html" } });
   const html = await response.text();
+  let finalUrl = request.url;
+  let finalHtml = html;
+  let refs = extractSemanticRefsFromHtml(finalHtml, finalUrl);
+  let targetMatched = null;
+  if (request.action === "click" && request.ref) {
+    const found = refs.find((r) => r.ref === request.ref);
+    if (!found) {throw new Error(`Semantic ref ${request.ref} matched nothing`);}
+    targetMatched = found;
+    if (found.href && validateBrowserUrl(found.href, { allowHttp: true }).ok) {
+      const nextRes = await fetch(found.href, { redirect: "manual", headers: { Accept: "text/html" } });
+      finalUrl = found.href;
+      finalHtml = await nextRes.text();
+      refs = extractSemanticRefsFromHtml(finalHtml, finalUrl);
+    }
+  } else if (request.action === "type" && request.ref) {
+    const found = refs.find((r) => r.ref === request.ref);
+    if (!found) {throw new Error(`Semantic ref ${request.ref} matched nothing`);}
+    targetMatched = { ...found, value: request.text };
+  }
+  const title = extractTitle(finalHtml);
+  const text = stripHtmlToText(finalHtml).slice(0, MAX_TEXT_OUT);
+  const snapshotText = formatBrowserSnapshotText({
+    url: finalUrl,
+    title,
+    fidelity: request.fidelity,
+    refs,
+    text,
+  });
   return {
-    title: extractTitle(html),
-    text: stripHtmlToText(html).slice(0, MAX_TEXT_OUT),
-    url: request.url,
+    title,
+    text,
+    url: finalUrl,
+    fidelity: request.fidelity,
+    refs,
+    refCount: refs.length,
+    targetMatched,
+    snapshotText,
     screenshotBase64: null,
-    a11y: extractLinks(html, request.url),
+    a11y: extractLinks(finalHtml, finalUrl),
     evalValue: undefined,
+    nextSnapshot: {
+      url: finalUrl,
+      title,
+      fidelity: request.fidelity,
+      refCount: refs.length,
+      refs,
+      snapshotText,
+      hasScreenshot: false,
+    },
   };
 }
 
@@ -369,18 +596,20 @@ export async function runCdpBrowserAction({
   action,
   url,
   selector,
+  ref,
   text,
   expression,
   viewport,
+  fidelity,
   lattice,
   allowHttp,
 }) {
   const started = Date.now();
-  const checked = validateBrowserAction({ action, url, selector, text, expression, viewport, allowHttp });
+  const checked = validateBrowserAction({ action, url, selector, ref, text, expression, viewport, fidelity, allowHttp });
   if (!checked.ok) {return { ok: false, error: checked.error, tainted: false, zeroContainers: true };}
   const request = checked.value;
   if (lattice) {lattice.join(IFC_LABELS.UNTRUSTED_WEB, "browser:" + request.action);}
-  const base = { action: request.action, tainted: true, zeroContainers: true };
+  const base = { action: request.action, fidelity: request.fidelity, tainted: true, zeroContainers: true };
   if (env?.BROWSER?.fetch) {
     let session;
     try {
@@ -438,12 +667,25 @@ export async function runCdpBrowserAction({
 export function buildPlan9BrowserFiles(snapshot) {
   const source = snapshot && typeof snapshot === "object" ? snapshot : {};
   const a11y = Array.isArray(source.a11y) ? source.a11y : [];
+  const refs = Array.isArray(source.refs) ? source.refs : [];
   const logs = Array.isArray(source.consoleLogs) ? source.consoleLogs : [];
+  const snapshotText =
+    typeof source.snapshotText === "string" && source.snapshotText.length > 0
+      ? source.snapshotText
+      : formatBrowserSnapshotText({
+          url: source.url,
+          title: source.title,
+          fidelity: source.fidelity || "fast",
+          refs,
+          text: source.text,
+        });
   return {
     "/workspace/browser/url": String(source.url ?? ""),
     "/workspace/browser/title": String(source.title ?? ""),
     "/workspace/browser/text": String(source.text ?? ""),
     "/workspace/browser/a11y.json": JSON.stringify(a11y),
+    "/workspace/browser/refs.json": JSON.stringify(refs, null, 2),
+    "/workspace/browser/snapshot.txt": snapshotText,
     "/workspace/browser/console.log": logs.join("\n"),
     "/workspace/browser/taint": "UNTRUSTED_WEB",
   };

@@ -17,6 +17,7 @@ import {
   starIcon,
   terminalIcon,
 } from "./spores/icons";
+import { CopyAgentInstructionMount } from "./spores/repo-meta-rail";
 import type { CommunityFeedState, FeedBoxItem } from "./spores/stage-community";
 
 export type HomeFeedTab = "community" | "starred" | "official";
@@ -234,6 +235,19 @@ function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
             .id("btn-home-signin")
             .class("sp-btn sp-btn-secondary no-underline")
             .children("Sign in with Cloudflare"),
+          h.button
+            .attr("type", "button")
+            .id("btn-copy-agent-instruction-home")
+            .key("copy-agent-home-out")
+            .class("sp-btn sp-btn-ghost inline-flex items-center gap-1.5 font-mono text-xs")
+            .onMount(
+              CopyAgentInstructionMount({
+                boxName: "demo",
+                repoSlug: "",
+                label: "Copy Agent Instruction",
+              })
+            )
+            .children("Copy Agent Instruction"),
           h.a
             .attr("href", "/explore")
             .id("btn-home-explore")
@@ -415,12 +429,27 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
               String(p.boxes.length)
             )
           ),
-          h.button
-            .attr("type", "button")
-            .id("btn-dash-new-box")
-            .class("sp-btn sp-btn-primary sp-btn-xs inline-flex items-center gap-1")
-            .on("click", p.onNewBox())
-            .children(plusIcon(h, "w-3 h-3"), h.span.children("New"))
+          h.div.class("flex items-center gap-1.5 shrink-0").children(
+            h.button
+              .attr("type", "button")
+              .id("btn-copy-agent-instruction-home")
+              .key("copy-agent-home-in")
+              .class("sp-btn sp-btn-ghost sp-btn-xs inline-flex items-center gap-1 font-mono")
+              .onMount(
+                CopyAgentInstructionMount({
+                  boxName: p.boxes[0]?.name || "demo",
+                  repoSlug: "",
+                  label: "Copy Agent Instruction",
+                })
+              )
+              .children("Copy Agent Instruction"),
+            h.button
+              .attr("type", "button")
+              .id("btn-dash-new-box")
+              .class("sp-btn sp-btn-primary sp-btn-xs inline-flex items-center gap-1")
+              .on("click", p.onNewBox())
+              .children(plusIcon(h, "w-3 h-3"), h.span.children("New"))
+          )
         ),
 
         p.boxes.length > 0

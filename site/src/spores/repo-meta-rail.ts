@@ -28,6 +28,79 @@ interface GitStatusPayload {
 
 const STAR_PATH =
   "M8 1.5l1.95 3.95 4.35.63-3.15 3.07.74 4.35L8 11.45 4.11 13.5l.74-4.35L1.7 6.08l4.35-.63L8 1.5z";
+const COPY_PATH = "M5.5 2.5h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zm-2 3v7a1 1 0 0 0 1 1h7";
+
+export function buildAgentInstructionText(opts: { origin: string; boxName?: string; repoSlug?: string }): string {
+  const origin = (opts.origin || "https:" + String.fromCharCode(47, 47) + "spore.customer0.dev").replace(/\/+$/, "");
+  const box = String(opts.boxName || "demo").trim() || "demo";
+  const slugLine = opts.repoSlug ? "Target Spore repository: " + opts.repoSlug + " (box: " + box + ")" : "Default Spore box: " + box;
+  return [
+    "Connect to Spore (" + origin + ") as your zero-container Linux 7.3 Durable Object workspace.",
+    slugLine,
+    "1. MCP (compact discovery mode, 4 meta-tools): " + origin + "/mcp?box=" + encodeURIComponent(box) + "&mode=compact",
+    "2. Git Smart HTTP: git clone " + origin + "/git/" + encodeURIComponent(box) + ".git",
+    "3. Codemode-over-MCPFS inside Linux: import peer from '/mnt/mcp/peer/index.mjs' with qjs --std -m",
+    "4. Semantic browserfs v2: POST " + origin + "/api/browser?box=" + encodeURIComponent(box) + ' with {"action":"goto","url":"https:...","fidelity":"fast"} and read /workspace/browser/snapshot.txt',
+    "5. Verified CI proof gate: POST " + origin + "/api/verified-run (or GitHub Action acoyfellow/spore@main)",
+  ].join("\n");
+}
+
+export const CopyAgentInstructionMount = Mount.make(
+  "CopyAgentInstructionMount",
+  {
+    args: {
+      boxName: Schema.String,
+      repoSlug: Schema.String,
+      label: Schema.String,
+    },
+  },
+  (host: HTMLElement, args: { readonly boxName: string; readonly repoSlug: string; readonly label: string }) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        let disposed = false;
+        let copied = false;
+        let timer: number | null = null;
+
+        const render = () => {
+          if (disposed) {return;}
+          host.textContent = "";
+          const icon = makeSvgIcon(COPY_PATH, { className: "w-3.5 h-3.5 shrink-0" });
+          const text = document.createElement("span");
+          text.textContent = copied ? "Copied Agent Instruction ✓" : args.label || "Copy Agent Instruction";
+          host.append(icon, text);
+        };
+
+        const onClick = () => {
+          const origin = typeof window !== "undefined" ? window.location.origin : "";
+          const instruction = buildAgentInstructionText({
+            origin,
+            boxName: args.boxName,
+            repoSlug: args.repoSlug,
+          });
+          if (navigator.clipboard?.writeText) {
+            void navigator.clipboard.writeText(instruction);
+          }
+          copied = true;
+          render();
+          if (timer !== null) {window.clearTimeout(timer);}
+          timer = window.setTimeout(() => {
+            copied = false;
+            render();
+          }, 2000);
+        };
+
+        host.addEventListener("click", onClick);
+        render();
+
+        return () => {
+          disposed = true;
+          if (timer !== null) {window.clearTimeout(timer);}
+          host.removeEventListener("click", onClick);
+        };
+      }),
+      (cleanup) => Effect.sync(cleanup)
+    ).pipe(Effect.as(Component.noop))
+);
 
 function makeSvgIcon(pathD: string, opts: { filled?: boolean; className?: string } = {}): Element {
   const ns = `http:${String.fromCharCode(47, 47)}www.w3.org/2000/svg`;
@@ -341,6 +414,7 @@ export const RepoMetaRailMount = Mount.make(
           defaultBranch: "main",
           latestCommit: null as { hash: string; message: string; author: string } | null,
           copiedClone: false,
+          copiedAgent: false,
         };
 
         let langs: Array<{ label: string; pct: number; color: string }> = [];
@@ -521,6 +595,30 @@ export const RepoMetaRailMount = Mount.make(
           };
           gitActions.append(copyBtn, doorsBtn);
           gitSec.append(gitActions);
+
+          const agentBtn = document.createElement("button");
+          agentBtn.type = "button";
+          agentBtn.id = "btn-copy-agent-instruction-repo";
+          agentBtn.className = "sp-btn sp-btn-ghost sp-btn-xs w-full justify-center inline-flex items-center gap-1.5 font-mono";
+          agentBtn.append(
+            makeSvgIcon(COPY_PATH, { className: "w-3.5 h-3.5 shrink-0" }),
+            document.createTextNode(state.copiedAgent ? "Copied Agent Instruction ✓" : "Copy Agent Instruction")
+          );
+          agentBtn.onclick = () => {
+            const instruction = buildAgentInstructionText({
+              origin: window.location.origin,
+              boxName,
+              repoSlug: args.ownerHandle + "/" + args.displayName,
+            });
+            void navigator.clipboard?.writeText(instruction);
+            state.copiedAgent = true;
+            render();
+            window.setTimeout(() => {
+              state.copiedAgent = false;
+              render();
+            }, 2000);
+          };
+          gitSec.append(agentBtn);
           host.append(gitSec);
 
           if (langs.length > 0) {

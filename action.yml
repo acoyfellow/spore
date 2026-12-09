@@ -1,0 +1,74 @@
+name: Spore Verified Run
+description: Run a proof-carrying Linux 7.3 Durable Object verification pipeline via POST /api/verified-run with Ed25519 receipts.
+inputs:
+  spore-url:
+    description: Base URL of the Spore control plane
+    required: false
+    default: https://spore.customer0.dev
+  mode:
+    description: Verification mode (normal or redteam)
+    required: false
+    default: normal
+  box:
+    description: Optional Spore box name
+    required: false
+    default: ""
+  api-token:
+    description: Optional Bearer token for private Spore cells
+    required: false
+    default: ""
+outputs:
+  ok:
+    description: Whether the verified run succeeded
+    value: ${{ steps.verified-run.outputs.ok }}
+  verdict:
+    description: Pipeline verdict summary
+    value: ${{ steps.verified-run.outputs.verdict }}
+  receipt-hash:
+    description: Signed Ed25519 receipt hash
+    value: ${{ steps.verified-run.outputs.receipt_hash }}
+  box:
+    description: Executed Durable Object box name
+    value: ${{ steps.verified-run.outputs.box }}
+runs:
+  using: composite
+  steps:
+    - id: verified-run
+      shell: bash
+      env:
+        SPORE_URL: ${{ inputs.spore-url }}
+        SPORE_MODE: ${{ inputs.mode }}
+        SPORE_BOX: ${{ inputs.box }}
+        SPORE_API_TOKEN: ${{ inputs.api-token }}
+      run: |
+        set -euo pipefail
+        BASE="${SPORE_URL%/}"
+        PAYLOAD="$(node -e 'const b={mode:process.env.SPORE_MODE||"normal"}; if(process.env.SPORE_BOX) b.box=process.env.SPORE_BOX; console.log(JSON.stringify(b));')"
+        AUTH_ARGS=()
+        if [ -n "${SPORE_API_TOKEN}" ]; then
+          AUTH_ARGS=(-H "x-spore-token: ${SPORE_API_TOKEN}")
+        fi
+        RESP="$(curl -sS -w "\n%{http_code}" -X POST "${BASE}/api/verified-run" -H "content-type: application/json" "${AUTH_ARGS[@]}" -d "${PAYLOAD}")"
+        STATUS="$(printf '%s' "${RESP}" | tail -n 1)"
+        BODY="$(printf '%s' "${RESP}" | sed '$d')"
+        echo "${BODY}" | head -c 1000
+        echo ""
+        if [ "${STATUS}" != "200" ]; then
+          echo "Spore /api/verified-run failed with HTTP ${STATUS}" >&2
+          exit 1
+        fi
+        node -e '
+          const fs = require("node:fs");
+          const data = JSON.parse(process.argv[1]);
+          const ok = Boolean(data.ok);
+          const verdict = String(data.verdict || (ok ? "PASS" : "FAIL"));
+          const receiptHash = String(data.receipt?.entryHash || data.receiptHash || "");
+          const box = String(data.box || "");
+          if (process.env.GITHUB_OUTPUT) {
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "ok=" + ok + "\nverdict=" + verdict + "\nreceipt_hash=" + receiptHash + "\nbox=" + box + "\n");
+          }
+          if (!ok) {
+            console.error("Spore verified run returned ok=false:", verdict);
+            process.exit(1);
+          }
+        ' "${BODY}"

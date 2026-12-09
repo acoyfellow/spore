@@ -46,8 +46,8 @@ try {
   const apiRes = await fetch(`${BASE}/api`);
   assert.equal(apiRes.status, 200);
   const apiJson = await apiRes.json();
-  assert.equal(apiJson.doors.mcp.tools, 28);
-  console.log(`PASS  GET /api              28 operations, 5 doors`);
+  assert.equal(apiJson.doors.mcp.tools, 29);
+  console.log(`PASS  GET /api              29 operations, 5 doors`);
 
   const oaRes = await fetch(`${BASE}/openapi.json`);
   assert.equal(oaRes.status, 200);
@@ -61,7 +61,15 @@ try {
   console.log(`PASS  GET /openapi.json     OpenAPI ${oaJson.openapi} (${Object.keys(oaJson.paths).length} paths)`);
 
   const listJson = await mcpCall("tools/list", {}, 1);
-  assert.equal(listJson.result.tools.length, 28);
+  assert.equal(listJson.result.tools.length, 29);
+  const compactRes = await fetch(`${BASE}/mcp?box=${encodeURIComponent(BOX)}&mode=compact`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 10, method: "tools/list", params: {} }),
+  });
+  assert.equal(compactRes.status, 200);
+  const compactJson = await compactRes.json();
+  assert.equal(compactJson.result.tools.length, 4);
   const writeJson = await mcpCall(
     "tools/call",
     { name: "write_file", arguments: { path: "/door-parity.txt", content: `${TOKEN}\n` } },
