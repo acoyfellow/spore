@@ -1,0 +1,193 @@
+const SLASH = String.fromCharCode(47);
+const ENGINE_ORIGIN = ["https:", "", "git-engine.internal"].join(SLASH);
+
+export function hasGitEngine(env) {
+  return Boolean(env?.GIT_ENGINE && typeof env.GIT_ENGINE.fetch === "function");
+}
+
+function encodeRepoPath(boxName, suffix) {
+  return `${ENGINE_ORIGIN}/repo/${encodeURIComponent(String(boxName || "").trim())}/${suffix}`;
+}
+
+export async function getGitEngineHealth(env) {
+  if (!hasGitEngine(env)) {
+    return { ok: true, bound: false, persistent: false, engine: "fallback-js" };
+  }
+  try {
+    const res = await env.GIT_ENGINE.fetch(new Request(`${ENGINE_ORIGIN}/health`, { method: "GET" }));
+    if (!res.ok) {
+      return { ok: false, bound: true, status: res.status, error: "git-engine health check failed" };
+    }
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(data?.ok),
+      bound: true,
+      persistent: Boolean(data?.persistent),
+      worker: String(data?.worker || "spore-git"),
+      engine: String(data?.engine || "wasm-git"),
+    };
+  } catch (err) {
+    return { ok: false, bound: true, error: String(err?.message || "git-engine unreachable") };
+  }
+}
+
+export async function proxyGitEngineSmartHttp({ env, boxName, action, request, url, isWrite }) {
+  if (!hasGitEngine(env)) {
+    return { ok: false, fallback: true };
+  }
+  const targetUrl = `${encodeRepoPath(boxName, action)}${url.search || ""}`;
+  const headers = new Headers();
+  for (const key of ["content-type", "accept", "git-protocol", "content-encoding", "user-agent"]) {
+    const val = request.headers.get(key);
+    if (val) {
+      headers.set(key, val);
+    }
+  }
+  headers.set("x-original-origin", url.origin);
+  try {
+    const init = {
+      method: request.method,
+      headers,
+    };
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      init.body = request.body;
+    }
+    const upstream = await env.GIT_ENGINE.fetch(new Request(targetUrl, init));
+    if (!isWrite && upstream.status === 404) {
+      return { ok: false, fallback: true };
+    }
+    const outHeaders = new Headers(upstream.headers);
+    outHeaders.set("x-spore-git-engine", "wasm-persistent");
+    outHeaders.set("cache-control", "no-store");
+    return {
+      ok: true,
+      response: new Response(upstream.body, {
+        status: upstream.status,
+        headers: outHeaders,
+      }),
+    };
+  } catch (err) {
+    return { ok: false, fallback: !isWrite, error: String(err?.message || "git-engine proxy failed") };
+  }
+}
+
+export async function getGitEngineRepoStatus(env, boxName) {
+  if (!hasGitEngine(env)) {
+    return { ok: false, available: false, exists: false };
+  }
+  try {
+    const res = await env.GIT_ENGINE.fetch(
+      new Request(encodeRepoPath(boxName, "status"), { method: "GET" })
+    );
+    if (!res.ok) {
+      return { ok: false, available: true, exists: false, status: res.status };
+    }
+    const data = await res.json().catch(() => ({}));
+    return {
+      ok: Boolean(data?.ok),
+      available: true,
+      exists: Boolean(data?.exists),
+      name: String(data?.name || boxName),
+      persistent: Boolean(data?.persistent),
+      deleted: Boolean(data?.deleted),
+      upstreamSync: String(data?.upstreamSync || "none"),
+      headRef: data?.headRef ? String(data.headRef) : null,
+      headOid: data?.headOid ? String(data.headOid) : null,
+      refs: Array.isArray(data?.refs) ? data.refs : [],
+      objects: Number(data?.objects || 0),
+      packBytes: Number(data?.packBytes || 0),
+      repackCount: Number(data?.repackCount || 0),
+      refusedExpiryAlarms: Number(data?.refusedExpiryAlarms || 0),
+      engine: String(data?.engine || "wasm-git"),
+    };
+  } catch (err) {
+    return { ok: false, available: true, exists: false, error: String(err?.message || "status failed") };
+  }
+}
+
+export async function repackGitEngineRepo(env, boxName, origin = ENGINE_ORIGIN) {
+  if (!hasGitEngine(env)) {
+    return { ok: false, status: 503, error: "GIT_ENGINE service binding is not configured." };
+  }
+  try {
+    const res = await env.GIT_ENGINE.fetch(
+      new Request(encodeRepoPath(boxName, "repack"), {
+        method: "POST",
+        headers: { "x-original-origin": origin },
+      })
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        status: res.status || 500,
+        error: String(data?.error || "repack failed"),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      name: String(data.name || boxName),
+      persistent: Boolean(data.persistent),
+      deleted: Boolean(data.deleted),
+      objects: Number(data.objects || 0),
+      beforeBytes: Number(data.beforeBytes || 0),
+      afterBytes: Number(data.afterBytes || 0),
+      savedBytes: Number(data.savedBytes || 0),
+      repackCount: Number(data.repackCount || 0),
+      elapsedMs: Number(data.elapsedMs || 0),
+      engine: String(data.engine || "wasm-git"),
+    };
+  } catch (err) {
+    return { ok: false, status: 502, error: String(err?.message || "repack request failed") };
+  }
+}
+
+export async function ejectGitHubIntoGitEngine(
+  env,
+  boxName,
+  { owner, repo, token = "", origin = ENGINE_ORIGIN }
+) {
+  if (!hasGitEngine(env)) {
+    return { ok: false, available: false };
+  }
+  try {
+    const res = await env.GIT_ENGINE.fetch(
+      new Request(encodeRepoPath(boxName, "eject-github"), {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-original-origin": origin,
+        },
+        body: JSON.stringify({ owner, repo, token }),
+      })
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        available: true,
+        status: res.status || 502,
+        error: String(data?.error || "git history eject failed"),
+      };
+    }
+    return {
+      ok: true,
+      available: true,
+      persistent: Boolean(data.persistent),
+      deleted: Boolean(data.deleted),
+      upstreamSync: String(data.upstreamSync || "none"),
+      source: String(data.source || `${owner}/${repo}`),
+      headRef: data.headRef ? String(data.headRef) : null,
+      headOid: data.headOid ? String(data.headOid) : null,
+      refsCount: Array.isArray(data.refs) ? data.refs.length : 0,
+      objects: Number(data.objects || 0),
+      inputBytes: Number(data.inputBytes || 0),
+      packBytes: Number(data.packBytes || 0),
+      elapsedMs: Number(data.elapsedMs || 0),
+      engine: String(data.engine || "wasm-git"),
+    };
+  } catch (err) {
+    return { ok: false, available: true, error: String(err?.message || "git history eject failed") };
+  }
+}

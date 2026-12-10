@@ -58,6 +58,10 @@
     {
       "binding": "VITE",
       "service": "spore-vite"
+    },
+    {
+      "binding": "GIT_ENGINE",
+      "service": "spore-git"
     }
   ],
   "version_metadata": {

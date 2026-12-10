@@ -1,4 +1,5 @@
 import { importGitHubRepoToWorkspace, parseGitHubImportSpec } from "./github-sync.mjs";
+import { ejectGitHubIntoGitEngine, hasGitEngine } from "./git-engine.mjs";
 import { sanitizeRegistryBoxName } from "./core/primitives.mjs";
 
 const SLASH = String.fromCharCode(47);
@@ -127,6 +128,7 @@ export async function ejectRepoToSpore({
   const fileMap = {};
   let skipped;
   let sourceLabel;
+  let parsedGitHub = null;
   let resolvedBox = sanitizeRegistryBoxName(boxName);
 
   if (files && typeof files === "object" && Object.keys(files).length > 0) {
@@ -156,6 +158,7 @@ export async function ejectRepoToSpore({
     }
     skipped = imported.skipped || [];
     sourceLabel = `${parsed.owner}/${parsed.repo}`;
+    parsedGitHub = { owner: parsed.owner, repo: parsed.repo };
     if (!resolvedBox) {
       resolvedBox = parsed.suggestedBox;
     }
@@ -182,6 +185,15 @@ export async function ejectRepoToSpore({
     ? await writeEjectedFilesToBox({ env, boxName: resolvedBox, files: fileMap })
     : Object.keys(fileMap);
 
+  const gitHistory = parsedGitHub && hasGitEngine(env)
+    ? await ejectGitHubIntoGitEngine(env, resolvedBox, {
+      owner: parsedGitHub.owner,
+      repo: parsedGitHub.repo,
+      token: githubToken,
+      origin,
+    })
+    : { ok: false, available: false };
+
   const links = buildEjectCommands({ origin, ownerHandle, boxName: resolvedBox });
   return {
     ok: true,
@@ -191,6 +203,7 @@ export async function ejectRepoToSpore({
     source: sourceLabel,
     filesImported: written.length,
     skippedCount: skipped.length,
+    gitHistory,
     manifest,
     ...links,
   };

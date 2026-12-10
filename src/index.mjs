@@ -18,6 +18,13 @@ import ogPng from "./assets/og.png";
 import { AmberSporeBridge, DEFAULT_AMBER_CODE, DEFAULT_AMBER_FILES } from "./amber-bridge.mjs";
 import { renderBenchHtml } from "./bench-page.mjs";
 import { createGitHubLazyFs, GitLazyFs } from "./git-lazy-fs.mjs";
+import {
+  getGitEngineHealth,
+  getGitEngineRepoStatus,
+  hasGitEngine,
+  proxyGitEngineSmartHttp,
+  repackGitEngineRepo,
+} from "./git-engine.mjs";
 import { createSporeBinsFs, loadManifestEntries } from "./bin-lazy-fs.mjs";
 import { NetProxyStore } from "./net-proxy.mjs";
 import { R2WritableFs } from "./r2-rw-fs.mjs";
@@ -3986,6 +3993,13 @@ function gitAuthErrorResponse({ status = 401, code = "AUTH_REQUIRED", error = "A
 }
 
 async function handleGitRoutes(request, env, url) {
+  if (url.pathname === "/api/git-engine/health" && request.method === "GET") {
+    const health = await getGitEngineHealth(env);
+    return Response.json(health, {
+      status: health.ok ? 200 : 502,
+      headers: { "cache-control": "no-store" },
+    });
+  }
   const gitStatusMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/git$/);
   if (gitStatusMatch && request.method === "GET") {
     const rawBox = splitBoxRef(decodeURIComponent(gitStatusMatch[1]));
@@ -4000,11 +4014,38 @@ async function handleGitRoutes(request, env, url) {
     }
     const ref = String(url.searchParams.get("ref") || "").trim() || undefined;
     const limit = Number(url.searchParams.get("limit") || 15);
-    const status = await getArtifactsGitStatus(env, target.box, { ref, limit });
+    const [status, gitEngine] = await Promise.all([
+      getArtifactsGitStatus(env, target.box, { ref, limit }),
+      getGitEngineRepoStatus(env, target.box),
+    ]);
     return Response.json(
-      { ...status, box: rawBox, cloneUrl: `${url.origin}/git/${encodeURIComponent(rawBox)}.git` },
-      { status: status.ok ? 200 : 502, headers: { "cache-control": "no-store" } }
+      {
+        ...status,
+        ok: Boolean(status.ok || gitEngine.exists),
+        gitEngine,
+        box: rawBox,
+        cloneUrl: `${url.origin}/git/${encodeURIComponent(rawBox)}.git`,
+      },
+      { status: status.ok || gitEngine.exists ? 200 : 502, headers: { "cache-control": "no-store" } }
     );
+  }
+  const gitRepackMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/git\/repack$/);
+  if (gitRepackMatch && request.method === "POST") {
+    const rawBox = splitBoxRef(decodeURIComponent(gitRepackMatch[1]));
+    if (!rawBox) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage: true });
+    if (!target.ok) {
+      return gitAuthErrorResponse({
+        status: target.status || 401,
+        code: target.code || "AUTH_REQUIRED",
+        error: target.error || "Owner access required to repack Git repository.",
+      });
+    }
+    const repacked = await repackGitEngineRepo(env, target.box, url.origin);
+    return Response.json(repacked, {
+      status: repacked.status || (repacked.ok ? 200 : 500),
+      headers: { "cache-control": "no-store" },
+    });
   }
   const gitTokenMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/git\/token$/);
   if (gitTokenMatch && request.method === "POST") {
@@ -4050,6 +4091,19 @@ async function handleGitRoutes(request, env, url) {
     });
   }
   const resolvedBox = target.box;
+  if (hasGitEngine(env)) {
+    const engineProxy = await proxyGitEngineSmartHttp({
+      env,
+      boxName: resolvedBox,
+      action,
+      request,
+      url,
+      isWrite,
+    });
+    if (engineProxy.ok && engineProxy.response) {
+      return engineProxy.response;
+    }
+  }
   if (isArtifactsBound(env)) {
     const seedFileMap = !isWrite ? await readBoxWorkspaceFileMap(env, resolvedBox) : null;
     const proxied = await proxyArtifactsGitHttp({
