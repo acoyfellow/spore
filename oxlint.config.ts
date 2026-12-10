@@ -58,12 +58,6 @@ export default defineConfig({
       },
     },
     {
-      files: ["domain/**"],
-      rules: {
-        "typescript/no-unsafe-return": "off",
-      },
-    },
-    {
       files: ["test/**"],
       rules: {
         "typescript/no-floating-promises": "off",
