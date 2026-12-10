@@ -126,9 +126,9 @@ export async function ejectRepoToSpore({
   fetchImpl = fetch,
 } = {}) {
   const fileMap = {};
-  let skipped;
-  let sourceLabel;
-  let parsedGitHub = null;
+  let skipped = [];
+  let sourceLabel = "";
+  let gitHistory = { ok: false, available: false };
   let resolvedBox = sanitizeRegistryBoxName(boxName);
 
   if (files && typeof files === "object" && Object.keys(files).length > 0) {
@@ -144,27 +144,45 @@ export async function ejectRepoToSpore({
     if (!parsed.ok) {
       return { ok: false, status: 400, error: parsed.error };
     }
-    const imported = await importGitHubRepoToWorkspace({
-      repo: `${parsed.owner}/${parsed.repo}`,
-      ref: ref || parsed.ref,
-      subdir: parsed.subdir,
-      token: githubToken,
-      fetchImpl,
-    });
-    for (const item of imported.files || []) {
-      if (item && typeof item.path === "string" && typeof item.content === "string") {
-        fileMap[item.path] = item.content;
-      }
-    }
-    skipped = imported.skipped || [];
     sourceLabel = `${parsed.owner}/${parsed.repo}`;
-    parsedGitHub = { owner: parsed.owner, repo: parsed.repo };
     if (!resolvedBox) {
       resolvedBox = parsed.suggestedBox;
     }
+    if (hasGitEngine(env)) {
+      gitHistory = await ejectGitHubIntoGitEngine(env, resolvedBox, {
+        owner: parsed.owner,
+        repo: parsed.repo,
+        token: githubToken,
+        origin,
+      });
+    }
+    try {
+      const imported = await importGitHubRepoToWorkspace({
+        repo: `${parsed.owner}/${parsed.repo}`,
+        ref: ref || parsed.ref,
+        subdir: parsed.subdir,
+        token: githubToken,
+        fetchImpl,
+      });
+      for (const item of imported.files || []) {
+        if (item && typeof item.path === "string" && typeof item.content === "string") {
+          fileMap[item.path] = item.content;
+        }
+      }
+      skipped = imported.skipped || [];
+    } catch (err) {
+      if (!gitHistory.ok) {
+        return {
+          ok: false,
+          status: 502,
+          error: String(err?.message || "Failed to fetch repository from upstream."),
+        };
+      }
+      fileMap["README.md"] = `# ${resolvedBox}\n\nEjected from \`${sourceLabel}\` with full persistent Git history (${gitHistory.objects} objects, \`${gitHistory.headRef || "HEAD"}\` @ \`${gitHistory.headOid || ""}\`).\n`;
+    }
   }
 
-  if (Object.keys(fileMap).length === 0) {
+  if (Object.keys(fileMap).length === 0 && !gitHistory.ok) {
     return { ok: false, status: 400, error: "No eligible source files found to eject." };
   }
 
@@ -184,15 +202,6 @@ export async function ejectRepoToSpore({
   const written = env?.SPORE
     ? await writeEjectedFilesToBox({ env, boxName: resolvedBox, files: fileMap })
     : Object.keys(fileMap);
-
-  const gitHistory = parsedGitHub && hasGitEngine(env)
-    ? await ejectGitHubIntoGitEngine(env, resolvedBox, {
-      owner: parsedGitHub.owner,
-      repo: parsedGitHub.repo,
-      token: githubToken,
-      origin,
-    })
-    : { ok: false, available: false };
 
   const links = buildEjectCommands({ origin, ownerHandle, boxName: resolvedBox });
   return {
