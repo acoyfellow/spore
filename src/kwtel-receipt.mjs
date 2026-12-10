@@ -51,6 +51,8 @@ const ARM64_SYSCALLS = {
   29: "ioctl",
   34: "mkdirat",
   35: "unlinkat",
+  36: "symlinkat",
+  37: "linkat",
   38: "renameat",
   43: "statfs",
   48: "faccessat",

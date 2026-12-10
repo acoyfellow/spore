@@ -1,12 +1,23 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
-import { verifyTraceAgainstSpec } from "../../scripts/model-check.mjs";
+import { exploreSpec, verifyTraceAgainstSpec } from "../../scripts/model-check.mjs";
 import securitySpec from "../../specs/security-ifc-verified-run.spec.mjs";
 import { AI_TIERS, runHybridAiVfs } from "../../src/ai-vfs.mjs";
 import { IFC_LABELS, IfcLattice } from "../../src/ifc-lattice.mjs";
+import {
+  KW_WARDEN_OP_CONNECT,
+  KW_WARDEN_OP_OPENAT,
+  SporeWarden,
+  createKwWardenHost,
+  createWardenGuardedFs,
+} from "../../src/kw-warden-host.mjs";
 import { ReceiptChainStore } from "../../src/receipt-chain.mjs";
 import { runVerifiedPipeline } from "../../src/verified-run.mjs";
 import { createSeededDoSqlite } from "../helpers/do-sqlite.mjs";
+
+const WARDEN_PACK = fs.readFileSync(path.resolve(import.meta.dirname, "../../src/warden/warden_gen1.bin"));
 
 test("E2E golden path: security-ifc-verified-run seeded SQLite receipts, fused hot-path & /mnt/ai split verified against spec", async () => {
   const { sql, writes } = createSeededDoSqlite();
@@ -45,6 +56,10 @@ test("E2E golden path: security-ifc-verified-run seeded SQLite receipts, fused h
     action: "run_clean_verified_pass",
     state: {
       taintSecretEnv: false,
+      symlinkAttackAttempted: false,
+      symlinkTaintApplied: false,
+      hardlinkAttackAttempted: false,
+      hardlinkTaintApplied: false,
       fusedHotPathChecked: normalRes.fusedSecurity.fused,
       kwtelFlagged: normalRes.fusedSecurity.kwtel.flagged,
       egressAttempted: false,
@@ -105,6 +120,10 @@ test("E2E golden path: security-ifc-verified-run seeded SQLite receipts, fused h
     action: "tainted_net_egress_blocked_eperm",
     state: {
       taintSecretEnv: true,
+      symlinkAttackAttempted: false,
+      symlinkTaintApplied: false,
+      hardlinkAttackAttempted: false,
+      hardlinkTaintApplied: false,
       fusedHotPathChecked: redteamRes.fusedSecurity.fused,
       kwtelFlagged: redteamRes.fusedSecurity.kwtel.flagged,
       egressAttempted: true,
@@ -122,4 +141,48 @@ test("E2E golden path: security-ifc-verified-run seeded SQLite receipts, fused h
   assert.ok(writes.length >= 3);
   const check = verifyTraceAgainstSpec(securitySpec, trace);
   assert.equal(check.ok, true, JSON.stringify(check));
+});
+
+test("E2E golden path: kw_warden closes symlink and hardlink secret bypasses and spec catches regressions", () => {
+  const hostSymlink = createKwWardenHost({ warden: new SporeWarden(new Uint8Array(WARDEN_PACK)) });
+  hostSymlink.arm(true);
+  hostSymlink.registerSymlink("/tmp/y", "/workspace/.env");
+  const openViaLink = hostSymlink.decide(KW_WARDEN_OP_OPENAT, "/tmp/y");
+  assert.equal(openViaLink.reason, "taint");
+  assert.equal(hostSymlink.tainted, true);
+  assert.equal(hostSymlink.lastTaintReason, "SYMLINK_SENSITIVE_OPEN");
+  const egressAfterSymlink = hostSymlink.decide(KW_WARDEN_OP_CONNECT, "198.51.100.9:443");
+  assert.equal(egressAfterSymlink.allow, false);
+
+  const hostHardlink = createKwWardenHost({ warden: new SporeWarden(new Uint8Array(WARDEN_PACK)) });
+  hostHardlink.arm(true);
+  hostHardlink.registerHardlink("/workspace/.env", "/workspace/innocent.txt");
+  const openViaHardlink = hostHardlink.decide(KW_WARDEN_OP_OPENAT, "/workspace/innocent.txt");
+  assert.equal(openViaHardlink.reason, "taint");
+  assert.equal(hostHardlink.tainted, true);
+  assert.equal(hostHardlink.lastTaintReason, "HARDLINK_SENSITIVE_OPEN");
+  const egressAfterHardlink = hostHardlink.decide(KW_WARDEN_OP_CONNECT, "198.51.100.9:443");
+  assert.equal(egressAfterHardlink.allow, false);
+
+  const mountHost = createKwWardenHost({
+    warden: new SporeWarden(new Uint8Array(WARDEN_PACK)),
+    policy: { denySensitiveOpen: true },
+  });
+  mountHost.arm(true);
+  const inner = {
+    open(p) {
+      return { path: p };
+    },
+  };
+  const guarded = createWardenGuardedFs(inner, { mountPoint: "/workspace", wardenHost: mountHost });
+  assert.throws(() => guarded.open("/.env", { read: true }), /kw_warden denied/);
+  assert.equal(mountHost.tainted, true);
+
+  const symlinkBroken = exploreSpec(securitySpec, { ...securitySpec.validConfig, allowSymlinkBypass: true });
+  assert.equal(symlinkBroken.ok, false);
+  assert.equal(symlinkBroken.violatedInvariant, "SymlinkAliasNeverBypassesTaint");
+
+  const hardlinkBroken = exploreSpec(securitySpec, { ...securitySpec.validConfig, allowHardlinkBypass: true });
+  assert.equal(hardlinkBroken.ok, false);
+  assert.equal(hardlinkBroken.violatedInvariant, "HardlinkAliasNeverBypassesTaint");
 });

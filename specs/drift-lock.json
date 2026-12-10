@@ -12,7 +12,7 @@
       "spec": "specs/box-rbac-registry.spec.mjs",
       "specSha256": "b2b2b6992c7aa02222225a86e2872e681fd6b385e412ccc122b37dd0e1f02533",
       "ownerFiles": {
-        "src/box-registry.mjs": "12805f860381b58fe8ecb333ad41bc557e4ccd848168957b3a50a1424d93d23a"
+        "src/box-registry.mjs": "fe371d211308c3cf2ac515ece44cd39a36c7933f016188068cf49818ab88ce16"
       }
     },
     "workspace-core-loop": {
@@ -33,11 +33,11 @@
     },
     "security-ifc-verified-run": {
       "spec": "specs/security-ifc-verified-run.spec.mjs",
-      "specSha256": "47fb9dc1ee17ca4cc1ae4ef1e085f8195d005b1b33b1422729bdb4520f8c9ea1",
+      "specSha256": "d805d777ed2530b25b920896ebc928238f2e71556c3ac1d2b2ff82fd02071fbe",
       "ownerFiles": {
         "src/bitproof-model.mjs": "c977a285829320b61a71718ee7e30f41726b02a05e900977676a90af114b68fa",
         "src/ifc-lattice.mjs": "f7299cdb4675911aefd991cbd1284052ec5e817567d7a036890b50cd8c281125",
-        "src/kw-warden-host.mjs": "2c0a9f1ba30e6767f6f079a7b9acf00b32a2bf3b0350566b8de6a59af4866e7e",
+        "src/kw-warden-host.mjs": "5ca9b41416a52ed30fd5f3120a1f6441603b8f67a9946120a6a5d0e4bdec9207",
         "src/net-proxy.mjs": "ac671891a3aa0adc4283f4a847f82bfc1463eed6a3c79d9e78f223bd37afba70",
         "src/receipt-chain.mjs": "176475077772697e96c05d65b4e9b970d49fa07df154a069647ec6ab031597b0",
         "src/verified-run.mjs": "da91a266dbcc93fbf22e0536871d02e892c04969cbcff5374f59811b2879041b"

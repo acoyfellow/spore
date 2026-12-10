@@ -27,8 +27,9 @@ export const SPORE_RUNTIMES = Object.freeze([
     kernel: "Linux 7.3",
     arch: "aarch64",
     engine: "Durable Object + unkernel (jit: false)",
-    bootMs: 21,
-    bootLabel: "21ms",
+    bootMs: null,
+    bootLabel: "unmeasured",
+    bootMeasured: false,
     containers: 0,
     egress: "edge",
     tether: "none",
@@ -42,8 +43,9 @@ export const SPORE_RUNTIMES = Object.freeze([
     kernel: "Darwin 25.6",
     arch: "aarch64",
     engine: "XNU Wasm + kwemu in a browser Web Worker",
-    bootMs: 40,
-    bootLabel: "40ms",
+    bootMs: null,
+    bootLabel: "unmeasured",
+    bootMeasured: false,
     containers: 0,
     egress: "browser",
     tether: "hibernatable-websocket",
@@ -57,8 +59,9 @@ export const SPORE_RUNTIMES = Object.freeze([
     kernel: null,
     arch: "wasm32",
     engine: "Cloudflare Dynamic Worker Loader (env.LOADER)",
-    bootMs: 2,
-    bootLabel: "<2ms",
+    bootMs: null,
+    bootLabel: "unmeasured",
+    bootMeasured: false,
     containers: 0,
     egress: "zero",
     tether: "none",
@@ -72,8 +75,9 @@ export const SPORE_RUNTIMES = Object.freeze([
     kernel: null,
     arch: "mvm1",
     engine: "Deterministic zero-dep MVM1 interpreter",
-    bootMs: 0,
-    bootLabel: "0ms",
+    bootMs: null,
+    bootLabel: "unmeasured",
+    bootMeasured: false,
     containers: 0,
     egress: "zero",
     tether: "none",
@@ -89,8 +93,9 @@ export const SPORE_RUNTIMES = Object.freeze([
     kernel: null,
     arch: "f32-circuit",
     engine: "Branchless sum+ReLU+select Float32Array machine",
-    bootMs: 0,
-    bootLabel: "0ms",
+    bootMs: null,
+    bootLabel: "unmeasured",
+    bootMeasured: false,
     containers: 0,
     egress: "zero",
     tether: "none",
@@ -102,6 +107,58 @@ export const SPORE_RUNTIMES = Object.freeze([
 ]);
 
 const RUNTIME_BY_ID = new Map(SPORE_RUNTIMES.map((runtime) => [runtime.id, runtime]));
+const MAX_BOOT_SAMPLES = 64;
+const RUNTIME_BOOT_SAMPLES = new Map();
+
+export function recordRuntimeBootTelemetry(id, bootMs) {
+  const cleanId = normalizeRuntimeId(id);
+  const measured = Number(bootMs);
+  if (!Number.isFinite(measured) || measured < 0) {return null;}
+  const rounded = Math.round(measured);
+  let bucket = RUNTIME_BOOT_SAMPLES.get(cleanId);
+  if (!bucket) {
+    bucket = { samples: [], lastBootMs: null, measuredAt: null };
+    RUNTIME_BOOT_SAMPLES.set(cleanId, bucket);
+  }
+  bucket.samples.push(rounded);
+  if (bucket.samples.length > MAX_BOOT_SAMPLES) {
+    bucket.samples.shift();
+  }
+  bucket.lastBootMs = rounded;
+  bucket.measuredAt = Date.now();
+  return getRuntimeBootTelemetry(cleanId);
+}
+
+export function getRuntimeBootTelemetry(id) {
+  const cleanId = normalizeRuntimeId(id);
+  const bucket = RUNTIME_BOOT_SAMPLES.get(cleanId);
+  if (!bucket || bucket.samples.length === 0) {
+    return {
+      measured: false,
+      samples: 0,
+      lastBootMs: null,
+      minBootMs: null,
+      p50BootMs: null,
+      maxBootMs: null,
+      measuredAt: null,
+    };
+  }
+  const sorted = [...bucket.samples].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return {
+    measured: true,
+    samples: sorted.length,
+    lastBootMs: bucket.lastBootMs,
+    minBootMs: sorted[0],
+    p50BootMs: sorted[mid],
+    maxBootMs: sorted.at(-1),
+    measuredAt: bucket.measuredAt,
+  };
+}
+
+export function resetRuntimeBootTelemetry() {
+  RUNTIME_BOOT_SAMPLES.clear();
+}
 
 function byteLength(text) {
   return ENC.encode(text).length;
@@ -158,7 +215,25 @@ export function getRuntimeMeta(id) {
 }
 
 export function listRuntimes() {
-  return SPORE_RUNTIMES.map((runtime) => ({ ...runtime }));
+  return SPORE_RUNTIMES.map((runtime) => {
+    const telemetry = getRuntimeBootTelemetry(runtime.id);
+    if (!telemetry.measured) {
+      return {
+        ...runtime,
+        bootMs: null,
+        bootLabel: "unmeasured",
+        bootMeasured: false,
+        bootTelemetry: telemetry,
+      };
+    }
+    return {
+      ...runtime,
+      bootMs: telemetry.lastBootMs,
+      bootLabel: `${telemetry.lastBootMs}ms`,
+      bootMeasured: true,
+      bootTelemetry: telemetry,
+    };
+  });
 }
 
 export class TetherRelayHub {

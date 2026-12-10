@@ -14,6 +14,54 @@ export const ANON_BOX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const DEFAULT_MAX_ANON_BOXES = 64;
 const RESERVED_ANON_PREFIXES = ["u-", "admin", "system", "registry", "internal", "__"];
 
+const STATIC_BUILTIN_PUBLIC_BOXES = [
+  "default",
+  "demo",
+  "public-demo",
+  "muse-test",
+  "polyglot",
+  "lab-aigw",
+  "lab-apk",
+  "lab-browser",
+  "lab-cffs",
+  "lab-circuit",
+  "lab-dual-verify",
+  "lab-engram",
+  "lab-grove",
+  "lab-iceberg",
+  "lab-kernel3d",
+  "lab-kitchen-sink",
+  "lab-libcf-coproc",
+  "lab-mailfs",
+  "lab-mariovm",
+  "lab-memfs",
+  "lab-mp",
+  "lab-policy-circuit",
+  "lab-polyglot",
+  "lab-qjs-snap",
+  "lab-queues",
+  "lab-skin",
+  "lab-splat",
+  "lab-timetravel",
+  "lab-traces",
+  "lab-tui",
+  "lab-universes",
+  "lab-v8-sidecar",
+  "lab-world3d",
+  "lab-xnu",
+];
+
+export const BUILTIN_PUBLIC_BOX_ALLOWLIST = new Set([
+  ...STATIC_BUILTIN_PUBLIC_BOXES,
+  ...SHOWCASE_PUBLIC_BOXES.map((item) => String(item.name || "").trim().toLowerCase()).filter(Boolean),
+]);
+
+export function isBuiltinPublicBox(raw) {
+  const clean = String(raw || "").trim().toLowerCase();
+  if (!clean) {return true;}
+  return BUILTIN_PUBLIC_BOX_ALLOWLIST.has(clean);
+}
+
 export function isValidAnonymousBoxName(raw) {
   const s = String(raw || "").trim().toLowerCase();
   if (!/^[a-z0-9][a-z0-9._-]{1,47}$/.test(s)) {return false;}

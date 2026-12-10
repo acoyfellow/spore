@@ -6,7 +6,7 @@ import qjsBin from "../vendor/bin/qjs.bin";
 import sqlite3Bin from "../vendor/bin/sqlite3.bin";
 import { coreDevices, createKernelOn, MemoryFs, vclock } from "../vendor/web.mjs";
 import { auditKernelForWarden, collectKernelReceipt, resetTelemetryWindow } from "./kwtel-receipt.mjs";
-import { createKwWardenHost, SporeWarden } from "./kw-warden-host.mjs";
+import { createKwWardenHost, createWardenGuardedFs, SporeWarden } from "./kw-warden-host.mjs";
 import { enforceKernelReceipt, EnvelopeStore, lockEnvelope, observeKernelReceipt } from "./envelope.mjs";
 import { hashWorkspaceEntries, ReceiptChainStore, summarizeKernelReceipt, summarizeProofBundle, verifyReceiptChain } from "./receipt-chain.mjs";
 import { runForkRace } from "./fork-judge.mjs";
@@ -104,7 +104,7 @@ import { OnDemandBufferArena } from "./mem-reclaimer.mjs";
 import { TaskOverlayManager } from "./r2-overlays.mjs";
 import { IfcLattice, IFC_LABELS, ifcLabelNames } from "./ifc-lattice.mjs";
 import { createRailEventStream, injectRailLiveReloadHtml, RailWsHub, resolveDeployVersion, stampVersionHeader } from "./hot-reload.mjs";
-import { listRuntimes, normalizeRuntimeId } from "./runtimes.mjs";
+import { getRuntimeBootTelemetry, listRuntimes, normalizeRuntimeId, recordRuntimeBootTelemetry } from "./runtimes.mjs";
 import { askSealedImprint, loadImprintSeal, persistImprintSeal, sealCommitImprint } from "./imprint.mjs";
 import { CAPA_CATALOG, invokeCapaOperation, projectCapaPlan9Tree } from "./capa-fs.mjs";
 import { runXnuDualKernelLab } from "./spores/xnu-lab.mjs";
@@ -145,6 +145,7 @@ import {
   canReadBox,
   getParentBoxNameFromRecord,
   handleRegistrySocialRoute,
+  isBuiltinPublicBox,
   isCowBranchRecord,
   matchRegistrySocialRoute,
   RegistryServices,
@@ -183,7 +184,7 @@ import { SwarmFs } from "./swarm-fs.mjs";
 import { materializeCrossCellProposal } from "./cross-cell.mjs";
 import { runLibcfBatchedWorkload, runLibcfGainsBenchmark } from "./libcf-bridge.mjs";
 import { LibcfFs } from "./libcf-fs.mjs";
-import { LlmFs } from "./llm-fs.mjs";
+import { LlmFs, LlmRateLimiter } from "./llm-fs.mjs";
 import { runHeisenbugRoulette, runPowerFailureMicroscope, runValkeyTimeTravel } from "./experiments-p2.mjs";
 import { runDetonationChamber, runSplitBrainAction } from "./experiments-p3.mjs";
 import {
@@ -212,6 +213,20 @@ import { canonicalizeSporeStep, WardenStore } from "./warden/warden.mjs";
 const MEMORY_MIB = 64;
 const DEFAULT_EXEC_TIMEOUT_MS = 15_000;
 const MAX_EXEC_TIMEOUT_MS = 30_000;
+const WORKER_LLM_RATE_LIMITER = new LlmRateLimiter();
+
+function extractClientIp(request) {
+  const fromSpore = request?.headers?.get?.("x-spore-client-ip");
+  if (fromSpore && fromSpore.trim()) {return fromSpore.trim().slice(0, 128);}
+  const fromCf = request?.headers?.get?.("cf-connecting-ip");
+  if (fromCf && fromCf.trim()) {return fromCf.trim().slice(0, 128);}
+  const fromFwd = request?.headers?.get?.("x-forwarded-for");
+  if (fromFwd && fromFwd.trim()) {
+    const first = fromFwd.split(",")[0]?.trim();
+    if (first) {return first.slice(0, 128);}
+  }
+  return "local";
+}
 const DEFAULT_PATH = "/opt/bin:/opt/spore:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 const BUILTIN_TOOLS = ["jq", "qjs", "sqlite3", "tcc"];
 const TELEMETRY_MAX_BYTES = 4 * 1024 * 1024;
@@ -245,6 +260,7 @@ export class LinuxBox extends DurableObject {
     this.r2Fs = null;
     this.r2Prefix = null;
     this.boxName = "default";
+    this.activeClientIp = "local";
     this.mcpFs = null;
     this.registryServices = null;
     this.netProxy = new NetProxyStore(ctx.storage.sql);
@@ -381,12 +397,20 @@ export class LinuxBox extends DurableObject {
     if (!this.llmFs) {
       this.llmFs = new LlmFs({
         ai: this.env?.AI || null,
+        boxName: this.boxName,
+        getClientIp: () => this.activeClientIp || "local",
+        rateLimit: {
+          maxPerBox: Number(this.env?.SPORE_LLM_BOX_RPM || 10),
+          maxPerIp: Number(this.env?.SPORE_LLM_IP_RPM || 20),
+          maxPerBoxPerHour: Number(this.env?.SPORE_LLM_BOX_RPH || 60),
+        },
         isTainted: () => Boolean(this.kwWarden?.tainted),
         onTaint: (info) => {
           this.kwWarden?.markTainted(info?.reason || "untrusted_llm_hop");
         },
       });
     }
+    this.llmFs.boxName = this.boxName;
     return this.llmFs;
   }
 
@@ -511,10 +535,16 @@ export class LinuxBox extends DurableObject {
           },
         },
         mounts: {
-          "/workspace": this.workspaceFs,
+          "/workspace": createWardenGuardedFs(this.workspaceFs, {
+            mountPoint: "/workspace",
+            wardenHost: this.kwWarden,
+          }),
           "/opt/bin": { fs: createToolsFs(), readOnly: true },
           "/opt/spore": { fs: this.binsFs, readOnly: true },
-          "/mnt/r2": this.getR2Fs(this.boxName),
+          "/mnt/r2": createWardenGuardedFs(this.getR2Fs(this.boxName), {
+            mountPoint: "/mnt/r2",
+            wardenHost: this.kwWarden,
+          }),
           "/mnt/mcp": this.getMcpFs(this.boxName),
           "/mnt/faultdisk": this.getFaultDiskFs(),
           "/mnt/swarm": this.getSwarmFs(),
@@ -531,6 +561,7 @@ export class LinuxBox extends DurableObject {
       this.kwWarden.attach({ exports: vm.kernel.exports });
       this.bootedAt = Date.now();
       this.bootMs = this.bootedAt - t0;
+      recordRuntimeBootTelemetry("linux-do", this.bootMs);
       this.bootPromise = null;
       this.tracer?.setBoxId(this.boxName);
       this.tracer?.record("vm_boot", {
@@ -616,6 +647,9 @@ export class LinuxBox extends DurableObject {
         }
         const kernel = collectKernelReceipt(this.vm);
         const kernelAudit = auditKernelForWarden(options.outerCmd || "", kernel, this.warden, Boolean(options.shadow));
+        if (!options.shadow && kernelAudit.sensitiveFiles.length > 0) {
+          this.kwWarden.markTainted("kwtel_sensitive_open");
+        }
         const activeEnvelope = this.envelopeStore.load(envelopeName);
         const envelopeCheck = enforceKernelReceipt(activeEnvelope, kernel);
         if (!options.shadow && activeEnvelope.mode === "observe") {
@@ -1495,6 +1529,7 @@ export class LinuxBox extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     const headerBox = request.headers.get("x-spore-box");
+    this.activeClientIp = extractClientIp(request);
     this.getR2Fs(url.searchParams.get("box") || headerBox);
     if (url.pathname === "/ws/pty") {
       return this.handlePtyWebSocket(request, url);
@@ -2435,12 +2470,28 @@ export class LinuxBox extends DurableObject {
         }
         const gens = this.snapshotStore.generations();
         const head = gens.find((g) => g.generation === restored.generation);
+        let workspaceRestored = false;
+        let restoredWorkspaceStep = null;
+        if (body.restoreWorkspace === true && typeof head?.meta?.workspaceStep === "number") {
+          try {
+            const rewound = this.workspaceStore.rewindTo(head.meta.workspaceStep);
+            await this.flushGuestFsCache();
+            workspaceRestored = true;
+            restoredWorkspaceStep = rewound.step;
+          } catch {}
+        }
         return {
           ok: true,
           restoredGeneration: restored.generation,
           restoredBytes: restored.memory.byteLength,
           memorySha256: head?.memorySha256 || null,
-          verified: true,
+          snapshotIntegrityVerified: true,
+          ramRestored: false,
+          workspaceRestored,
+          restoredWorkspaceStep,
+          restoreScope: workspaceRestored ? "workspace-only" : "integrity-check-only",
+          verified: false,
+          note: "DO SQLite page-delta SHA-256 verified; live unkernel guest RAM/CPU state was not restored.",
           restoreMs: Date.now() - t0,
         };
       });
@@ -3683,15 +3734,7 @@ async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage 
     }
   }
   const fallback = await resolveScopedBoxName(sanitizeBoxName(cleanRaw), request, env);
-  const isBuiltinShowcase =
-    !cleanRaw ||
-    cleanRaw === "default" ||
-    cleanRaw === "demo" ||
-    cleanRaw === "public-demo" ||
-    cleanRaw === "muse-test" ||
-    cleanRaw.startsWith("lab-") ||
-    cleanRaw.startsWith("polyglot-") ||
-    cleanRaw.startsWith("showcase-");
+  const isBuiltinShowcase = !cleanRaw || isBuiltinPublicBox(cleanRaw);
   if (!identity?.authenticated && !isBuiltinShowcase && env?.SPORE) {
     const maxAnonBoxes = Number(env?.SPORE_MAX_ANON_BOXES || 64);
     const anon = await callBoxRegistry(env, "ensure-anon", { name: cleanRaw, maxAnonBoxes });
@@ -4929,6 +4972,19 @@ async function handleRailAndOsRoutes(request, env, url) {
   }
 
   if (url.pathname === "/api/runtimes" && request.method === "GET") {
+    if (!getRuntimeBootTelemetry("linux-do").measured && env?.SPORE) {
+      try {
+        const probeBox = sanitizeBoxName(url.searchParams.get("box") || "default");
+        const probeStub = env.SPORE.get(env.SPORE.idFromName(probeBox));
+        const probeRes = await probeStub.fetch(new Request(`https:${String.fromCharCode(47, 47)}spore.internal/status?box=${encodeURIComponent(probeBox)}`));
+        if (probeRes.ok) {
+          const probeData = await probeRes.json().catch(() => null);
+          if (typeof probeData?.bootMs === "number" && Number.isFinite(probeData.bootMs)) {
+            recordRuntimeBootTelemetry("linux-do", probeData.bootMs);
+          }
+        }
+      } catch {}
+    }
     return Response.json({ ok: true, runtimes: listRuntimes(), defaultRuntime: normalizeRuntimeId("linux-do"), zeroContainers: true });
   }
 
@@ -5365,7 +5421,15 @@ async function handleSporeWorkerFetch(request, env) {
     if (controlPlane) {return controlPlane;}
     const labId = url.pathname.startsWith("/api/lab/") ? url.pathname.slice("/api/lab/".length) : "";
     if (request.method === "POST" && Object.hasOwn(LAB_RUNNERS, labId)) {
-      const body = await request.json().catch(() => ({}));
+      const rawBody = await request.json().catch(() => ({}));
+      let body = rawBody && typeof rawBody === "object" ? rawBody : {};
+      if (typeof body.box === "string" && body.box.trim()) {
+        const target = await resolveAuthorizedBoxTarget(body.box, request, env);
+        if (!target.ok) {
+          return Response.json(target, { status: target.status || 401 });
+        }
+        body = { ...body, box: target.box };
+      }
       let data;
       try {
         data = await LAB_RUNNERS[labId]({ env, body });
@@ -6190,6 +6254,23 @@ async function handleSporeWorkerFetch(request, env) {
       );
     }
     if (url.pathname === "/api/lab/llmfs" && request.method === "POST") {
+      const clientIp = extractClientIp(request);
+      const rate = WORKER_LLM_RATE_LIMITER.consume({ box: "lab-llmfs", ip: clientIp });
+      if (!rate.allowed) {
+        return Response.json(
+          {
+            ok: false,
+            code: "LLM_RATE_LIMITED",
+            scope: rate.scope,
+            retryAfterSec: rate.retryAfterSec,
+            error: rate.reason,
+          },
+          {
+            status: 429,
+            headers: { "retry-after": String(rate.retryAfterSec) },
+          },
+        );
+      }
       const body = await request.json().catch(() => ({}));
       return Response.json(
         await runLlmFsDemo({
@@ -6819,7 +6900,13 @@ async function handleSporeWorkerFetch(request, env) {
         return Response.json(target, { status: target.status || 401 });
       }
       const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
-      return stub.fetch(new Request(`https://spore.internal${innerPath}${url.search}`, request));
+      const forwardHeaders = new Headers(request.headers);
+      forwardHeaders.set("x-spore-client-ip", extractClientIp(request));
+      return stub.fetch(new Request(`https://spore.internal${innerPath}${url.search}`, {
+        method: request.method,
+        headers: forwardHeaders,
+        body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
+      }));
     }
     const sporeLegacyMatch = request.method === "GET" ? url.pathname.match(/^\/spore\/([a-z0-9][a-z0-9._-]{0,63})\/?$/i) : null;
     if (sporeLegacyMatch) {

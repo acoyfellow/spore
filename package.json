@@ -45,6 +45,7 @@
     "semguard": "node scripts/run-semguard.mjs",
     "test": "node --test test/*.test.mjs",
     "test:golden": "node --test test/golden-e2e/*.e2e.test.mjs test/golden-fuzz/*.fuzz.test.mjs test/golden-guards.test.mjs",
+    "test:workerd": "node --test test/workerd/*.e2e.test.mjs",
     "test:affected": "node scripts/test-affected.mjs",
     "verify": "npm run lint && npm run guards && npm run specs:check && npm run drift:check && npm run semguard && npm test && npm run test:golden && npm run site:typecheck && npm run site:build"
   },

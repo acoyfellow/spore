@@ -15,6 +15,137 @@ function normalizePath(raw) {
 const ENCODER = new TextEncoder();
 const DECODER = new TextDecoder();
 
+export const DEFAULT_LLM_WINDOW_MS = 60_000;
+export const DEFAULT_LLM_MAX_PER_BOX = 10;
+export const DEFAULT_LLM_MAX_PER_IP = 20;
+export const DEFAULT_LLM_HOURLY_WINDOW_MS = 3_600_000;
+export const DEFAULT_LLM_MAX_PER_BOX_PER_HOUR = 60;
+
+function normalizeRateKey(raw, fallback) {
+  const clean = String(raw || "").trim().toLowerCase().slice(0, 128);
+  return clean || fallback;
+}
+
+export class LlmRateLimiter {
+  constructor({
+    windowMs = DEFAULT_LLM_WINDOW_MS,
+    maxPerBox = DEFAULT_LLM_MAX_PER_BOX,
+    maxPerIp = DEFAULT_LLM_MAX_PER_IP,
+    hourlyWindowMs = DEFAULT_LLM_HOURLY_WINDOW_MS,
+    maxPerBoxPerHour = DEFAULT_LLM_MAX_PER_BOX_PER_HOUR,
+    now = () => Date.now(),
+  } = {}) {
+    this.windowMs = Math.max(1000, Number(windowMs) || DEFAULT_LLM_WINDOW_MS);
+    this.maxPerBox = Math.max(1, Number(maxPerBox) || DEFAULT_LLM_MAX_PER_BOX);
+    this.maxPerIp = Math.max(1, Number(maxPerIp) || DEFAULT_LLM_MAX_PER_IP);
+    this.hourlyWindowMs = Math.max(this.windowMs, Number(hourlyWindowMs) || DEFAULT_LLM_HOURLY_WINDOW_MS);
+    this.maxPerBoxPerHour = Math.max(this.maxPerBox, Number(maxPerBoxPerHour) || DEFAULT_LLM_MAX_PER_BOX_PER_HOUR);
+    this.now = now;
+    this.boxHits = new Map();
+    this.boxHourlyHits = new Map();
+    this.ipHits = new Map();
+  }
+
+  prune(map, key, windowMs, currentMs) {
+    const list = map.get(key);
+    if (!list || list.length === 0) {return [];}
+    const cutoff = currentMs - windowMs;
+    const kept = list.filter((ts) => ts > cutoff);
+    if (kept.length === 0) {
+      map.delete(key);
+    } else if (kept.length !== list.length) {
+      map.set(key, kept);
+    }
+    return kept;
+  }
+
+  consume({ box = "default", ip = "unknown" } = {}) {
+    const currentMs = this.now();
+    const boxKey = normalizeRateKey(box, "default");
+    const ipKey = normalizeRateKey(ip, "unknown");
+
+    const boxRecent = this.prune(this.boxHits, boxKey, this.windowMs, currentMs);
+    if (boxRecent.length >= this.maxPerBox) {
+      const retryAfterMs = Math.max(1000, boxRecent[0] + this.windowMs - currentMs);
+      return {
+        allowed: false,
+        scope: "box",
+        limit: this.maxPerBox,
+        remaining: 0,
+        retryAfterMs,
+        retryAfterSec: Math.ceil(retryAfterMs / 1000),
+        reason: `Per-box Workers AI rate limit exceeded (${this.maxPerBox}/${Math.round(this.windowMs / 1000)}s).`,
+      };
+    }
+
+    const boxHour = this.prune(this.boxHourlyHits, boxKey, this.hourlyWindowMs, currentMs);
+    if (boxHour.length >= this.maxPerBoxPerHour) {
+      const retryAfterMs = Math.max(1000, boxHour[0] + this.hourlyWindowMs - currentMs);
+      return {
+        allowed: false,
+        scope: "box-hourly",
+        limit: this.maxPerBoxPerHour,
+        remaining: 0,
+        retryAfterMs,
+        retryAfterSec: Math.ceil(retryAfterMs / 1000),
+        reason: `Per-box hourly Workers AI cap exceeded (${this.maxPerBoxPerHour}/hr).`,
+      };
+    }
+
+    const ipRecent = this.prune(this.ipHits, ipKey, this.windowMs, currentMs);
+    if (ipRecent.length >= this.maxPerIp) {
+      const retryAfterMs = Math.max(1000, ipRecent[0] + this.windowMs - currentMs);
+      return {
+        allowed: false,
+        scope: "ip",
+        limit: this.maxPerIp,
+        remaining: 0,
+        retryAfterMs,
+        retryAfterSec: Math.ceil(retryAfterMs / 1000),
+        reason: `Per-IP Workers AI rate limit exceeded (${this.maxPerIp}/${Math.round(this.windowMs / 1000)}s).`,
+      };
+    }
+
+    boxRecent.push(currentMs);
+    this.boxHits.set(boxKey, boxRecent);
+    boxHour.push(currentMs);
+    this.boxHourlyHits.set(boxKey, boxHour);
+    ipRecent.push(currentMs);
+    this.ipHits.set(ipKey, ipRecent);
+
+    return {
+      allowed: true,
+      scope: "ok",
+      remainingBox: Math.max(0, this.maxPerBox - boxRecent.length),
+      remainingBoxHour: Math.max(0, this.maxPerBoxPerHour - boxHour.length),
+      remainingIp: Math.max(0, this.maxPerIp - ipRecent.length),
+      retryAfterMs: 0,
+      retryAfterSec: 0,
+    };
+  }
+
+  snapshot({ box = "default", ip = "unknown" } = {}) {
+    const currentMs = this.now();
+    const boxKey = normalizeRateKey(box, "default");
+    const ipKey = normalizeRateKey(ip, "unknown");
+    const boxUsed = this.prune(this.boxHits, boxKey, this.windowMs, currentMs).length;
+    const boxHourUsed = this.prune(this.boxHourlyHits, boxKey, this.hourlyWindowMs, currentMs).length;
+    const ipUsed = this.prune(this.ipHits, ipKey, this.windowMs, currentMs).length;
+    return {
+      windowMs: this.windowMs,
+      maxPerBox: this.maxPerBox,
+      maxPerBoxPerHour: this.maxPerBoxPerHour,
+      maxPerIp: this.maxPerIp,
+      boxUsed,
+      boxHourUsed,
+      ipUsed,
+      remainingBox: Math.max(0, this.maxPerBox - boxUsed),
+      remainingBoxHour: Math.max(0, this.maxPerBoxPerHour - boxHourUsed),
+      remainingIp: Math.max(0, this.maxPerIp - ipUsed),
+    };
+  }
+}
+
 function defaultResponder(prompt) {
   const clean = String(prompt || "").trim();
   const lines = clean.split("\n").filter(Boolean);
@@ -29,11 +160,23 @@ function defaultResponder(prompt) {
 }
 
 export class LlmFs {
-  constructor({ ai = null, isTainted = () => false, onTaint = null, responder = null } = {}) {
+  constructor({
+    ai = null,
+    isTainted = () => false,
+    onTaint = null,
+    responder = null,
+    boxName = "default",
+    getClientIp = () => "unknown",
+    rateLimiter = null,
+    rateLimit = null,
+  } = {}) {
     this.ai = ai;
     this.isTainted = isTainted;
     this.onTaint = onTaint;
     this.responder = responder;
+    this.boxName = String(boxName || "default");
+    this.getClientIp = typeof getClientIp === "function" ? getClientIp : () => "unknown";
+    this.rateLimiter = rateLimiter || new LlmRateLimiter(rateLimit || {});
     this.lastPrompt = "";
     this.lastReply = "Write a prompt to /mnt/llm/prompt, then read /mnt/llm/reply.\n";
     this.untrustedReply = "";
@@ -44,7 +187,33 @@ export class LlmFs {
     this.trace = [];
     this.calls = 0;
     this.blockedTainted = 0;
+    this.blockedRateLimit = 0;
     this.model = "@cf/meta/llama-3.1-8b-instruct-fast";
+  }
+
+  enforceRateLimit(channel) {
+    const ip = String(this.getClientIp() || "unknown");
+    const verdict = this.rateLimiter.consume({ box: this.boxName, ip });
+    if (!verdict.allowed) {
+      this.blockedRateLimit += 1;
+      const msg = `[RATE_LIMITED] ${verdict.reason} Retry in ${verdict.retryAfterSec}s.\n`;
+      if (channel === "untrusted") {this.untrustedReply = msg;}
+      else if (channel === "privileged") {this.privilegedReply = msg;}
+      else {this.lastReply = msg;}
+      this.replyVersion += 1;
+      this.recordTrace({
+        channel,
+        decision: "RATE_LIMITED",
+        scope: verdict.scope,
+        retryAfterSec: verdict.retryAfterSec,
+      });
+      const err = fsErr("EAGAIN", verdict.reason);
+      err.status = 429;
+      err.retryAfterSec = verdict.retryAfterSec;
+      err.scope = verdict.scope;
+      throw err;
+    }
+    return verdict;
   }
 
   grantClearance(token) {
@@ -66,8 +235,10 @@ export class LlmFs {
       backend: this.ai ? "workers-ai" : "local-host-bridge",
       calls: this.calls,
       blockedTainted: this.blockedTainted,
+      blockedRateLimit: this.blockedRateLimit,
       tainted: Boolean(this.isTainted()),
       traceEvents: this.trace.length,
+      rateLimit: this.rateLimiter.snapshot({ box: this.boxName, ip: this.getClientIp() }),
     };
   }
 
@@ -240,6 +411,7 @@ export class LlmFs {
           if (!buf.wrote) {return;}
           const text = DECODER.decode(buf.bytes).trim();
           if (!text) {return;}
+          self.enforceRateLimit("untrusted");
           self.calls += 1;
           if (typeof self.onTaint === "function") {
             self.onTaint({ source: "llmfs", path: "/mnt/llm/untrusted", reason: "untrusted_llm_hop" });
@@ -306,6 +478,7 @@ export class LlmFs {
           if (!buf.wrote) {return;}
           const text = DECODER.decode(buf.bytes).trim();
           if (!text) {return;}
+          self.enforceRateLimit("privileged");
           const usedClearance = hasValidClearance();
           if (usedClearance) {
             self.clearanceToken = null;
@@ -369,6 +542,7 @@ export class LlmFs {
           const text = DECODER.decode(buf.bytes).trim();
           self.lastPrompt = text;
           if (!text) {return;}
+          self.enforceRateLimit("prompt");
           self.calls += 1;
           self.lastReply = await self.invokeModel(text);
         },

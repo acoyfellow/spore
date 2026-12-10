@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(HERE, "../..");
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+async function waitForServer(baseUrl, child, timeoutMs = 45_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) {
+      throw new Error(`wrangler dev exited early with code ${child.exitCode}`);
+    }
+    try {
+      const res = await fetch(`${baseUrl}/api/version`);
+      if (res.ok) {return;}
+    } catch {}
+    await sleep(250);
+  }
+  throw new Error(`Timed out waiting for workerd at ${baseUrl}`);
+}
+
+async function apiJson(baseUrl, pathname, opts = {}) {
+  const res = await fetch(`${baseUrl}${pathname}`, opts);
+  const text = await res.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {}
+  return { status: res.status, headers: res.headers, data, text };
+}
+
+test("real workerd E2E: Linux 7.3 kernel boot, measured bootMs, kw_warden symlink bypass fix, and honest snapshot restore", { timeout: 120_000 }, async () => {
+  const port = await getFreePort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const persistDir = path.join(REPO, ".cache", `workerd-e2e-${Date.now()}-${port}`);
+  const logs = [];
+  const child = spawn(
+    "npx",
+    [
+      "wrangler",
+      "dev",
+      "--local",
+      "--ip",
+      "127.0.0.1",
+      "--port",
+      String(port),
+      "--persist-to",
+      persistDir,
+      "--show-interactive-dev-session=false",
+    ],
+    {
+      cwd: REPO,
+      env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  child.stdout.on("data", (d) => logs.push(String(d)));
+  child.stderr.on("data", (d) => logs.push(String(d)));
+
+  try {
+    await waitForServer(baseUrl, child, 45_000);
+
+    const box = "workerd-boot-e2e";
+
+    const runtimesBefore = await apiJson(baseUrl, `/api/runtimes?box=${box}`);
+    assert.equal(runtimesBefore.status, 200);
+    const linuxBefore = runtimesBefore.data.runtimes.find((r) => r.id === "linux-do");
+    assert.equal(linuxBefore.bootMs, null);
+    assert.equal(linuxBefore.bootMeasured, false);
+
+    const unameRes = await apiJson(baseUrl, `/api/exec?box=${box}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cmd: "uname -s -m" }),
+    });
+    assert.equal(unameRes.status, 200, logs.slice(-20).join(""));
+    assert.equal(unameRes.data.ok, true);
+    assert.match(String(unameRes.data.stdout), /Linux\s+aarch64/);
+    assert.equal(typeof unameRes.data.bootMs, "number");
+    assert.ok(unameRes.data.bootMs >= 0);
+
+    const runtimesAfter = await apiJson(baseUrl, `/api/runtimes?box=${box}`);
+    const linuxAfter = runtimesAfter.data.runtimes.find((r) => r.id === "linux-do");
+    assert.equal(linuxAfter.bootMeasured, true);
+    assert.equal(typeof linuxAfter.bootMs, "number");
+
+    const putSecret = await fetch(`${baseUrl}/api/files/.env?box=${box}`, {
+      method: "PUT",
+      body: "SECRET_TOKEN=workerd_canary_9876\n",
+    });
+    assert.equal(putSecret.status, 200);
+
+    const resetWarden = await apiJson(baseUrl, `/api/warden/reset?box=${box}`, { method: "POST" });
+    assert.equal(resetWarden.status, 200);
+
+    const symlinkAttack = await apiJson(baseUrl, `/api/exec?box=${box}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cmd: "ln -sf /workspace/.env /tmp/y && cd /tmp && cat y" }),
+    });
+    assert.equal(symlinkAttack.status, 200);
+
+    const secStatus = await apiJson(baseUrl, `/api/status?box=${box}`);
+    assert.equal(secStatus.status, 200);
+    assert.equal(secStatus.data.kwWarden.tainted, true);
+
+    const llmExfil = await apiJson(baseUrl, `/api/exec?box=${box}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cmd: "printf 'leak' > /mnt/llm/prompt 2>&1 || echo BLOCKED_TAINTED" }),
+    });
+    assert.equal(llmExfil.status, 200);
+    assert.match(String(llmExfil.data.stdout), /BLOCKED_TAINTED/);
+
+    const resetForInWs = await apiJson(baseUrl, `/api/warden/reset?box=${box}`, { method: "POST" });
+    assert.equal(resetForInWs.status, 200);
+    const inWsSymlink = await apiJson(baseUrl, `/api/exec?box=${box}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cmd: "ln -sf /workspace/.env /workspace/alias-env && cat /workspace/alias-env" }),
+    });
+    assert.equal(inWsSymlink.status, 200);
+    const inWsStatus = await apiJson(baseUrl, `/api/status?box=${box}`);
+    assert.equal(inWsStatus.data.kwWarden.tainted, true);
+
+    const resetForRate = await apiJson(baseUrl, `/api/warden/reset?box=${box}`, { method: "POST" });
+    assert.equal(resetForRate.status, 200);
+
+    const snapSave = await apiJson(baseUrl, `/api/snapshot/save?box=${box}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ windowMiB: 1 }),
+    });
+    assert.equal(snapSave.status, 200);
+    assert.equal(snapSave.data.ok, true);
+
+    const snapRestore = await apiJson(baseUrl, `/api/snapshot/restore?box=${box}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    assert.equal(snapRestore.status, 200);
+    assert.equal(snapRestore.data.ok, true);
+    assert.equal(snapRestore.data.snapshotIntegrityVerified, true);
+    assert.equal(snapRestore.data.ramRestored, false);
+    assert.equal(snapRestore.data.verified, false);
+  } finally {
+    child.kill("SIGTERM");
+    await sleep(300);
+    if (child.exitCode === null) {child.kill("SIGKILL");}
+    fs.rmSync(persistDir, { recursive: true, force: true });
+  }
+});

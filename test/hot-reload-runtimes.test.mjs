@@ -6,7 +6,16 @@ import {
   resolveDeployVersion,
   stampVersionHeader,
 } from "../src/hot-reload.mjs";
-import { SPORE_RUNTIMES, TetherRelayHub, getRuntimeMeta, listRuntimes, normalizeRuntimeId } from "../src/runtimes.mjs";
+import {
+  SPORE_RUNTIMES,
+  TetherRelayHub,
+  getRuntimeBootTelemetry,
+  getRuntimeMeta,
+  listRuntimes,
+  normalizeRuntimeId,
+  recordRuntimeBootTelemetry,
+  resetRuntimeBootTelemetry,
+} from "../src/runtimes.mjs";
 
 function fakeSocket() {
   const sent = [];
@@ -113,21 +122,40 @@ test("createRailEventStream defaults and pre-aborted signal", async () => {
   assert.equal((await reader.read()).done, true);
 });
 
-test("runtime catalog has five frozen zero-container runtimes", () => {
+test("runtime catalog has five frozen zero-container runtimes with honest boot telemetry", () => {
+  resetRuntimeBootTelemetry();
   assert.equal(Object.isFrozen(SPORE_RUNTIMES), true);
   assert.deepEqual(SPORE_RUNTIMES.map((runtime) => runtime.id), ["linux-do", "darwin-xnu", "v8-isolate", "mario-vm", "circuit-box"]);
   for (const runtime of SPORE_RUNTIMES) {
     assert.equal(runtime.containers, 0);
+    assert.equal(runtime.bootMs, null);
+    assert.equal(runtime.bootMeasured, false);
     assert.equal(getRuntimeMeta(runtime.id), runtime);
     assert.equal(normalizeRuntimeId(runtime.id), runtime.id);
   }
   assert.equal(getRuntimeMeta("darwin-xnu").partnerUrl, "https:" + String.fromCharCode(47, 47) + "xnu.customer0.dev");
   assert.equal(getRuntimeMeta("circuit-box").arch, "f32-circuit");
   assert.equal(getRuntimeMeta("circuit-box").deterministic, true);
-  const listed = listRuntimes();
-  assert.deepEqual(listed, SPORE_RUNTIMES.map((runtime) => ({ ...runtime })));
-  listed[0].id = "mutated";
+  const listedBefore = listRuntimes();
+  assert.equal(listedBefore[0].bootMs, null);
+  assert.equal(listedBefore[0].bootMeasured, false);
+  assert.equal(listedBefore[0].bootLabel, "unmeasured");
+  listedBefore[0].id = "mutated";
   assert.equal(SPORE_RUNTIMES[0].id, "linux-do");
+
+  recordRuntimeBootTelemetry("linux-do", 48);
+  recordRuntimeBootTelemetry("linux-do", 32);
+  const telemetry = getRuntimeBootTelemetry("linux-do");
+  assert.equal(telemetry.measured, true);
+  assert.equal(telemetry.samples, 2);
+  assert.equal(telemetry.lastBootMs, 32);
+  assert.equal(telemetry.minBootMs, 32);
+  assert.equal(telemetry.maxBootMs, 48);
+  const listedAfter = listRuntimes();
+  assert.equal(listedAfter[0].bootMs, 32);
+  assert.equal(listedAfter[0].bootMeasured, true);
+  assert.equal(listedAfter[0].bootLabel, "32ms");
+  resetRuntimeBootTelemetry();
 });
 
 test("normalizeRuntimeId defaults and rejects prototype-pollution keys", () => {

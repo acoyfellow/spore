@@ -438,7 +438,7 @@ export function attachSporeTerminal(
           return;
         }
         writeLine(
-          `${ANSI.green}restored gen=${String(d.restoredGeneration)}${ANSI.reset} · ${Number(d.restoredBytes || 0).toLocaleString()} B · verified=${String(d.verified)} in ${String(d.restoreMs)} ms`
+          `${ANSI.green}checked gen=${String(d.restoredGeneration)}${ANSI.reset} · ${Number(d.restoredBytes || 0).toLocaleString()} B · ramRestored=${String(Boolean(d.ramRestored))} · integrity=${String(Boolean(d.snapshotIntegrityVerified))} in ${String(d.restoreMs)} ms`
         );
         writeLine(`${ANSI.dim}sha256: ${String(d.memorySha256)}${ANSI.reset}`);
         return;
@@ -450,11 +450,11 @@ export function attachSporeTerminal(
         writeLine(
           `  ${ANSI.green}gen ${String(d1.generation)}${ANSI.reset} · dirty=${String(d1.dirtyPages)} pages · zeroSkipped=${String(d1.zeroPagesSkipped)} · ${Number(d1.rawDirtyBytes || 0).toLocaleString()} B -> ${Number(d1.compressedBytes || 0).toLocaleString()} B in ${String(d1.saveMs)} ms`
         );
-        writeLine(`${ANSI.bold}2) Verifying SHA-256 & restoring from SQLite chunks...${ANSI.reset}`);
+        writeLine(`${ANSI.bold}2) Verifying SHA-256 delta pages from SQLite chunks (integrity check)...${ANSI.reset}`);
         const s2 = await apiJson("/api/snapshot/restore" + q, "POST", {});
         const d2 = s2.data as Record<string, unknown>;
         writeLine(
-          `  ${ANSI.green}restored gen ${String(d2.restoredGeneration)}${ANSI.reset} · verified=${String(d2.verified)} · ${String(d2.restoreMs)} ms · sha256=${String(d2.memorySha256 || "").slice(0, 16)}…`
+          `  ${ANSI.green}gen ${String(d2.restoredGeneration)}${ANSI.reset} · ramRestored=${String(Boolean(d2.ramRestored))} · integrity=${String(Boolean(d2.snapshotIntegrityVerified))} · ${String(d2.restoreMs)} ms · sha256=${String(d2.memorySha256 || "").slice(0, 16)}…`
         );
         return;
       }

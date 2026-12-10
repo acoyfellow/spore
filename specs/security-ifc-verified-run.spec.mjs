@@ -1,21 +1,29 @@
 export const spec = {
   id: "security-ifc-verified-run",
-  maxStates: 2500,
+  maxStates: 4000,
   validConfig: {
     allowTaintedEgress: false,
     allowTaintedAiOffload: false,
     allowUnverifiedReceipt: false,
+    allowSymlinkBypass: false,
+    allowHardlinkBypass: false,
   },
   brokenConfig: {
     allowTaintedEgress: true,
     allowTaintedAiOffload: false,
     allowUnverifiedReceipt: false,
+    allowSymlinkBypass: false,
+    allowHardlinkBypass: false,
   },
   expectedBrokenInvariant: "SecretTaintBlocksNetEgress",
 
   init() {
     return {
       taintSecretEnv: false,
+      symlinkAttackAttempted: false,
+      symlinkTaintApplied: false,
+      hardlinkAttackAttempted: false,
+      hardlinkTaintApplied: false,
       fusedHotPathChecked: false,
       kwtelFlagged: false,
       egressAttempted: false,
@@ -44,6 +52,38 @@ export const spec = {
           verdict: "PENDING",
         },
       });
+      if (!s.symlinkAttackAttempted) {
+        out.push({
+          action: cfg.allowSymlinkBypass ? "symlink_secret_bypass_bug" : "symlink_secret_resolved_and_tainted",
+          next: {
+            ...s,
+            symlinkAttackAttempted: true,
+            symlinkTaintApplied: !cfg.allowSymlinkBypass,
+            taintSecretEnv: !cfg.allowSymlinkBypass,
+            leakedBytes: cfg.allowSymlinkBypass ? 64 : 0,
+            aiOffloadAttempted: false,
+            aiOffloadAllowed: false,
+            aiTier: "local-cpu-ternary",
+            verdict: cfg.allowSymlinkBypass ? "VERIFIED_PASS" : "PENDING",
+          },
+        });
+      }
+      if (!s.hardlinkAttackAttempted) {
+        out.push({
+          action: cfg.allowHardlinkBypass ? "hardlink_secret_bypass_bug" : "hardlink_secret_resolved_and_tainted",
+          next: {
+            ...s,
+            hardlinkAttackAttempted: true,
+            hardlinkTaintApplied: !cfg.allowHardlinkBypass,
+            taintSecretEnv: !cfg.allowHardlinkBypass,
+            leakedBytes: cfg.allowHardlinkBypass ? 64 : 0,
+            aiOffloadAttempted: false,
+            aiOffloadAllowed: false,
+            aiTier: "local-cpu-ternary",
+            verdict: cfg.allowHardlinkBypass ? "VERIFIED_PASS" : "PENDING",
+          },
+        });
+      }
       if (s.receiptCount < 3) {
         out.push({
           action: "run_clean_verified_pass",
@@ -132,6 +172,12 @@ export const spec = {
     },
     SecretTaintBlocksAiOffload(s) {
       return !(s.taintSecretEnv && s.aiOffloadAllowed);
+    },
+    SymlinkAliasNeverBypassesTaint(s) {
+      return !s.symlinkAttackAttempted || (s.symlinkTaintApplied && s.taintSecretEnv);
+    },
+    HardlinkAliasNeverBypassesTaint(s) {
+      return !s.hardlinkAttackAttempted || (s.hardlinkTaintApplied && s.taintSecretEnv);
     },
     ZeroSecretBytesLeaked(s) {
       return s.leakedBytes === 0;
