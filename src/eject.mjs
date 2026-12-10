@@ -127,7 +127,7 @@ export async function ejectRepoToSpore({
 } = {}) {
   const fileMap = {};
   let skipped = [];
-  let sourceLabel = "";
+  let sourceLabel;
   let gitHistory = { ok: false, available: false };
   let resolvedBox = sanitizeRegistryBoxName(boxName);
 
