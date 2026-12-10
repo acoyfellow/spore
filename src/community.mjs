@@ -51,9 +51,28 @@ const PROFILE_EXTRA_COLUMNS = [
 ];
 
 const SPORE_EMAIL = "spore@customer0.dev";
+const ACOYFELLOW_EMAIL = "acoyfellow@customer0.dev";
 const SPORE_ORIGIN = `${URL_PREFIX_HTTPS}spore.customer0.dev`;
 
+export const OFFICIAL_SPORE_BOX_NAMES = new Set([
+  "starter-vite",
+  "lab-kitchen-sink",
+  "lab-polyglot",
+  "lab-engram",
+  "lab-memfs",
+]);
+
 export const SHOWCASE_PUBLIC_BOXES = [
+  {
+    name: "starter-vite",
+    ownerEmail: SPORE_EMAIL,
+    ownerHandle: "spore",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Zero-container TypeScript + Vite 8 + Rolldown WASM starter built via env.VITE with live edge previews.",
+    tags: ["vite", "typescript", "rolldown", "starter"],
+  },
   {
     name: "lab-kitchen-sink",
     ownerEmail: SPORE_EMAIL,
@@ -76,8 +95,8 @@ export const SHOWCASE_PUBLIC_BOXES = [
   },
   {
     name: "lab-aigw",
-    ownerEmail: SPORE_EMAIL,
-    ownerHandle: "spore",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
     image: "dev",
     visibility: "public",
     description: "Zero-container tcc -static ELF compiler + content-addressed KV artifact cache on Cloudflare DOs",
@@ -85,8 +104,8 @@ export const SHOWCASE_PUBLIC_BOXES = [
   },
   {
     name: "lab-queues",
-    ownerEmail: SPORE_EMAIL,
-    ownerHandle: "spore",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
     image: "dev",
     visibility: "public",
     description: "Durable Queue + Dead-Letter Queue with RAM snapshot restore & deterministic replay",
@@ -94,8 +113,8 @@ export const SHOWCASE_PUBLIC_BOXES = [
   },
   {
     name: "lab-mailfs",
-    ownerEmail: SPORE_EMAIL,
-    ownerHandle: "spore",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
     image: "mcp",
     visibility: "public",
     description: "Email Routing projected into /workspace/mail with UNTRUSTED_MAIL kernel taint & kw_warden gate",
@@ -103,8 +122,8 @@ export const SHOWCASE_PUBLIC_BOXES = [
   },
   {
     name: "lab-iceberg",
-    ownerEmail: SPORE_EMAIL,
-    ownerHandle: "spore",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
     image: "data",
     visibility: "public",
     description: "BoxTracer v2 partitioned NDJSON Iceberg lake export + W3C PROV taint reachability",
@@ -128,12 +147,29 @@ export const DEFAULT_SPORE_PROFILE = Object.freeze({
   handle: "spore",
   email: SPORE_EMAIL,
   displayName: "Spore Core",
-  bio: "Zero-container programmable Durable Objects · Linux 7.3 aarch64 · Pure Effect · Native Git Smart HTTP",
+  bio: "Zero-container code home on Cloudflare Durable Objects · Native Git · Live Vite HMR · Signed branch checks",
   location: "Cloudflare Edge",
   company: "Spore",
   website: SPORE_ORIGIN,
   github: "acoyfellow/spore",
   xHandle: "",
+  avatarUrl: "",
+  cellUrl: SPORE_ORIGIN,
+  pinned: [],
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+});
+
+export const DEFAULT_ACOYFELLOW_PROFILE = Object.freeze({
+  handle: "acoyfellow",
+  email: ACOYFELLOW_EMAIL,
+  displayName: "Jordan Coeyman",
+  bio: "Experimental kernel, Plan 9, 3D, security, and zero-container Cloudflare Durable Object spores.",
+  location: "Cloudflare Edge",
+  company: "Cloudflare",
+  website: SPORE_ORIGIN,
+  github: "acoyfellow",
+  xHandle: "acoyfellow",
   avatarUrl: "",
   cellUrl: SPORE_ORIGIN,
   pinned: [],
@@ -335,6 +371,7 @@ export class CommunityStore {
     const profile = rowToProfile(row);
     if (profile) {return profile;}
     if (clean === DEFAULT_SPORE_PROFILE.handle) {return { ...DEFAULT_SPORE_PROFILE, avatarUrl: "", pinned: [] };}
+    if (clean === DEFAULT_ACOYFELLOW_PROFILE.handle) {return { ...DEFAULT_ACOYFELLOW_PROFILE, avatarUrl: "", pinned: [] };}
     return null;
   }
 

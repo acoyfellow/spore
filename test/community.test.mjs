@@ -340,17 +340,20 @@ test("getProfileByHandle resolves the built-in spore profile until one is stored
 
 test("buildFeed shows the spore showcase when the public box list is empty", () => {
   const { store } = newStore();
-  assert.equal(SHOWCASE_PUBLIC_BOXES.length, 7);
+  assert.equal(SHOWCASE_PUBLIC_BOXES.length, 8);
   const feed = store.buildFeed({ publicBoxes: [], origin: ORIGIN });
   assert.equal(feed.ok, true);
   assert.equal(feed.total, SHOWCASE_PUBLIC_BOXES.length);
   const byName = new Map(feed.items.map((item) => [item.name, item]));
+  const officialNames = new Set(["starter-vite", "lab-kitchen-sink", "lab-memfs", "lab-engram"]);
   for (const box of SHOWCASE_PUBLIC_BOXES) {
     const item = byName.get(box.name);
     assert.ok(item, `showcase box ${box.name} is missing`);
-    assert.equal(item.ownerEmail, "spore@customer0.dev");
-    assert.equal(item.ownerHandle, "spore");
-    assert.equal(item.profileUrl, "/u/spore");
+    const expectedHandle = officialNames.has(box.name) ? "spore" : "acoyfellow";
+    const expectedEmail = officialNames.has(box.name) ? "spore@customer0.dev" : "acoyfellow@customer0.dev";
+    assert.equal(item.ownerEmail, expectedEmail);
+    assert.equal(item.ownerHandle, expectedHandle);
+    assert.equal(item.profileUrl, `/u/${expectedHandle}`);
     assert.equal(item.gitCloneUrl, `${ORIGIN}/git/${box.name}.git`);
     assert.equal(item.image, box.image);
     assert.deepEqual(item.tags, box.tags);

@@ -1,3 +1,11 @@
+import {
+  injectViteDevHtml,
+  isViteOrTypeScriptWorkspace,
+  renderViteHmrClientJs,
+  stripSimpleTypeScript,
+  transformViteDevModule,
+} from "./vite-bridge.mjs";
+
 export const PREVIEW_COMPATIBILITY_DATE = "2026-11-01";
 export const CF_PREVIEW_CMD = "npx cf@1.0.0-beta.20 previews deploy";
 
@@ -156,6 +164,89 @@ export async function serveBoxLivePreview({
       method,
       previewHeaders,
     });
+  }
+
+  if (mode === "static-html" && isViteOrTypeScriptWorkspace(workspace)) {
+    const key = normalizeRoute(subpath);
+    const resolvedBase = String(appBase || `/app/${encodeURIComponent(box)}`).replace(/\/+$/, "");
+
+    if (key === "/@vite/client") {
+      const clientJs = renderViteHmrClientJs({ boxName: box, appBase: resolvedBase });
+      return new Response(method === "HEAD" ? null : clientJs, {
+        status: 200,
+        headers: {
+          ...previewHeaders,
+          "X-Spore-Preview-Mode": "vite-hmr",
+          "X-Spore-Vite-Engine": "spore-vite-hmr",
+          "Content-Type": "text/javascript; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    if (key.startsWith("/api/") && (workspace.has("server.ts") || workspace.has("src/server.ts"))) {
+      const serverEntry = workspace.has("server.ts") ? "server.ts" : "src/server.ts";
+      if (loader && typeof loader.get === "function") {
+        const compiled = stripSimpleTypeScript(toText(workspace.get(serverEntry)));
+        const serverWorkspace = new Map(workspace);
+        serverWorkspace.set("__compiled_server.mjs", new TextEncoder().encode(compiled));
+        return runWorkerPreviewInLoader({
+          loader,
+          box,
+          workspace: serverWorkspace,
+          entryPath: "__compiled_server.mjs",
+          subpath: key,
+          request,
+          method,
+          previewHeaders: {
+            ...previewHeaders,
+            "X-Spore-Preview-Mode": "vite-hmr-server",
+          },
+        });
+      }
+    }
+
+    if (key === "/" || key === "/index.html") {
+      const rawHtml = toText(workspace.get(entryPath || "index.html"));
+      const devHtml = injectViteDevHtml({ html: rawHtml, appBase: resolvedBase, boxName: box });
+      return new Response(method === "HEAD" ? null : devHtml, {
+        status: 200,
+        headers: {
+          ...previewHeaders,
+          "X-Spore-Preview-Mode": "vite-hmr",
+          "X-Spore-Vite-Engine": "spore-vite-hmr",
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy": PREVIEW_HTML_CSP,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    const relMod = key.replace(/^\/+/, "");
+    if (workspace.has(relMod) && /\.(ts|tsx|jsx|js|mjs|css)$/.test(relMod)) {
+      const reqUrl = request?.url ? new URL(request.url) : null;
+      const isCssImport = Boolean(reqUrl && reqUrl.searchParams.has("import"));
+      const transformed = await transformViteDevModule({
+        env,
+        boxName: box,
+        appBase: resolvedBase,
+        modulePath: relMod,
+        files: workspace,
+        isCssImport,
+      });
+      if (transformed.ok && typeof transformed.code === "string") {
+        return new Response(method === "HEAD" ? null : transformed.code, {
+          status: 200,
+          headers: {
+            ...previewHeaders,
+            "X-Spore-Preview-Mode": "vite-hmr",
+            "X-Spore-Vite-Engine": String(transformed.engine || "spore-vite-hmr"),
+            "Content-Type": String(transformed.contentType || "text/javascript; charset=utf-8"),
+            "Cache-Control": "no-store",
+          },
+        });
+      }
+    }
   }
 
   const routes = buildPreviewRoutes({ workspace, mode, entryPath, boxName: box, origin });

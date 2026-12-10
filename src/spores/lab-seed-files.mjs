@@ -471,7 +471,145 @@ pre { margin: 0; padding: 14px; border-radius: 8px; background: var(--code-bg); 
 `;
 }
 
+function buildStarterViteFiles(boxName) {
+  const indexHtml = [
+    "<!doctype html>",
+    '<html lang="en">',
+    "<head>",
+    '  <meta charset="utf-8" />',
+    '  <meta name="viewport" content="width=device-width,initial-scale=1" />',
+    "  <title>Spore Vite HMR Starter</title>",
+    "</head>",
+    "<body>",
+    '  <main id="app" class="shell"></main>',
+    '  <script type="module" src="/src/main.ts"></script>',
+    "</body>",
+    "</html>",
+    "",
+  ].join("\n");
+  const styleCss = [
+    ":root { --accent: #38bdf8; --surface: #111827; --bg: #0b0e14; }",
+    "body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: #e5e7eb; }",
+    ".shell { max-width: 720px; margin: 40px auto; padding: 24px; }",
+    ".card { border: 1px solid #1f2937; border-radius: 14px; padding: 22px; background: var(--surface); display: flex; flex-direction: column; gap: 12px; }",
+    ".badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-family: ui-monospace, monospace; background: #1e293b; color: var(--accent); width: fit-content; }",
+    ".row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }",
+    "button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--accent); background: #0f172a; color: #f8fafc; cursor: pointer; font-weight: 600; }",
+    "pre { margin: 0; padding: 10px 12px; border-radius: 8px; background: #020617; color: #a5f3fc; font-size: 12px; overflow-x: auto; }",
+    "",
+  ].join("\n");
+  const greetingTs = [
+    "export const GREETING_TITLE: string = \"Vite Dev + Live HMR on Spore\";",
+    "export const GREETING_SUBTITLE: string = \"Edit src/greeting.ts or src/style.css — this page hot-updates via WebSocket without resetting your counter state.\";",
+    "export const RUNTIME_BADGE: string = \"spore-vite-hmr · 0 containers\";",
+    "",
+  ].join("\n");
+  const serverTs = [
+    "export default {",
+    "  async fetch(request: Request): Promise<Response> {",
+    "    const url = new URL(request.url);",
+    "    return Response.json({",
+    "      ok: true,",
+    "      route: url.pathname,",
+    "      message: \"Hello from compiled server.ts\",",
+    "      runtime: \"Cloudflare-Dynamic-Worker\",",
+    "      timestamp: new Date().toISOString(),",
+    "    });",
+    "  },",
+    "};",
+    "",
+  ].join("\n");
+  const mainTs = [
+    'import "./style.css";',
+    'import * as greeting from "./greeting.ts";',
+    "",
+    "const hot = import.meta.hot;",
+    "const hotData = hot ? hot.data : {};",
+    "if (typeof hotData.count !== \"number\") { hotData.count = 0; }",
+    "if (typeof hotData.hmrSwaps !== \"number\") { hotData.hmrSwaps = 0; }",
+    "if (typeof hotData.serverReply !== \"string\") { hotData.serverReply = \"Click Ping server.ts API to invoke the Dynamic Worker backend.\"; }",
+    "let currentGreeting = greeting;",
+    "const root = document.getElementById(\"app\");",
+    "",
+    "function render(): void {",
+    "  if (!root) { return; }",
+    "  root.innerHTML = `<section class=\"card\"><span class=\"badge\" id=\"hmr-badge\">${currentGreeting.RUNTIME_BADGE} · swaps: ${hotData.hmrSwaps}</span><h1 id=\"hmr-title\">${currentGreeting.GREETING_TITLE}</h1><p id=\"hmr-subtitle\">${currentGreeting.GREETING_SUBTITLE}</p><div class=\"row\"><button id=\"btn-inc\" type=\"button\">State counter: ${hotData.count}</button><button id=\"btn-api\" type=\"button\">Ping server.ts API</button></div><pre id=\"server-out\">${hotData.serverReply}</pre></section>`;",
+    "  const inc = document.getElementById(\"btn-inc\");",
+    "  if (inc) {",
+    "    inc.addEventListener(\"click\", () => {",
+    "      hotData.count += 1;",
+    "      render();",
+    "    });",
+    "  }",
+    "  const apiBtn = document.getElementById(\"btn-api\");",
+    "  if (apiBtn) {",
+    "    apiBtn.addEventListener(\"click\", async () => {",
+    "      const res = await fetch(\"./api/hello\");",
+    "      const data = await res.json();",
+    "      hotData.serverReply = JSON.stringify(data, null, 2);",
+    "      render();",
+    "    });",
+    "  }",
+    "}",
+    "",
+    "render();",
+    "",
+    "if (hot) {",
+    "  hot.accept(\"./greeting.ts\", (nextMod) => {",
+    "    if (nextMod) {",
+    "      currentGreeting = nextMod;",
+    "      hotData.hmrSwaps += 1;",
+    "      render();",
+    "    }",
+    "  });",
+    "}",
+    "",
+  ].join("\n");
+  const viteConfig = [
+    'export default { root: ".", server: { hmr: true }, build: { outDir: "dist", target: "es2022" } };',
+    "",
+  ].join("\n");
+  const pkgJson = JSON.stringify(
+    {
+      name: boxName,
+      private: true,
+      type: "module",
+      scripts: { dev: "vite", build: "vite build", typecheck: "tsc --noEmit" },
+      dependencies: {},
+      devDependencies: { vite: "^8.3.5", typescript: "^5.8.0" },
+    },
+    null,
+    2
+  ) + "\n";
+  const readme = [
+    `# ${boxName} · Live Vite Dev + HMR + Full-Stack server.ts`,
+    "",
+    "Zero-container Vite dev server with live WebSocket HMR (`/@vite/client` + `import.meta.hot`), TypeScript compilation via `env.VITE` + `tsc-rs`, and Dynamic Worker backend execution for `server.ts`.",
+    "",
+    "## Try Live HMR",
+    "1. Open the live preview at `/app/starter-vite/` and click **State counter** a few times.",
+    "2. Edit `src/greeting.ts` or `src/style.css` and save.",
+    "3. Watch the heading and styles hot-swap over `/ws/hmr` **without resetting the counter or reloading the page**.",
+    "4. Click **Ping server.ts API** to call `./api/hello` inside a fresh Cloudflare Dynamic Worker (`env.LOADER`).",
+    "",
+  ].join("\n");
+  return {
+    "README.md": readme,
+    "index.html": indexHtml,
+    "src/main.ts": mainTs,
+    "src/greeting.ts": greetingTs,
+    "src/style.css": styleCss,
+    "server.ts": serverTs,
+    "vite.config.ts": viteConfig,
+    "package.json": pkgJson,
+    "spore.json": buildManifestJson(boxName, "starter-vite", "Starter Vite HMR + server.ts", "vite-hmr", "index.html"),
+  };
+}
+
 export function buildLabSeedFiles(boxName) {
+  if (String(boxName || "").trim().toLowerCase() === "starter-vite") {
+    return buildStarterViteFiles("starter-vite");
+  }
   const labId = normalizeLabId(boxName);
   if (!labId) {return null;}
   if (labId === "kitchen-sink") {

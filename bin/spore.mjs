@@ -1,12 +1,38 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import readline from "node:readline";
 
-const DEFAULT_URL = process.env.SPORE_URL || "https://spore.customer0.dev";
+const CONFIG_DIR = path.join(os.homedir(), ".spore");
+const CONFIG_PATH = path.join(CONFIG_DIR, "config.json");
+
+function loadSavedConfig() {
+  try {
+    const raw = fs.readFileSync(CONFIG_PATH, "utf8");
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveConfig(next) {
+  fs.mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(CONFIG_PATH, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+}
+
+const SAVED_CONFIG = loadSavedConfig();
+const DEFAULT_URL = process.env.SPORE_URL || SAVED_CONFIG.url || "https://spore.customer0.dev";
 
 function parseArgs(argv) {
   const flags = {
     url: DEFAULT_URL,
     box: "default",
+    token: "",
+    base: "main",
+    rewriteOrigin: false,
     shadow: false,
     semguardGate: false,
     claims: null,
@@ -19,6 +45,9 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === "--url" && argv[i + 1]) {flags.url = argv[++i];}
     else if (a === "--box" && argv[i + 1]) {flags.box = argv[++i];}
+    else if (a === "--token" && argv[i + 1]) {flags.token = argv[++i];}
+    else if (a === "--base" && argv[i + 1]) {flags.base = argv[++i];}
+    else if (a === "--rewrite-origin") {flags.rewriteOrigin = true;}
     else if (a === "--shadow") {flags.shadow = true;}
     else if (a === "--semguard-gate") {flags.semguardGate = true;}
     else if (a === "--claims" && argv[i + 1]) {flags.claims = JSON.parse(argv[++i]);}
@@ -31,11 +60,15 @@ function parseArgs(argv) {
   return { flags, positional };
 }
 
-async function apiFetch(base, path, opts = {}) {
-  const token = process.env.SPORE_AUTH_TOKEN || "";
+function activeToken(flags = {}) {
+  return String(flags.token || process.env.SPORE_AUTH_TOKEN || SAVED_CONFIG.token || "").trim();
+}
+
+async function apiFetch(base, reqPath, opts = {}, tokenOverride = "") {
+  const token = tokenOverride || activeToken();
   const headers = { ...(opts.headers || {}) };
   if (token) {headers.authorization = `Bearer ${token}`;}
-  const res = await fetch(`${base.replace(/\/+$/, "")}${path}`, { ...opts, headers });
+  const res = await fetch(`${base.replace(/\/+$/, "")}${reqPath}`, { ...opts, headers });
   const text = await res.text();
   let data;
   try {
@@ -46,17 +79,52 @@ async function apiFetch(base, path, opts = {}) {
   return { ok: res.ok, status: res.status, data };
 }
 
+function collectLocalRepoFiles(rootDir, { maxFiles = 150, maxFileBytes = 256 * 1024 } = {}) {
+  const files = {};
+  const skipDirs = new Set([".git", "node_modules", "dist", ".cache", ".wrangler", "build", "target"]);
+  const skipExt = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".wasm", ".zip", ".gz", ".tar", ".pdf", ".mp4", ".mp3", ".bin"]);
+  const walk = (dir, relBase) => {
+    if (Object.keys(files).length >= maxFiles) {return;}
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (Object.keys(files).length >= maxFiles) {return;}
+      const name = entry.name;
+      if (skipDirs.has(name)) {continue;}
+      const abs = path.join(dir, name);
+      const rel = relBase ? `${relBase}/${name}` : name;
+      if (entry.isDirectory()) {
+        walk(abs, rel);
+      } else if (entry.isFile()) {
+        const lower = name.toLowerCase();
+        if (lower === ".env" || lower.startsWith(".env.") || lower.endsWith(".pem") || lower.endsWith(".key")) {continue;}
+        const ext = path.extname(lower);
+        if (skipExt.has(ext)) {continue;}
+        const stat = fs.statSync(abs);
+        if (stat.size > maxFileBytes) {continue;}
+        const buf = fs.readFileSync(abs);
+        if (buf.includes(0)) {continue;}
+        files[rel] = buf.toString("utf8");
+      }
+    }
+  };
+  walk(rootDir, "");
+  return files;
+}
+
 function printHelp() {
-  console.log(`spore — thin CLI over the Effect v4 SporeBox core
+  console.log(`spore — zero-container code home CLI
 
 Usage:
+  spore login [--token TOKEN] [--url URL]
+  spore eject [owner/repo | URL | .] [--box NAME] [--rewrite-origin] [--url URL]
+  spore check [--box BRANCH] [--base MAIN] [--url URL]
+  spore merge [--box BRANCH] [--base MAIN] [--url URL]
   spore exec "<cmd>" [--box NAME] [--shadow] [--semguard-gate] [--claims JSON] [--url URL]
   spore semguard [root] [--box NAME]    run whole-program semguard Datalog check
   spore passport <server> <tool> [argsJson] [--box NAME] mint an Ed25519 Tool Passport
   spore ssh [BOX] [--url URL]           interactive WebSocket terminal into a box
   spore mount <owner/repo> [ref]        lazy-mount any public GitHub repo at /repo
   spore diff [--box NAME]               show /repo copy-on-write diff
-  spore spores                          list all 11 live spores
+  spore spores                          list live spores
   spore bins [--box NAME]               inspect lazy R2 /opt/spore binaries
   spore history [--box NAME]            show transactional /workspace steps
   spore rewind <step> [--box NAME]      rewind /workspace to a step
@@ -256,6 +324,64 @@ async function main() {
     });
   } else if (cmd === "reset") {
     res = await apiFetch(base, `/api/reset${q}${flags.wipe ? "&wipe=1" : ""}`, { method: "POST" });
+  } else if (cmd === "login") {
+    const token = activeToken(flags);
+    saveConfig({ url: base, token, updatedAt: new Date().toISOString() });
+    const session = await apiFetch(base, "/api/auth/session", {}, token);
+    const out = {
+      ok: true,
+      configPath: CONFIG_PATH,
+      url: base,
+      tokenSaved: Boolean(token),
+      authenticated: Boolean(session.data?.authenticated),
+      user: session.data?.user || null,
+    };
+    console.log(JSON.stringify(out, null, 2));
+    return;
+  } else if (cmd === "eject") {
+    const targetArg = positional[1] || ".";
+    const isLocalDir = fs.existsSync(targetArg) && fs.statSync(targetArg).isDirectory();
+    let payload;
+    if (isLocalDir) {
+      const absDir = path.resolve(targetArg);
+      const repoName = flags.box !== "default" ? flags.box : path.basename(absDir);
+      const files = collectLocalRepoFiles(absDir);
+      payload = { source: path.basename(absDir), box: repoName, files };
+    } else {
+      payload = {
+        source: targetArg,
+        ...(flags.box !== "default" ? { box: flags.box } : {}),
+      };
+    }
+    res = await apiFetch(base, "/api/eject", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok && res.data?.ok && isLocalDir && flags.rewriteOrigin && res.data.gitUrl) {
+      try {
+        execFileSync("git", ["remote", "set-url", "origin", String(res.data.gitUrl)], {
+          cwd: path.resolve(targetArg),
+          stdio: "pipe",
+        });
+        res.data.originRewritten = true;
+      } catch (err) {
+        res.data.originRewritten = false;
+        res.data.originRewriteError = String(err?.message || err);
+      }
+    }
+  } else if (cmd === "check") {
+    res = await apiFetch(base, `/api/boxes/${encodeURIComponent(flags.box)}/check`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ base: flags.base }),
+    });
+  } else if (cmd === "merge") {
+    res = await apiFetch(base, `/api/boxes/${encodeURIComponent(flags.box)}/merge`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ base: flags.base }),
+    });
   } else if (cmd === "doors") {
     res = await apiFetch(base, "/api");
   } else {

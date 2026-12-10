@@ -18,6 +18,13 @@ export interface LabCatalogEntry {
   readonly endpoint: string;
 }
 
+export const OFFICIAL_STARTER_IDS: ReadonlySet<string> = new Set([
+  "kitchen-sink",
+  "polyglot",
+  "engram",
+  "memfs",
+]);
+
 export const LAB_PRIMITIVE_FILTERS: ReadonlyArray<string> = [
   "/dev/fb0",
   "/ws/pty",

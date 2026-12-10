@@ -29,6 +29,8 @@ interface GitStatusPayload {
 const STAR_PATH =
   "M8 1.5l1.95 3.95 4.35.63-3.15 3.07.74 4.35L8 11.45 4.11 13.5l.74-4.35L1.7 6.08l4.35-.63L8 1.5z";
 const COPY_PATH = "M5.5 2.5h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zm-2 3v7a1 1 0 0 0 1 1h7";
+const CHECK_PATH = "M3.25 8.5 6.5 11.75 12.75 4.5";
+const CLOCK_PATH = "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2Zm0 3v3.25l2.25 1.25";
 
 export function buildAgentInstructionText(opts: { origin: string; boxName?: string; repoSlug?: string }): string {
   const origin = (opts.origin || "https:" + String.fromCharCode(47, 47) + "spore.customer0.dev").replace(/\/+$/, "");
@@ -300,7 +302,7 @@ export const LatestCommitBarMount = Mount.make(
           const checkEl = document.createElement("span");
           checkEl.className = "inline-flex items-center text-[var(--sp-accent)] shrink-0";
           checkEl.title = "Verified DO workspace";
-          checkEl.append(makeSvgIcon("M5 13l4 4L19 7", { className: "w-3.5 h-3.5" }));
+          checkEl.append(makeSvgIcon(CHECK_PATH, { className: "w-3.5 h-3.5 shrink-0" }));
 
           left.append(avatar, authorEl, msgEl, checkEl);
 
@@ -319,7 +321,7 @@ export const LatestCommitBarMount = Mount.make(
           countBtn.type = "button";
           countBtn.className = "inline-flex items-center gap-1 min-h-6 px-1.5 rounded font-medium text-[var(--sp-text)] hover:bg-[var(--sp-hover)] cursor-pointer transition-colors";
           countBtn.append(
-            makeSvgIcon("M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", { className: "w-3.5 h-3.5 text-[var(--sp-text-muted)]" }),
+            makeSvgIcon(CLOCK_PATH, { className: "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-muted)]" }),
             document.createTextNode(
               payload?.commitCount
                 ? `${payload.commitCount.toLocaleString("en-US")} ${payload.commitCount === 1 ? "Commit" : "Commits"}`
@@ -735,6 +737,168 @@ export const RepoMetaRailMount = Mount.make(
         return () => {
           disposed = true;
           window.removeEventListener("spore:box-meta-sync", onSync);
+        };
+      }),
+      (cleanup) => Effect.sync(cleanup)
+    ).pipe(Effect.as(Component.noop))
+);
+
+export const EjectRepoMount = Mount.make(
+  "EjectRepoMount",
+  {
+    args: {
+      buttonLabel: Schema.String,
+    },
+  },
+  (host: HTMLElement, args: { readonly buttonLabel: string }) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        let disposed = false;
+        let open = false;
+        let busy = false;
+        let source = "";
+        let boxName = "";
+        let statusText = "";
+        let errorText = "";
+        let resultUrl = "";
+        let gitCmd = "";
+
+        const render = () => {
+          if (disposed) {return;}
+          host.textContent = "";
+          const wrap = document.createElement("div");
+          wrap.className = "inline-flex flex-col gap-2";
+
+          const toggleBtn = document.createElement("button");
+          toggleBtn.type = "button";
+          toggleBtn.id = "btn-eject-repo";
+          toggleBtn.className = "sp-btn sp-btn-secondary sp-btn-xs font-mono";
+          toggleBtn.textContent = open ? "Close Eject" : args.buttonLabel || "Eject from GitHub";
+          toggleBtn.onclick = () => {
+            open = !open;
+            render();
+          };
+          wrap.append(toggleBtn);
+
+          if (open) {
+            const form = document.createElement("form");
+            form.id = "form-eject-repo";
+            form.className =
+              "sp-surface p-3.5 rounded-xl border border-[var(--sp-hairline)] flex flex-col gap-2.5 max-w-md text-xs";
+
+            const title = document.createElement("div");
+            title.className = "font-semibold text-[var(--sp-text)]";
+            title.textContent = "One-way eject into native Spore Git";
+
+            const srcInput = document.createElement("input");
+            srcInput.type = "text";
+            srcInput.id = "input-eject-source";
+            srcInput.placeholder = "owner/repo or https://github.com/owner/repo";
+            srcInput.value = source;
+            srcInput.className = "sp-input sp-input-sm font-mono text-xs w-full";
+            srcInput.oninput = () => {
+              source = srcInput.value;
+            };
+
+            const boxInput = document.createElement("input");
+            boxInput.type = "text";
+            boxInput.id = "input-eject-box";
+            boxInput.placeholder = "Optional target spore name";
+            boxInput.value = boxName;
+            boxInput.className = "sp-input sp-input-sm font-mono text-xs w-full";
+            boxInput.oninput = () => {
+              boxName = boxInput.value;
+            };
+
+            const submit = document.createElement("button");
+            submit.type = "submit";
+            submit.id = "btn-submit-eject-repo";
+            submit.disabled = busy;
+            submit.className = "sp-btn sp-btn-primary sp-btn-xs font-mono self-start";
+            submit.textContent = busy ? "Ejecting…" : "Eject once into Spore →";
+
+            form.onsubmit = async (ev) => {
+              ev.preventDefault();
+              if (!source.trim()) {
+                errorText = "Enter an owner/repo or repository URL.";
+                render();
+                return;
+              }
+              busy = true;
+              errorText = "";
+              statusText = "";
+              resultUrl = "";
+              gitCmd = "";
+              render();
+              try {
+                const res = await fetch("/api/eject", {
+                  method: "POST",
+                  credentials: "same-origin",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({
+                    source: source.trim(),
+                    ...(boxName.trim() ? { box: boxName.trim() } : {}),
+                  }),
+                });
+                const data = (await res.json()) as {
+                  ok?: boolean;
+                  error?: string;
+                  repoUrl?: string;
+                  filesImported?: number;
+                  commands?: ReadonlyArray<string>;
+                };
+                if (!res.ok || !data.ok) {
+                  errorText = data.error || "Eject failed (" + res.status + ")";
+                } else {
+                  statusText = "Ejected " + (data.filesImported || 0) + " files · zero GitHub sync dependency";
+                  resultUrl = data.repoUrl || "";
+                  gitCmd = Array.isArray(data.commands) ? data.commands[0] || "" : "";
+                }
+              } catch (err) {
+                errorText = String((err as Error)?.message || err);
+              } finally {
+                if (!disposed) {
+                  busy = false;
+                  render();
+                }
+              }
+            };
+
+            form.append(title, srcInput, boxInput, submit);
+            if (errorText) {
+              const errEl = document.createElement("div");
+              errEl.className = "text-[var(--sp-danger)] font-mono";
+              errEl.textContent = errorText;
+              form.append(errEl);
+            }
+            if (statusText) {
+              const okEl = document.createElement("div");
+              okEl.className = "text-[#15803d] dark:text-[#4ade80] font-mono";
+              okEl.textContent = statusText;
+              form.append(okEl);
+            }
+            if (resultUrl) {
+              const link = document.createElement("a");
+              link.href = resultUrl;
+              link.className = "text-[var(--sp-accent)] font-mono underline";
+              link.textContent = "Open ejected repo →";
+              form.append(link);
+            }
+            if (gitCmd) {
+              const pre = document.createElement("code");
+              pre.className = "block p-2 rounded bg-[var(--sp-canvas)] border border-[var(--sp-hairline)] font-mono text-[11px] overflow-x-auto";
+              pre.textContent = gitCmd;
+              form.append(pre);
+            }
+            wrap.append(form);
+          }
+
+          host.append(wrap);
+        };
+
+        render();
+        return () => {
+          disposed = true;
         };
       }),
       (cleanup) => Effect.sync(cleanup)

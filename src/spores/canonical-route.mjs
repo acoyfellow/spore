@@ -120,7 +120,7 @@ export function parseCanonicalOwnerRepoRoute(pathname) {
   if (RESERVED_OWNERS.has(owner)) {return null;}
   if (owner === "spore") {
     const lower = name.toLowerCase();
-    if (CANONICAL_LAB_IDS.has(lower) || lower.startsWith("lab-")) {
+    if (CANONICAL_LAB_IDS.has(lower) || lower.startsWith("lab-") || lower.startsWith("starter-")) {
       return { owner, name, isLab: CANONICAL_LAB_IDS.has(lower) };
     }
     return null;

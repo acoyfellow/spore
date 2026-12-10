@@ -54,6 +54,10 @@
     {
       "binding": "LIBCF",
       "service": "spore-libcf"
+    },
+    {
+      "binding": "VITE",
+      "service": "spore-vite"
     }
   ],
   "version_metadata": {

@@ -99,6 +99,14 @@ import { buildPlan9BrowserFiles, runCdpBrowserAction } from "./browser-engine.mj
 import { DEFAULT_VFS_SERVICES, HotSwapVfsRegistry } from "./vfs-registry.mjs";
 import { AiPlan9Fs, EngramPageCache, runHybridAiVfs } from "./ai-vfs.mjs";
 import { computeWorkspaceDiff } from "./box-diff.mjs";
+import { applyMergeOperationsToDo, computeBranchMergePlan, runBranchCheckGate } from "./branch-merge.mjs";
+import { ejectRepoToSpore } from "./eject.mjs";
+import {
+  buildViteHmrEvent,
+  buildViteWorkspacePreview,
+  isViteOrTypeScriptWorkspace,
+  typecheckWorkspaceWithTscRs,
+} from "./vite-bridge.mjs";
 import { ChatFs } from "./chat-fs.mjs";
 import { OnDemandBufferArena } from "./mem-reclaimer.mjs";
 import { TaskOverlayManager } from "./r2-overlays.mjs";
@@ -261,6 +269,7 @@ export class LinuxBox extends DurableObject {
     this.r2Prefix = null;
     this.boxName = "default";
     this.activeClientIp = "local";
+    this.hmrSockets = new Set();
     this.mcpFs = null;
     this.registryServices = null;
     this.netProxy = new NetProxyStore(ctx.storage.sql);
@@ -830,7 +839,7 @@ export class LinuxBox extends DurableObject {
   }
 
   ensureLabSeedFiles() {
-    if (!this.boxName || !this.boxName.startsWith("lab-")) {return;}
+    if (!this.boxName || (!this.boxName.startsWith("lab-") && this.boxName !== "starter-vite")) {return;}
     const existing = this.workspaceStore.listFiles();
     const seedMap = buildLabSeedFiles(this.boxName);
     if (!seedMap) {return;}
@@ -1526,6 +1535,18 @@ export class LinuxBox extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  broadcastViteHmr(relPath) {
+    if (!this.hmrSockets || this.hmrSockets.size === 0) {return;}
+    const payload = JSON.stringify(buildViteHmrEvent(relPath));
+    for (const sock of [...this.hmrSockets]) {
+      try {
+        sock.send(payload);
+      } catch {
+        this.hmrSockets.delete(sock);
+      }
+    }
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     const headerBox = request.headers.get("x-spore-box");
@@ -1536,6 +1557,33 @@ export class LinuxBox extends DurableObject {
     }
     if (url.pathname === "/ws/display") {
       return this.handleDisplayWebSocket(request, url);
+    }
+    if (url.pathname === "/ws/hmr") {
+      if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") {
+        return Response.json({ ok: false, error: "WebSocket upgrade required on /ws/hmr" }, { status: 426 });
+      }
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      server.accept();
+      this.hmrSockets.add(server);
+      const cleanup = () => {
+        this.hmrSockets.delete(server);
+      };
+      server.addEventListener("close", cleanup);
+      server.addEventListener("error", cleanup);
+      try {
+        server.send(
+          JSON.stringify({
+            type: "connected",
+            box: this.boxName,
+            engine: "spore-vite-hmr",
+            timestamp: Date.now(),
+          })
+        );
+      } catch {
+        cleanup();
+      }
+      return new Response(null, { status: 101, webSocket: client });
     }
     if (url.pathname === "/ws/events") {
       if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") {
@@ -3156,6 +3204,7 @@ export class LinuxBox extends DurableObject {
           path: rel,
           step: out?.step ?? this.workspaceStore.currentStep(),
         });
+        this.broadcastViteHmr(rel);
         return Response.json({ ok: true, ...out });
       }
       if (request.method === "DELETE") {
@@ -3173,6 +3222,7 @@ export class LinuxBox extends DurableObject {
           deleted: true,
           step: out?.step ?? this.workspaceStore.currentStep(),
         });
+        this.broadcastViteHmr(rel);
         return Response.json({ ok: true, ...out });
       }
       return new Response("Method not allowed", { status: 405 });
@@ -5280,6 +5330,180 @@ async function handleRailAndOsRoutes(request, env, url) {
     }
   }
 
+  const boxCheckMatch = /^\/api\/boxes\/([^/]+)\/check$/.exec(url.pathname);
+  if (boxCheckMatch && request.method === "POST") {
+    const branchRaw = decodeURIComponent(boxCheckMatch[1]);
+    const body = await request.json().catch(() => ({}));
+    const baseRaw = String(body?.base || url.searchParams.get("base") || "main").trim();
+    const branchTarget = await resolveAuthorizedBoxTarget(splitBoxRef(branchRaw), request, env);
+    if (!branchTarget.ok) {return Response.json(branchTarget, { status: branchTarget.status || 401 });}
+    const fileMap = await readBoxWorkspaceFileMap(env, branchTarget.box);
+    const hasTs = [...fileMap.keys()].some((k) => k.endsWith(".ts") && !k.endsWith(".d.ts"));
+    const typecheckResult = hasTs
+      ? await typecheckWorkspaceWithTscRs({ env, files: fileMap })
+      : null;
+    const result = await runBranchCheckGate({
+      branchBox: branchRaw,
+      baseBox: baseRaw,
+      fileMap,
+      kwWardenStatus: body?.kwWardenStatus || null,
+      typecheckResult,
+    });
+    return Response.json(result, { status: result.passed ? 200 : 422 });
+  }
+
+  const boxMergeMatch = /^\/api\/boxes\/([^/]+)\/merge$/.exec(url.pathname);
+  if (boxMergeMatch && request.method === "POST") {
+    const branchRaw = decodeURIComponent(boxMergeMatch[1]);
+    const body = await request.json().catch(() => ({}));
+    const baseRaw = String(body?.base || url.searchParams.get("base") || "").trim();
+    if (!baseRaw) {
+      return Response.json({ ok: false, error: "base box name is required to merge." }, { status: 400 });
+    }
+    if (baseRaw === branchRaw) {
+      return Response.json({ ok: false, error: "Cannot merge a branch into itself." }, { status: 400 });
+    }
+    const branchTarget = await resolveAuthorizedBoxTarget(splitBoxRef(branchRaw), request, env);
+    if (!branchTarget.ok) {return Response.json(branchTarget, { status: branchTarget.status || 401 });}
+    const baseTarget = await resolveAuthorizedBoxTarget(splitBoxRef(baseRaw), request, env, { requireManage: true });
+    if (!baseTarget.ok) {return Response.json(baseTarget, { status: baseTarget.status || 403 });}
+    const [baseFiles, headFiles] = await Promise.all([
+      readBoxWorkspaceFileMap(env, baseTarget.box),
+      readBoxWorkspaceFileMap(env, branchTarget.box),
+    ]);
+    const requireCheckPass = body?.skipChecks !== true;
+    const hasTs = [...headFiles.keys()].some((k) => k.endsWith(".ts") && !k.endsWith(".d.ts"));
+    const typecheckResult = hasTs ? await typecheckWorkspaceWithTscRs({ env, files: headFiles }) : null;
+    const check = await runBranchCheckGate({
+      branchBox: branchRaw,
+      baseBox: baseRaw,
+      fileMap: headFiles,
+      typecheckResult,
+    });
+    if (requireCheckPass && !check.passed) {
+      return Response.json(
+        { ok: false, code: "CHECK_FAILED", error: "Branch checks failed; merge blocked.", check },
+        { status: 412 }
+      );
+    }
+    const plan = await computeBranchMergePlan({
+      baseBox: baseRaw,
+      branchBox: branchRaw,
+      baseFiles,
+      headFiles,
+      expectedBaseHash: String(body?.expectedBaseHash || ""),
+    });
+    if (!plan.ok) {
+      return Response.json(plan, { status: plan.status || 409 });
+    }
+    const applied = await applyMergeOperationsToDo({
+      env,
+      baseBox: baseTarget.box,
+      operations: plan.operations,
+    });
+    if (!applied.ok) {
+      return Response.json(applied, { status: applied.status || 500 });
+    }
+    try {
+      const baseStub = env.SPORE.get(env.SPORE.idFromName(baseTarget.box));
+      await baseStub.fetch(
+        new Request(`${["https:", "", "spore.internal"].join(String.fromCharCode(47))}/rail/broadcast?box=${encodeURIComponent(baseTarget.box)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ kind: "branch-merged", from: branchRaw, to: baseRaw, filesChanged: plan.diff.summary.changedFiles }),
+        })
+      );
+    } catch {
+    }
+    return Response.json({
+      ok: true,
+      merged: true,
+      baseBox: baseRaw,
+      branchBox: branchRaw,
+      baseTreeHash: plan.baseTreeHash,
+      headTreeHash: plan.headTreeHash,
+      summary: plan.diff.summary,
+      applied: applied.applied,
+      check,
+      mergedAt: new Date().toISOString(),
+    });
+  }
+
+  if (url.pathname === "/api/eject" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const source = String(body?.source || body?.repo || body?.url || "").trim();
+    const files = body?.files && typeof body.files === "object" ? body.files : null;
+    const requestedBox = String(body?.box || body?.name || "").trim();
+    const slash = String.fromCharCode(47);
+    const derivedName =
+      requestedBox ||
+      (source ? source.replace(new RegExp(`^https?:${slash}${slash}[^${slash}]+${slash}`, "i"), "").split(slash).pop()?.replace(/\.git$/i, "") : "") ||
+      `ejected-${Date.now().toString(36)}`;
+    const target = await resolveAuthorizedBoxTarget(splitBoxRef(derivedName), request, env);
+    if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+    const ownerHandle =
+      target.identity?.handle ||
+      (target.identity?.email ? String(target.identity.email).split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-") : "spore");
+    const githubToken = String(request.headers.get("x-github-token") || body?.token || env?.GITHUB_TOKEN || "").trim();
+    const result = await ejectRepoToSpore({
+      env,
+      source,
+      files,
+      boxName: target.box,
+      ownerHandle,
+      origin: url.origin,
+      ref: String(body?.ref || "").trim(),
+      githubToken,
+    });
+    if (!result.ok) {
+      return Response.json(result, { status: result.status || 400 });
+    }
+    const fileMap = await readBoxWorkspaceFileMap(env, target.box);
+    const check = await runBranchCheckGate({
+      branchBox: derivedName,
+      baseBox: derivedName,
+      fileMap,
+    });
+    return Response.json({
+      ...result,
+      displayBox: derivedName,
+      viteDetected: isViteOrTypeScriptWorkspace(fileMap),
+      check,
+    });
+  }
+
+  if (url.pathname === "/api/vite/build" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    let files = body?.files && typeof body.files === "object" ? body.files : null;
+    const boxRaw = String(body?.box || url.searchParams.get("box") || "").trim();
+    if (!files && boxRaw) {
+      const target = await resolveAuthorizedBoxTarget(splitBoxRef(boxRaw), request, env);
+      if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+      files = await readBoxWorkspaceFileMap(env, target.box);
+    }
+    if (!files) {
+      return Response.json({ ok: false, error: "files or box is required" }, { status: 400 });
+    }
+    const built = await buildViteWorkspacePreview({ env, files, boxName: boxRaw || "vite-app" });
+    return Response.json(built, { status: built.ok ? 200 : 422 });
+  }
+
+  if (url.pathname === "/api/vite/check" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    let files = body?.files && typeof body.files === "object" ? body.files : null;
+    const boxRaw = String(body?.box || url.searchParams.get("box") || "").trim();
+    if (!files && boxRaw) {
+      const target = await resolveAuthorizedBoxTarget(splitBoxRef(boxRaw), request, env);
+      if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+      files = await readBoxWorkspaceFileMap(env, target.box);
+    }
+    if (!files) {
+      return Response.json({ ok: false, error: "files or box is required" }, { status: 400 });
+    }
+    const checked = await typecheckWorkspaceWithTscRs({ env, files });
+    return Response.json(checked, { status: checked.ok ? 200 : 422 });
+  }
+
   if (url.pathname === "/api/diff" && request.method === "GET") {
     const baseRaw = String(url.searchParams.get("base") || "").trim();
     const headRaw = String(url.searchParams.get("head") || "").trim();
@@ -5683,7 +5907,7 @@ async function handleSporeWorkerFetch(request, env) {
     const canonicalProfile = request.method === "GET" && env.ASSETS ? parseCanonicalProfileRoute(url.pathname) : null;
     if (canonicalProfile) {
       const h = canonicalProfile.handle;
-      let exists = h === "spore";
+      let exists = h === "spore" || h === "acoyfellow";
       if (!exists) {
         const probe = await callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(h)}`);
         exists = Boolean(probe.data?.found && probe.data?.profile);
@@ -5909,6 +6133,14 @@ async function handleSporeWorkerFetch(request, env) {
         actor: target.identity?.role || "anon",
         detail: String(request.cf?.colo || "local"),
       });
+      const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+      return stub.fetch(request);
+    }
+    if (url.pathname === "/ws/hmr") {
+      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env);
+      if (!target.ok) {
+        return Response.json(target, { status: target.status || 401 });
+      }
       const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
       return stub.fetch(request);
     }

@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";
 import type * as Html from "effect/ui/html/Html";
 import type { ActiveLabId } from "../droplet";
-import { LAB_CATALOG } from "../labs-catalog";
+import { LAB_CATALOG, OFFICIAL_STARTER_IDS } from "../labs-catalog";
 import { sporeFace } from "../spore-face";
 import {
   arrowRightIcon,
@@ -208,14 +208,21 @@ export function renderPublicProfileView<M>(
     );
   }
 
-  const isSporeAccount = profile.handle.toLowerCase() === "spore";
+  const handleLower = profile.handle.toLowerCase();
+  const isSporeAccount = handleLower === "spore";
+  const isAcoyfellowAccount = handleLower === "acoyfellow";
+  const profileLabsPool = isSporeAccount
+    ? LAB_CATALOG.filter((item) => OFFICIAL_STARTER_IDS.has(item.id))
+    : isAcoyfellowAccount
+      ? LAB_CATALOG
+      : [];
   const ownerMode = profile.isOwnProfile && !st.previewPublic;
   const allVisibleBoxes = ownerMode
     ? profile.boxes
     : profile.boxes.filter((b) => (b.visibility || "public") === "public");
   const totalStars = allVisibleBoxes.reduce((acc, b) => acc + (b.stars || 0), 0);
   const totalForks = allVisibleBoxes.reduce((acc, b) => acc + (b.forks || 0), 0);
-  const totalRepos = allVisibleBoxes.length + (isSporeAccount ? LAB_CATALOG.length : 0);
+  const totalRepos = allVisibleBoxes.length + profileLabsPool.length;
   const totalStarred = profile.starredBoxes.length;
   const pinnedSet = new Set(profile.pinned || []);
 
@@ -237,8 +244,8 @@ export function renderPublicProfileView<M>(
       return tb - ta || a.name.localeCompare(b.name);
     });
 
-  const filteredLabs = isSporeAccount
-    ? LAB_CATALOG.filter((item) => {
+  const filteredLabs = profileLabsPool.length > 0
+    ? profileLabsPool.filter((item) => {
         if (!needle) {return true;}
         return [item.id, item.title, item.shortTitle, item.summary, ...item.tags]
           .join(" ")
@@ -252,8 +259,8 @@ export function renderPublicProfileView<M>(
         })
     : [];
 
-  const pinnedLabs = isSporeAccount
-    ? [...LAB_CATALOG].sort((a, b) => a.featuredRank - b.featuredRank).slice(0, 6)
+  const pinnedLabs = profileLabsPool.length > 0
+    ? [...profileLabsPool].sort((a, b) => a.featuredRank - b.featuredRank).slice(0, 6)
     : [];
 
   const overviewBoxes = (() => {
@@ -750,7 +757,7 @@ export function renderPublicProfileView<M>(
     h.section.class("flex flex-col gap-3").children(
       h.div.class("flex items-center justify-between gap-3").children(
         h.h2.class("text-sm font-semibold text-[var(--sp-text)] m-0").children(
-          isSporeAccount || pinnedSet.size > 0 ? "Pinned" : "Popular repositories"
+          isSporeAccount ? "Official starters" : isAcoyfellowAccount ? "Pinned experiments" : pinnedSet.size > 0 ? "Pinned" : "Popular repositories"
         ),
         totalRepos > 0
           ? h.button
@@ -760,7 +767,7 @@ export function renderPublicProfileView<M>(
               .children(`All ${totalRepos}`, arrowRightIcon(h, "w-3 h-3"))
           : h.span.class("hidden").children("")
       ),
-      isSporeAccount
+      pinnedLabs.length > 0
         ? h.div.class("grid grid-cols-1 md:grid-cols-2 gap-3.5").children(
             ...pinnedLabs.map((item) =>
               h.article
@@ -770,7 +777,7 @@ export function renderPublicProfileView<M>(
                   h.div.class("flex flex-col gap-1.5").children(
                     h.div.class("flex items-center justify-between gap-2").children(
                       h.a
-                        .attr("href", `/spore/${item.id}`)
+                        .attr("href", `/${encodeURIComponent(profile.handle)}/${item.id}`)
                         .class("inline-flex items-center gap-1.5 inline-flex items-center min-h-6 font-mono text-sm font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0")
                         .on(
                           "click",
@@ -826,7 +833,7 @@ export function renderPublicProfileView<M>(
           : h.div.class("grid grid-cols-1 md:grid-cols-2 gap-3.5").children(...overviewBoxes.map(renderBoxCard))
     ),
 
-    allVisibleBoxes.length > 0 && isSporeAccount
+    allVisibleBoxes.length > 0 && (isSporeAccount || isAcoyfellowAccount)
       ? h.section.class("flex flex-col gap-3").children(
           h.div.class("flex items-center justify-between gap-3").children(
             h.h2.class("text-sm font-semibold text-[var(--sp-text)] m-0").children("Public Durable Object repositories"),
@@ -1007,7 +1014,7 @@ export function renderPublicProfileView<M>(
                     h.div.class("flex items-center gap-2 flex-wrap").children(
                       repoIcon(h),
                       h.a
-                        .attr("href", `/spore/${item.id}`)
+                        .attr("href", `/${encodeURIComponent(profile.handle)}/${item.id}`)
                         .class("inline-flex items-center min-h-6 font-mono text-[15px] font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
                         .on(
                           "click",

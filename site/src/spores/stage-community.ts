@@ -1,6 +1,6 @@
 import type * as Html from "effect/ui/html/Html";
 import type { ActiveLabId } from "../droplet";
-import { LAB_CATALOG } from "../labs-catalog";
+import { LAB_CATALOG, OFFICIAL_STARTER_IDS } from "../labs-catalog";
 import type { LabCatalogEntry, LabCategoryId } from "../labs-catalog";
 import { FleetCanvasToggleMount } from "./fleet-canvas";
 import { arrowRightIcon, forkIcon, repoIcon, starIcon } from "./icons";
@@ -87,13 +87,12 @@ export function renderCommunityFeedView<M>(
   }
 ) {
   const visibleCommunity = st.items.filter((item) => matchesBoxQuery(item, st.query));
-  const visibleSpore = LAB_CATALOG.filter((item) => matchesSporeRepo(item, st.query));
+  const officialSporePool = LAB_CATALOG.filter((item) => OFFICIAL_STARTER_IDS.has(item.id));
+  const visibleSpore = officialSporePool.filter((item) => matchesSporeRepo(item, st.query));
   const showCommunity = st.scope === "all" || st.scope === "community";
   const showSpore = st.scope === "all" || st.scope === "spore";
   const featuredSpore = [...visibleSpore].sort((a, b) => a.featuredRank - b.featuredRank);
-  const sporeList = st.scope === "all" && !st.query.trim()
-    ? featuredSpore.slice(0, 8)
-    : visibleSpore;
+  const sporeList = featuredSpore;
 
   const boxCard = (item: FeedBoxItem) =>
     h.article
@@ -244,7 +243,20 @@ export function renderCommunityFeedView<M>(
               },
               { preventDefault: true }
             )
-            .children("@spore")
+            .children("@spore"),
+          h.a
+            .attr("href", "/acoyfellow")
+            .id("btn-explore-acoyfellow-labs")
+            .class("sp-btn sp-btn-secondary sp-btn-sm font-mono no-underline")
+            .on(
+              "click",
+              (ev) => {
+                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                return opts.onOpenProfile("acoyfellow");
+              },
+              { preventDefault: true }
+            )
+            .children(`@acoyfellow (${LAB_CATALOG.length} labs)`)
         )
       ),
       h.div.class("sp-page-header-tabs").children(
@@ -337,17 +349,20 @@ export function renderCommunityFeedView<M>(
       ? h.section.class("flex flex-col gap-3.5").children(
           h.div.class("flex items-baseline justify-between gap-4").children(
             h.h2.class("m-0 text-sm font-semibold tracking-tight text-[var(--sp-text)]").children(
-              st.scope === "all" && !st.query.trim()
-                ? "Featured from @spore"
-                : "@spore spores"
+              "Official @spore starters"
             ),
-            st.scope === "all" && !st.query.trim()
-              ? h.button
-                  .attr("type", "button")
-                  .class("min-h-6 py-0.5 text-xs text-[var(--sp-accent)] hover:underline cursor-pointer font-mono inline-flex items-center gap-1")
-                  .on("click", opts.onScope("spore"))
-                  .children(`All ${LAB_CATALOG.length}`, arrowRightIcon(h, "w-3 h-3"))
-              : h.span.class("font-mono text-xs text-[var(--sp-text-muted)] tabular-nums").children(`${visibleSpore.length}`)
+            h.a
+              .attr("href", "/acoyfellow")
+              .class("min-h-6 py-0.5 text-xs text-[var(--sp-accent)] hover:underline no-underline font-mono inline-flex items-center gap-1")
+              .on(
+                "click",
+                (ev) => {
+                  if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+                  return opts.onOpenProfile("acoyfellow");
+                },
+                { preventDefault: true }
+              )
+              .children(`@acoyfellow labs (${LAB_CATALOG.length})`, arrowRightIcon(h, "w-3 h-3"))
           ),
           sporeList.length > 0
             ? h.div.class("grid grid-cols-1 md:grid-cols-2 gap-4").children(...sporeList.map(sporeRepoCard))

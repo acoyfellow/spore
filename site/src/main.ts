@@ -781,29 +781,31 @@ const parseRoute = (
     const name = decodeURIComponent(clean.slice("/box/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
     if (name) {return { page: "repo", docSlug: "install", box: name, tab: "console", lab: null, owner: null };}
   }
-  if (clean.startsWith("/spore/")) {
-    const slug = decodeURIComponent(clean.slice("/spore/".length));
+  if (clean.startsWith("/spore/") || clean.startsWith("/acoyfellow/")) {
+    const isAcoyfellow = clean.startsWith("/acoyfellow/");
+    const owner = isAcoyfellow ? "acoyfellow" : "spore";
+    const slug = decodeURIComponent(clean.slice(isAcoyfellow ? "/acoyfellow/".length : "/spore/".length));
     if (slug === "regret-button") {
-      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "regret", owner: "spore" };
+      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "regret", owner };
     }
     if (slug === "mcp-crash-test") {
-      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "crash", owner: "spore" };
+      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "crash", owner };
     }
     if (slug === "tool-shed") {
-      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "shed", owner: "spore" };
+      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "shed", owner };
     }
     if (validLabs.has(slug as ActiveLabId)) {
-      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: slug as ActiveLabId, owner: "spore" };
+      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: slug as ActiveLabId, owner };
     }
     const cleanBox = (params.get("box") || slug).replaceAll(/[^a-zA-Z0-9._-]/g, "");
     if (cleanBox.startsWith("lab-")) {
       const maybeLab = cleanBox.slice("lab-".length) as ActiveLabId;
       if (validLabs.has(maybeLab)) {
-        return { page: "labs", docSlug: "install", box: null, tab: "console", lab: maybeLab, owner: "spore" };
+        return { page: "labs", docSlug: "install", box: null, tab: "console", lab: maybeLab, owner };
       }
-      return { page: "repo", docSlug: "install", box: cleanBox, tab: "console", lab: null, owner: "spore" };
+      return { page: "repo", docSlug: "install", box: cleanBox, tab: "console", lab: null, owner };
     }
-    return { page: "repo", docSlug: "install", box: cleanBox || slug, tab: "console", lab: null, owner: "spore" };
+    return { page: "repo", docSlug: "install", box: cleanBox || slug, tab: "console", lab: null, owner };
   }
   const ghMatch = /^\/([a-z0-9][a-z0-9_-]{1,31})\/([a-z0-9][a-z0-9._-]{0,63})$/i.exec(clean);
   if (ghMatch) {

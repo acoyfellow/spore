@@ -1,7 +1,7 @@
 import { ownerScopeHash } from "./auth.mjs";
 import { CellRegistryStore } from "./cell/deployer.mjs";
 import { isValidCellUrl } from "./cell/proxy.mjs";
-import { CommunityStore, SHOWCASE_PUBLIC_BOXES } from "./community.mjs";
+import { CommunityStore, OFFICIAL_SPORE_BOX_NAMES, SHOWCASE_PUBLIC_BOXES } from "./community.mjs";
 import { sanitizeRegistryBoxName } from "./core/primitives.mjs";
 
 export { sanitizeRegistryBoxName };
@@ -20,6 +20,7 @@ const STATIC_BUILTIN_PUBLIC_BOXES = [
   "public-demo",
   "muse-test",
   "polyglot",
+  "starter-vite",
   "lab-aigw",
   "lab-apk",
   "lab-browser",
@@ -744,9 +745,18 @@ function handleProfileRoute({ request, url, boxRegistry, cellRegistry, community
       profile.handle === "spore"
         ? [
             ...ownedRecords,
-            ...SHOWCASE_PUBLIC_BOXES.filter((s) => !ownedRecords.some((r) => r.name === s.name)),
+            ...SHOWCASE_PUBLIC_BOXES.filter(
+              (s) => OFFICIAL_SPORE_BOX_NAMES.has(s.name) && !ownedRecords.some((r) => r.name === s.name)
+            ),
           ]
-        : ownedRecords;
+        : profile.handle === "acoyfellow"
+          ? [
+              ...ownedRecords,
+              ...SHOWCASE_PUBLIC_BOXES.filter(
+                (s) => !OFFICIAL_SPORE_BOX_NAMES.has(s.name) && !ownedRecords.some((r) => r.name === s.name)
+              ).map((s) => ({ ...s, ownerHandle: "acoyfellow" })),
+            ]
+          : ownedRecords;
     const ownedFeed = communityStore.buildFeed({
       publicBoxes: ownedWithShowcase,
       includeShowcase: false,

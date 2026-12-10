@@ -5,6 +5,7 @@ Follow the golden path. Every architectural law is enforced in code, lint, specs
 ## Product Model (Radical Simplification)
 - **Spore = Repo = Box (`/:owner/:repo`):** One canonical concept everywhere.
 - **Issue === PR === Branch:** Everything is *just a branch* — a copy-on-write child under its parent Spore. Do not split UI or workflows into separate Issue vs. PR silos or promote branches into top-level repos.
+- **No backlogs. No todo lists:** We do not build Jira boards, stale GitHub issue queues, or half-cooked PR piles. Every thought or branch lives in exactly one of three states: **`building`** | **`ready for human`** | **`killed`**. If it is not actively building with live checks or ready for a human merge decision, kill it.
 - **Files front and center:** Landing on a repo or branch shows the full-width file browser + rendered Markdown (`README.md` / `TRIAGE.md`) with no sidebar. Once a file is opened, the file tree slides into the left sidebar (toggleable via the file icon directly beneath the Spore logo).
 
 ## What Done Looks Like

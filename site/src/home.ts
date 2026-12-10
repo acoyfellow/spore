@@ -2,7 +2,7 @@ import type * as Html from "effect/ui/html/Html";
 import { animatedSporeMark, appShell } from "./chrome";
 import type { AuthState, SavedBox, TopBarProps } from "./chrome";
 import type { ActiveLabId } from "./droplet";
-import { LAB_CATALOG } from "./labs-catalog";
+import { LAB_CATALOG, OFFICIAL_STARTER_IDS } from "./labs-catalog";
 import type { LabCatalogEntry } from "./labs-catalog";
 import {
   arrowRightIcon,
@@ -17,7 +17,7 @@ import {
   starIcon,
   terminalIcon,
 } from "./spores/icons";
-import { CopyAgentInstructionMount } from "./spores/repo-meta-rail";
+import { CopyAgentInstructionMount, EjectRepoMount } from "./spores/repo-meta-rail";
 import type { CommunityFeedState, FeedBoxItem } from "./spores/stage-community";
 
 export type HomeFeedTab = "community" | "starred" | "official";
@@ -187,7 +187,9 @@ function renderFeaturedSporeCard<M>(
 }
 
 function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
-  const featured = [...LAB_CATALOG].sort((a, b) => a.featuredRank - b.featuredRank).slice(0, 6);
+  const featured = LAB_CATALOG.filter((item) => OFFICIAL_STARTER_IDS.has(item.id)).sort(
+    (a, b) => a.featuredRank - b.featuredRank
+  );
   const communityItems = p.community.items.slice(0, 6);
 
   return appShell(
@@ -260,7 +262,11 @@ function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
               },
               { preventDefault: true }
             )
-            .children("Explore all →")
+            .children("Explore all →"),
+          h.div
+            .key("eject-repo-home-out")
+            .onMount(EjectRepoMount({ buttonLabel: "Eject from GitHub" }))
+            .children("")
         )
       ),
 
@@ -415,7 +421,9 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
     : p.boxes;
 
   const starredItems = p.community.items.filter((item) => item.starredByViewer);
-  const officialFeatured = [...LAB_CATALOG].sort((a, b) => a.featuredRank - b.featuredRank).slice(0, 6);
+  const officialFeatured = LAB_CATALOG.filter((item) => OFFICIAL_STARTER_IDS.has(item.id)).sort(
+    (a, b) => a.featuredRank - b.featuredRank
+  );
 
   const leftRail = h.aside
     .attr("aria-label", "Your spores")

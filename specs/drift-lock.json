@@ -12,7 +12,7 @@
       "spec": "specs/box-rbac-registry.spec.mjs",
       "specSha256": "b2b2b6992c7aa02222225a86e2872e681fd6b385e412ccc122b37dd0e1f02533",
       "ownerFiles": {
-        "src/box-registry.mjs": "fe371d211308c3cf2ac515ece44cd39a36c7933f016188068cf49818ab88ce16"
+        "src/box-registry.mjs": "fe3032be405862d4df7cc2126c242dab9f36bcf40ec24207b87263e20373e666"
       }
     },
     "workspace-core-loop": {
@@ -47,7 +47,7 @@
       "spec": "specs/rail-deploy-gate.spec.mjs",
       "specSha256": "d32619be82dffa9557f4967d6b4bb355dae606b5f93ba708ce5d910da4ba0333",
       "ownerFiles": {
-        "src/box-preview.mjs": "04acdfc8f6fd2a242c4b73a5d3100cd5261e1d65558b1e10cb665e500e72d854",
+        "src/box-preview.mjs": "b5012bd40c8df86a427eb28b42cbfa0cad8bd42ec01e0b4d583a3844da0af944",
         "src/hot-reload.mjs": "47377cdc0e716e2e9987a92a544b2a51ace4809fca5c4cfc742ec7f939a5a352",
         "src/rail-gate.mjs": "cd1c79bb03ecee59365356b0da48bc3c71d05151e766e2a34badf3da231a1f16",
         "src/rail-triad.mjs": "49b40607e31964be203dcf6ed95f50128fe7231d5a65960cc2a41bf342aa2495"
@@ -57,10 +57,10 @@
       "spec": "specs/community-explore-profile.spec.mjs",
       "specSha256": "643f8410a2a158af2f7937a657bc02b86ae9b7c5168149088317f1d631164f36",
       "ownerFiles": {
-        "site/src/spores/stage-community.ts": "599129257f1769922a5a5474ea918bf3bb335b1031ed7617871a9c8b19cb3665",
-        "site/src/spores/stage-profile.ts": "a0bbc62557ab5dfe819b36b9fa9456df0890144b9e1709e96fb456c4fbfd1efb",
+        "site/src/spores/stage-community.ts": "de3c9ef20d05d7df30445f53d533ba023dd5c96892378fbbaa982885761be8e4",
+        "site/src/spores/stage-profile.ts": "5b01bbfbd42f5b6ae71ed74d38c70f5233b4dcc8fc28d90693dae26fd72709ec",
         "site/src/spores/stage-repo.ts": "f84d8deb41d3c9704379b56f85c17462e36e63874ee2bebf216490d7667655ff",
-        "src/community.mjs": "bea07a6c5acf39c460ff9874ab0c9826a9650d882c1dcb7c9a9f2079f7ceb12f"
+        "src/community.mjs": "e1999d4f136b128e7146a0b34617823bdde3a8b993ef2314f7e2f6f04c7fee9c"
       }
     },
     "cell-onboarding-admin": {

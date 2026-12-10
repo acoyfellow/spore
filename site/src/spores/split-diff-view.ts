@@ -34,6 +34,33 @@ interface DiffResponse {
   readonly error?: string;
 }
 
+interface BranchCheckItem {
+  readonly id: string;
+  readonly label: string;
+  readonly ok: boolean;
+  readonly detail: string;
+}
+
+interface BranchCheckResponse {
+  readonly ok: boolean;
+  readonly passed: boolean;
+  readonly verdict: string;
+  readonly lifecycleState?: "building" | "ready for human" | "killed";
+  readonly headTreeHash?: string;
+  readonly checks?: ReadonlyArray<BranchCheckItem>;
+  readonly receipt?: { readonly entryHash?: string; readonly signature?: string };
+  readonly error?: string;
+}
+
+interface BranchMergeResponse {
+  readonly ok: boolean;
+  readonly merged?: boolean;
+  readonly baseBox?: string;
+  readonly branchBox?: string;
+  readonly summary?: { readonly changedFiles?: number };
+  readonly error?: string;
+}
+
 export const SplitDiffMount = Mount.make(
   "SplitDiffMount",
   {
@@ -52,6 +79,76 @@ export const SplitDiffMount = Mount.make(
         let loading = true;
         let diff: DiffResponse | null = null;
         let errorMsg = "";
+        let checking = false;
+        let checkResult: BranchCheckResponse | null = null;
+        let merging = false;
+        let mergeBanner = "";
+        let mergeError = "";
+        let previewBust = 0;
+
+        const runChecks = async () => {
+          checking = true;
+          mergeError = "";
+          render();
+          try {
+            const res = await fetch(
+              "/api/boxes/" + encodeURIComponent(headBox) + "/check?base=" + encodeURIComponent(baseBox),
+              {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ base: baseBox }),
+              }
+            );
+            checkResult = (await res.json()) as BranchCheckResponse;
+          } catch (err) {
+            checkResult = {
+              ok: false,
+              passed: false,
+              verdict: "CHECK_FAIL",
+              error: String((err as Error)?.message || err),
+            };
+          } finally {
+            if (!disposed) {
+              checking = false;
+              render();
+            }
+          }
+        };
+
+        const runMerge = async () => {
+          merging = true;
+          mergeError = "";
+          mergeBanner = "";
+          render();
+          try {
+            const res = await fetch(
+              "/api/boxes/" + encodeURIComponent(headBox) + "/merge?base=" + encodeURIComponent(baseBox),
+              {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ base: baseBox }),
+              }
+            );
+            const data = (await res.json()) as BranchMergeResponse;
+            if (!res.ok || !data.ok) {
+              mergeError = data.error || "Merge failed (" + res.status + ")";
+            } else {
+              const count = data.summary?.changedFiles ?? 0;
+              mergeBanner = "Merged " + count + " file(s) from " + headBox + " into " + baseBox + " · live reload sent";
+              previewBust += 1;
+              await load();
+            }
+          } catch (err) {
+            mergeError = String((err as Error)?.message || err);
+          } finally {
+            if (!disposed) {
+              merging = false;
+              render();
+            }
+          }
+        };
 
         const load = async () => {
           loading = true;
@@ -140,8 +237,72 @@ export const SplitDiffMount = Mount.make(
             };
             right.append(btn);
           }
+          const checkBtn = document.createElement("button");
+          checkBtn.type = "button";
+          checkBtn.id = "btn-branch-run-checks";
+          checkBtn.disabled = checking;
+          checkBtn.className = "sp-btn sp-btn-secondary sp-btn-xs font-mono";
+          checkBtn.textContent = checking ? "Checking…" : "Run Checks";
+          checkBtn.onclick = () => {
+            void runChecks();
+          };
+          right.append(checkBtn);
+
+          const mergeBtn = document.createElement("button");
+          mergeBtn.type = "button";
+          mergeBtn.id = "btn-branch-merge-main";
+          mergeBtn.disabled = merging || baseBox === headBox;
+          mergeBtn.className = "sp-btn sp-btn-primary sp-btn-xs font-mono";
+          mergeBtn.textContent = merging ? "Merging…" : "Merge into " + baseBox;
+          mergeBtn.onclick = () => {
+            void runMerge();
+          };
+          right.append(mergeBtn);
+
           bar.append(left, right);
           wrap.append(bar);
+
+          if (checkResult || mergeBanner || mergeError) {
+            const strip = document.createElement("div");
+            strip.setAttribute("data-branch-check-strip", "1");
+            strip.className =
+              "shrink-0 px-3 py-2 border-b border-[var(--sp-hairline)] bg-[var(--sp-base)] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono";
+            const statusLeft = document.createElement("div");
+            statusLeft.className = "flex flex-wrap items-center gap-2";
+            if (checkResult) {
+              const pill = document.createElement("span");
+              pill.className = checkResult.passed
+                ? "px-2 py-0.5 rounded-full border border-[#15803d]/40 bg-[#15803d]/10 text-[#15803d] dark:text-[#4ade80]"
+                : "px-2 py-0.5 rounded-full border border-[#dc2626]/40 bg-[#dc2626]/10 text-[#dc2626] dark:text-[#f87171]";
+              const receiptShort = checkResult.receipt?.entryHash
+                ? " · ed25519:" + checkResult.receipt.entryHash.slice(0, 10)
+                : "";
+              const stateTag = checkResult.lifecycleState || (checkResult.passed ? "ready for human" : "building");
+              pill.textContent = "[" + stateTag + "] " + (checkResult.passed ? "Checks PASS" : "Checks FAIL") + receiptShort;
+              statusLeft.append(pill);
+              for (const item of checkResult.checks || []) {
+                const tag = document.createElement("span");
+                tag.className = "text-[var(--sp-text-muted)]";
+                tag.textContent = (item.ok ? "✓ " : "✗ ") + item.id;
+                tag.title = item.detail;
+                statusLeft.append(tag);
+              }
+            }
+            if (mergeBanner) {
+              const okSpan = document.createElement("span");
+              okSpan.className = "text-[#15803d] dark:text-[#4ade80] font-semibold";
+              okSpan.textContent = mergeBanner;
+              statusLeft.append(okSpan);
+            }
+            if (mergeError) {
+              const errSpan = document.createElement("span");
+              errSpan.className = "text-[#dc2626] dark:text-[#f87171] font-semibold";
+              errSpan.textContent = mergeError;
+              statusLeft.append(errSpan);
+            }
+            strip.append(statusLeft);
+            wrap.append(strip);
+          }
 
           const body = document.createElement("div");
           body.className = "flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-3";
@@ -178,8 +339,9 @@ export const SplitDiffMount = Mount.make(
               return card;
             };
 
-            const baseUrl = diff?.basePreviewUrl || "/app/" + encodeURIComponent(baseBox) + "/";
-            const headUrl = diff?.headPreviewUrl || "/app/" + encodeURIComponent(headBox) + "/";
+            const bust = previewBust > 0 ? "?v=" + previewBust : "";
+            const baseUrl = (diff?.basePreviewUrl || "/app/" + encodeURIComponent(baseBox) + "/") + bust;
+            const headUrl = (diff?.headPreviewUrl || "/app/" + encodeURIComponent(headBox) + "/") + bust;
             liveGrid.append(
               makePane("main", baseBox, baseUrl),
               makePane("fork", headBox, headUrl)
