@@ -263,7 +263,7 @@ export async function evaluateCrossCellProofGate({ proposal, env = null }) {
   }
   if (typeof env?.CROSS_CELL_RERUN === "function") {
     const rerun = await env.CROSS_CELL_RERUN({ proposal });
-    const outputHash = rerun?.output != null ? await sha256Hex(String(rerun.output)) : "";
+    const outputHash = rerun?.output !== undefined && rerun?.output !== null ? await sha256Hex(String(rerun.output)) : "";
     const pass = rerun?.exitCode === 0 && (!proposal.proofOutputHash || outputHash === proposal.proofOutputHash);
     checks.push({
       name: "target_gate_rerun",
