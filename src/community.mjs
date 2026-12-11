@@ -74,6 +74,16 @@ export const SHOWCASE_PUBLIC_BOXES = [
     tags: ["spore", "self-hosted", "git", "edge-os"],
   },
   {
+    name: "blood",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Blood systems language tools (bgrep, bfd, bdu, bjq, bawk) running natively on Linux 7.3 aarch64 inside a zero-container Durable Object.",
+    tags: ["blood", "aarch64", "glibc", "bench"],
+  },
+  {
     name: "starter-vite",
     ownerEmail: SPORE_EMAIL,
     ownerHandle: "spore",

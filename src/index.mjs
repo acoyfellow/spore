@@ -42,7 +42,8 @@ import {
   proxyDo86Socket,
   runDo86MachineAction,
 } from "./do86-bridge.mjs";
-import { createSporeBinsFs, loadManifestEntries } from "./bin-lazy-fs.mjs";
+import { createGlibcLazyFs, createSporeBinsFs, GLIBC_LIB_SET, loadManifestEntries } from "./bin-lazy-fs.mjs";
+import { executeSelfDeploy, inspectSelfDeployReadiness } from "./self-deploy.mjs";
 import { NetProxyStore } from "./net-proxy.mjs";
 import { R2WritableFs } from "./r2-rw-fs.mjs";
 import { McpFs } from "./mcp-fs.mjs";
@@ -315,6 +316,7 @@ export class LinuxBox extends DurableObject {
     this.repoFs = null;
     this.repoMount = null;
     this.binsFs = createSporeBinsFs({ bucket: env?.SPORE_BINS || null });
+    this.glibcFs = createGlibcLazyFs({ bucket: env?.SPORE_BINS || null });
     this.binsManifestLoaded = false;
     this.binsSource = "default";
     this.r2Fs = null;
@@ -574,7 +576,10 @@ export class LinuxBox extends DurableObject {
       if (!this.binsManifestLoaded) {
         const loaded = await loadManifestEntries({ bucket: this.env?.SPORE_BINS || null });
         this.binsSource = loaded.source;
-        this.binsFs.setEntries(loaded.entries);
+        this.binsFs.setEntries(
+          loaded.entries.filter((e) => !GLIBC_LIB_SET.has(String(e?.name || "").replace(/^\/+/, "")))
+        );
+        this.glibcFs.setEntries(loaded.entries);
         this.binsManifestLoaded = true;
       }
       this.kwWarden.arm(false);
@@ -602,6 +607,7 @@ export class LinuxBox extends DurableObject {
           }),
           "/opt/bin": { fs: createToolsFs(), readOnly: true },
           "/opt/spore": { fs: this.binsFs, readOnly: true },
+          "/lib": { fs: this.glibcFs, readOnly: true },
           "/mnt/r2": createWardenGuardedFs(this.getR2Fs(this.boxName), {
             mountPoint: "/mnt/r2",
             wardenHost: this.kwWarden,
@@ -2037,12 +2043,60 @@ export class LinuxBox extends DurableObject {
       if (!this.binsManifestLoaded) {
         const loaded = await loadManifestEntries({ bucket: this.env?.SPORE_BINS || null });
         this.binsSource = loaded.source;
-        this.binsFs.setEntries(loaded.entries);
+        this.binsFs.setEntries(
+          loaded.entries.filter((e) => !GLIBC_LIB_SET.has(String(e?.name || "").replace(/^\/+/, "")))
+        );
+        this.glibcFs.setEntries(loaded.entries);
         this.binsManifestLoaded = true;
       }
       const names = Array.isArray(body.bins) ? body.bins : [];
       const warmed = await this.binsFs.warm(names);
       return Response.json({ ok: true, source: this.binsSource, ...warmed });
+    }
+
+    if (url.pathname === "/self-deploy" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const map = this.workspaceStore.captureMap();
+      const decoder = new TextDecoder();
+      const files = new Map();
+      for (const entry of map.values()) {
+        if (entry.kind !== "file" || !entry.data) {continue;}
+        const rel = String(entry.path || "").replace(/^\/+/, "");
+        if ((rel.startsWith("src/") && rel.endsWith(".mjs")) || (rel.startsWith("shared/") && rel.endsWith(".json"))) {
+          files.set(rel, decoder.decode(entry.data));
+        }
+      }
+      const result = await executeSelfDeploy({
+        files,
+        bucket: this.env?.SPORE_BINS || null,
+        apiToken: this.env?.CF_SELF_DEPLOY_TOKEN || "",
+        accountId: this.env?.CF_ACCOUNT_ID || "29db7c74093386544fed8046ef083a4b",
+        scriptName: this.env?.CF_SELF_DEPLOY_SCRIPT || "spore",
+        workersSubdomain: this.env?.CF_WORKERS_SUBDOMAIN || "customer0",
+        message: typeof body?.message === "string" && body.message.trim()
+          ? body.message.trim()
+          : `Self-deploy from ${this.boxName} Durable Object`,
+        tag: typeof body?.tag === "string" && body.tag.trim() ? body.tag.trim() : "self-deploy",
+        promote: body?.promote !== false,
+      });
+      return Response.json(result, {
+        status: result.ok ? 200 : result.stage === "auth" ? 503 : 422,
+        headers: { "cache-control": "no-store" },
+      });
+    }
+
+    if (url.pathname === "/self-deploy/status" && request.method === "GET") {
+      const map = this.workspaceStore.captureMap();
+      let filesCount = 0;
+      for (const entry of map.values()) {
+        if (entry.kind === "file") {filesCount += 1;}
+      }
+      const status = await inspectSelfDeployReadiness({
+        bucket: this.env?.SPORE_BINS || null,
+        env: this.env,
+        filesCount,
+      });
+      return Response.json({ ok: true, box: this.boxName, ...status }, { headers: { "cache-control": "no-store" } });
     }
 
     if (url.pathname === "/mcpfs/status" && request.method === "GET") {
@@ -2972,13 +3026,17 @@ export class LinuxBox extends DurableObject {
       if (!this.binsManifestLoaded) {
         const loaded = await loadManifestEntries({ bucket: this.env?.SPORE_BINS || null });
         this.binsSource = loaded.source;
-        this.binsFs.setEntries(loaded.entries);
+        this.binsFs.setEntries(
+          loaded.entries.filter((e) => !GLIBC_LIB_SET.has(String(e?.name || "").replace(/^\/+/, "")))
+        );
+        this.glibcFs.setEntries(loaded.entries);
         this.binsManifestLoaded = true;
       }
       return Response.json({
         ok: true,
         source: this.binsSource,
         ...this.binsFs.stats(),
+        glibc: this.glibcFs.stats(),
       });
     }
 
@@ -4353,6 +4411,52 @@ async function handleGitRoutes(request, env, url) {
     const ttl = Number(body?.ttl || 3600);
     const minted = await mintArtifactsGitToken(env, target.box, { scope, ttl });
     return Response.json(minted, { status: minted.ok ? 201 : 503, headers: { "cache-control": "no-store" } });
+  }
+  if (url.pathname === "/health" && request.method === "GET") {
+    const versionId = String(env?.CF_VERSION_METADATA?.id || "dev");
+    return Response.json(
+      {
+        ok: true,
+        service: "spore",
+        versionId,
+        tag: String(env?.CF_VERSION_METADATA?.tag || ""),
+        timestamp: String(env?.CF_VERSION_METADATA?.timestamp || ""),
+      },
+      {
+        headers: {
+          "cache-control": "no-store",
+          "x-spore-version": versionId,
+        },
+      },
+    );
+  }
+  if (url.pathname === "/api/self-deploy/status" && request.method === "GET") {
+    const box = splitBoxRef(url.searchParams.get("box") || "spore") || "spore";
+    const stub = env.SPORE.get(env.SPORE.idFromName(box));
+    return stub.fetch(
+      new Request(`https:${String.fromCharCode(47, 47)}spore.internal/self-deploy/status?box=${encodeURIComponent(box)}`, {
+        method: "GET",
+      }),
+    );
+  }
+  const selfDeployMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/self-deploy$/);
+  if (selfDeployMatch && request.method === "POST") {
+    const rawBox = decodeURIComponent(selfDeployMatch[1]);
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage: true });
+    if (!target.ok || !target.identity?.authenticated || !target.identity?.user?.isAdmin) {
+      return Response.json(
+        { ok: false, code: "ADMIN_REQUIRED", error: "Admin authentication required to self-deploy Spore." },
+        { status: target.ok ? 403 : target.status || 401, headers: { "cache-control": "no-store" } },
+      );
+    }
+    const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+    return stub.fetch(
+      new Request(`https:${String.fromCharCode(47, 47)}spore.internal/self-deploy?box=${encodeURIComponent(target.box)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: await request.text(),
+      }),
+    );
   }
   const syncFilesMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/sync-files$/);
   if (syncFilesMatch && request.method === "POST") {

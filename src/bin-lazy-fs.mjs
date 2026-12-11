@@ -25,7 +25,19 @@ export const DEFAULT_BIN_NAMES = [
   "beam-demo.avm",
   "estdlib.avm",
   "spored",
+  "bgrep",
+  "bfd",
+  "bdu",
+  "bjq",
+  "bawk",
 ];
+
+export const DEFAULT_GLIBC_LIB_NAMES = [
+  "ld-linux-aarch64.so.1",
+  "libc.so.6",
+];
+
+export const GLIBC_LIB_SET = new Set(DEFAULT_GLIBC_LIB_NAMES);
 
 function fsErr(code, message) {
   const err = new Error(message || code);
@@ -222,4 +234,74 @@ export function createSporeBinsFs({
       throw fsErr("ENOENT", `bin unavailable: ${key}`);
     },
   });
+}
+
+export function createGlibcLazyFs({
+  bucket = null,
+  releaseBaseUrl = DEFAULT_SPORE_RELEASE_BASE,
+  entries = DEFAULT_GLIBC_LIB_NAMES.map((name) => ({ name, key: name, size: 0 })),
+  fetchImpl = fetch,
+} = {}) {
+  const inner = createSporeBinsFs({
+    bucket,
+    releaseBaseUrl,
+    entries: entries.filter((e) => e && GLIBC_LIB_SET.has(String(e.name || "").replace(/^\/+/, ""))),
+    fetchImpl,
+  });
+
+  function mapLibPath(rawPath) {
+    const clean = String(rawPath || "/").replace(/^\/+/, "").replace(/\/+$/, "");
+    if (!clean) {return { kind: "root" };}
+    if (clean === "aarch64-linux-gnu") {return { kind: "archdir" };}
+    if (clean.startsWith("aarch64-linux-gnu/")) {
+      const sub = clean.slice("aarch64-linux-gnu/".length);
+      if (sub === "libc.so.6") {return { kind: "file", key: "libc.so.6" };}
+      return { kind: "missing", name: clean };
+    }
+    if (GLIBC_LIB_SET.has(clean)) {return { kind: "file", key: clean };}
+    return { kind: "missing", name: clean };
+  }
+
+  return {
+    setEntries(allEntries) {
+      const filtered = (allEntries || []).filter(
+        (e) => e && GLIBC_LIB_SET.has(String(e.name || "").replace(/^\/+/, ""))
+      );
+      if (filtered.length > 0) {
+        inner.setEntries(filtered);
+      }
+    },
+    getattr(rawPath) {
+      const target = mapLibPath(rawPath);
+      if (target.kind === "root" || target.kind === "archdir") {
+        return { type: "dir", mode: 0o755, size: 0, mtimeMs: Date.now() };
+      }
+      if (target.kind === "file") {
+        return inner.getattr(`/${target.key}`);
+      }
+      throw fsErr("ENOENT", target.name);
+    },
+    readdir(rawPath) {
+      const target = mapLibPath(rawPath);
+      if (target.kind === "root") {
+        return [
+          { name: "aarch64-linux-gnu", type: "dir" },
+          ...inner.readdir("/"),
+        ];
+      }
+      if (target.kind === "archdir") {
+        return [{ name: "libc.so.6", type: "file" }];
+      }
+      throw fsErr("ENOTDIR", rawPath);
+    },
+    async open(rawPath) {
+      const target = mapLibPath(rawPath);
+      if (target.kind !== "file") {
+        throw fsErr("ENOENT", rawPath);
+      }
+      return inner.open(`/${target.key}`);
+    },
+    warm: (names) => inner.warm(names),
+    stats: () => inner.stats(),
+  };
 }

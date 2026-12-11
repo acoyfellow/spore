@@ -1,6 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { BinLazyFs, createSporeBinsFs, loadManifestEntries } from "../src/bin-lazy-fs.mjs";
+import {
+  BinLazyFs,
+  createGlibcLazyFs,
+  createSporeBinsFs,
+  DEFAULT_BIN_NAMES,
+  loadManifestEntries,
+} from "../src/bin-lazy-fs.mjs";
 
 describe("BinLazyFs", () => {
   it("lists and stats binaries without fetching bytes until open", async () => {
@@ -94,5 +100,40 @@ describe("BinLazyFs", () => {
     assert.equal(loaded.source, "r2");
     assert.equal(loaded.entries.length, 1);
     assert.equal(loaded.entries[0].name, "cadical");
+  });
+
+  it("exposes Blood CLI tools in DEFAULT_BIN_NAMES and mounts glibc aarch64 libs lazily", async () => {
+    const binSet = new Set(DEFAULT_BIN_NAMES);
+    for (const tool of ["bgrep", "bfd", "bdu", "bjq", "bawk"]) {
+      assert.equal(binSet.has(tool), true);
+    }
+
+    const r2Map = new Map([
+      ["ld-linux-aarch64.so.1", new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0x02])],
+      ["libc.so.6", new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0x09])],
+    ]);
+    const bucket = {
+      get: async (key) => {
+        const hit = r2Map.get(key);
+        if (!hit) {return null;}
+        return { arrayBuffer: async () => hit.buffer };
+      },
+    };
+    const glibc = createGlibcLazyFs({ bucket, releaseBaseUrl: null });
+    assert.equal(glibc.getattr("/").type, "dir");
+    assert.equal(glibc.getattr("/aarch64-linux-gnu").type, "dir");
+    assert.deepEqual(
+      glibc.readdir("/").map((e) => e.name),
+      ["aarch64-linux-gnu", "ld-linux-aarch64.so.1", "libc.so.6"]
+    );
+    assert.deepEqual(
+      glibc.readdir("/aarch64-linux-gnu").map((e) => e.name),
+      ["libc.so.6"]
+    );
+
+    const ld = await glibc.open("/ld-linux-aarch64.so.1");
+    assert.deepEqual([...ld.read(0, 5)], [0x7f, 0x45, 0x4c, 0x46, 0x02]);
+    const libc = await glibc.open("/aarch64-linux-gnu/libc.so.6");
+    assert.deepEqual([...libc.read(0, 5)], [0x7f, 0x45, 0x4c, 0x46, 0x09]);
   });
 });
