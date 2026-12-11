@@ -111,6 +111,7 @@ describe("BinLazyFs", () => {
     const r2Map = new Map([
       ["ld-linux-aarch64.so.1", new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0x02])],
       ["libc.so.6", new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0x09])],
+      ["libm.so.6", new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0x0d])],
     ]);
     const bucket = {
       get: async (key) => {
@@ -124,16 +125,18 @@ describe("BinLazyFs", () => {
     assert.equal(glibc.getattr("/aarch64-linux-gnu").type, "dir");
     assert.deepEqual(
       glibc.readdir("/").map((e) => e.name),
-      ["aarch64-linux-gnu", "ld-linux-aarch64.so.1", "libc.so.6"]
+      ["aarch64-linux-gnu", "ld-linux-aarch64.so.1", "libc.so.6", "libm.so.6"]
     );
     assert.deepEqual(
       glibc.readdir("/aarch64-linux-gnu").map((e) => e.name),
-      ["libc.so.6"]
+      ["libc.so.6", "libm.so.6"]
     );
 
     const ld = await glibc.open("/ld-linux-aarch64.so.1");
     assert.deepEqual([...ld.read(0, 5)], [0x7f, 0x45, 0x4c, 0x46, 0x02]);
     const libc = await glibc.open("/aarch64-linux-gnu/libc.so.6");
     assert.deepEqual([...libc.read(0, 5)], [0x7f, 0x45, 0x4c, 0x46, 0x09]);
+    const libm = await glibc.open("/aarch64-linux-gnu/libm.so.6");
+    assert.deepEqual([...libm.read(0, 5)], [0x7f, 0x45, 0x4c, 0x46, 0x0d]);
   });
 });

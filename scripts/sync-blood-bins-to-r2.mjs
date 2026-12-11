@@ -118,7 +118,7 @@ const rootfsDir = path.join(debDir, "rootfs");
 mkdirSync(rootfsDir, { recursive: true });
 execFileSync("tar", ["-xf", path.join(debDir, dataTar), "-C", rootfsDir], { stdio: "inherit" });
 
-for (const libName of ["ld-linux-aarch64.so.1", "libc.so.6"]) {
+for (const libName of ["ld-linux-aarch64.so.1", "libc.so.6", "libm.so.6"]) {
   const found = findFileRecursive(rootfsDir, (name) => name === libName);
   if (!found) {
     throw new Error(`Missing ${libName} inside libc6.deb`);

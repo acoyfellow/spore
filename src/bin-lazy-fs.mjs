@@ -35,6 +35,7 @@ export const DEFAULT_BIN_NAMES = [
 export const DEFAULT_GLIBC_LIB_NAMES = [
   "ld-linux-aarch64.so.1",
   "libc.so.6",
+  "libm.so.6",
 ];
 
 export const GLIBC_LIB_SET = new Set(DEFAULT_GLIBC_LIB_NAMES);
@@ -255,7 +256,7 @@ export function createGlibcLazyFs({
     if (clean === "aarch64-linux-gnu") {return { kind: "archdir" };}
     if (clean.startsWith("aarch64-linux-gnu/")) {
       const sub = clean.slice("aarch64-linux-gnu/".length);
-      if (sub === "libc.so.6") {return { kind: "file", key: "libc.so.6" };}
+      if (sub === "libc.so.6" || sub === "libm.so.6") {return { kind: "file", key: sub };}
       return { kind: "missing", name: clean };
     }
     if (GLIBC_LIB_SET.has(clean)) {return { kind: "file", key: clean };}
@@ -290,7 +291,10 @@ export function createGlibcLazyFs({
         ];
       }
       if (target.kind === "archdir") {
-        return [{ name: "libc.so.6", type: "file" }];
+        return [
+          { name: "libc.so.6", type: "file" },
+          { name: "libm.so.6", type: "file" },
+        ];
       }
       throw fsErr("ENOTDIR", rawPath);
     },
