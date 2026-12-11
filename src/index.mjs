@@ -96,7 +96,11 @@ import {
 import { ANALYTICS_SCHEMA, getAnalyticsSummary, recordSporeEvent } from "./analytics.mjs";
 import { buildAdminOverview, checkAdminAccess, readRegistryAdminSnapshot } from "./admin.mjs";
 import { runVerifiedPipeline } from "./verified-run.mjs";
-import { parseCanonicalOwnerRepoRoute, parseCanonicalProfileRoute } from "./spores/canonical-route.mjs";
+import {
+  parseCanonicalOwnerRepoRoute,
+  parseCanonicalProfileRoute,
+  RESERVED_OWNERS,
+} from "./spores/canonical-route.mjs";
 import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
 import { buildTraceAnalyticsReport, runTraceToolsShowcase } from "./trace-tools.mjs";
 import { evalInV8Loader, runV8SidecarLab } from "./v8-sidecar.mjs";
@@ -124,7 +128,7 @@ import { DEFAULT_VFS_SERVICES, HotSwapVfsRegistry } from "./vfs-registry.mjs";
 import { AiPlan9Fs, EngramPageCache, runHybridAiVfs } from "./ai-vfs.mjs";
 import { computeWorkspaceDiff } from "./box-diff.mjs";
 import { applyMergeOperationsToDo, computeBranchMergePlan, runBranchCheckGate } from "./branch-merge.mjs";
-import { ejectRepoToSpore, parseEjectSource } from "./eject.mjs";
+import { ejectRepoToSpore } from "./eject.mjs";
 import {
   buildViteHmrEvent,
   buildViteWorkspacePreview,
@@ -214,10 +218,6 @@ import { runSporeThesisLab } from "./thesis-lab.mjs";
 import { FaultDiskFs } from "./fault-disk-fs.mjs";
 import { SwarmFs } from "./swarm-fs.mjs";
 import { materializeCrossCellProposal } from "./cross-cell.mjs";
-import {
-  autoImportGitHubRepo,
-  isGitHubImportBoxName,
-} from "./github-auto-import.mjs";
 import {
   buildExternalBoxName,
   importExternalGitRepo,
@@ -3817,7 +3817,7 @@ async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage 
     return { ok: true, box: cleanRaw, record: null, identity, readOnly: true };
   }
   const fallback = await resolveScopedBoxName(sanitizeBoxName(cleanRaw), request, env);
-  const isBuiltinShowcase = !cleanRaw || isBuiltinPublicBox(cleanRaw) || isGitHubImportBoxName(cleanRaw);
+  const isBuiltinShowcase = !cleanRaw || isBuiltinPublicBox(cleanRaw) || isExternalPreviewBoxName(cleanRaw);
   if (!identity?.authenticated && !isBuiltinShowcase && env?.SPORE) {
     const maxAnonBoxes = Number(env?.SPORE_MAX_ANON_BOXES || 64);
     const anon = await callBoxRegistry(env, "ensure-anon", { name: cleanRaw, maxAnonBoxes });
@@ -4030,7 +4030,7 @@ async function handleSporeOgPosterRoute(request, env, url, rawBox) {
   }
   const extMeta = env?.SPORE && isExternalPreviewBoxName(boxName) ? await readExternalPreviewMeta(env, boxName) : null;
   const versionTag = extMeta?.headOid ? extMeta.headOid.slice(0, 12) : "v1";
-  const r2Key = `og-posters/v3-${boxName}-${versionTag}.png`;
+  const r2Key = `og-posters/v4-${boxName}-${versionTag}.png`;
   const refresh = url.searchParams.get("refresh") === "1";
   if (!refresh && env?.SPORE_BINS) {
     try {
@@ -4055,7 +4055,7 @@ async function handleSporeOgPosterRoute(request, env, url, rawBox) {
         url: `${url.origin}/embed/${encodeURIComponent(boxName)}`,
         viewport: { width: 1280, height: 720 },
         fidelity: "visual",
-        settleMs: 5000,
+        settleMs: 8000,
       });
       if (snap?.ok && snap.screenshotBase64) {
         const pngBytes = decodeBase64Bytes(snap.screenshotBase64);
@@ -4354,10 +4354,67 @@ async function handleGitRoutes(request, env, url) {
     const minted = await mintArtifactsGitToken(env, target.box, { scope, ttl });
     return Response.json(minted, { status: minted.ok ? 201 : 503, headers: { "cache-control": "no-store" } });
   }
-  const match = url.pathname.match(/^\/git\/([^/]+)\/(info\/refs|git-upload-pack|git-receive-pack)$/);
-  if (!match) {return null;}
-  const box = splitBoxRef(decodeURIComponent(match[1]));
-  const action = match[2];
+  const syncFilesMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/sync-files$/);
+  if (syncFilesMatch && request.method === "POST") {
+    const rawBox = decodeURIComponent(syncFilesMatch[1]);
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage: true });
+    if (!target.ok || !target.identity?.authenticated || (!target.record && !target.identity?.user?.isAdmin)) {
+      return Response.json(
+        { ok: false, code: "AUTH_REQUIRED", error: "Owner or admin authentication required to sync workspace files." },
+        { status: target.ok ? 403 : target.status || 401, headers: { "cache-control": "no-store" } },
+      );
+    }
+    const body = await request.json().catch(() => ({}));
+    const entries = body && typeof body.files === "object" && body.files ? Object.entries(body.files) : [];
+    if (entries.length === 0) {
+      return Response.json({ ok: false, error: "files object is required" }, { status: 400 });
+    }
+    const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+    let written = 0;
+    for (const [relPath, content] of entries) {
+      const clean = String(relPath || "").replace(/^\/+/, "");
+      if (!clean || clean.includes("..") || typeof content !== "string") {
+        continue;
+      }
+      const enc = clean.split("/").map(encodeURIComponent).join("/");
+      const putRes = await stub.fetch(
+        new Request(`https:${String.fromCharCode(47, 47)}spore.internal/files/${enc}?box=${encodeURIComponent(target.box)}`, {
+          method: "PUT",
+          body: content,
+        }),
+      );
+      if (putRes.ok) {
+        written += 1;
+      }
+    }
+    return Response.json({ ok: true, box: target.box, written }, { headers: { "cache-control": "no-store" } });
+  }
+  const gitMatch = url.pathname.match(/^\/git\/([^/]+)\/(info\/refs|git-upload-pack|git-receive-pack)$/);
+  const ownerRepoGitMatch = gitMatch
+    ? null
+    : url.pathname.match(/^\/([a-z0-9-]+)\/([^/]+)\/(info\/refs|git-upload-pack|git-receive-pack)$/i);
+  let box;
+  let action;
+  if (gitMatch) {
+    box = splitBoxRef(decodeURIComponent(gitMatch[1]));
+    action = gitMatch[2];
+  } else if (ownerRepoGitMatch) {
+    const owner = ownerRepoGitMatch[1].toLowerCase();
+    if (RESERVED_OWNERS.has(owner)) {
+      return null;
+    }
+    const repoSlug = splitBoxRef(decodeURIComponent(ownerRepoGitMatch[2]));
+    action = ownerRepoGitMatch[3];
+    if (isBuiltinPublicBox(repoSlug)) {
+      box = repoSlug;
+    } else if ((owner === "spore" || owner === "acoyfellow") && isBuiltinPublicBox(`lab-${repoSlug}`)) {
+      box = `lab-${repoSlug}`;
+    } else {
+      box = repoSlug;
+    }
+  } else {
+    return null;
+  }
   if (!box) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
   const service = action === "info/refs" ? String(url.searchParams.get("service") || "").trim() : "";
   const isWrite = action === "git-receive-pack" || (action === "info/refs" && service === "git-receive-pack");
@@ -6329,27 +6386,22 @@ async function handleSporeWorkerFetch(request, env, ctx) {
     }
     if (url.pathname === "/api/github/auto-import" && (request.method === "GET" || request.method === "POST")) {
       const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
-      let owner = String(body.owner || url.searchParams.get("owner") || "").trim();
-      let repo = String(body.repo || url.searchParams.get("repo") || "").trim();
-      let ref = String(body.ref || url.searchParams.get("ref") || "").trim();
-      const rawSource = String(body.source || url.searchParams.get("source") || "").trim();
-      if ((!owner || !repo) && rawSource) {
-        const parsed = parseEjectSource(rawSource);
-        if (parsed.ok && parsed.kind === "github") {
-          owner = parsed.owner;
-          repo = parsed.repo;
-          if (!ref && parsed.ref) {
-            ref = parsed.ref;
-          }
-        }
+      const owner = String(body.owner || url.searchParams.get("owner") || "").trim();
+      const repo = String(body.repo || url.searchParams.get("repo") || "").trim();
+      const ref = String(body.ref || url.searchParams.get("ref") || "").trim();
+      const rawSource = String(body.source || url.searchParams.get("source") || "").trim()
+        || (owner && repo ? `github.com/${owner}/${repo}` : "");
+      const normalized = normalizeExternalGitInput(rawSource, { selfHost: url.hostname });
+      if (!normalized.ok) {
+        return Response.json(
+          { ok: false, code: normalized.code, error: normalized.error },
+          { status: normalized.status || 400, headers: { "cache-control": "no-store" } },
+        );
       }
       const force = Boolean(body.force) || url.searchParams.get("force") === "1" || url.searchParams.get("refresh") === "1";
-      const result = await autoImportGitHubRepo({ env, owner, repo, ref, force, ctx });
-      const repoUrl = result.ok
-        ? `/github.com/${encodeURIComponent(result.owner)}/${encodeURIComponent(result.repo)}`
-        : null;
+      const result = await importExternalGitRepo({ env, route: normalized, ref, force });
       return Response.json(
-        { ...result, repoUrl },
+        { ...result, repoUrl: result.ok ? result.canonicalPath : null },
         { status: result.status || (result.ok ? 200 : 400), headers: { "cache-control": "no-store" } },
       );
     }

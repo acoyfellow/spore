@@ -5,7 +5,7 @@
       "spec": "specs/auth-session.spec.mjs",
       "specSha256": "e77ecee67f0f16b4daf7b9231466bc4421ce26d26aedd401ec57d39cbc52b4af",
       "ownerFiles": {
-        "src/auth.mjs": "9a286dfaa4b00540db94c1b36d19aaabcea1fdacad7d2aa0e46fa77a525aa8b5"
+        "src/auth.mjs": "4a340a857f47b9e8bcef88efa97641da4013fea0599186d956d3f20d6a5e4013"
       }
     },
     "box-rbac-registry": {
@@ -47,7 +47,7 @@
       "spec": "specs/rail-deploy-gate.spec.mjs",
       "specSha256": "d32619be82dffa9557f4967d6b4bb355dae606b5f93ba708ce5d910da4ba0333",
       "ownerFiles": {
-        "src/box-preview.mjs": "9b7fad87ce7f73f4f0f3618038b34a1c80881e61933fb42e536235bdc0274cb9",
+        "src/box-preview.mjs": "41226d0f62d544e1f70968f66012a2a3a5a524573b1cf3efd0e87a42b0049be2",
         "src/hot-reload.mjs": "47377cdc0e716e2e9987a92a544b2a51ace4809fca5c4cfc742ec7f939a5a352",
         "src/rail-gate.mjs": "cd1c79bb03ecee59365356b0da48bc3c71d05151e766e2a34badf3da231a1f16",
         "src/rail-triad.mjs": "49b40607e31964be203dcf6ed95f50128fe7231d5a65960cc2a41bf342aa2495"
@@ -60,7 +60,7 @@
         "site/src/spores/stage-community.ts": "de3c9ef20d05d7df30445f53d533ba023dd5c96892378fbbaa982885761be8e4",
         "site/src/spores/stage-profile.ts": "5b01bbfbd42f5b6ae71ed74d38c70f5233b4dcc8fc28d90693dae26fd72709ec",
         "site/src/spores/stage-repo.ts": "f84d8deb41d3c9704379b56f85c17462e36e63874ee2bebf216490d7667655ff",
-        "src/community.mjs": "e1999d4f136b128e7146a0b34617823bdde3a8b993ef2314f7e2f6f04c7fee9c"
+        "src/community.mjs": "8eea8c9e554d3fe84b721e37d2ef811772b636d5b78a524aeae5d82657675d58"
       }
     },
     "cell-onboarding-admin": {
@@ -76,7 +76,7 @@
       "spec": "specs/source-import-claim.spec.mjs",
       "specSha256": "8f1de14ce53f783ef973c73550e9a27907fdf4ccf50fe284f2a6a9779554b352",
       "ownerFiles": {
-        "src/player-card.mjs": "42d420c960677eb092e892648477499839f0d98e483276b6865a897a4eba4de7",
+        "src/player-card.mjs": "9ef7840dba7e1252f09572c15006cc688f4a256e0c0123d4fadeebd61c2f0b08",
         "src/source-import.mjs": "a12e1b38e70969ea56ee4dd3dc3148973c82ed2d5939ab89bc7206164dbf47d5"
       }
     }

@@ -65,7 +65,7 @@ export function renderSporeEmbedPlayerHtml({
 </style>
 </head>
 <body>
-<iframe src="${escapeHtml(fullAppUrl)}" title="${safeTitle}" allow="fullscreen; autoplay; web-share" referrerpolicy="no-referrer"></iframe>
+<iframe src="${escapeHtml(fullAppUrl)}" title="${safeTitle}" sandbox="allow-scripts allow-forms allow-popups" allow="fullscreen; autoplay" referrerpolicy="no-referrer"></iframe>
 <a class="pill" href="${escapeHtml(fullRepoUrl)}" target="_blank" rel="noopener noreferrer">
   <span class="dot"></span>
   <span>${safeTitle}</span>

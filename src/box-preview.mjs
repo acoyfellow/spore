@@ -170,6 +170,7 @@ export async function serveBoxLivePreview({
   if (mode === "static-html" && isViteOrTypeScriptWorkspace(workspace)) {
     const key = normalizeRoute(subpath);
     const resolvedBase = String(appBase || `/app/${encodeURIComponent(box)}`).replace(/\/+$/, "");
+    const moduleCacheControl = box.startsWith("ext--") ? "public, max-age=300" : "no-store";
 
     if (key === "/@vite/client") {
       const clientJs = renderViteHmrClientJs({ boxName: box, appBase: resolvedBase });
@@ -180,7 +181,7 @@ export async function serveBoxLivePreview({
           "X-Spore-Preview-Mode": "vite-hmr",
           "X-Spore-Vite-Engine": "spore-vite-hmr",
           "Content-Type": "text/javascript; charset=utf-8",
-          "Cache-Control": "no-store",
+          "Cache-Control": moduleCacheControl,
         },
       });
     }
@@ -243,7 +244,7 @@ export async function serveBoxLivePreview({
             "X-Spore-Preview-Mode": "vite-hmr",
             "X-Spore-Vite-Engine": String(transformed.engine || "spore-vite-hmr"),
             "Content-Type": String(transformed.contentType || "text/javascript; charset=utf-8"),
-            "Cache-Control": "no-store",
+            "Cache-Control": moduleCacheControl,
           },
         });
       }

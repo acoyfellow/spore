@@ -144,11 +144,9 @@ export const siteFooter = <M>(h: Html.H<M>) =>
                 .class("inline-flex items-center min-h-6 hover:text-[var(--sp-text)] no-underline transition-colors")
                 .children("OpenAPI"),
               h.a
-                .attr("href", ["https:", "", "github.com", "acoyfellow", "spore"].join("/"))
-                .attr("target", "_blank")
-                .attr("rel", "noopener noreferrer")
+                .attr("href", "/acoyfellow/spore")
                 .class("inline-flex items-center min-h-6 hover:text-[var(--sp-text)] no-underline transition-colors")
-                .children("GitHub")
+                .children("Source")
             )
         )
     );

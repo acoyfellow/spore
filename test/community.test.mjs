@@ -340,7 +340,7 @@ test("getProfileByHandle resolves the built-in spore profile until one is stored
 
 test("buildFeed shows the spore showcase when the public box list is empty", () => {
   const { store } = newStore();
-  assert.equal(SHOWCASE_PUBLIC_BOXES.length, 8);
+  assert.equal(SHOWCASE_PUBLIC_BOXES.length, 9);
   const feed = store.buildFeed({ publicBoxes: [], origin: ORIGIN });
   assert.equal(feed.ok, true);
   assert.equal(feed.total, SHOWCASE_PUBLIC_BOXES.length);

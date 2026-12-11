@@ -487,9 +487,11 @@ async function driveCdp(cdp, request, settleMs = 0) {
     const loadPromise = typeof cdp.waitForEvent === "function" ? cdp.waitForEvent("Page.loadEventFired", 5000) : null;
     await cdp.send("Page.navigate", { url });
     if (loadPromise) {await loadPromise;}
-    const waitMs = Math.max(0, Math.min(5000, Number(settleMs) || 0));
+    const waitMs = Math.max(0, Math.min(12000, Number(settleMs) || 0));
     if (waitMs > 0) {
-      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      await new Promise((resolve) => {
+        setTimeout(resolve, waitMs);
+      });
     }
   }
   if (action === "click") {await clickNode(cdp, selector);}

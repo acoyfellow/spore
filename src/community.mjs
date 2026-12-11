@@ -64,6 +64,16 @@ export const OFFICIAL_SPORE_BOX_NAMES = new Set([
 
 export const SHOWCASE_PUBLIC_BOXES = [
   {
+    name: "spore",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Spore — self-hosted zero-container edge OS, persistent Git host, and live computer runtime on Cloudflare Durable Objects.",
+    tags: ["spore", "self-hosted", "git", "edge-os"],
+  },
+  {
     name: "starter-vite",
     ownerEmail: SPORE_EMAIL,
     ownerHandle: "spore",

@@ -113,7 +113,7 @@ export const ConnectPopoverMount = Mount.make(
           const mcpUrl = `${origin}/mcp?box=${encodeURIComponent(args.boxName)}`;
           const gitCloneUrl = args.readOnly && args.sourceCloneUrl
             ? args.sourceCloneUrl
-            : `${origin}/git/${encodeURIComponent(args.boxName)}.git`;
+            : `${origin}/${encodeURIComponent(args.ownerHandle || "spore")}/${encodeURIComponent(args.displayName || args.boxName)}.git`;
 
           const shareBtn = document.createElement("button");
           shareBtn.type = "button";

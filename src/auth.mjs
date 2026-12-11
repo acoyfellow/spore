@@ -434,6 +434,26 @@ export async function resolveIdentity(request, env) {
     }
   }
 
+  const gitPushToken = String(env?.SPORE_GIT_PUSH_TOKEN || "").trim();
+  if (gitPushToken) {
+    const provided = extractAuthToken(request);
+    if (provided && timingSafeEqualStr(provided, gitPushToken)) {
+      return {
+        ...baseInfo,
+        authenticated: true,
+        authMode: "git-token",
+        user: {
+          sub: "acoyfellow",
+          email: "acoyfellow@customer0.dev",
+          name: "acoyfellow",
+          role: "admin",
+          isAdmin: true,
+          provider: "git-token",
+        },
+      };
+    }
+  }
+
   const secret = resolveSessionSecret(env, request);
   const cookies = parseCookies(request.headers.get("cookie") || "");
   const cookieSessionToken = cookies.get(SHARED_SESSION_COOKIE_NAME) || cookies.get(SESSION_COOKIE_NAME);
