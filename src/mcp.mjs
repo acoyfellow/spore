@@ -7,6 +7,92 @@ const MCP_PROTOCOL_VERSION = "2025-03-26";
 
 export const MCP_TOOLS = getOperationDefinitions();
 
+export const CREW_MCP_TOOLS = Object.freeze([
+  {
+    name: "crew_whoami",
+    description: "Return the server-authenticated agent passport identity, role, key ID, and delegated owner.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "record_verdict",
+    description:
+      "Record a cryptographically signed agent verdict (AGREE, REJECT, CONCERN, EVIDENCE) bound to exact full_sha in the isolated verdict store.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        full_sha: { type: "string", description: "Exact commit SHA (7-64 hex chars)" },
+        decision: { type: "string", description: "AGREE | REJECT | CONCERN | EVIDENCE" },
+        receipt_hash: { type: "string", description: "Hash of the proof receipt backing this verdict" },
+        nonce: { type: "string", description: "Unique anti-replay nonce (8-128 chars)" },
+        signature: { type: "string", description: "Base64url Ed25519 signature over canonical verdict payload" },
+        note: { type: "string", description: "Optional human-readable note (never determines actor identity)" },
+        run_id: { type: "string", description: "Optional run identifier" },
+      },
+      required: ["full_sha", "decision", "receipt_hash", "nonce", "signature"],
+    },
+  },
+  {
+    name: "list_verdicts",
+    description: "Read verified verdicts and merge-gate status from the isolated verdict store for this box.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        full_sha: { type: "string", description: "Optional exact commit SHA to check merge-gate readiness" },
+      },
+    },
+  },
+  {
+    name: "append_contract_log",
+    description: "Append a server-stamped entry to LOG.md; actor tag is stamped strictly from the authenticated credential.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        note: { type: "string", description: "Log message text" },
+        run_id: { type: "string", description: "Optional run identifier" },
+      },
+      required: ["note"],
+    },
+  },
+]);
+
+export function classifyMcpToolAction(toolName) {
+  const name = String(toolName || "").trim().toLowerCase();
+  if (!name) {return "read";}
+  if (name === "record_verdict") {return "record_verdict";}
+  if (name === "append_contract_log") {return "append_log";}
+  if (name.includes("merge")) {return "merge";}
+  if (
+    name === "exec" ||
+    name === "run_cmd" ||
+    name === "shell" ||
+    name.startsWith("shed_") ||
+    name.includes("eval") ||
+    name.includes("exec") ||
+    name.includes("run")
+  ) {
+    return "exec";
+  }
+  if (
+    name.startsWith("write") ||
+    name.startsWith("delete") ||
+    name.startsWith("put") ||
+    name.startsWith("create") ||
+    name.startsWith("commit") ||
+    name.startsWith("rewind") ||
+    name.startsWith("rollback") ||
+    name.startsWith("reset") ||
+    name.startsWith("fork") ||
+    name.startsWith("sync") ||
+    name.startsWith("deploy") ||
+    name.startsWith("promote") ||
+    name.startsWith("mount") ||
+    name.startsWith("mint")
+  ) {
+    return "write";
+  }
+  return "read";
+}
+
 export const COMPACT_MCP_TOOLS = Object.freeze([
   {
     name: "search_tools",
@@ -144,7 +230,7 @@ async function invokeUnderlyingTool(env, box, toolName, args) {
 const CORS_HEADERS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, OPTIONS",
-  "access-control-allow-headers": "content-type, accept, mcp-session-id",
+  "access-control-allow-headers": "content-type, accept, mcp-session-id, authorization",
 };
 
 function jsonRpcOk(id, result) {
@@ -160,16 +246,30 @@ function jsonRpcErr(id, code, message, status = 200) {
   });
 }
 
+function attachActorToToolResult(result, actor) {
+  if (!actor || !result || typeof result !== "object") {return result;}
+  const baseStructured =
+    result.structuredContent && typeof result.structuredContent === "object"
+      ? { ...result.structuredContent, actor }
+      : { actor };
+  return {
+    ...result,
+    structuredContent: baseStructured,
+    content: [{ type: "text", text: JSON.stringify(baseStructured, null, 2) }],
+  };
+}
+
 export async function forkWorkspace(env, sourceBox, targets) {
   return Effect.runPromise(forkWorkspaceEffect(env, sourceBox, targets));
 }
 
-export async function handleMcpRequest(request, env, url) {
+export async function handleMcpRequest(request, env, url, authContext = null) {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
   const box = sanitizeBoxName(url.searchParams.get("box"));
   const compactMode = String(url.searchParams.get("mode") || "").toLowerCase() === "compact";
+  const actor = authContext?.actor || null;
   if (request.method === "GET") {
     const modeSuffix = compactMode ? "&mode=compact" : "";
     return new Response(
@@ -236,12 +336,108 @@ export async function handleMcpRequest(request, env, url) {
       return jsonRpcOk(id, { tools: COMPACT_MCP_TOOLS });
     }
     const allTools = await listAllBoxTools(env, box);
-    return jsonRpcOk(id, { tools: allTools });
+    const tools = authContext?.crewToolsEnabled ? [...allTools, ...CREW_MCP_TOOLS] : allTools;
+    return jsonRpcOk(id, { tools });
   }
 
   if (method === "tools/call") {
     const toolName = params?.name;
     const args = params?.arguments && typeof params.arguments === "object" ? params.arguments : {};
+
+    const authorizeAndRun = async (targetToolName, targetArgs) => {
+      if (targetToolName === "crew_whoami") {
+        const payload = {
+          ok: true,
+          box,
+          authenticated: Boolean(authContext?.identity?.authenticated),
+          authMode: authContext?.identity?.authMode || "anonymous",
+          actor,
+          user: authContext?.identity?.user || null,
+        };
+        return {
+          ok: true,
+          result: {
+            content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+            structuredContent: payload,
+            isError: false,
+          },
+        };
+      }
+      if (targetToolName === "record_verdict" && typeof authContext?.onRecordVerdict === "function") {
+        const res = await authContext.onRecordVerdict({
+          box,
+          fullSha: targetArgs.full_sha ?? targetArgs.fullSha,
+          decision: targetArgs.decision,
+          receiptHash: targetArgs.receipt_hash ?? targetArgs.receiptHash,
+          nonce: targetArgs.nonce,
+          signature: targetArgs.signature,
+          note: targetArgs.note || "",
+          runId: targetArgs.run_id ?? targetArgs.runId ?? "",
+        });
+        return {
+          ok: true,
+          result: {
+            content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
+            structuredContent: res,
+            isError: !res?.ok,
+          },
+        };
+      }
+      if (targetToolName === "list_verdicts" && typeof authContext?.onListVerdicts === "function") {
+        const res = await authContext.onListVerdicts({
+          box,
+          fullSha: targetArgs.full_sha ?? targetArgs.fullSha ?? "",
+        });
+        return {
+          ok: true,
+          result: {
+            content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
+            structuredContent: res,
+            isError: !res?.ok,
+          },
+        };
+      }
+      if (targetToolName === "append_contract_log" && typeof authContext?.onAppendLog === "function") {
+        const res = await authContext.onAppendLog({
+          box,
+          note: targetArgs.note || "",
+          runId: targetArgs.run_id ?? targetArgs.runId ?? "",
+        });
+        return {
+          ok: true,
+          result: {
+            content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
+            structuredContent: res,
+            isError: !res?.ok,
+          },
+        };
+      }
+      if (typeof authContext?.authorizeTool === "function") {
+        const action = classifyMcpToolAction(targetToolName);
+        const check = await authContext.authorizeTool(targetToolName, action);
+        if (!check?.allow) {
+          return {
+            ok: false,
+            rpcCode: -32003,
+            httpStatus: check?.status || 403,
+            error: check?.error || `Tool '${targetToolName}' (${action}) is outside agent scope.`,
+          };
+        }
+      }
+      const invoked = await invokeUnderlyingTool(env, box, targetToolName, targetArgs);
+      if (invoked.ok && actor) {
+        invoked.result = attachActorToToolResult(invoked.result, actor);
+        if (typeof authContext?.onToolAudit === "function") {
+          await authContext.onToolAudit({
+            box,
+            tool: targetToolName,
+            action: classifyMcpToolAction(targetToolName),
+            ok: !invoked.result?.isError,
+          });
+        }
+      }
+      return invoked;
+    };
 
     if (toolName === "search_tools") {
       const allTools = await listAllBoxTools(env, box);
@@ -298,16 +494,16 @@ export async function handleMcpRequest(request, env, url) {
         });
       }
       try {
-        const invoked = await invokeUnderlyingTool(env, box, targetName, targetArgs);
+        const invoked = await authorizeAndRun(targetName, targetArgs);
         if (!invoked.ok) {
-          recordCompactAudit({ box, action: "call_tool", target: targetName, ok: false, error: invoked.error });
-          return jsonRpcErr(id, invoked.rpcCode || -32601, invoked.error);
+          recordCompactAudit({ box, action: "call_tool", target: targetName, actor, ok: false, error: invoked.error });
+          return jsonRpcErr(id, invoked.rpcCode || -32601, invoked.error, invoked.httpStatus || 200);
         }
-        recordCompactAudit({ box, action: "call_tool", target: targetName, ok: !invoked.result.isError });
+        recordCompactAudit({ box, action: "call_tool", target: targetName, actor, ok: !invoked.result.isError });
         return jsonRpcOk(id, invoked.result);
       } catch (error) {
         const msg = String(error?.message || error);
-        recordCompactAudit({ box, action: "call_tool", target: targetName, ok: false, error: msg });
+        recordCompactAudit({ box, action: "call_tool", target: targetName, actor, ok: false, error: msg });
         return jsonRpcErr(id, -32000, msg);
       }
     }
@@ -338,9 +534,9 @@ export async function handleMcpRequest(request, env, url) {
     }
 
     try {
-      const invoked = await invokeUnderlyingTool(env, box, toolName, args);
+      const invoked = await authorizeAndRun(toolName, args);
       if (!invoked.ok) {
-        return jsonRpcErr(id, invoked.rpcCode || -32601, invoked.error);
+        return jsonRpcErr(id, invoked.rpcCode || -32601, invoked.error, invoked.httpStatus || 200);
       }
       return jsonRpcOk(id, invoked.result);
     } catch (error) {

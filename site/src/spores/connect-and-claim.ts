@@ -58,11 +58,142 @@ export const ConnectPopoverMount = Mount.make(
       Effect.sync(() => {
         let disposed = false;
         let open = false;
+        let subOpen = false;
+        let subscribed = false;
+        let subBusy = false;
+        let subMessage = "";
+        let subEndpoint = "";
+        let subEvents: Record<string, boolean> = {
+          verdict: true,
+          merge_ready: true,
+          push: true,
+          deploy: true,
+          revoked: true,
+        };
         let tab: "agent" | "git" = "agent";
         let client: AgentClientId = "claude";
         let showReadOnlyAgent = !args.readOnly;
         let copiedKey = "";
         let copyTimer: number | null = null;
+
+        const base64UrlToUint8Array = (b64: string): Uint8Array => {
+          const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+          const clean = (b64 + pad).split("-").join("+").split("_").join(String.fromCharCode(47));
+          const raw = atob(clean);
+          const out = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i += 1) {
+            out[i] = raw.charCodeAt(i);
+          }
+          return out;
+        };
+
+        const loadSubscriptionStatus = () => {
+          void fetch(`/api/boxes/${encodeURIComponent(args.boxName)}/subscribe`, { credentials: "same-origin" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data: { subscribed?: boolean; subscriptions?: Array<{ endpoint?: string; events?: string[] }> } | null) => {
+              if (disposed || !data) {return;}
+              subscribed = Boolean(data.subscribed);
+              const first = Array.isArray(data.subscriptions) ? data.subscriptions[0] : null;
+              if (first?.endpoint) {subEndpoint = first.endpoint;}
+              if (first && Array.isArray(first.events)) {
+                subEvents = {
+                  verdict: first.events.includes("verdict"),
+                  merge_ready: first.events.includes("merge_ready"),
+                  push: first.events.includes("push"),
+                  deploy: first.events.includes("deploy"),
+                  revoked: first.events.includes("revoked"),
+                };
+              }
+              render();
+            })
+            .catch(() => undefined);
+        };
+
+        const toggleSubscription = async () => {
+          if (subBusy) {return;}
+          subBusy = true;
+          subMessage = "";
+          render();
+          try {
+            if (subscribed) {
+              const delRes = await fetch(`/api/boxes/${encodeURIComponent(args.boxName)}/subscribe`, {
+                method: "DELETE",
+                credentials: "same-origin",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ endpoint: subEndpoint }),
+              });
+              if (!delRes.ok) {
+                const err = (await delRes.json().catch(() => ({}))) as { error?: string };
+                subMessage = err.error || "Sign in to manage notifications.";
+              } else {
+                subscribed = false;
+                subMessage = "Unsubscribed from repo alerts.";
+              }
+            } else {
+              const selectedEvents = Object.entries(subEvents)
+                .filter(([, v]) => v)
+                .map(([k]) => k);
+              const keyRes = await fetch("/api/push/vapid-key", { credentials: "same-origin" });
+              const keyJson = (await keyRes.json().catch(() => ({}))) as { ok?: boolean; publicKey?: string };
+              let endpoint = "";
+              let keys: { p256dh?: string; auth?: string } = {};
+              if (
+                typeof window !== "undefined" &&
+                "Notification" in window &&
+                "serviceWorker" in navigator &&
+                "PushManager" in window &&
+                keyJson.publicKey
+              ) {
+                const perm = await Notification.requestPermission();
+                if (perm !== "granted") {
+                  subMessage = "Browser notification permission was denied.";
+                  subBusy = false;
+                  render();
+                  return;
+                }
+                const reg = await navigator.serviceWorker.ready;
+                const existing = await reg.pushManager.getSubscription();
+                const pushSub =
+                  existing ||
+                  (await reg.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: base64UrlToUint8Array(keyJson.publicKey) as unknown as BufferSource,
+                  }));
+                const jsonSub = pushSub.toJSON();
+                endpoint = String(jsonSub.endpoint || "");
+                keys = {
+                  p256dh: String(jsonSub.keys?.p256dh || ""),
+                  auth: String(jsonSub.keys?.auth || ""),
+                };
+              }
+              if (!endpoint) {
+                subMessage = "Web Push requires a browser with Service Worker Push support.";
+                subBusy = false;
+                render();
+                return;
+              }
+              const postRes = await fetch(`/api/boxes/${encodeURIComponent(args.boxName)}/subscribe`, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ endpoint, keys, events: selectedEvents }),
+              });
+              const postJson = (await postRes.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+              if (!postRes.ok || !postJson.ok) {
+                subMessage = postJson.error || "Sign in to subscribe to push notifications.";
+              } else {
+                subscribed = true;
+                subEndpoint = endpoint;
+                subMessage = "Subscribed to push notifications.";
+              }
+            }
+          } catch {
+            subMessage = "Could not update push subscription.";
+          } finally {
+            subBusy = false;
+            render();
+          }
+        };
 
         try {
           const savedTab = localStorage.getItem("spore-connect-tab");
@@ -89,19 +220,23 @@ export const ConnectPopoverMount = Mount.make(
         };
 
         const onOutsideClick = (ev: MouseEvent) => {
-          if (!open) {return;}
+          if (!open && !subOpen) {return;}
           if (!host.contains(ev.target as Node)) {
             open = false;
+            subOpen = false;
             render();
           }
         };
 
         const onKeyDown = (ev: KeyboardEvent) => {
-          if (open && ev.key === "Escape") {
+          if ((open || subOpen) && ev.key === "Escape") {
             open = false;
+            subOpen = false;
             render();
           }
         };
+
+        loadSubscriptionStatus();
 
         const render = () => {
           if (disposed) {return;}
@@ -109,23 +244,25 @@ export const ConnectPopoverMount = Mount.make(
           host.className = "relative inline-flex items-center gap-1.5";
 
           const origin = typeof window !== "undefined" ? window.location.origin : "";
-          const shareUrl = `${origin}${args.canonicalPath || `/${encodeURIComponent(args.ownerHandle)}/${encodeURIComponent(args.displayName)}`}`;
           const mcpUrl = `${origin}/mcp?box=${encodeURIComponent(args.boxName)}`;
           const gitCloneUrl = args.readOnly && args.sourceCloneUrl
             ? args.sourceCloneUrl
             : `${origin}/${encodeURIComponent(args.ownerHandle || "spore")}/${encodeURIComponent(args.displayName || args.boxName)}.git`;
 
-          const shareBtn = document.createElement("button");
-          shareBtn.type = "button";
-          shareBtn.id = "btn-shell-share-x";
-          shareBtn.className = "sp-btn sp-btn-ghost sp-btn-xs hidden md:inline-flex items-center gap-1";
-          shareBtn.title = "Share live interactive card on X";
-          shareBtn.textContent = "Share on X";
-          shareBtn.onclick = () => {
-            void fetch(`/og/spore/${encodeURIComponent(args.boxName)}.png`).catch(() => undefined);
-            const tweetText = `${args.ownerHandle}/${args.displayName} — running live on Spore (press play in the timeline):`;
-            const intentUrl = `https:${String.fromCharCode(47, 47)}x.com/intent/tweet?text=${encodeURIComponent(tweetText)}&url=${encodeURIComponent(shareUrl)}`;
-            window.open(intentUrl, "_blank", "noopener,noreferrer");
+          const subBtn = document.createElement("button");
+          subBtn.type = "button";
+          subBtn.id = "btn-repo-subscribe";
+          subBtn.setAttribute("aria-expanded", subOpen ? "true" : "false");
+          subBtn.className = subscribed
+            ? "sp-btn sp-btn-secondary sp-btn-xs inline-flex items-center gap-1 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+            : "sp-btn sp-btn-ghost sp-btn-xs inline-flex items-center gap-1";
+          subBtn.title = subscribed ? "Subscribed to push notifications" : "Subscribe to repo push notifications";
+          subBtn.textContent = subscribed ? "Subscribed ✓" : "Watch";
+          subBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            open = false;
+            subOpen = !subOpen;
+            render();
           };
 
           const trigger = document.createElement("button");
@@ -138,11 +275,76 @@ export const ConnectPopoverMount = Mount.make(
           trigger.textContent = "Connect ▾";
           trigger.onclick = (ev) => {
             ev.stopPropagation();
+            subOpen = false;
             open = !open;
             render();
           };
 
-          host.append(shareBtn, trigger);
+          host.append(subBtn, trigger);
+
+          if (subOpen) {
+            const subPop = document.createElement("div");
+            subPop.id = "repo-subscribe-popover";
+            subPop.className =
+              "absolute right-0 top-full mt-1.5 z-50 w-[300px] max-w-[92vw] rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] shadow-xl p-3.5 flex flex-col gap-2.5 text-left";
+            subPop.onclick = (ev) => ev.stopPropagation();
+
+            const subTitle = document.createElement("div");
+            subTitle.className = "text-xs font-semibold text-[var(--sp-text)]";
+            subTitle.textContent = `Push notifications · ${args.displayName || args.boxName}`;
+
+            const subDesc = document.createElement("p");
+            subDesc.className = "text-[11px] leading-relaxed text-[var(--sp-text-muted)] m-0";
+            subDesc.textContent = "Get browser push alerts when agents record verdicts, double-agreement hits merge-ready, or code deploys.";
+
+            const eventList = document.createElement("div");
+            eventList.className = "flex flex-col gap-1.5 py-1";
+            const eventOptions: ReadonlyArray<[string, string]> = [
+              ["verdict", "Signed agent verdicts"],
+              ["merge_ready", "Merge ready (2 agents agreed)"],
+              ["push", "Branch & Git pushes"],
+              ["deploy", "Live deployments"],
+              ["revoked", "Passport revocations"],
+            ];
+            for (const [key, label] of eventOptions) {
+              const row = document.createElement("label");
+              row.className = "flex items-center gap-2 text-xs text-[var(--sp-text-subtle)] cursor-pointer select-none";
+              const cb = document.createElement("input");
+              cb.type = "checkbox";
+              cb.checked = Boolean(subEvents[key]);
+              cb.onchange = () => {
+                subEvents = { ...subEvents, [key]: cb.checked };
+              };
+              const span = document.createElement("span");
+              span.textContent = label;
+              row.append(cb, span);
+              eventList.append(row);
+            }
+
+            const actionBtn = document.createElement("button");
+            actionBtn.type = "button";
+            actionBtn.id = "btn-repo-subscribe-submit";
+            actionBtn.disabled = subBusy;
+            actionBtn.className = subscribed ? "sp-btn sp-btn-secondary sp-btn-xs w-full justify-center" : "sp-btn sp-btn-primary sp-btn-xs w-full justify-center";
+            actionBtn.textContent = subBusy
+              ? "Updating…"
+              : subscribed
+                ? "Unsubscribe"
+                : "Enable push notifications";
+            actionBtn.onclick = () => {
+              void toggleSubscription();
+            };
+
+            subPop.append(subTitle, subDesc, eventList, actionBtn);
+            if (subMessage) {
+              const msgEl = document.createElement("p");
+              msgEl.className = "text-[11px] text-[var(--sp-text-muted)] m-0";
+              msgEl.textContent = subMessage;
+              subPop.append(msgEl);
+            }
+            host.append(subPop);
+            return;
+          }
 
           if (!open) {return;}
 

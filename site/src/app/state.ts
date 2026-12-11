@@ -158,6 +158,7 @@ export const AppProps = Schema.Struct({
   initialTab: BoxTabSchema,
   initialLab: Schema.NullOr(ActiveLabSchema),
   initialOwner: Schema.NullOr(Schema.String),
+  initialFile: Schema.NullOr(Schema.String),
   initialBoot: Schema.Unknown,
 });
 

@@ -140,7 +140,7 @@ import {
   AppModel,
   AppMessage,
 } from "./app/state";
-import { parseRoute, syncDocumentTitle } from "./app/routing";
+import { parseRoute, syncDocumentTitle, syncRepoFileUrl } from "./app/routing";
 import {
   RunDemoVerifiedCmd,
   LoadAdminOverviewCmd,
@@ -466,11 +466,25 @@ const SporeApp = Html.component({
       return hydratedAuth ? next.run(cmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd);
     }
     if ($.props.initialPage === "repo" && $.props.initialBox) {
-      const hub = markWaveBusy(INITIAL_WAVE_HUB_STATE, "repo.load", $.props.initialBox);
-      const next = base.set({ ...base.model, waveHub: hub });
+      const initialFile = $.props.initialFile ? String($.props.initialFile).replace(/^\/+/, "") : "";
+      const hub = initialFile
+        ? markWaveBusy(markWaveBusy(INITIAL_WAVE_HUB_STATE, "repo.load", $.props.initialBox), "repo.open", initialFile)
+        : markWaveBusy(INITIAL_WAVE_HUB_STATE, "repo.load", $.props.initialBox);
+      const nextShell = initialFile
+        ? reduceSporeShellState(base.model.shell as SporeShellState, "select-file", initialFile, initialFile)
+        : base.model.shell;
+      const next = base.set({ ...base.model, waveHub: hub, shell: nextShell });
       const cmd = RunWaveActionCmd.make({ action: "repo.load", arg: $.props.initialBox, waveHub: hub, activeBox: $.props.initialBox });
-      return hydratedAuth
-        ? next.run(cmd, LoadBoxMetaCmd.make({ box: $.props.initialBox }))
+      const openCmd = initialFile
+        ? RunWaveActionCmd.make({ action: "repo.open", arg: initialFile, waveHub: hub, activeBox: $.props.initialBox })
+        : null;
+      if (hydratedAuth) {
+        return openCmd
+          ? next.run(cmd, openCmd, LoadBoxMetaCmd.make({ box: $.props.initialBox }))
+          : next.run(cmd, LoadBoxMetaCmd.make({ box: $.props.initialBox }));
+      }
+      return openCmd
+        ? next.run(LoadAuthAndBoxesCmd.make({}), LoadBoxMetaCmd.make({ box: $.props.initialBox }), cmd, openCmd)
         : next.run(LoadAuthAndBoxesCmd.make({}), LoadBoxMetaCmd.make({ box: $.props.initialBox }), cmd);
     }
     if ($.props.initialPage === "home") {
@@ -2569,6 +2583,13 @@ const SporeApp = Html.component({
             ? nextShell.stage.path
             : null;
         const cleanWants = wantsFile ? wantsFile.replace(/^\/+/, "") : null;
+        if ($.model.page === "repo" && activeBox) {
+          if (cleanWants) {
+            syncRepoFileUrl($.model.repoOwner, activeBox, cleanWants);
+          } else if (action === "stage-files" || action === "close-file") {
+            syncRepoFileUrl($.model.repoOwner, activeBox, null);
+          }
+        }
         const cleanSelected = (curHub.repo.selectedPath || "").replace(/^\/+/, "");
         if (cleanWants && activeBox && (cleanSelected !== cleanWants || curHub.repo.fileContent === null)) {
           const busyHub = markWaveBusy(curHub, "repo.open", cleanWants);
@@ -3510,6 +3531,7 @@ if (rootEl && !breakoutIfNestedInSameOriginIframe()) {
       (bootPayload?.externalPreview ? `${bootPayload.externalPreview.host}/${bootPayload.externalPreview.ownerSegment}` : null) ||
       bootPayload?.autoImport?.owner ||
       initialRoute.owner,
+    initialFile: initialRoute.filePath,
     initialBoot: bootPayload,
   };
   Effect.runFork(Layer.launch(BrowserHost.mount(SporeApp, props, rootEl)));

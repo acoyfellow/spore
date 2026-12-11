@@ -2,7 +2,9 @@ import { ownerScopeHash } from "./auth.mjs";
 import { CellRegistryStore } from "./cell/deployer.mjs";
 import { isValidCellUrl } from "./cell/proxy.mjs";
 import { CommunityStore, OFFICIAL_SPORE_BOX_NAMES, SHOWCASE_PUBLIC_BOXES } from "./community.mjs";
+import { CrewPassportStore } from "./crew-passports.mjs";
 import { sanitizeRegistryBoxName } from "./core/primitives.mjs";
+import { PushSubscriptionStore, dispatchRepoPush } from "./push-notifications.mjs";
 
 export { sanitizeRegistryBoxName };
 
@@ -884,6 +886,8 @@ export class RegistryServices {
     this.boxes = null;
     this.cells = null;
     this.community = null;
+    this.crew = null;
+    this.push = null;
   }
 
   get sql() {
@@ -904,4 +908,127 @@ export class RegistryServices {
     if (!this.community) {this.community = new CommunityStore(this.sql);}
     return this.community;
   }
+
+  get crewPassports() {
+    if (!this.crew) {this.crew = new CrewPassportStore(this.sql);}
+    return this.crew;
+  }
+
+  get pushSubscriptions() {
+    if (!this.push) {this.push = new PushSubscriptionStore(this.sql);}
+    return this.push;
+  }
+}
+
+export async function handleRegistryCrewAndPushRoute({ pathname, request, url, services, env = {} }) {
+  const crew = services.crewPassports;
+  const push = services.pushSubscriptions;
+  const method = String(request.method || "GET").toUpperCase();
+
+  if (pathname === "/_registry/crew/authenticate" && method === "POST") {
+    const body = await readRegistryJson(request);
+    const auth = await crew.authenticateBearerToken(body.token, body.nowMs || Date.now());
+    return registryJson(auth, auth.status || (auth.ok ? 200 : 401));
+  }
+  if (pathname === "/_registry/crew/authorize" && method === "POST") {
+    const body = await readRegistryJson(request);
+    const agent = body.agentId ? crew.getAgentById(body.agentId) : body.agent || null;
+    const check = crew.authorizeAction(agent, {
+      box: body.box,
+      action: body.action,
+      nowMs: body.nowMs || Date.now(),
+    });
+    return registryJson({ ok: check.allow, ...check }, check.status || (check.allow ? 200 : 403));
+  }
+  if (pathname === "/_registry/crew/enroll" && method === "POST") {
+    const body = await readRegistryJson(request);
+    const res = await crew.enrollAgent(body);
+    return registryJson(res, res.status || (res.ok ? 201 : 400));
+  }
+  if (pathname === "/_registry/crew/agents" && method === "GET") {
+    const ownerEmail = url.searchParams.get("ownerEmail") || "";
+    const includeRevoked = url.searchParams.get("includeRevoked") !== "0";
+    return registryJson({ ok: true, agents: crew.listAgents({ ownerEmail, includeRevoked }) });
+  }
+  if (pathname === "/_registry/crew/revoke" && method === "POST") {
+    const body = await readRegistryJson(request);
+    const res = crew.revokeAgent(body);
+    return registryJson(res, res.status || (res.ok ? 200 : 404));
+  }
+  if (pathname === "/_registry/crew/grant" && method === "POST") {
+    const body = await readRegistryJson(request);
+    const res = crew.issueBoxGrant(body);
+    return registryJson(res, res.status || (res.ok ? 201 : 400));
+  }
+  if (pathname === "/_registry/crew/verdict" && method === "POST") {
+    const body = await readRegistryJson(request);
+    const agent = body.agentId ? crew.getAgentById(body.agentId) : body.agent || null;
+    const res = await crew.recordVerdict({ ...body, agent });
+    return registryJson(res, res.status || (res.ok ? 201 : 400));
+  }
+  if (pathname === "/_registry/crew/verdicts" && method === "GET") {
+    const box = url.searchParams.get("box") || "";
+    const fullSha = url.searchParams.get("sha") || "";
+    const verdicts = crew.listVerdicts({ box, fullSha });
+    const mergeGate = box && fullSha ? crew.evaluateMergeGate({ box, fullSha }) : null;
+    return registryJson({ ok: true, box, fullSha, verdicts, mergeGate });
+  }
+  if (pathname === "/_registry/crew/merge-gate" && method === "POST") {
+    const body = await readRegistryJson(request);
+    const gate = crew.evaluateMergeGate({
+      box: body.box,
+      fullSha: body.fullSha,
+      ownerIdentity: body.ownerIdentity || null,
+    });
+    return registryJson({ ok: gate.allowMerge, gate }, gate.allowMerge ? 200 : 412);
+  }
+  if (pathname === "/_registry/crew/audit" && method === "POST") {
+    const body = await readRegistryJson(request);
+    const agent = body.agentId ? crew.getAgentById(body.agentId) : body.agent || null;
+    const entry = crew.appendAudit({ ...body, agent });
+    return registryJson({ ok: Boolean(entry), entry }, entry ? 201 : 400);
+  }
+  if (pathname === "/_registry/crew/audit" && method === "GET") {
+    const box = url.searchParams.get("box") || "";
+    const agentId = url.searchParams.get("agentId") || "";
+    const limit = Number(url.searchParams.get("limit") || 50);
+    return registryJson({ ok: true, entries: crew.listAudit({ box, agentId, limit }) });
+  }
+
+  if (pathname === "/_registry/push/vapid-key" && method === "GET") {
+    const vapid = await push.ensureVapidKeys(env);
+    return registryJson({ ok: true, publicKey: vapid.publicKey });
+  }
+  if (pathname === "/_registry/push/subscribe" && method === "POST") {
+    const body = await readRegistryJson(request);
+    const res = push.subscribe(body);
+    return registryJson(res, res.status || (res.ok ? 201 : 400));
+  }
+  if (pathname === "/_registry/push/unsubscribe" && method === "POST") {
+    const body = await readRegistryJson(request);
+    const res = push.unsubscribe(body);
+    return registryJson(res, res.status || (res.ok ? 200 : 400));
+  }
+  if (pathname === "/_registry/push/subscriptions" && method === "GET") {
+    const box = url.searchParams.get("box") || "";
+    const ownerEmail = url.searchParams.get("ownerEmail") || "";
+    const subscriptions = push.listSubscriptions({ box, ownerEmail });
+    const deliveries = box ? push.listDeliveries({ box, limit: 20 }) : [];
+    return registryJson({ ok: true, subscribed: subscriptions.length > 0, subscriptions, deliveries });
+  }
+  if (pathname === "/_registry/push/dispatch" && method === "POST") {
+    const body = await readRegistryJson(request);
+    const res = await dispatchRepoPush({
+      store: push,
+      env,
+      box: body.box,
+      eventType: body.eventType,
+      title: body.title,
+      body: body.body,
+      url: body.url,
+      tag: body.tag,
+    });
+    return registryJson(res, 200);
+  }
+  return null;
 }

@@ -27,8 +27,10 @@ export const parseRoute = (
   tab: BoxTab;
   lab: ActiveLabId | null;
   owner: string | null;
+  filePath: string | null;
 } => {
   const params = new URLSearchParams(search);
+  const queryFile = params.get("file") ? String(params.get("file")).replace(/^\/+/, "") : null;
   const clean = pathname.replace(/\/+$/, "");
   const validLabs = new Set<ActiveLabId>([
     "gui",
@@ -94,78 +96,105 @@ export const parseRoute = (
     "divergence",
   ]);
   if (clean === "/new") {
-    return { page: "new", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
+    return { page: "new", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
   if (clean === "/account") {
-    return { page: "account", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
+    return { page: "account", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
   if (clean === "/explore" || clean === "/feed") {
-    return { page: "explore", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
+    return { page: "explore", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
   if (clean === "/cell") {
-    return { page: "cell", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
+    return { page: "cell", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
   if (clean === "/offline") {
-    return { page: "offline", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
+    return { page: "offline", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
   if (clean === "/admin") {
-    return { page: "admin", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
+    return { page: "admin", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
   if (clean === "/demo") {
-    return { page: "demo", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
+    return { page: "demo", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
   if (clean === "/sketch") {
-    return { page: "sketch", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
+    return { page: "sketch", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
   if (clean.startsWith("/u/")) {
     const handle = decodeURIComponent(clean.slice("/u/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
-    if (handle) {return { page: "profile", docSlug: "install", box: handle, tab: "console", lab: null, owner: null };}
+    if (handle) {return { page: "profile", docSlug: "install", box: handle, tab: "console", lab: null, owner: null, filePath: null };}
   }
   if (clean.startsWith("/repo/")) {
     const box = decodeURIComponent(clean.slice("/repo/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
-    if (box) {return { page: "repo", docSlug: "install", box, tab: "console", lab: null, owner: "spore" };}
+    if (box) {return { page: "repo", docSlug: "install", box, tab: "console", lab: null, owner: "spore", filePath: queryFile };}
   }
   if (clean === "/labs" || clean.startsWith("/labs/") || (clean === "" && params.get("lab"))) {
     const qLab = clean.startsWith("/labs/") ? decodeURIComponent(clean.slice("/labs/".length)) : params.get("lab");
     const lab = qLab && validLabs.has(qLab as ActiveLabId) ? (qLab as ActiveLabId) : null;
-    return { page: "labs", docSlug: "install", box: null, tab: "console", lab, owner: lab ? "spore" : null };
+    return { page: "labs", docSlug: "install", box: null, tab: "console", lab, owner: lab ? "spore" : null, filePath: null };
   }
   if (clean.startsWith("/p/")) {
-    return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "proof", owner: "spore" };
+    return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "proof", owner: "spore", filePath: null };
   }
   const doc = docSlugFromPath(pathname);
   if (doc) {
-    return { page: "docs", docSlug: doc, box: null, tab: "console", lab: null, owner: null };
+    return { page: "docs", docSlug: doc, box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
   if (clean.startsWith("/box/")) {
     const name = decodeURIComponent(clean.slice("/box/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
-    if (name) {return { page: "repo", docSlug: "install", box: name, tab: "console", lab: null, owner: null };}
+    if (name) {return { page: "repo", docSlug: "install", box: name, tab: "console", lab: null, owner: null, filePath: queryFile };}
+  }
+  const slash = String.fromCharCode(47);
+  const blobMatch = new RegExp(
+    `^${slash}([a-z0-9][a-z0-9_-]{1,31})${slash}([a-z0-9][a-z0-9._-]{0,63})${slash}blob${slash}([^${slash}]+)${slash}(.+)$`,
+    "i"
+  ).exec(clean);
+  if (blobMatch) {
+    const blobFile = blobMatch[4]
+      .split(slash)
+      .filter(Boolean)
+      .map((seg) => {
+        try {
+          return decodeURIComponent(seg);
+        } catch {
+          return seg;
+        }
+      })
+      .join(slash);
+    return {
+      page: "repo",
+      docSlug: "install",
+      box: blobMatch[2],
+      tab: "console",
+      lab: null,
+      owner: blobMatch[1].toLowerCase(),
+      filePath: blobFile || null,
+    };
   }
   if (clean.startsWith("/spore/") || clean.startsWith("/acoyfellow/")) {
     const isAcoyfellow = clean.startsWith("/acoyfellow/");
     const owner = isAcoyfellow ? "acoyfellow" : "spore";
     const slug = decodeURIComponent(clean.slice(isAcoyfellow ? "/acoyfellow/".length : "/spore/".length));
     if (slug === "regret-button") {
-      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "regret", owner };
+      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "regret", owner, filePath: null };
     }
     if (slug === "mcp-crash-test") {
-      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "crash", owner };
+      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "crash", owner, filePath: null };
     }
     if (slug === "tool-shed") {
-      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "shed", owner };
+      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "shed", owner, filePath: null };
     }
     if (validLabs.has(slug as ActiveLabId)) {
-      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: slug as ActiveLabId, owner };
+      return { page: "labs", docSlug: "install", box: null, tab: "console", lab: slug as ActiveLabId, owner, filePath: null };
     }
     const cleanBox = (params.get("box") || slug).replaceAll(/[^a-zA-Z0-9._-]/g, "");
     if (cleanBox.startsWith("lab-")) {
       const maybeLab = cleanBox.slice("lab-".length) as ActiveLabId;
       if (validLabs.has(maybeLab)) {
-        return { page: "labs", docSlug: "install", box: null, tab: "console", lab: maybeLab, owner };
+        return { page: "labs", docSlug: "install", box: null, tab: "console", lab: maybeLab, owner, filePath: null };
       }
-      return { page: "repo", docSlug: "install", box: cleanBox, tab: "console", lab: null, owner };
+      return { page: "repo", docSlug: "install", box: cleanBox, tab: "console", lab: null, owner, filePath: queryFile };
     }
-    return { page: "repo", docSlug: "install", box: cleanBox || slug, tab: "console", lab: null, owner };
+    return { page: "repo", docSlug: "install", box: cleanBox || slug, tab: "console", lab: null, owner, filePath: queryFile };
   }
   const extHostMatch = /^\/([a-z0-9][a-z0-9.-]*\.[a-z]{2,})\/(.+)$/i.exec(clean);
   if (extHostMatch) {
@@ -173,11 +202,11 @@ export const parseRoute = (
     const restParts = extHostMatch[2].split("/").filter(Boolean);
     const repoLeaf = (restParts[restParts.length - 1] || "").replace(/\.git$/i, "");
     const ownerPart = restParts.length > 1 ? `${extHost}/${restParts.slice(0, -1).join("/")}` : extHost;
-    return { page: "repo", docSlug: "install", box: repoLeaf, tab: "console", lab: null, owner: ownerPart };
+    return { page: "repo", docSlug: "install", box: repoLeaf, tab: "console", lab: null, owner: ownerPart, filePath: queryFile };
   }
   const ghMatch = /^\/([a-z0-9][a-z0-9_-]{1,31})\/([a-z0-9][a-z0-9._-]{0,63})$/i.exec(clean);
   if (ghMatch) {
-    return { page: "repo", docSlug: "install", box: ghMatch[2], tab: "console", lab: null, owner: ghMatch[1] };
+    return { page: "repo", docSlug: "install", box: ghMatch[2], tab: "console", lab: null, owner: ghMatch[1], filePath: queryFile };
   }
   const singleProfileMatch = /^\/([a-z0-9][a-z0-9_-]{1,31})$/i.exec(clean);
   if (singleProfileMatch) {
@@ -188,10 +217,43 @@ export const parseRoute = (
     ]);
     const candidate = singleProfileMatch[1].toLowerCase();
     if (!reserved.has(candidate)) {
-      return { page: "profile", docSlug: "install", box: candidate, tab: "console", lab: null, owner: null };
+      return { page: "profile", docSlug: "install", box: candidate, tab: "console", lab: null, owner: null, filePath: null };
     }
   }
-  return { page: "home", docSlug: "install", box: null, tab: "console", lab: null, owner: null };
+  return { page: "home", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
+};
+
+export const syncRepoFileUrl = (owner: string | null, box: string | null, filePath: string | null) => {
+  if (typeof window === "undefined" || !box) {return;}
+  try {
+    const cleanOwner = (owner || "spore").toLowerCase();
+    const slug = formatRepoUrlSlug(cleanOwner, box);
+    if (box.startsWith("ext--")) {
+      const next = new URL(window.location.href);
+      if (filePath) {next.searchParams.set("file", filePath);}
+      else {next.searchParams.delete("file");}
+      const target = next.pathname + next.search;
+      if (window.location.pathname + window.location.search !== target) {
+        history.pushState({ page: "repo", box, owner: cleanOwner, filePath }, "", target);
+      }
+      return;
+    }
+    const encodedFile = filePath
+      ? filePath
+          .replace(/^\/+/, "")
+          .split("/")
+          .filter(Boolean)
+          .map(encodeURIComponent)
+          .join("/")
+      : "";
+    const target = encodedFile
+      ? `/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(slug)}/blob/main/${encodedFile}`
+      : `/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(slug)}`;
+    if (window.location.pathname + window.location.search !== target) {
+      history.pushState({ page: "repo", box, owner: cleanOwner, filePath: filePath || null }, "", target);
+      document.title = filePath ? `${filePath} · ${cleanOwner}/${slug} — spore` : `${slug} — spore`;
+    }
+  } catch {}
 };
 
 export const syncDocumentTitle = (

@@ -100,6 +100,7 @@ import { runVerifiedPipeline } from "./verified-run.mjs";
 import {
   parseCanonicalOwnerRepoRoute,
   parseCanonicalProfileRoute,
+  parseCanonicalRepoBlobRoute,
   RESERVED_OWNERS,
 } from "./spores/canonical-route.mjs";
 import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
@@ -166,10 +167,12 @@ import {
   buildOAuthStartResponse,
   checkSporeAuth,
   enforcePrivateModeGate,
+  extractAuthToken,
   handleDevLogin,
   handleLogoutResponse,
   handleOAuthCallback,
   injectBootPayloadIntoHtml,
+  isLoopbackRequest,
   isPrivateMode,
   ownerScopeHash,
   resolveIdentity,
@@ -177,18 +180,25 @@ import {
 } from "./auth.mjs";
 import { deriveDefaultHandle, sanitizeHandle, SHOWCASE_PUBLIC_BOXES, stripProfileEmail } from "./community.mjs";
 import {
+  ANON_OWNER_SUB,
   BoxRegistryStore,
   canManageBox,
   canReadBox,
   getParentBoxNameFromRecord,
+  handleRegistryCrewAndPushRoute,
   handleRegistrySocialRoute,
-  ANON_OWNER_SUB,
   isBuiltinPublicBox,
   isCowBranchRecord,
   matchRegistrySocialRoute,
   RegistryServices,
   serializeBoxForCaller,
 } from "./box-registry.mjs";
+import {
+  buildGitAgentTrailers,
+  buildServerStampedActor,
+  formatServerStampedLogEntry,
+  isCrewBearerToken,
+} from "./crew-passports.mjs";
 import {
   buildCellCfConfigTs,
   buildCellManifest,
@@ -2826,6 +2836,18 @@ export class LinuxBox extends DurableObject {
       return Response.json(readRegistryAdminSnapshot(services));
     }
 
+    if (url.pathname.startsWith("/_registry/crew/") || url.pathname.startsWith("/_registry/push/")) {
+      const services = this.getRegistryServices();
+      const handled = await handleRegistryCrewAndPushRoute({
+        pathname: url.pathname,
+        request,
+        url,
+        services,
+        env: this.env,
+      });
+      if (handled) {return handled;}
+    }
+
     if (url.pathname.startsWith("/_registry/") && request.method === "POST") {
       if (!this.boxRegistry) {
         this.boxRegistry = new BoxRegistryStore(this.ctx?.storage?.sql || null);
@@ -3827,14 +3849,114 @@ const LAB_RUNNERS = {
     }),
 };
 
+async function callRegistrySubRoute(env, method, path, body = undefined) {
+  if (!env?.SPORE) {return { status: 503, data: { ok: false, error: "SPORE Durable Object binding unavailable." } };}
+  const stub = env.SPORE.get(env.SPORE.idFromName("__box_registry__"));
+  const origin = ["https:", "", "spore.internal"].join(String.fromCharCode(47));
+  const res = await stub.fetch(
+    new Request(`${origin}${path}`, {
+      method,
+      headers: body !== undefined ? { "content-type": "application/json" } : {},
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    })
+  );
+  const data = await res.json().catch(() => ({ ok: false }));
+  return { status: res.status, data };
+}
+
+async function resolveIdentityWithCrew(request, env) {
+  const rawToken = extractAuthToken(request);
+  if (rawToken && isCrewBearerToken(rawToken)) {
+    const authRes = await callRegistrySubRoute(env, "POST", "/_registry/crew/authenticate", { token: rawToken });
+    if (!authRes.data?.ok || !authRes.data?.agent) {
+      return {
+        authenticated: false,
+        authMode: "crew-passport-rejected",
+        user: null,
+        agent: null,
+        crewError: {
+          ok: false,
+          status: authRes.status || 401,
+          code: authRes.data?.code || "PASSPORT_INVALID",
+          error: authRes.data?.error || "Crew passport rejected.",
+        },
+      };
+    }
+    const agent = authRes.data.agent;
+    return {
+      authenticated: true,
+      authMode: "crew-passport",
+      agent,
+      user: {
+        sub: agent.agentId,
+        email: agent.ownerEmail,
+        name: agent.displayName,
+        role: agent.role,
+        isAdmin: false,
+        provider: "crew-passport",
+      },
+    };
+  }
+  return resolveIdentity(request, env);
+}
+
+function isHumanOwnerOrAdmin(identity) {
+  return Boolean(
+    identity?.authenticated &&
+      identity?.authMode !== "crew-passport" &&
+      identity?.user?.email
+  );
+}
+
+function isStrictClosedFrontDoor(request, env) {
+  if (String(env?.SPORE_OPEN_MODE || "").trim() === "1") {return false;}
+  if (String(env?.SPORE_STRICT_AUTH || "").trim() === "1") {return true;}
+  return !isLoopbackRequest(request);
+}
+
 async function resolveAuthorizedBoxTarget(
   rawBox,
   request,
   env,
-  { requireManage = false, requireWrite = false } = {},
+  { requireManage = false, requireWrite = false, action = "" } = {},
 ) {
   const cleanRaw = String(rawBox || "").trim();
-  const identity = await resolveIdentity(request, env);
+  const identity = await resolveIdentityWithCrew(request, env);
+  if (identity?.crewError) {
+    return identity.crewError;
+  }
+  const effectiveAction =
+    action || (requireManage ? "write" : requireWrite ? "write" : "read");
+  if (identity?.authMode === "crew-passport" && identity?.agent) {
+    const check = await callRegistrySubRoute(env, "POST", "/_registry/crew/authorize", {
+      agentId: identity.agent.agentId,
+      box: cleanRaw || "default",
+      action: effectiveAction,
+    });
+    if (!check.data?.allow) {
+      return {
+        ok: false,
+        status: check.status || check.data?.status || 403,
+        code: check.data?.code || "FORBIDDEN_AGENT_SCOPE",
+        error: check.data?.error || "Action outside agent passport scope.",
+      };
+    }
+  }
+  const closedDefault = isStrictClosedFrontDoor(request, env);
+  if (
+    closedDefault &&
+    !identity?.authenticated &&
+    (requireManage || requireWrite || effectiveAction === "exec" || effectiveAction === "write" || effectiveAction === "append_log" || effectiveAction === "record_verdict" || effectiveAction === "merge")
+  ) {
+    return {
+      ok: false,
+      status: 401,
+      code: "AUTH_REQUIRED",
+      error: "Authentication required. Sign in or present a scoped Crew Passport.",
+      loginUrl: "/auth/login",
+    };
+  }
+  const actor = identity?.authMode === "crew-passport" ? buildServerStampedActor(identity.agent, { box: cleanRaw }) : null;
   if (cleanRaw) {
     const reg = await callBoxRegistry(env, "get", { name: cleanRaw, identity });
     if (reg.data?.found && reg.data?.record) {
@@ -3850,7 +3972,8 @@ async function resolveAuthorizedBoxTarget(
         };
       }
       const isAnonScratch = String(reg.data.record.ownerSub || "") === ANON_OWNER_SUB;
-      if ((requireManage || (requireWrite && !isAnonScratch)) && !manageCheck?.allow) {
+      const crewAuthorized = identity?.authMode === "crew-passport" && Boolean(actor);
+      if (!crewAuthorized && (requireManage || (requireWrite && !isAnonScratch)) && !manageCheck?.allow) {
         return {
           ok: false,
           status: manageCheck?.status || 403,
@@ -3858,7 +3981,7 @@ async function resolveAuthorizedBoxTarget(
           error: manageCheck?.error || "Only the box owner can perform this action.",
         };
       }
-      return { ok: true, box: reg.data.record.doName, record: reg.data.record, identity };
+      return { ok: true, box: reg.data.record.doName, record: reg.data.record, identity, actor };
     }
     if (/^u-[0-9a-f]{8,32}--/i.test(cleanRaw)) {
       if (!identity?.authenticated || !identity?.user) {
@@ -3895,7 +4018,8 @@ async function resolveAuthorizedBoxTarget(
         (identity.user.isAdmin ||
           String(identity.user.email || "").toLowerCase() === String(showcaseMatch.ownerEmail || "").toLowerCase())
     );
-    if ((requireManage || requireWrite) && !isOwnerOrAdmin) {
+    const crewAuthorized = identity?.authMode === "crew-passport" && Boolean(actor);
+    if (!crewAuthorized && (requireManage || requireWrite) && !isOwnerOrAdmin) {
       return {
         ok: false,
         status: identity?.authenticated ? 403 : 401,
@@ -3909,8 +4033,9 @@ async function resolveAuthorizedBoxTarget(
       box: showcaseMatch.name,
       record: null,
       identity,
+      actor,
       showcaseOwner: showcaseMatch.ownerHandle,
-      forceShadow: !isOwnerOrAdmin,
+      forceShadow: !isOwnerOrAdmin && !crewAuthorized,
     };
   }
   const isExternalPreview = isExternalPreviewBoxName(cleanRaw);
@@ -4527,10 +4652,308 @@ async function handleGitRoutes(request, env, url) {
       tag: typeof body?.tag === "string" && body.tag.trim() ? body.tag.trim() : "self-deploy",
       promote: body?.promote !== false,
     });
+    if (result.ok && result.promoted) {
+      await callRegistrySubRoute(env, "POST", "/_registry/push/dispatch", {
+        box: target.box,
+        eventType: "deploy",
+        title: `Deployed ${target.box}`,
+        body: `Promoted version ${String(result.versionId || "").slice(0, 12)} live.`,
+        url: `/acoyfellow/${encodeURIComponent(target.box)}`,
+      }).catch(() => {});
+    }
     return Response.json(result, {
       status: result.ok ? 200 : result.stage === "auth" ? 503 : 422,
       headers: { "cache-control": "no-store" },
     });
+  }
+  if (url.pathname === "/api/crew/whoami" && request.method === "GET") {
+    const identity = await resolveIdentityWithCrew(request, env);
+    if (identity?.crewError) {
+      return Response.json(identity.crewError, { status: identity.crewError.status || 401 });
+    }
+    if (!identity?.authenticated) {
+      return Response.json({ ok: false, code: "AUTH_REQUIRED", error: "Authentication required." }, { status: 401 });
+    }
+    const actor = identity.authMode === "crew-passport" ? buildServerStampedActor(identity.agent) : null;
+    return Response.json(
+      {
+        ok: true,
+        authenticated: true,
+        authMode: identity.authMode,
+        actor,
+        user: identity.user || null,
+      },
+      { headers: { "cache-control": "no-store" } }
+    );
+  }
+  if (url.pathname === "/api/crew/agents" && request.method === "GET") {
+    const identity = await resolveIdentityWithCrew(request, env);
+    if (identity?.crewError) {return Response.json(identity.crewError, { status: 401 });}
+    if (!isHumanOwnerOrAdmin(identity)) {
+      return Response.json(
+        { ok: false, code: "OWNER_AUTH_REQUIRED", error: "Sign in as cell owner or admin to list crew passports." },
+        { status: identity?.authenticated ? 403 : 401 }
+      );
+    }
+    const ownerQuery = identity.user.isAdmin ? "" : encodeURIComponent(identity.user.email);
+    const res = await callRegistrySubRoute(env, "GET", `/_registry/crew/agents?ownerEmail=${ownerQuery}`);
+    return Response.json(res.data, { status: res.status || 200, headers: { "cache-control": "no-store" } });
+  }
+  if (url.pathname === "/api/crew/agents" && request.method === "POST") {
+    const identity = await resolveIdentityWithCrew(request, env);
+    if (identity?.crewError) {return Response.json(identity.crewError, { status: 401 });}
+    if (!isHumanOwnerOrAdmin(identity)) {
+      return Response.json(
+        { ok: false, code: "OWNER_AUTH_REQUIRED", error: "Only an authenticated owner or admin can enroll crew passports." },
+        { status: identity?.authenticated ? 403 : 401 }
+      );
+    }
+    const body = await request.json().catch(() => ({}));
+    const res = await callRegistrySubRoute(env, "POST", "/_registry/crew/enroll", {
+      handle: body.handle,
+      role: body.role,
+      ownerEmail: identity.user.email,
+      publicKeyJwk: body.publicKeyJwk || null,
+      boxes: body.boxes || [],
+      tools: body.tools || [],
+      parentAgentId: body.parentAgentId || "",
+      runId: body.runId || "",
+      expiresAt: body.expiresAt || 0,
+    });
+    return Response.json(res.data, { status: res.status || 201, headers: { "cache-control": "no-store" } });
+  }
+  const crewSlash = String.fromCharCode(47);
+  const crewRevokeMatch = new RegExp(`^${crewSlash}api${crewSlash}crew${crewSlash}agents${crewSlash}([^${crewSlash}]+)${crewSlash}revoke$`).exec(url.pathname);
+  if (crewRevokeMatch && request.method === "POST") {
+    const identity = await resolveIdentityWithCrew(request, env);
+    if (identity?.crewError) {return Response.json(identity.crewError, { status: 401 });}
+    if (!isHumanOwnerOrAdmin(identity)) {
+      return Response.json(
+        { ok: false, code: "OWNER_AUTH_REQUIRED", error: "Only an authenticated owner or admin can revoke crew passports." },
+        { status: identity?.authenticated ? 403 : 401 }
+      );
+    }
+    const agentId = decodeURIComponent(crewRevokeMatch[1]);
+    const res = await callRegistrySubRoute(env, "POST", "/_registry/crew/revoke", {
+      agentId,
+      ownerEmail: identity.user.email,
+    });
+    if (res.data?.ok && res.data?.agent) {
+      const revokedAgent = res.data.agent;
+      const scopedBoxes = Array.isArray(revokedAgent.scopes?.boxes) ? revokedAgent.scopes.boxes.filter((b) => b && !b.includes("*")) : [];
+      for (const boxName of scopedBoxes.slice(0, 5)) {
+        await callRegistrySubRoute(env, "POST", "/_registry/push/dispatch", {
+          box: boxName,
+          eventType: "revoked",
+          title: `Passport revoked: ${revokedAgent.displayName}`,
+          body: `${identity.user.email} revoked ${revokedAgent.displayName} (${revokedAgent.role}).`,
+          url: `/${encodeURIComponent(deriveDefaultHandle(identity.user.email) || "acoyfellow")}/${encodeURIComponent(boxName)}`,
+        }).catch(() => {});
+      }
+    }
+    return Response.json(res.data, { status: res.status || 200, headers: { "cache-control": "no-store" } });
+  }
+  const crewGrantMatch = new RegExp(`^${crewSlash}api${crewSlash}crew${crewSlash}agents${crewSlash}([^${crewSlash}]+)${crewSlash}grants$`).exec(url.pathname);
+  if (crewGrantMatch && request.method === "POST") {
+    const identity = await resolveIdentityWithCrew(request, env);
+    if (identity?.crewError) {return Response.json(identity.crewError, { status: 401 });}
+    if (!isHumanOwnerOrAdmin(identity)) {
+      return Response.json(
+        { ok: false, code: "OWNER_AUTH_REQUIRED", error: "Only an authenticated owner or admin can issue grants." },
+        { status: identity?.authenticated ? 403 : 401 }
+      );
+    }
+    const agentId = decodeURIComponent(crewGrantMatch[1]);
+    const body = await request.json().catch(() => ({}));
+    const res = await callRegistrySubRoute(env, "POST", "/_registry/crew/grant", {
+      agentId,
+      box: body.box,
+      tools: body.tools || [],
+      ownerEmail: identity.user.email,
+      runId: body.runId || "",
+      ttlMs: body.ttlMs || 3_600_000,
+    });
+    return Response.json(res.data, { status: res.status || 201, headers: { "cache-control": "no-store" } });
+  }
+  if (url.pathname === "/api/crew/audit" && request.method === "GET") {
+    const identity = await resolveIdentityWithCrew(request, env);
+    if (identity?.crewError) {return Response.json(identity.crewError, { status: 401 });}
+    if (!identity?.authenticated) {
+      return Response.json({ ok: false, code: "AUTH_REQUIRED", error: "Authentication required." }, { status: 401 });
+    }
+    const box = encodeURIComponent(url.searchParams.get("box") || "");
+    const agentId = encodeURIComponent(
+      identity.authMode === "crew-passport" ? identity.agent.agentId : url.searchParams.get("agentId") || ""
+    );
+    const limit = Number(url.searchParams.get("limit") || 50);
+    const res = await callRegistrySubRoute(env, "GET", `/_registry/crew/audit?box=${box}&agentId=${agentId}&limit=${limit}`);
+    return Response.json(res.data, { status: res.status || 200, headers: { "cache-control": "no-store" } });
+  }
+  const boxVerdictsMatch = new RegExp(`^${crewSlash}api${crewSlash}boxes${crewSlash}([^${crewSlash}]+)${crewSlash}verdicts$`).exec(url.pathname);
+  if (boxVerdictsMatch && request.method === "GET") {
+    const rawBox = decodeURIComponent(boxVerdictsMatch[1]);
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env, { action: "read" });
+    if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+    const sha = encodeURIComponent(url.searchParams.get("sha") || "");
+    const res = await callRegistrySubRoute(env, "GET", `/_registry/crew/verdicts?box=${encodeURIComponent(rawBox.toLowerCase())}&sha=${sha}`);
+    return Response.json(res.data, { status: res.status || 200, headers: { "cache-control": "no-store" } });
+  }
+  if (boxVerdictsMatch && request.method === "POST") {
+    const rawBox = decodeURIComponent(boxVerdictsMatch[1]);
+    const identity = await resolveIdentityWithCrew(request, env);
+    if (identity?.crewError) {return Response.json(identity.crewError, { status: 401 });}
+    if (!identity?.authenticated || identity.authMode !== "crew-passport" || !identity.agent) {
+      return Response.json(
+        {
+          ok: false,
+          code: "AGENT_PASSPORT_REQUIRED",
+          error: "Verdicts must be recorded using an enrolled Crew Passport bearer token and Ed25519 signature.",
+        },
+        { status: identity?.authenticated ? 403 : 401 }
+      );
+    }
+    const body = await request.json().catch(() => ({}));
+    const res = await callRegistrySubRoute(env, "POST", "/_registry/crew/verdict", {
+      agentId: identity.agent.agentId,
+      box: rawBox.toLowerCase(),
+      fullSha: body.full_sha ?? body.fullSha ?? "",
+      decision: body.decision,
+      receiptHash: body.receipt_hash ?? body.receiptHash ?? "",
+      nonce: body.nonce,
+      signature: body.signature,
+      note: body.note || "",
+      runId: body.run_id ?? body.runId ?? "",
+    });
+    if (res.data?.ok && res.data?.verdict) {
+      const v = res.data.verdict;
+      const boxPath = `/acoyfellow/${encodeURIComponent(rawBox)}`;
+      await callRegistrySubRoute(env, "POST", "/_registry/push/dispatch", {
+        box: rawBox.toLowerCase(),
+        eventType: "verdict",
+        title: `${v.displayName} ${v.decision} on ${rawBox}`,
+        body: `Verified ${v.decision} on ${v.fullSha.slice(0, 12)} (key ${v.keyId}).`,
+        url: boxPath,
+      }).catch(() => {});
+      if (res.data.mergeGate?.readyForOwner) {
+        await callRegistrySubRoute(env, "POST", "/_registry/push/dispatch", {
+          box: rawBox.toLowerCase(),
+          eventType: "merge_ready",
+          title: `Merge ready: ${rawBox}`,
+          body: `${res.data.mergeGate.agreeAgents.map((a) => a.displayName).join(" + ")} agreed on ${v.fullSha.slice(0, 12)}. Waiting for owner approval.`,
+          url: boxPath,
+        }).catch(() => {});
+      }
+    }
+    return Response.json(res.data, { status: res.status || 201, headers: { "cache-control": "no-store" } });
+  }
+  const boxLogMatch = new RegExp(`^${crewSlash}api${crewSlash}boxes${crewSlash}([^${crewSlash}]+)${crewSlash}log$`).exec(url.pathname);
+  if (boxLogMatch && request.method === "POST") {
+    const rawBox = decodeURIComponent(boxLogMatch[1]);
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env, { action: "append_log" });
+    if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+    if (!target.identity?.authenticated) {
+      return Response.json({ ok: false, code: "AUTH_REQUIRED", error: "Authentication required to append log." }, { status: 401 });
+    }
+    const body = await request.json().catch(() => ({}));
+    const note = String(body?.note || "").trim();
+    if (!note) {return Response.json({ ok: false, error: "note is required" }, { status: 400 });}
+    const nowIso = new Date().toISOString();
+    const runId = String(body?.run_id ?? body?.runId ?? "").trim().slice(0, 80);
+    const agent =
+      target.identity.authMode === "crew-passport"
+        ? target.identity.agent
+        : {
+            agentId: target.identity.user.sub,
+            handle: deriveDefaultHandle(target.identity.user.email) || "owner",
+            role: "owner",
+            keyId: "session",
+            ownerEmail: target.identity.user.email,
+            parentAgentId: "",
+            runId,
+          };
+    const line = formatServerStampedLogEntry({ agent, box: rawBox, runId, note, nowIso });
+    const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+    const origin = ["https:", "", "spore.internal"].join(crewSlash);
+    const prevRes = await stub.fetch(new Request(`${origin}/files/LOG.md?box=${encodeURIComponent(target.box)}`));
+    const prevText = prevRes.ok ? await prevRes.text() : "# Contract Log\n\n";
+    const nextText = `${prevText.replace(/\s*$/, "")}\n${line}\n`;
+    await stub.fetch(
+      new Request(`${origin}/files/LOG.md?box=${encodeURIComponent(target.box)}`, {
+        method: "PUT",
+        headers: { "content-type": "text/plain; charset=utf-8" },
+        body: nextText,
+      })
+    );
+    if (target.identity.authMode === "crew-passport") {
+      await callRegistrySubRoute(env, "POST", "/_registry/crew/audit", {
+        box: rawBox.toLowerCase(),
+        agentId: target.identity.agent.agentId,
+        action: "append_log",
+        tool: "append_contract_log",
+        runId,
+        detail: note.slice(0, 200),
+      }).catch(() => {});
+    }
+    return Response.json(
+      {
+        ok: true,
+        box: rawBox,
+        line,
+        actor: buildServerStampedActor(agent, { box: rawBox, runId }),
+      },
+      { status: 201, headers: { "cache-control": "no-store" } }
+    );
+  }
+  if (url.pathname === "/api/push/vapid-key" && request.method === "GET") {
+    const res = await callRegistrySubRoute(env, "GET", "/_registry/push/vapid-key");
+    return Response.json(res.data, { status: res.status || 200, headers: { "cache-control": "no-store" } });
+  }
+  const boxSubMatch = new RegExp(`^${crewSlash}api${crewSlash}boxes${crewSlash}([^${crewSlash}]+)${crewSlash}subscribe$`).exec(url.pathname);
+  if (boxSubMatch && request.method === "GET") {
+    const rawBox = decodeURIComponent(boxSubMatch[1]).toLowerCase();
+    const identity = await resolveIdentityWithCrew(request, env);
+    if (!isHumanOwnerOrAdmin(identity)) {
+      return Response.json({ ok: true, subscribed: false, requiresSignIn: true, subscriptions: [], deliveries: [] });
+    }
+    const res = await callRegistrySubRoute(
+      env,
+      "GET",
+      `/_registry/push/subscriptions?box=${encodeURIComponent(rawBox)}&ownerEmail=${encodeURIComponent(identity.user.email)}`
+    );
+    return Response.json(res.data, { status: res.status || 200, headers: { "cache-control": "no-store" } });
+  }
+  if (boxSubMatch && request.method === "POST") {
+    const rawBox = decodeURIComponent(boxSubMatch[1]).toLowerCase();
+    const identity = await resolveIdentityWithCrew(request, env);
+    if (!isHumanOwnerOrAdmin(identity)) {
+      return Response.json(
+        { ok: false, code: "AUTH_REQUIRED", error: "Sign in to subscribe to repo push notifications.", loginUrl: "/auth/login" },
+        { status: 401 }
+      );
+    }
+    const body = await request.json().catch(() => ({}));
+    const res = await callRegistrySubRoute(env, "POST", "/_registry/push/subscribe", {
+      box: rawBox,
+      ownerEmail: identity.user.email,
+      endpoint: body.endpoint,
+      keys: body.keys || {},
+      events: body.events,
+    });
+    return Response.json(res.data, { status: res.status || 201, headers: { "cache-control": "no-store" } });
+  }
+  if (boxSubMatch && request.method === "DELETE") {
+    const rawBox = decodeURIComponent(boxSubMatch[1]).toLowerCase();
+    const identity = await resolveIdentityWithCrew(request, env);
+    if (!isHumanOwnerOrAdmin(identity)) {
+      return Response.json({ ok: false, code: "AUTH_REQUIRED", error: "Sign in to manage push subscriptions." }, { status: 401 });
+    }
+    const body = await request.json().catch(() => ({}));
+    const res = await callRegistrySubRoute(env, "POST", "/_registry/push/unsubscribe", {
+      box: rawBox,
+      ownerEmail: identity.user.email,
+      endpoint: body.endpoint || url.searchParams.get("endpoint") || "",
+    });
+    return Response.json(res.data, { status: res.status || 200, headers: { "cache-control": "no-store" } });
   }
   const syncFilesMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/sync-files$/);
   if (syncFilesMatch && request.method === "POST") {
@@ -5947,10 +6370,39 @@ async function handleRailAndOsRoutes(request, env, url) {
     if (baseRaw === branchRaw) {
       return Response.json({ ok: false, error: "Cannot merge a branch into itself." }, { status: 400 });
     }
-    const branchTarget = await resolveAuthorizedBoxTarget(splitBoxRef(branchRaw), request, env);
+    const branchTarget = await resolveAuthorizedBoxTarget(splitBoxRef(branchRaw), request, env, { action: "read" });
     if (!branchTarget.ok) {return Response.json(branchTarget, { status: branchTarget.status || 401 });}
-    const baseTarget = await resolveAuthorizedBoxTarget(splitBoxRef(baseRaw), request, env, { requireManage: true });
+    if (branchTarget.identity?.authMode === "crew-passport") {
+      return Response.json(
+        {
+          ok: false,
+          code: "OWNER_AUTHORIZATION_REQUIRED",
+          error: "Agents cannot authorize merges; a human owner must approve after double agreement.",
+        },
+        { status: 403 }
+      );
+    }
+    const baseTarget = await resolveAuthorizedBoxTarget(splitBoxRef(baseRaw), request, env, { requireManage: true, action: "merge" });
     if (!baseTarget.ok) {return Response.json(baseTarget, { status: baseTarget.status || 403 });}
+    const mergeSha = String(body?.fullSha || body?.full_sha || "").trim();
+    if (mergeSha || body?.requireVerdicts === true) {
+      const gateRes = await callRegistrySubRoute(env, "POST", "/_registry/crew/merge-gate", {
+        box: branchRaw.toLowerCase(),
+        fullSha: mergeSha,
+        ownerIdentity: baseTarget.identity,
+      });
+      if (!gateRes.data?.ok) {
+        return Response.json(
+          {
+            ok: false,
+            code: "VERDICT_MERGE_GATE_BLOCKED",
+            error: gateRes.data?.gate?.reasons?.[0] || "Merge requires two distinct authorized agent verdicts on the current SHA plus owner approval.",
+            mergeGate: gateRes.data?.gate || null,
+          },
+          { status: 412 }
+        );
+      }
+    }
     const [baseFiles, headFiles] = await Promise.all([
       readBoxWorkspaceFileMap(env, baseTarget.box),
       readBoxWorkspaceFileMap(env, branchTarget.box),
@@ -6696,8 +7148,12 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         if (hydrated.status !== 404) {return hydrated;}
       }
     }
+    const canonicalRepoBlob =
+      request.method === "GET" && env.ASSETS ? parseCanonicalRepoBlobRoute(url.pathname) : null;
     const canonicalOwnerRepo =
-      request.method === "GET" && env.ASSETS ? parseCanonicalOwnerRepoRoute(url.pathname) : null;
+      request.method === "GET" && env.ASSETS
+        ? parseCanonicalOwnerRepoRoute(url.pathname) || canonicalRepoBlob
+        : null;
     if (canonicalOwnerRepo) {
       const { owner, name: repoName, isLab } = canonicalOwnerRepo;
       const isNativeSystemOwner = owner === "spore" || owner === "acoyfellow";
@@ -6743,9 +7199,11 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       const seoOpts = buildSporePlayerSeo({
         origin: url.origin,
         boxName: resolvedBoxName,
-        title: `${owner}/${repoName}`,
+        title: canonicalRepoBlob ? `${canonicalRepoBlob.filePath} · ${owner}/${repoName}` : `${owner}/${repoName}`,
         description: resolvedDesc,
-        path: `/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`,
+        path: canonicalRepoBlob
+          ? `/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/blob/${encodeURIComponent(canonicalRepoBlob.ref)}/${canonicalRepoBlob.filePath}`
+          : `/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`,
         isUnclaimed: false,
       });
       const hydrated = await serveHydratedSpaHtml(request, env, url, null, seoOpts);
@@ -6776,7 +7234,148 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       });
     }
     if (url.pathname === "/mcp") {
-      return handleMcpRequest(request, env, url);
+      if (request.method === "OPTIONS") {
+        return handleMcpRequest(request, env, url);
+      }
+      const mcpBox = sanitizeBoxName(url.searchParams.get("box"));
+      const identity = await resolveIdentityWithCrew(request, env);
+      if (identity?.crewError) {
+        return Response.json(identity.crewError, { status: identity.crewError.status || 401 });
+      }
+      if (!identity?.authenticated && String(env?.SPORE_OPEN_MODE || "").trim() !== "1") {
+        return Response.json(
+          {
+            ok: false,
+            code: "AUTH_REQUIRED",
+            error: "MCP requires an authenticated session, break-glass token, or scoped Crew Passport.",
+          },
+          { status: 401 }
+        );
+      }
+      if (identity?.authMode === "crew-passport" && identity?.agent) {
+        const boxCheck = await callRegistrySubRoute(env, "POST", "/_registry/crew/authorize", {
+          agentId: identity.agent.agentId,
+          box: mcpBox,
+          action: "read",
+        });
+        if (!boxCheck.data?.allow) {
+          return Response.json(
+            {
+              ok: false,
+              code: boxCheck.data?.code || "FORBIDDEN_BOX_SCOPE",
+              error: boxCheck.data?.error || "Agent passport is not scoped to this box.",
+            },
+            { status: boxCheck.status || 403 }
+          );
+        }
+      }
+      const actor =
+        identity?.authMode === "crew-passport" && identity?.agent
+          ? buildServerStampedActor(identity.agent, { box: mcpBox })
+          : null;
+      const authContext = {
+        identity,
+        actor,
+        crewToolsEnabled: true,
+        authorizeTool: async (_toolName, action) => {
+          if (identity?.authMode !== "crew-passport" || !identity?.agent) {
+            return { allow: true, status: 200 };
+          }
+          const check = await callRegistrySubRoute(env, "POST", "/_registry/crew/authorize", {
+            agentId: identity.agent.agentId,
+            box: mcpBox,
+            action,
+          });
+          return {
+            allow: Boolean(check.data?.allow),
+            status: check.status || (check.data?.allow ? 200 : 403),
+            code: check.data?.code || "FORBIDDEN_AGENT_SCOPE",
+            error: check.data?.error || "Action outside agent passport scope.",
+          };
+        },
+        onRecordVerdict: async (payload) => {
+          if (identity?.authMode !== "crew-passport" || !identity?.agent) {
+            return {
+              ok: false,
+              code: "AGENT_PASSPORT_REQUIRED",
+              error: "record_verdict requires an enrolled Crew Passport.",
+            };
+          }
+          const res = await callRegistrySubRoute(env, "POST", "/_registry/crew/verdict", {
+            ...payload,
+            agentId: identity.agent.agentId,
+          });
+          return res.data;
+        },
+        onListVerdicts: async ({ box: b, fullSha }) => {
+          const res = await callRegistrySubRoute(
+            env,
+            "GET",
+            `/_registry/crew/verdicts?box=${encodeURIComponent(String(b || mcpBox).toLowerCase())}&sha=${encodeURIComponent(fullSha || "")}`
+          );
+          return res.data;
+        },
+        onAppendLog: async ({ box: b, note, runId }) => {
+          const targetBox = sanitizeBoxName(b || mcpBox);
+          if (identity?.authMode === "crew-passport" && identity?.agent) {
+            const check = await callRegistrySubRoute(env, "POST", "/_registry/crew/authorize", {
+              agentId: identity.agent.agentId,
+              box: targetBox,
+              action: "append_log",
+            });
+            if (!check.data?.allow) {
+              return { ok: false, code: check.data?.code || "FORBIDDEN_AGENT_SCOPE", error: check.data?.error };
+            }
+          }
+          const effectiveAgent =
+            identity?.authMode === "crew-passport"
+              ? identity.agent
+              : {
+                  agentId: identity?.user?.sub || "owner",
+                  handle: deriveDefaultHandle(identity?.user?.email || "") || "owner",
+                  role: "owner",
+                  keyId: "session",
+                  ownerEmail: identity?.user?.email || "",
+                  parentAgentId: "",
+                  runId: runId || "",
+                };
+          const line = formatServerStampedLogEntry({ agent: effectiveAgent, box: targetBox, runId, note });
+          const stub = env.SPORE.get(env.SPORE.idFromName(targetBox));
+          const origin = ["https:", "", "spore.internal"].join(String.fromCharCode(47));
+          const prevRes = await stub.fetch(new Request(`${origin}/files/LOG.md?box=${encodeURIComponent(targetBox)}`));
+          const prevText = prevRes.ok ? await prevRes.text() : "# Contract Log\n\n";
+          await stub.fetch(
+            new Request(`${origin}/files/LOG.md?box=${encodeURIComponent(targetBox)}`, {
+              method: "PUT",
+              headers: { "content-type": "text/plain; charset=utf-8" },
+              body: `${prevText.replace(/\s*$/, "")}\n${line}\n`,
+            })
+          );
+          if (identity?.authMode === "crew-passport") {
+            await callRegistrySubRoute(env, "POST", "/_registry/crew/audit", {
+              box: targetBox.toLowerCase(),
+              agentId: identity.agent.agentId,
+              action: "append_log",
+              tool: "append_contract_log",
+              runId: runId || "",
+              detail: String(note || "").slice(0, 200),
+            }).catch(() => {});
+          }
+          return { ok: true, box: targetBox, line, actor: buildServerStampedActor(effectiveAgent, { box: targetBox, runId }) };
+        },
+        onToolAudit: async ({ box: b, tool, action, ok }) => {
+          if (identity?.authMode === "crew-passport" && identity?.agent) {
+            await callRegistrySubRoute(env, "POST", "/_registry/crew/audit", {
+              box: String(b || mcpBox).toLowerCase(),
+              agentId: identity.agent.agentId,
+              action,
+              tool,
+              detail: ok ? "ok" : "error",
+            }).catch(() => {});
+          }
+        },
+      };
+      return handleMcpRequest(request, env, url, authContext);
     }
     if (url.pathname === "/fonts/ObelMono-VF.woff2") {
       return new Response(obelMonoWoff2, {
@@ -7977,9 +8576,16 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         (innerPath === "/reset" && url.searchParams.get("wipe") === "1") ||
         (innerPath.startsWith("/net/rules") && request.method !== "GET") ||
         (innerPath === "/net/policy" && request.method !== "GET");
+      const proxyAction =
+        innerPath === "/exec"
+          ? "exec"
+          : requireWrite || requireManage
+            ? "write"
+            : "read";
       const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env, {
         requireManage,
         requireWrite,
+        action: proxyAction,
       });
       if (!target.ok) {
         return Response.json(target, { status: target.status || 401 });
@@ -7997,17 +8603,43 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
       const forwardHeaders = new Headers(request.headers);
       forwardHeaders.set("x-spore-client-ip", extractClientIp(request));
+      if (target.actor) {
+        forwardHeaders.set("x-spore-actor", JSON.stringify(target.actor));
+        forwardHeaders.set("x-spore-git-trailers", buildGitAgentTrailers({ agent: target.identity.agent, cellHost: url.hostname }));
+      }
       let forwardBody = request.method === "GET" || request.method === "HEAD" ? undefined : request.body;
       if (innerPath === "/exec" && request.method === "POST" && target.forceShadow) {
         const execPayload = await request.json().catch(() => ({}));
         forwardBody = JSON.stringify({ ...execPayload, shadow: true });
         forwardHeaders.set("content-type", "application/json");
       }
-      return stub.fetch(new Request(`https:${String.fromCharCode(47, 47)}spore.internal${innerPath}${url.search}`, {
+      const doRes = await stub.fetch(new Request(`https:${String.fromCharCode(47, 47)}spore.internal${innerPath}${url.search}`, {
         method: request.method,
         headers: forwardHeaders,
         body: forwardBody,
       }));
+      if (target.actor) {
+        await callRegistrySubRoute(env, "POST", "/_registry/crew/audit", {
+          box: target.box.toLowerCase(),
+          agentId: target.actor.agentId,
+          action: proxyAction,
+          tool: innerPath,
+          detail: `${request.method} ${innerPath} status=${doRes.status}`,
+        }).catch(() => {});
+        const ctype = doRes.headers.get("content-type") || "";
+        if (ctype.includes("application/json")) {
+          const payload = await doRes.json().catch(() => null);
+          if (payload && typeof payload === "object") {
+            const stampedHeaders = new Headers(doRes.headers);
+            stampedHeaders.set("x-spore-actor-handle", target.actor.handle);
+            return Response.json(
+              { ...payload, actor: target.actor, gitTrailers: buildGitAgentTrailers({ agent: target.identity.agent, cellHost: url.hostname }) },
+              { status: doRes.status, headers: stampedHeaders }
+            );
+          }
+        }
+      }
+      return doRes;
     }
     const sporeLegacyMatch = request.method === "GET" ? url.pathname.match(/^\/spore\/([a-z0-9][a-z0-9._-]{0,63})\/?$/i) : null;
     if (sporeLegacyMatch) {

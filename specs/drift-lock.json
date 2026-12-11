@@ -12,14 +12,14 @@
       "spec": "specs/box-rbac-registry.spec.mjs",
       "specSha256": "b2b2b6992c7aa02222225a86e2872e681fd6b385e412ccc122b37dd0e1f02533",
       "ownerFiles": {
-        "src/box-registry.mjs": "fe3032be405862d4df7cc2126c242dab9f36bcf40ec24207b87263e20373e666"
+        "src/box-registry.mjs": "794059611f27d4cc114e8b20c17619fe0acfc66cefe7bf78586edfd760767333"
       }
     },
     "workspace-core-loop": {
       "spec": "specs/workspace-core-loop.spec.mjs",
       "specSha256": "087835101ce7d08a7d09f63d28bc7f7cec1ef479280350c7c1d81051e43e7300",
       "ownerFiles": {
-        "src/mcp.mjs": "7f9a305149a9ab7e0999686cb54667d6962b5ba3a4fa8b0063a0f32815529f1e",
+        "src/mcp.mjs": "41c6ab0d2352b4b405e8756c52f28efabc743036a9c3d6462ac90aac7e1b9093",
         "src/shell.mjs": "933fd124b844f05be5faaa9a572a407543eb0942ec1b20c6fae5bd134f911aa7",
         "src/workspace-store.mjs": "db6bdd1bb166bc01e6040af9956101a6ec52bba4c0ff347022795f2520c0cb44"
       }

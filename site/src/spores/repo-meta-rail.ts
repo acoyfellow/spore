@@ -393,6 +393,7 @@ export const RepoMetaRailMount = Mount.make(
       fileCount: Schema.Number,
       readmeName: Schema.String,
       langsJson: Schema.String,
+      previewMode: Schema.String,
     },
   },
   (
@@ -408,6 +409,7 @@ export const RepoMetaRailMount = Mount.make(
       readonly fileCount: number;
       readonly readmeName: string;
       readonly langsJson: string;
+      readonly previewMode: string;
     }
   ) =>
     Effect.acquireRelease(
@@ -568,6 +570,14 @@ export const RepoMetaRailMount = Mount.make(
           appLink.className = "text-[12px] font-mono text-[var(--sp-accent)] hover:underline truncate";
           appLink.textContent = `/app/${boxName}/ ↗`;
           liveSec.append(appLink);
+
+          if (args.previewMode) {
+            const modeRow = document.createElement("div");
+            modeRow.id = "repo-preview-runtime-mode";
+            modeRow.className = "text-[11px] font-mono text-[var(--sp-text-muted)] pt-0.5";
+            modeRow.textContent = args.previewMode;
+            liveSec.append(modeRow);
+          }
 
           if (state.latestCommit) {
             const commitLine = document.createElement("div");

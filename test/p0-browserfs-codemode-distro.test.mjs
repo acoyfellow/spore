@@ -318,5 +318,10 @@ test("P0.3: distribution pack ships valid action.yml, skills/spore/SKILL.md, and
   const connectTs = readFileSync("site/src/spores/connect-and-claim.ts", "utf8");
   assert.match(connectTs, /id = "btn-copy-agent-instruction-repo"/);
   assert.match(connectTs, /trigger\.id = "btn-shell-connect"/);
-  assert.match(connectTs, /shareBtn\.id = "btn-shell-share-x"/);
+  assert.match(connectTs, /subBtn\.id = "btn-repo-subscribe"/);
+  assert.match(connectTs, /subPop\.id = "repo-subscribe-popover"/);
+  assert.match(connectTs, /\/api\/push\/vapid-key/);
+  assert.match(connectTs, /\/subscribe/);
+  assert.doesNotMatch(connectTs, /btn-shell-share-x/);
+  assert.doesNotMatch(connectTs, /x\.com\/intent\/tweet/);
 });

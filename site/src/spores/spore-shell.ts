@@ -1148,6 +1148,19 @@ export function renderSporeShellView<M>(
                 fileCount: totalFiles,
                 readmeName: readmeEntry && readmeEntry.kind === "file" ? readmeEntry.name : "",
                 langsJson,
+                previewMode: (() => {
+                  const filePaths = new Set(
+                    (repo.files || []).map((f) => String(f.path || "").replace(/^\/+/, "").toLowerCase())
+                  );
+                  const workerEntry = ["worker.mjs", "src/worker.mjs", "src/index.mjs", "index.mjs"].find((c) =>
+                    filePaths.has(c)
+                  );
+                  if (workerEntry) {return `Backend · ${workerEntry}`;}
+                  if (filePaths.has("index.html") || filePaths.has("public/index.html")) {
+                    return "Static HTML · shared /api/*";
+                  }
+                  return "";
+                })(),
               })
             )
             .children("")
