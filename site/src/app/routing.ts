@@ -167,6 +167,14 @@ export const parseRoute = (
     }
     return { page: "repo", docSlug: "install", box: cleanBox || slug, tab: "console", lab: null, owner };
   }
+  const extHostMatch = /^\/([a-z0-9][a-z0-9.-]*\.[a-z]{2,})\/(.+)$/i.exec(clean);
+  if (extHostMatch) {
+    const extHost = extHostMatch[1].toLowerCase();
+    const restParts = extHostMatch[2].split("/").filter(Boolean);
+    const repoLeaf = (restParts[restParts.length - 1] || "").replace(/\.git$/i, "");
+    const ownerPart = restParts.length > 1 ? `${extHost}/${restParts.slice(0, -1).join("/")}` : extHost;
+    return { page: "repo", docSlug: "install", box: repoLeaf, tab: "console", lab: null, owner: ownerPart };
+  }
   const ghMatch = /^\/([a-z0-9][a-z0-9_-]{1,31})\/([a-z0-9][a-z0-9._-]{0,63})$/i.exec(clean);
   if (ghMatch) {
     return { page: "repo", docSlug: "install", box: ghMatch[2], tab: "console", lab: null, owner: ghMatch[1] };
@@ -276,7 +284,14 @@ export const pushRouteUrl = (
     else if (page === "demo") {target = "/demo";}
     else if (page === "sketch") {target = "/sketch";}
     else if (page === "profile" && box) {target = `/${encodeURIComponent(box)}`;}
-    else if (page === "repo" && box) {target = `/${encodeURIComponent(owner || "spore")}/${encodeURIComponent(formatRepoUrlSlug(owner, box))}`;}
+    else if (page === "repo" && box) {
+      const segs = typeof location !== "undefined" ? location.pathname.split("/").filter(Boolean) : [];
+      if (box.startsWith("ext--") && segs.length >= 2 && segs[0].includes(".")) {
+        target = location.pathname + location.search;
+      } else {
+        target = `/${encodeURIComponent(owner || "spore")}/${encodeURIComponent(formatRepoUrlSlug(owner, box))}`;
+      }
+    }
     else if (page === "labs") {target = lab ? `/spore/${encodeURIComponent(lab)}` : "/explore";}
     else if (page === "box" && box) {target = `/${encodeURIComponent(owner || "spore")}/${encodeURIComponent(formatRepoUrlSlug(owner, box))}`;}
     if (location.pathname + location.search !== target) {

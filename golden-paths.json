@@ -245,6 +245,31 @@
         "test/cell-deployer.test.mjs",
         "test/admin.test.mjs"
       ]
+    },
+    {
+      "id": "source-import-claim",
+      "name": "Forge-Agnostic External Git Import, Git-Tag Claim & X.com Player Cards",
+      "entryPoints": [
+        "GET /<host.tld>/<repo-path>",
+        "POST /api/import",
+        "POST /api/import/claim/start",
+        "POST /api/import/claim/verify",
+        "GET /embed/:box",
+        "GET /og/spore/:box.png"
+      ],
+      "stateChanged": [
+        "do:ext--*",
+        "sqlite:box_registry"
+      ],
+      "ownerFiles": [
+        "src/source-import.mjs",
+        "src/player-card.mjs"
+      ],
+      "spec": "specs/source-import-claim.spec.mjs",
+      "e2eTest": "test/golden-e2e/source-import-claim.e2e.test.mjs",
+      "unitTests": [
+        "test/source-import.test.mjs"
+      ]
     }
   ]
 }

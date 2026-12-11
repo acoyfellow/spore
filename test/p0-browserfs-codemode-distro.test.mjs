@@ -314,6 +314,9 @@ test("P0.3: distribution pack ships valid action.yml, skills/spore/SKILL.md, and
   assert.match(homeTs, /CopyAgentInstructionMount/);
 
   const railTs = readFileSync("site/src/spores/repo-meta-rail.ts", "utf8");
-  assert.match(railTs, /agentBtn\.id = "btn-copy-agent-instruction-repo"/);
   assert.match(railTs, /export function buildAgentInstructionText/);
+  const connectTs = readFileSync("site/src/spores/connect-and-claim.ts", "utf8");
+  assert.match(connectTs, /id = "btn-copy-agent-instruction-repo"/);
+  assert.match(connectTs, /trigger\.id = "btn-shell-connect"/);
+  assert.match(connectTs, /shareBtn\.id = "btn-shell-share-x"/);
 });

@@ -8,7 +8,7 @@ import { selectAffectedPlan } from "../scripts/test-affected.mjs";
 test("formal verification: every golden path spec passes validConfig and catches brokenConfig", async () => {
   const res = await runAllSpecs();
   assert.equal(res.ok, true, JSON.stringify(res.results, null, 2));
-  assert.equal(res.results.length, 8);
+  assert.equal(res.results.length, 9);
   for (const item of res.results) {
     assert.equal(item.ok, true, `spec failed: ${item.id}`);
     assert.ok(item.validStates > 1, `spec ${item.id} explored too few states`);
@@ -108,5 +108,5 @@ test("selective runner targets touched golden paths, runs full on core edits, an
 
   const corePlan = selectAffectedPlan(["src/core/primitives.mjs"]);
   assert.equal(corePlan.mode, "full");
-  assert.equal(corePlan.paths.length, 8);
+  assert.equal(corePlan.paths.length, 9);
 });

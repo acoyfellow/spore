@@ -1,5 +1,6 @@
 import "./app.css";
 import { startProdHotReloadWatcher, saveReloadState } from './hot-reload';
+import { UnclaimedBannerMount } from "./spores/connect-and-claim";
 import { Effect, Layer } from "effect";
 import { BrowserHost, Html } from "effect/ui/html";
 import { renderDocs } from './docs';
@@ -3141,16 +3142,43 @@ const SporeApp = Html.component({
             : typed.page === "repo"
               ? (() => {
                   const activeBox = typed.box || typed.waveHub.repo.box || "default";
-                  const bootAuto = readServerBootPayload()?.autoImport || null;
-                  const isAutoImport = Boolean(bootAuto && bootAuto.ok && bootAuto.boxName === activeBox);
-                  const displayOwner = isAutoImport && bootAuto?.owner ? bootAuto.owner : (typed.repoOwner || "spore");
-                  const displayRepo = isAutoImport && bootAuto?.repo ? bootAuto.repo : activeBox;
-                  const autoError = bootAuto && !bootAuto.ok ? bootAuto.error : null;
-                  const summary = isAutoImport
-                    ? `Temporary 24h GitHub import from github.com/${displayOwner}/${displayRepo} (${bootAuto?.fileCount ?? 0} files). Click Fork to keep permanently in Spore.`
-                    : autoError
-                      ? `GitHub auto-import failed: ${autoError}`
-                      : "Live Durable Object workspace with nested files, Git Smart HTTP, and multi-tab PTY.";
+                  const bootPayload = readServerBootPayload();
+                  const bootExt = bootPayload?.externalPreview || null;
+                  const isExternalPreview = Boolean(bootExt && bootExt.boxName === activeBox);
+                  const bootAuto = bootPayload?.autoImport || null;
+                  const isAutoImport = Boolean(!isExternalPreview && bootAuto && bootAuto.ok && bootAuto.boxName === activeBox);
+                  const displayOwner = isExternalPreview && bootExt
+                    ? `${bootExt.host}/${bootExt.ownerSegment}`
+                    : isAutoImport && bootAuto?.owner
+                      ? bootAuto.owner
+                      : (typed.repoOwner || "spore");
+                  const displayRepo = isExternalPreview && bootExt
+                    ? bootExt.repoName
+                    : isAutoImport && bootAuto?.repo
+                      ? bootAuto.repo
+                      : activeBox;
+                  const summary = isExternalPreview && bootExt
+                    ? (bootExt.description || `Read-only live preview of ${bootExt.host}/${bootExt.repoPath}. Fork or Claim with Git to keep it in Spore.`)
+                    : isAutoImport
+                      ? `Temporary preview of ${displayOwner}/${displayRepo}. Fork to keep permanently in Spore.`
+                      : "Live Git repository with an instant preview and shell.";
+                  const externalBanner = isExternalPreview && bootExt
+                    ? h.div
+                        .key(`unclaimed-banner-${bootExt.boxName}-${bootExt.status || "ready"}`)
+                        .onMount(
+                          UnclaimedBannerMount({
+                            boxName: bootExt.boxName,
+                            host: bootExt.host,
+                            repoPath: bootExt.repoPath,
+                            canonicalUrl: bootExt.canonicalUrl,
+                            headOid: bootExt.headOid || "",
+                            expiresAt: bootExt.expiresAt || "",
+                            status: bootExt.status || "ready",
+                            ref: bootExt.ref || "",
+                          })
+                        )
+                        .children("")
+                    : undefined;
                   return renderSporeShellView(h, {
                     meta: {
                       ownerHandle: displayOwner,
@@ -3158,11 +3186,19 @@ const SporeApp = Html.component({
                       boxName: activeBox,
                       title: `${displayOwner}/${displayRepo}`,
                       summary,
-                      badge: isAutoImport ? "Temp GitHub Import · 24h" : "Durable Object",
+                      badge: isExternalPreview ? "Unclaimed Preview" : isAutoImport ? "Temp Preview · 24h" : "Live",
                     },
                     shell: typed.shell,
                     repo: typed.waveHub.repo,
                     repoActions,
+                    externalBanner,
+                    connectMeta: {
+                      readOnly: isExternalPreview,
+                      sourceCloneUrl: isExternalPreview && bootExt ? bootExt.cloneUrl : "",
+                      canonicalPath: isExternalPreview && bootExt
+                        ? bootExt.canonicalPath
+                        : `/${encodeURIComponent(displayOwner)}/${encodeURIComponent(displayRepo)}`,
+                    },
                     forking: typed.waveHub.community.forkingBox === activeBox,
                     forkError: typed.waveHub.community.error,
                     eventsMount: h.span
@@ -3448,18 +3484,25 @@ if (rootEl && !breakoutIfNestedInSameOriginIframe()) {
     },
   });
   const bootPayload = readServerBootPayload();
+  const extPreviewBox =
+    bootPayload?.externalPreview?.boxName
+      ? bootPayload.externalPreview.boxName
+      : null;
   const autoImportBox =
-    bootPayload?.autoImport?.ok && bootPayload.autoImport.boxName
+    !extPreviewBox && bootPayload?.autoImport?.ok && bootPayload.autoImport.boxName
       ? bootPayload.autoImport.boxName
       : null;
   const props = {
     initialTheme: readInitialTheme(),
     initialPage: initialRoute.page,
     initialDoc: initialRoute.docSlug,
-    initialBox: autoImportBox || initialRoute.box,
+    initialBox: extPreviewBox || autoImportBox || initialRoute.box,
     initialTab: initialRoute.tab,
     initialLab: initialRoute.lab,
-    initialOwner: bootPayload?.autoImport?.owner || initialRoute.owner,
+    initialOwner:
+      (bootPayload?.externalPreview ? `${bootPayload.externalPreview.host}/${bootPayload.externalPreview.ownerSegment}` : null) ||
+      bootPayload?.autoImport?.owner ||
+      initialRoute.owner,
     initialBoot: bootPayload,
   };
   Effect.runFork(Layer.launch(BrowserHost.mount(SporeApp, props, rootEl)));

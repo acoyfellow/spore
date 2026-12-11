@@ -32,18 +32,32 @@ const COPY_PATH = "M5.5 2.5h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a
 const CHECK_PATH = "M3.25 8.5 6.5 11.75 12.75 4.5";
 const CLOCK_PATH = "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2Zm0 3v3.25l2.25 1.25";
 
-export function buildAgentInstructionText(opts: { origin: string; boxName?: string; repoSlug?: string }): string {
+export function buildAgentInstructionText(opts: {
+  origin: string;
+  boxName?: string;
+  repoSlug?: string;
+  readOnly?: boolean;
+  canonicalPath?: string;
+}): string {
   const origin = (opts.origin || "https:" + String.fromCharCode(47, 47) + "spore.customer0.dev").replace(/\/+$/, "");
   const box = String(opts.boxName || "demo").trim() || "demo";
-  const slugLine = opts.repoSlug ? "Target Spore repository: " + opts.repoSlug + " (box: " + box + ")" : "Default Spore box: " + box;
+  const pageUrl = opts.canonicalPath
+    ? `${origin}${opts.canonicalPath}`
+    : opts.repoSlug
+      ? `${origin}/${opts.repoSlug}`
+      : `${origin}/repo/${encodeURIComponent(box)}`;
+  const mcpUrl = `${origin}/mcp?box=${encodeURIComponent(box)}`;
+  if (opts.readOnly) {
+    return [
+      `This is a read-only Spore preview: ${pageUrl}`,
+      `Connect MCP ${mcpUrl} to read files and run commands. Changes won't be saved.`,
+    ].join("\n");
+  }
+  const cloneUrl = `${origin}/git/${encodeURIComponent(box)}.git`;
   return [
-    "Connect to Spore (" + origin + ") as your zero-container Linux 7.3 Durable Object workspace.",
-    slugLine,
-    "1. MCP (compact discovery mode, 4 meta-tools): " + origin + "/mcp?box=" + encodeURIComponent(box) + "&mode=compact",
-    "2. Git Smart HTTP: git clone " + origin + "/git/" + encodeURIComponent(box) + ".git",
-    "3. Codemode-over-MCPFS inside Linux: import peer from '/mnt/mcp/peer/index.mjs' with qjs -m",
-    "4. Semantic browserfs v2: POST " + origin + "/api/browser?box=" + encodeURIComponent(box) + ' with {"action":"goto","url":"https:...","fidelity":"fast"} and read /workspace/browser/snapshot.txt',
-    "5. Verified CI proof gate: POST " + origin + "/api/verified-run (or GitHub Action acoyfellow/spore@main)",
+    `This project is on Spore: ${pageUrl}`,
+    `Connect the MCP server ${mcpUrl} (or clone ${cloneUrl}).`,
+    "Work on a new branch, keep checks green, and tell me when it's ready for review.",
   ].join("\n");
 }
 
@@ -447,8 +461,8 @@ export const RepoMetaRailMount = Mount.make(
           descEl.textContent =
             state.description ||
             (args.parentRepo
-              ? `Copy-on-write branch of ${args.ownerHandle}/${args.parentRepo} backed by Cloudflare Artifacts and Durable Object storage.`
-              : `Programmable Spore repository backed by Cloudflare Artifacts and zero-container Durable Object storage.`);
+              ? `Branch of ${args.ownerHandle}/${args.parentRepo}.`
+              : `Live Git repository with a workspace and instant preview.`);
           aboutSec.append(descEl);
 
           if (args.parentRepo || state.forkedFrom) {
@@ -478,9 +492,7 @@ export const RepoMetaRailMount = Mount.make(
                 !t.startsWith("verdict:")
             )
             .map((t) => (t.startsWith("runtime:") ? t.slice("runtime:".length) : t));
-          const runtimePill = state.runtime && state.runtime !== "blank" ? state.runtime : "";
-          const visibleTags = [runtimePill, "artifacts-git", ...cleanTags].filter(Boolean);
-          const uniqueTags = Array.from(new Set(visibleTags)).slice(0, 6);
+          const uniqueTags = Array.from(new Set(cleanTags)).slice(0, 6);
           for (const tag of uniqueTags) {
             const pill = document.createElement("span");
             pill.className =
@@ -538,90 +550,32 @@ export const RepoMetaRailMount = Mount.make(
           aboutSec.append(rows);
           host.append(aboutSec);
 
-          const gitSec = document.createElement("section");
-          gitSec.className = "flex flex-col gap-2.5 py-4 border-b border-[var(--sp-hairline)]";
-          const gitHead = document.createElement("div");
-          gitHead.className = "flex items-center justify-between gap-2";
-          const gitTitle = document.createElement("h2");
-          gitTitle.className = "text-[13px] font-semibold text-[var(--sp-text)]";
-          gitTitle.textContent = "Git · Artifacts";
-          const branchBadge = document.createElement("span");
-          branchBadge.className =
-            "px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-[var(--sp-recessed)] text-[var(--sp-text-muted)]";
-          branchBadge.textContent = state.defaultBranch || "main";
-          gitHead.append(gitTitle, branchBadge);
-          gitSec.append(gitHead);
+          const liveSec = document.createElement("section");
+          liveSec.className = "flex flex-col gap-1.5 py-4 border-b border-[var(--sp-hairline)]";
+          const liveHead = document.createElement("div");
+          liveHead.className = "flex items-center gap-2 text-[12.5px] font-medium text-[var(--sp-text)]";
+          const liveDot = document.createElement("span");
+          liveDot.className = "w-2 h-2 rounded-full bg-emerald-500 shrink-0";
+          const liveLabel = document.createElement("span");
+          liveLabel.textContent = boxName.startsWith("ext--") ? "Preview · read-only" : "Live";
+          liveHead.append(liveDot, liveLabel);
+          liveSec.append(liveHead);
+
+          const appLink = document.createElement("a");
+          appLink.href = `/app/${encodeURIComponent(boxName)}/`;
+          appLink.target = "_blank";
+          appLink.rel = "noopener noreferrer";
+          appLink.className = "text-[12px] font-mono text-[var(--sp-accent)] hover:underline truncate";
+          appLink.textContent = `/app/${boxName}/ ↗`;
+          liveSec.append(appLink);
 
           if (state.latestCommit) {
-            const commitCard = document.createElement("div");
-            commitCard.className =
-              "p-2.5 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-1";
-            const msgLine = document.createElement("div");
-            msgLine.className = "text-[12px] font-medium text-[var(--sp-text)] truncate";
-            msgLine.textContent = state.latestCommit.message;
-            const metaLine = document.createElement("div");
-            metaLine.className = "flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--sp-text-muted)]";
-            const sha = document.createElement("span");
-            sha.className = "text-[var(--sp-accent)]";
-            sha.textContent = state.latestCommit.hash.slice(0, 7);
-            const author = document.createElement("span");
-            author.className = "truncate";
-            author.textContent = state.latestCommit.author;
-            metaLine.append(sha, author);
-            commitCard.append(msgLine, metaLine);
-            gitSec.append(commitCard);
+            const commitLine = document.createElement("div");
+            commitLine.className = "text-[11.5px] font-mono text-[var(--sp-text-muted)] truncate pt-1";
+            commitLine.textContent = `${state.latestCommit.hash.slice(0, 7)} · ${state.latestCommit.message}`;
+            liveSec.append(commitLine);
           }
-
-          const cloneUrl = `${window.location.origin}/git/${encodeURIComponent(boxName)}.git`;
-          const gitActions = document.createElement("div");
-          gitActions.className = "flex items-center gap-1.5";
-          const copyBtn = document.createElement("button");
-          copyBtn.type = "button";
-          copyBtn.className = "sp-btn sp-btn-secondary sp-btn-xs flex-1 justify-center font-mono";
-          copyBtn.textContent = state.copiedClone ? "Copied clone cmd" : "Copy git clone";
-          copyBtn.onclick = () => {
-            void navigator.clipboard?.writeText(`git clone ${cloneUrl}`);
-            state.copiedClone = true;
-            render();
-            window.setTimeout(() => {
-              state.copiedClone = false;
-              render();
-            }, 1800);
-          };
-          const doorsBtn = document.createElement("button");
-          doorsBtn.type = "button";
-          doorsBtn.className = "sp-btn sp-btn-ghost sp-btn-xs";
-          doorsBtn.textContent = "Tokens";
-          doorsBtn.onclick = () => {
-            document.getElementById("btn-shell-settings")?.click();
-          };
-          gitActions.append(copyBtn, doorsBtn);
-          gitSec.append(gitActions);
-
-          const agentBtn = document.createElement("button");
-          agentBtn.type = "button";
-          agentBtn.id = "btn-copy-agent-instruction-repo";
-          agentBtn.className = "sp-btn sp-btn-ghost sp-btn-xs w-full justify-center inline-flex items-center gap-1.5 font-mono";
-          agentBtn.append(
-            makeSvgIcon(COPY_PATH, { className: "w-3.5 h-3.5 shrink-0" }),
-            document.createTextNode(state.copiedAgent ? "Copied Agent Instruction ✓" : "Copy Agent Instruction")
-          );
-          agentBtn.onclick = () => {
-            const instruction = buildAgentInstructionText({
-              origin: window.location.origin,
-              boxName,
-              repoSlug: args.ownerHandle + "/" + args.displayName,
-            });
-            void navigator.clipboard?.writeText(instruction);
-            state.copiedAgent = true;
-            render();
-            window.setTimeout(() => {
-              state.copiedAgent = false;
-              render();
-            }, 2000);
-          };
-          gitSec.append(agentBtn);
-          host.append(gitSec);
+          host.append(liveSec);
 
           if (langs.length > 0) {
             const langSec = document.createElement("section");

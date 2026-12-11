@@ -176,12 +176,34 @@ export interface GitHubAutoImportBoot {
   readonly error?: string;
 }
 
+export interface ExternalPreviewBoot {
+  readonly kind: "unclaimed-external";
+  readonly status?: "probed" | "ready";
+  readonly readOnly?: boolean;
+  readonly boxName: string;
+  readonly host: string;
+  readonly repoPath: string;
+  readonly ownerSegment: string;
+  readonly repoName: string;
+  readonly canonicalPath: string;
+  readonly canonicalUrl: string;
+  readonly cloneUrl: string;
+  readonly headOid?: string;
+  readonly defaultBranch?: string;
+  readonly fileCount?: number;
+  readonly description?: string;
+  readonly hasWebPreview?: boolean;
+  readonly expiresAt?: string;
+  readonly ref?: string;
+}
+
 export interface ServerBootPayload {
   readonly auth?: AuthState;
   readonly boxes?: ReadonlyArray<SavedBox>;
   readonly boxMeta?: SavedBox | null;
   readonly boxAccessError?: { readonly status: number; readonly error: string } | null;
   readonly autoImport?: GitHubAutoImportBoot | null;
+  readonly externalPreview?: ExternalPreviewBoot | null;
 }
 
 export const readServerBootPayload = (): ServerBootPayload | null => {

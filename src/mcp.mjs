@@ -221,7 +221,8 @@ export async function handleMcpRequest(request, env, url) {
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: "spore", version: "0.2.0" },
       instructions:
-        'Connected to spore box "' + box + '" (Linux 7.3 aarch64 in a Cloudflare Durable Object via Effect v4 SporeBox core). ' +
+        'Connected to Spore "' + box + '": a Git repo with a live workspace and hot-reloading preview URL. ' +
+        "Work on a branch (building -> ready for human -> killed), run commands to verify before asking for review. " +
         modeNote,
     });
   }

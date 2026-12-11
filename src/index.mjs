@@ -217,8 +217,23 @@ import { materializeCrossCellProposal } from "./cross-cell.mjs";
 import {
   autoImportGitHubRepo,
   isGitHubImportBoxName,
-  parseGitHubUrlShortcut,
 } from "./github-auto-import.mjs";
+import {
+  buildExternalBoxName,
+  importExternalGitRepo,
+  isExternalPreviewBoxName,
+  normalizeExternalGitInput,
+  parseExternalGitRoute,
+  probeExternalGitRepo,
+  readExternalPreviewMeta,
+  startExternalClaim,
+  verifyExternalClaim,
+} from "./source-import.mjs";
+import {
+  buildEmbedFrameHeaders,
+  renderNotFoundPage,
+  renderSporeEmbedPlayerHtml,
+} from "./player-card.mjs";
 import { runLibcfBatchedWorkload, runLibcfGainsBenchmark } from "./libcf-bridge.mjs";
 import { LibcfFs } from "./libcf-fs.mjs";
 import { LlmFs, LlmRateLimiter } from "./llm-fs.mjs";
@@ -241,7 +256,15 @@ import { parseSemguardJson, runSemguardGateLab, SEMGUARD_CHECK_CMD } from "./sem
 import { runGroundingGateLab, verifyGroundingClaims } from "./grounding-gate.mjs";
 import { runSpeculativeBranchingLab, runTaintPipeLab } from "./spikes-5-6.mjs";
 import { forkWorkspace, handleMcpRequest } from "./mcp.mjs";
-import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, FAVICON_SVG, renderHeadMeta } from "./seo.mjs";
+import {
+  applyDynamicSeoToHtml,
+  buildLlmsTxt,
+  buildManifest,
+  buildRobotsTxt,
+  buildSitemapXml,
+  FAVICON_SVG,
+  renderHeadMeta,
+} from "./seo.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
 import { WorkspaceStore } from "./workspace-store.mjs";
 import wardenBin from "./warden/warden_gen1.bin";
@@ -3490,48 +3513,17 @@ export class LinuxBox extends DurableObject {
   }
 }
 
-function renderNotFoundHtml(origin, pathname) {
-  const safePath = String(pathname || "/").replaceAll('&', "&amp;").replaceAll('<', "&lt;").replaceAll('>', "&gt;");
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-${renderHeadMeta(origin, { title: "404 ENOENT — spore", path: pathname })}
-<link rel="preload" href="/fonts/ObelMono-VF.woff2" as="font" type="font/woff2" crossorigin>
-<script>
-  try {
-    const saved = localStorage.getItem("spore-theme");
-    const prefersDark = matchMedia("(prefers-color-scheme: dark)").matches;
-    if (saved === "dark" || (!saved && prefersDark)) document.documentElement.classList.add("dark");
-  } catch {}
-</script>
-<style>
-  @font-face{font-family:"Obel Mono";font-style:normal;font-weight:100 900;font-display:swap;src:url("/fonts/ObelMono-VF.woff2") format("woff2")}
-  :root{--bg:#fafaf9;--card:#ffffff;--line:#e7e5e4;--ink:#1c1917;--muted:#78716c;--cmd:#0369a1;--err:#dc2626;--btn:#f5f5f4;--btn-b:#d6d3d1}
-  .dark{--bg:#090b0f;--card:#0e1118;--line:#1f2737;--ink:#e5eaf2;--muted:#8c98ae;--cmd:#93c5fd;--err:#f87171;--btn:#151b26;--btn-b:#2b364d}
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Obel Mono",ui-monospace,SFMono-Regular,Menlo,monospace;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
-  .box{width:100%;max-width:620px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:12px}
-  .bar{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--muted);border-bottom:1px solid var(--line);padding-bottom:10px}
-  .dot{width:8px;height:8px;border-radius:99px;background:var(--err);display:inline-block;margin-right:8px}
-  .cmd{color:var(--cmd);font-size:13px}
-  .err{color:var(--err);font-size:13px;line-height:1.6}
-  .hint{color:var(--muted);font-size:12px;line-height:1.6}
-  a{display:inline-block;margin-top:4px;background:var(--btn);border:1px solid var(--btn-b);color:var(--ink);text-decoration:none;padding:8px 12px;border-radius:8px;font-size:12px}
-  a:hover{border-color:var(--cmd)}
-</style>
-</head>
-<body>
-<div class="box">
-  <div class="bar"><span><span class="dot"></span>spore · exit 2</span><span>HTTP 404 · ENOENT</span></div>
-  <div class="cmd">$ open ${safePath}</div>
-  <div class="err">openat(AT_FDCWD, "${safePath}") = -2 ENOENT (No such file or directory)</div>
-  <div class="hint">Pick a spore at <code>/</code> and run <code>spore help</code> inside the terminal.</div>
-  <div><a href="/">← cd / (return to bootloader)</a></div>
-</div>
-</body>
-</html>`;
+function renderNotFoundHtml(origin, pathname, opts = {}) {
+  return renderNotFoundPage({
+    origin,
+    pathname,
+    status: opts.status || 404,
+    title: opts.title || "",
+    subtitle: opts.subtitle || "",
+    owner: opts.owner || "",
+    repo: opts.repo || "",
+    renderHeadMetaFn: renderHeadMeta,
+  });
 }
 
 async function callBoxRegistry(env, action, body) {
@@ -3812,6 +3804,18 @@ async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage 
       }
     }
   }
+  const isExternalPreview = isExternalPreviewBoxName(cleanRaw);
+  if (isExternalPreview) {
+    if (requireManage) {
+      return {
+        ok: false,
+        status: 403,
+        code: "UNCLAIMED_READ_ONLY",
+        error: "Unclaimed external preview is read-only. Fork or Claim it into your Spore account to push or edit.",
+      };
+    }
+    return { ok: true, box: cleanRaw, record: null, identity, readOnly: true };
+  }
   const fallback = await resolveScopedBoxName(sanitizeBoxName(cleanRaw), request, env);
   const isBuiltinShowcase = !cleanRaw || isBuiltinPublicBox(cleanRaw) || isGitHubImportBoxName(cleanRaw);
   if (!identity?.authenticated && !isBuiltinShowcase && env?.SPORE) {
@@ -3904,13 +3908,14 @@ async function buildServerBootPayload(request, env, url) {
   return { auth, boxes, boxMeta, boxAccessError };
 }
 
-async function serveHydratedSpaHtml(request, env, url, extraBoot = null) {
+async function serveHydratedSpaHtml(request, env, url, extraBoot = null, seoOpts = null) {
   const spaReq = new Request(new URL("/", request.url), { method: "GET" });
   const spaRes = await env.ASSETS.fetch(spaReq);
   if (spaRes.status === 404) {return spaRes;}
   const contentType = spaRes.headers.get("content-type") || "";
   if (!contentType.includes("text/html")) {return spaRes;}
-  const html = await spaRes.text();
+  const rawHtml = await spaRes.text();
+  const html = seoOpts ? applyDynamicSeoToHtml(rawHtml, url.origin, seoOpts) : rawHtml;
   const basePayload = await buildServerBootPayload(request, env, url);
   const payload = extraBoot && typeof extraBoot === "object" ? { ...basePayload, ...extraBoot } : basePayload;
   const hydrated = injectBootPayloadIntoHtml(html, payload);
@@ -3926,6 +3931,157 @@ async function serveHydratedSpaHtml(request, env, url, extraBoot = null) {
   headers.delete("content-length");
   headers.delete("etag");
   return new Response(hydrated, { status: spaRes.status, headers });
+}
+
+function buildSporePlayerSeo({ origin, boxName, title, description, path, isUnclaimed = false, sourceUrl = "" }) {
+  const base = String(origin || "").replace(/\/+$/, "");
+  const cleanTitle = title ? `${title} · Spore` : `${boxName} · Spore`;
+  const cleanDesc =
+    description ||
+    (isUnclaimed
+      ? `Live interactive preview of ${title || boxName} running on Spore. Press play to interact.`
+      : `Live Spore repository and edge workspace for ${title || boxName}. Press play to run it live.`);
+  const encodedBox = encodeURIComponent(boxName);
+  const jsonLd = {
+    "@context": `https:${String.fromCharCode(47, 47)}schema.org`,
+    "@type": "SoftwareSourceCode",
+    name: title || boxName,
+    description: cleanDesc,
+    url: `${base}${path}`,
+    ...(sourceUrl ? { codeRepository: sourceUrl } : {}),
+  };
+  return {
+    title: cleanTitle,
+    description: cleanDesc,
+    path,
+    image: `${base}/og/spore/${encodedBox}.png`,
+    imageWidth: 1280,
+    imageHeight: 720,
+    imageAlt: `${title || boxName} live preview on Spore`,
+    playerUrl: `${base}/embed/${encodedBox}`,
+    playerWidth: 1280,
+    playerHeight: 720,
+    robots: isUnclaimed ? "noindex, follow, max-image-preview:large" : "index, follow, max-image-preview:large",
+    jsonLd,
+  };
+}
+
+function decodeBase64Bytes(b64) {
+  const bin = atob(String(b64 || ""));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+async function handleSporeEmbedRoute(request, env, url, rawBox) {
+  const boxName = sanitizeBoxName(decodeURIComponent(String(rawBox || "")));
+  if (!boxName || !env?.SPORE) {
+    return new Response(renderNotFoundHtml(url.origin, url.pathname), {
+      status: 404,
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
+  }
+  const target = await resolveAuthorizedBoxTarget(boxName, request, env);
+  if (!target.ok) {
+    return new Response(renderNotFoundHtml(url.origin, url.pathname), {
+      status: 404,
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
+  }
+  const resolvedBox = target.box;
+  const extMeta = isExternalPreviewBoxName(resolvedBox) ? await readExternalPreviewMeta(env, resolvedBox) : null;
+  const fileMap = await readBoxWorkspaceFileMap(env, resolvedBox);
+  const fileNames = Object.keys(fileMap || {}).filter((k) => !k.startsWith(".spore-"));
+  const hasWebPreview = Boolean(
+    extMeta?.hasWebPreview ||
+      fileMap?.["index.html"] ||
+      fileMap?.["public/index.html"] ||
+      fileMap?.["vite.config.ts"] ||
+      fileMap?.["vite.config.js"]
+  );
+  const title = extMeta ? `${extMeta.host}/${extMeta.repoPath}` : resolvedBox;
+  const subtitle = extMeta?.description || target.record?.description || `Live interactive Spore workspace (${fileNames.length} files)`;
+  const repoUrl = extMeta?.canonicalPath || `/repo/${encodeURIComponent(resolvedBox)}`;
+  const html = renderSporeEmbedPlayerHtml({
+    origin: url.origin,
+    boxName: resolvedBox,
+    title,
+    subtitle,
+    repoUrl,
+    appUrl: `/app/${encodeURIComponent(resolvedBox)}/`,
+    hasWebPreview,
+    isUnclaimed: Boolean(extMeta),
+    sourceUrl: extMeta?.canonicalUrl || "",
+    headOid: extMeta?.headOid || "",
+    fileNames,
+  });
+  return new Response(html, { status: 200, headers: buildEmbedFrameHeaders() });
+}
+
+async function handleSporeOgPosterRoute(request, env, url, rawBox) {
+  const boxName = sanitizeBoxName(decodeURIComponent(String(rawBox || "")));
+  if (!boxName) {
+    return new Response(ogPng, {
+      status: 200,
+      headers: { "content-type": "image/png", "cache-control": "public, max-age=3600" },
+    });
+  }
+  const extMeta = env?.SPORE && isExternalPreviewBoxName(boxName) ? await readExternalPreviewMeta(env, boxName) : null;
+  const versionTag = extMeta?.headOid ? extMeta.headOid.slice(0, 12) : "v1";
+  const r2Key = `og-posters/${boxName}-${versionTag}.png`;
+  const refresh = url.searchParams.get("refresh") === "1";
+  if (!refresh && env?.SPORE_BINS) {
+    try {
+      const cached = await env.SPORE_BINS.get(r2Key);
+      if (cached) {
+        return new Response(cached.body, {
+          status: 200,
+          headers: {
+            "content-type": "image/png",
+            "cache-control": "public, max-age=3600",
+            "x-spore-og": "r2-cache",
+          },
+        });
+      }
+    } catch {}
+  }
+  if (env?.BROWSER?.fetch) {
+    try {
+      const snap = await runCdpBrowserAction({
+        env,
+        action: "screenshot",
+        url: `${url.origin}/embed/${encodeURIComponent(boxName)}`,
+        viewport: { width: 1280, height: 720 },
+        fidelity: "full",
+      });
+      if (snap?.ok && snap.screenshotBase64) {
+        const pngBytes = decodeBase64Bytes(snap.screenshotBase64);
+        if (pngBytes.byteLength > 1024) {
+          if (env?.SPORE_BINS) {
+            await env.SPORE_BINS.put(r2Key, pngBytes, { httpMetadata: { contentType: "image/png" } }).catch(() => {});
+          }
+          return new Response(pngBytes, {
+            status: 200,
+            headers: {
+              "content-type": "image/png",
+              "cache-control": "public, max-age=3600",
+              "x-spore-og": "browser-rendered",
+            },
+          });
+        }
+      }
+    } catch {}
+  }
+  return new Response(ogPng, {
+    status: 200,
+    headers: {
+      "content-type": "image/png",
+      "cache-control": "public, max-age=300",
+      "x-spore-og": "fallback",
+    },
+  });
 }
 
 async function lookupUserCellUrl(env, email) {
@@ -4204,6 +4360,15 @@ async function handleGitRoutes(request, env, url) {
   if (!box) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
   const service = action === "info/refs" ? String(url.searchParams.get("service") || "").trim() : "";
   const isWrite = action === "git-receive-pack" || (action === "info/refs" && service === "git-receive-pack");
+  if (isWrite && isExternalPreviewBoxName(box)) {
+    return new Response(
+      `Unclaimed external preview (${box}) is read-only. Fork or Claim it in Spore to push.\n`,
+      {
+        status: 403,
+        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+      }
+    );
+  }
   const target = await resolveAuthorizedBoxTarget(box, request, env, { requireManage: isWrite });
   if (!target.ok) {
     return gitAuthErrorResponse({
@@ -6083,15 +6248,83 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         if (hydrated.status !== 404) {return hydrated;}
       }
     }
-    if (request.method === "GET") {
-      const ghShortcut = parseGitHubUrlShortcut(url.pathname);
-      if (ghShortcut) {
-        const refQuery = ghShortcut.ref ? `?ref=${encodeURIComponent(ghShortcut.ref)}` : "";
-        return Response.redirect(
-          `${url.origin}/${encodeURIComponent(ghShortcut.owner)}/${encodeURIComponent(ghShortcut.repo)}${refQuery}`,
-          302,
-        );
+    const embedMatch = request.method === "GET" ? /^\/embed\/([^/]+)\/?$/.exec(url.pathname) : null;
+    if (embedMatch) {
+      return handleSporeEmbedRoute(request, env, url, embedMatch[1]);
+    }
+    const ogPosterMatch = request.method === "GET" ? /^\/og\/spore\/([^/]+)\.png$/.exec(url.pathname) : null;
+    if (ogPosterMatch) {
+      return handleSporeOgPosterRoute(request, env, url, ogPosterMatch[1]);
+    }
+    if (url.pathname === "/api/import" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const rawSource = String(body.source || body.url || "").trim() || (body.host && body.repoPath ? `${body.host}/${body.repoPath}` : "");
+      const parsed = normalizeExternalGitInput(rawSource, url.hostname);
+      if (!parsed.ok) {
+        return Response.json({ ok: false, error: parsed.error }, { status: 400, headers: { "cache-control": "no-store" } });
       }
+      if (parsed.selfRedirect) {
+        return Response.json({ ok: true, redirect: parsed.selfRedirect }, { status: 200 });
+      }
+      const result = await importExternalGitRepo({
+        env,
+        route: parsed,
+        ref: String(body.ref || "").trim(),
+        force: Boolean(body.force),
+      });
+      return Response.json(result, { status: result.status || (result.ok ? 200 : 400), headers: { "cache-control": "no-store" } });
+    }
+    if (url.pathname === "/api/import/claim/start" && request.method === "POST") {
+      const identity = await resolveIdentity(request, env);
+      const body = await request.json().catch(() => ({}));
+      const parsed = normalizeExternalGitInput(String(body.source || body.canonicalUrl || "").trim(), url.hostname);
+      if (!parsed.ok) {
+        return Response.json({ ok: false, error: parsed.error }, { status: 400 });
+      }
+      const email = identity?.authenticated ? String(identity.user?.email || "").toLowerCase() : "";
+      let ownerHandle = email ? deriveDefaultHandle(email) : "";
+      if (email && env?.SPORE) {
+        const prof = await callBoxRegistryRoute(env, "GET", `/profile?email=${encodeURIComponent(email)}`).catch(() => null);
+        if (prof?.data?.profile?.handle) {
+          ownerHandle = prof.data.profile.handle;
+        }
+      }
+      const started = await startExternalClaim({
+        env,
+        route: parsed,
+        identity,
+        ownerHandle,
+        targetName: String(body.targetName || "").trim(),
+      });
+      return Response.json(started, { status: started.status || (started.ok ? 200 : 400), headers: { "cache-control": "no-store" } });
+    }
+    if (url.pathname === "/api/import/claim/verify" && request.method === "POST") {
+      const identity = await resolveIdentity(request, env);
+      const body = await request.json().catch(() => ({}));
+      const parsed = normalizeExternalGitInput(String(body.source || body.canonicalUrl || "").trim(), url.hostname);
+      if (!parsed.ok) {
+        return Response.json({ ok: false, error: parsed.error }, { status: 400 });
+      }
+      const verified = await verifyExternalClaim({
+        env,
+        route: parsed,
+        identity,
+        nonce: String(body.nonce || "").trim(),
+        registerBox: async ({ name, description, labTags }) => {
+          const created = await callBoxRegistry(env, "create", {
+            name,
+            visibility: "public",
+            isLab: false,
+            description,
+            labTags,
+            identity,
+          });
+          return created?.data?.ok
+            ? { ok: true, box: created.data.box }
+            : { ok: false, status: created?.status || 409, error: created?.data?.error || "Could not create claimed Spore." };
+        },
+      });
+      return Response.json(verified, { status: verified.status || (verified.ok ? 200 : 400), headers: { "cache-control": "no-store" } });
     }
     if (url.pathname === "/api/github/auto-import" && (request.method === "GET" || request.method === "POST")) {
       const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
@@ -6112,38 +6345,161 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       const force = Boolean(body.force) || url.searchParams.get("force") === "1" || url.searchParams.get("refresh") === "1";
       const result = await autoImportGitHubRepo({ env, owner, repo, ref, force, ctx });
       const repoUrl = result.ok
-        ? `/${encodeURIComponent(result.owner)}/${encodeURIComponent(result.repo)}`
+        ? `/github.com/${encodeURIComponent(result.owner)}/${encodeURIComponent(result.repo)}`
         : null;
       return Response.json(
         { ...result, repoUrl },
         { status: result.status || (result.ok ? 200 : 400), headers: { "cache-control": "no-store" } },
       );
     }
+    if (request.method === "GET" && env.ASSETS) {
+      const extRoute = parseExternalGitRoute(url.pathname, { selfHost: url.hostname });
+      if (extRoute) {
+        if (extRoute.selfRedirect) {
+          return Response.redirect(`${url.origin}${extRoute.selfRedirect}${url.search}`, 308);
+        }
+        if (!extRoute.ok) {
+          const accept = request.headers.get("accept") || "";
+          if (accept.includes("application/json")) {
+            return Response.json({ ok: false, code: extRoute.code, error: extRoute.error }, { status: extRoute.status || 400 });
+          }
+          return new Response(
+            renderNotFoundHtml(url.origin, url.pathname, {
+              status: extRoute.status || 400,
+              title: "Unsupported repository URL",
+              subtitle: extRoute.error,
+            }),
+            { status: extRoute.status || 400, headers: { "content-type": "text/html; charset=utf-8" } }
+          );
+        }
+        if (extRoute.needsCanonicalRedirect) {
+          return Response.redirect(`${url.origin}${extRoute.canonicalPath}${url.search}`, 308);
+        }
+        const boxName = await buildExternalBoxName(extRoute.canonicalUrl);
+        const cachedMeta = env?.SPORE ? await readExternalPreviewMeta(env, boxName) : null;
+        if (cachedMeta && !cachedMeta.expired) {
+          const seoOpts = buildSporePlayerSeo({
+            origin: url.origin,
+            boxName,
+            title: `${extRoute.ownerSegment}/${extRoute.repoName}`,
+            description: cachedMeta.description,
+            path: extRoute.canonicalPath,
+            isUnclaimed: true,
+            sourceUrl: extRoute.canonicalUrl,
+          });
+          const hydrated = await serveHydratedSpaHtml(
+            request,
+            env,
+            url,
+            { externalPreview: { ...cachedMeta, status: "ready" } },
+            seoOpts
+          );
+          if (hydrated.status !== 404) {return hydrated;}
+        }
+        const probe = await probeExternalGitRepo(extRoute.canonicalUrl);
+        if (!probe.ok) {
+          const st = probe.status || 404;
+          const accept = request.headers.get("accept") || "";
+          if (accept.includes("application/json")) {
+            return Response.json({ ok: false, code: probe.code, error: probe.error }, { status: st });
+          }
+          return new Response(
+            renderNotFoundHtml(url.origin, url.pathname, {
+              status: st,
+              title: st === 502 ? `Couldn't reach ${extRoute.host}` : `${extRoute.host}/${extRoute.repoPath} isn't reachable as a public Git repo`,
+              subtitle: probe.error,
+            }),
+            { status: st, headers: { "content-type": "text/html; charset=utf-8" } }
+          );
+        }
+        const probedPreview = {
+          kind: "unclaimed-external",
+          status: "probed",
+          readOnly: true,
+          boxName,
+          host: extRoute.host,
+          repoPath: extRoute.repoPath,
+          ownerSegment: extRoute.ownerSegment,
+          repoName: extRoute.repoName,
+          canonicalPath: extRoute.canonicalPath,
+          canonicalUrl: extRoute.canonicalUrl,
+          cloneUrl: extRoute.cloneUrl,
+          headOid: probe.headOid,
+          defaultBranch: probe.defaultBranch,
+          ref: url.searchParams.get("ref") || "",
+        };
+        const seoOpts = buildSporePlayerSeo({
+          origin: url.origin,
+          boxName,
+          title: `${extRoute.ownerSegment}/${extRoute.repoName}`,
+          description: `Live interactive preview of ${extRoute.host}/${extRoute.repoPath} on Spore.`,
+          path: extRoute.canonicalPath,
+          isUnclaimed: true,
+          sourceUrl: extRoute.canonicalUrl,
+        });
+        const hydrated = await serveHydratedSpaHtml(
+          request,
+          env,
+          url,
+          { externalPreview: probedPreview },
+          seoOpts
+        );
+        if (hydrated.status !== 404) {return hydrated;}
+      }
+    }
     const canonicalOwnerRepo =
       request.method === "GET" && env.ASSETS ? parseCanonicalOwnerRepoRoute(url.pathname) : null;
     if (canonicalOwnerRepo) {
-      let extraBoot = null;
-      const { owner, name: repoName } = canonicalOwnerRepo;
+      const { owner, name: repoName, isLab } = canonicalOwnerRepo;
       const isNativeSystemOwner = owner === "spore" || owner === "acoyfellow";
-      if (!isNativeSystemOwner && env?.SPORE) {
-        let isNativeSporeRepo = false;
+      let resolvedBoxName = repoName;
+      let resolvedDesc = "";
+      let foundVisible = false;
+      if (isNativeSystemOwner) {
+        if (isLab || isBuiltinPublicBox(repoName)) {
+          foundVisible = true;
+        } else if (env?.SPORE) {
+          const identity = await resolveIdentity(request, env);
+          const boxProbe = await callBoxRegistry(env, "get", { name: repoName, identity }).catch(() => null);
+          if (boxProbe?.data?.found && boxProbe.data.box && canReadBox(boxProbe.data.box, identity)) {
+            foundVisible = true;
+            resolvedBoxName = boxProbe.data.box.doName || repoName;
+            resolvedDesc = boxProbe.data.box.description || "";
+          }
+        }
+      } else if (env?.SPORE) {
         try {
+          const identity = await resolveIdentity(request, env);
           const prof = await callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(owner)}`);
           if (prof.data?.found && prof.data?.profile) {
-            const boxProbe = await callBoxRegistry(env, "get", { name: repoName, identity: null });
-            if (boxProbe.data?.found) {
-              isNativeSporeRepo = true;
+            const boxProbe = await callBoxRegistry(env, "get", { name: repoName, identity });
+            if (boxProbe.data?.found && boxProbe.data.box && canReadBox(boxProbe.data.box, identity)) {
+              foundVisible = true;
+              resolvedBoxName = boxProbe.data.box.doName || repoName;
+              resolvedDesc = boxProbe.data.box.description || "";
             }
           }
         } catch {}
-        if (!isNativeSporeRepo) {
-          const ref = url.searchParams.get("ref") || "";
-          const force = url.searchParams.get("refresh") === "1";
-          const autoImport = await autoImportGitHubRepo({ env, owner, repo: repoName, ref, force, ctx });
-          extraBoot = { autoImport };
-        }
       }
-      const hydrated = await serveHydratedSpaHtml(request, env, url, extraBoot);
+      if (!foundVisible) {
+        const accept = request.headers.get("accept") || "";
+        if (accept.includes("application/json")) {
+          return Response.json({ ok: false, error: "not_found" }, { status: 404 });
+        }
+        return new Response(
+          renderNotFoundHtml(url.origin, url.pathname, { status: 404, owner, repo: repoName }),
+          { status: 404, headers: { "content-type": "text/html; charset=utf-8" } }
+        );
+      }
+      const seoOpts = buildSporePlayerSeo({
+        origin: url.origin,
+        boxName: resolvedBoxName,
+        title: `${owner}/${repoName}`,
+        description: resolvedDesc,
+        path: `/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`,
+        isUnclaimed: false,
+      });
+      const hydrated = await serveHydratedSpaHtml(request, env, url, null, seoOpts);
       if (hydrated.status !== 404) {return hydrated;}
     }
     const canonicalProfile = request.method === "GET" && env.ASSETS ? parseCanonicalProfileRoute(url.pathname) : null;
@@ -7373,6 +7729,16 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       if (!target.ok) {
         return Response.json(target, { status: target.status || 401 });
       }
+      if (target.readOnly && request.method !== "GET" && request.method !== "HEAD") {
+        return Response.json(
+          {
+            ok: false,
+            code: "UNCLAIMED_READ_ONLY",
+            error: "Unclaimed external preview is read-only. Fork or Claim it into your Spore account to edit.",
+          },
+          { status: 403 }
+        );
+      }
       const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
       const forwardHeaders = new Headers(request.headers);
       forwardHeaders.set("x-spore-client-ip", extractClientIp(request));
@@ -7404,7 +7770,10 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       }
     }
     const accept = request.headers.get("accept") || "";
-    if (accept.includes("text/html")) {
+    if (accept.includes("application/json")) {
+      return Response.json({ ok: false, error: "not_found" }, { status: 404 });
+    }
+    if (accept.includes("text/html") || !url.pathname.startsWith("/api/")) {
       return new Response(renderNotFoundHtml(url.origin, url.pathname), {
         status: 404,
         headers: { "content-type": "text/html; charset=utf-8" },

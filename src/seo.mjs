@@ -23,12 +23,32 @@ export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0
   </g>
 </svg>`;
 
-export function renderHeadMeta(origin) {
-  const base = String(origin || "https://spore.customer0.dev").replace(/\/+$/, "");
-  const ogImage = `${base}/og.png`;
-  return [
-    `<title>${SITE_TITLE}</title>`,
-    `<meta name="description" content="${SITE_DESCRIPTION}">`,
+function escapeAttr(raw) {
+  return String(raw || "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+export function renderHeadMeta(origin, opts = {}) {
+  const base = String(origin || `https:${String.fromCharCode(47, 47)}spore.customer0.dev`).replace(/\/+$/, "");
+  const title = String(opts?.title || SITE_TITLE);
+  const description = String(opts?.description || SITE_DESCRIPTION);
+  const cleanPath = opts?.path ? (String(opts.path).startsWith("/") ? String(opts.path) : `/${opts.path}`) : "/";
+  const canonicalUrl = `${base}${cleanPath}`;
+  const ogImage = String(opts?.image || `${base}/og.png`);
+  const imageWidth = Number(opts?.imageWidth || (opts?.playerUrl ? 1280 : 1200));
+  const imageHeight = Number(opts?.imageHeight || (opts?.playerUrl ? 720 : 630));
+  const imageAlt = String(opts?.imageAlt || `${title} preview on Spore`);
+  const robots = String(opts?.robots || "index, follow, max-image-preview:large");
+  const playerUrl = opts?.playerUrl ? String(opts.playerUrl) : "";
+  const playerWidth = Number(opts?.playerWidth || 1280);
+  const playerHeight = Number(opts?.playerHeight || 720);
+  const lines = [
+    `<title>${escapeAttr(title)}</title>`,
+    `<meta name="description" content="${escapeAttr(description)}">`,
+    `<meta name="robots" content="${escapeAttr(robots)}">`,
     `<meta name="theme-color" content="#f5f7f3" media="(prefers-color-scheme: light)">`,
     `<meta name="theme-color" content="#070b08" media="(prefers-color-scheme: dark)">`,
     `<meta name="color-scheme" content="light dark">`,
@@ -37,7 +57,7 @@ export function renderHeadMeta(origin) {
     `<meta name="apple-mobile-web-app-capable" content="yes">`,
     `<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">`,
     `<meta name="apple-mobile-web-app-title" content="spore">`,
-    `<link rel="canonical" href="${base}/">`,
+    `<link rel="canonical" href="${escapeAttr(canonicalUrl)}">`,
     `<link rel="manifest" href="/manifest.webmanifest">`,
     `<link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml">`,
     `<link rel="icon" href="/favicon.ico?v=3" sizes="any">`,
@@ -46,24 +66,64 @@ export function renderHeadMeta(origin) {
     `<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">`,
     `<meta property="og:type" content="website">`,
     `<meta property="og:site_name" content="spore">`,
-    `<meta property="og:title" content="${SITE_TITLE}">`,
-    `<meta property="og:description" content="${SITE_DESCRIPTION}">`,
-    `<meta property="og:url" content="${base}/">`,
-    `<meta property="og:image" content="${ogImage}">`,
-    `<meta property="og:image:width" content="1200">`,
-    `<meta property="og:image:height" content="630">`,
-    `<meta property="og:image:alt" content="spore bioluminescent crescent emblem">`,
-    `<meta property="og:video" content="${base}/og.mp4">`,
-    `<meta property="og:video:secure_url" content="${base}/og.mp4">`,
-    `<meta property="og:video:type" content="video/mp4">`,
-    `<meta property="og:video:width" content="1200">`,
-    `<meta property="og:video:height" content="630">`,
-    `<meta name="twitter:card" content="summary_large_image">`,
-    `<meta name="twitter:title" content="${SITE_TITLE}">`,
-    `<meta name="twitter:description" content="${SITE_DESCRIPTION}">`,
-    `<meta name="twitter:image" content="${ogImage}">`,
+    `<meta property="og:title" content="${escapeAttr(title)}">`,
+    `<meta property="og:description" content="${escapeAttr(description)}">`,
+    `<meta property="og:url" content="${escapeAttr(canonicalUrl)}">`,
+    `<meta property="og:image" content="${escapeAttr(ogImage)}">`,
+    `<meta property="og:image:width" content="${imageWidth}">`,
+    `<meta property="og:image:height" content="${imageHeight}">`,
+    `<meta property="og:image:alt" content="${escapeAttr(imageAlt)}">`,
+  ];
+  if (!playerUrl) {
+    lines.push(
+      `<meta property="og:video" content="${base}/og.mp4">`,
+      `<meta property="og:video:secure_url" content="${base}/og.mp4">`,
+      `<meta property="og:video:type" content="video/mp4">`,
+      `<meta property="og:video:width" content="1200">`,
+      `<meta property="og:video:height" content="630">`,
+      `<meta name="twitter:card" content="summary_large_image">`,
+    );
+  } else {
+    lines.push(
+      `<meta name="twitter:card" content="player">`,
+      `<meta name="twitter:site" content="@acoyfellow">`,
+      `<meta name="twitter:player" content="${escapeAttr(playerUrl)}">`,
+      `<meta name="twitter:player:width" content="${playerWidth}">`,
+      `<meta name="twitter:player:height" content="${playerHeight}">`,
+    );
+  }
+  lines.push(
+    `<meta name="twitter:title" content="${escapeAttr(title)}">`,
+    `<meta name="twitter:description" content="${escapeAttr(description)}">`,
+    `<meta name="twitter:image" content="${escapeAttr(ogImage)}">`,
     `<meta name="twitter:creator" content="@acoyfellow">`,
-  ].join("\n");
+  );
+  if (opts?.jsonLd && typeof opts.jsonLd === "object") {
+    const ld = JSON.stringify(opts.jsonLd).replaceAll("<", String.raw`\u003c`);
+    lines.push(`<script type="application/ld+json">${ld}</script>`);
+  }
+  return lines.join("\n");
+}
+
+const TITLE_TAG_RE = new RegExp("<title>[\\s\\S]*?<" + String.fromCharCode(47) + "title>\\s*", "gi");
+const META_SEO_RE = new RegExp('<meta\\s+(?:name|property)="(?:description|robots|og:[^"]+|twitter:[^"]+)"[^>]*>\\s*', "gi");
+const CANONICAL_LINK_RE = new RegExp('<link\\s+rel="canonical"[^>]*>\\s*', "gi");
+
+export function applyDynamicSeoToHtml(html, origin, opts) {
+  if (!opts || typeof opts !== "object") {
+    return html;
+  }
+  const source = String(html || "");
+  const headBlock = renderHeadMeta(origin, opts);
+  const stripped = source
+    .replace(TITLE_TAG_RE, "")
+    .replace(META_SEO_RE, "")
+    .replace(CANONICAL_LINK_RE, "");
+  const closeHead = "<" + String.fromCharCode(47) + "head>";
+  if (stripped.includes(closeHead)) {
+    return stripped.replace(closeHead, `${headBlock}\n${closeHead}`);
+  }
+  return stripped;
 }
 
 export function buildManifest() {

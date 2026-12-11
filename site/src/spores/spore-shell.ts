@@ -9,6 +9,7 @@ import { ArtifactsGitPanelMount } from "./artifacts-git-ui";
 import { GitHubSyncMount } from "./github-sync-ui";
 import { RepoMarkdownMount } from "./markdown-view";
 import { LatestCommitBarMount, RepoMetaRailMount, StarButtonMount } from "./repo-meta-rail";
+import { ConnectPopoverMount } from "./connect-and-claim";
 import { attachEmbeddedPty } from "../pty-embed";
 import {
   checkIcon,
@@ -655,6 +656,12 @@ export function renderSporeShellView<M>(
     readonly repoActions: RepoActions<M>;
     readonly displayNode: View.Input<M, Scope>;
     readonly eventsMount?: View.Input<M, never>;
+    readonly externalBanner?: View.Input<M, Scope>;
+    readonly connectMeta?: {
+      readonly readOnly: boolean;
+      readonly sourceCloneUrl: string;
+      readonly canonicalPath: string;
+    };
     readonly settings?: SporeSettingsHandlers<M>;
     readonly forking?: boolean;
     readonly forkError?: string | null;
@@ -1711,6 +1718,19 @@ export function renderSporeShellView<M>(
               .onMount(StarButtonMount({ boxName: meta.boxName }))
               .class("sp-btn sp-btn-ghost sp-btn-xs inline-flex items-center gap-1.5")
               .children("Star"),
+            h.div
+              .key(`connect-pop-${meta.boxName}-${opts.connectMeta?.readOnly ? "ro" : "rw"}`)
+              .onMount(
+                ConnectPopoverMount({
+                  boxName: meta.boxName,
+                  ownerHandle: meta.ownerHandle,
+                  displayName: meta.displayName,
+                  readOnly: Boolean(opts.connectMeta?.readOnly),
+                  sourceCloneUrl: opts.connectMeta?.sourceCloneUrl || "",
+                  canonicalPath: opts.connectMeta?.canonicalPath || canonicalPath,
+                })
+              )
+              .children(""),
             h.button
               .attr("type", "button")
               .id("btn-shell-settings")
@@ -1730,6 +1750,8 @@ export function renderSporeShellView<M>(
           )
             )
         ),
+
+      opts.externalBanner || h.span.class("hidden").children(""),
 
       opts.forkError
         ? h.div
