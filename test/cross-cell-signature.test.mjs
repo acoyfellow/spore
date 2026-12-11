@@ -179,10 +179,10 @@ function boxEnv() {
               const body = await req.json();
               const { mkdtempSync, writeFileSync } = await import("node:fs");
               const { tmpdir } = await import("node:os");
-              const { join } = await import("node:path");
+              const pathMod = await import("node:path");
               const { spawnSync } = await import("node:child_process");
-              const dir = mkdtempSync(join(tmpdir(), "spore-rerun-test-"));
-              for (const [path, content] of state.files) writeFileSync(join(dir, path), content);
+              const dir = mkdtempSync(pathMod.join(tmpdir(), "spore-rerun-test-"));
+              for (const [path, content] of state.files) writeFileSync(pathMod.join(dir, path), content);
               const [cmd, ...args] = String(body.cmd || "").split(/\s+/);
               const run = spawnSync(cmd, args, { cwd: dir, encoding: "utf8", timeout: Number(body.timeoutMs) || 15000 });
               return Response.json({ ok: run.status === 0, exitCode: run.status ?? -1, stdout: run.stdout || "", stderr: run.stderr || "" });

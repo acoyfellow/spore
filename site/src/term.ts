@@ -952,7 +952,7 @@ export function attachSporeTerminal(
     host.innerHTML = "";
     void mount(host, {
       onData: handleData,
-      onResize: (cols, rows) => {
+      onResize: (cols: number, rows: number) => {
         termCols = cols;
         termRows = rows;
         sendPtyResize(cols, rows);
@@ -1016,11 +1016,11 @@ export function attachSporeTerminal(
           }
           term.focus();
         },
-        focus: () => term?.focus(),
-        destroy: () => term?.destroy(),
+        focus: () => { term?.focus(); },
+        destroy: () => { term?.destroy(); },
       });
       if (!observer) {
-        observer = new ResizeObserver(() => term?.fit());
+        observer = new ResizeObserver(() => { term?.fit(); });
         observer.observe(host);
       }
       if (isFirstMount) {
