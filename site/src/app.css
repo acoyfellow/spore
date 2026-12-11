@@ -710,6 +710,29 @@ textarea.sp-input { height: auto; min-height: 84px; padding: 10px 13px; line-hei
   -webkit-text-fill-color: transparent;
 }
 
+.sp-code-scroll.sp-code-wrap {
+  overflow-x: hidden;
+}
+
+.sp-code-scroll.sp-code-wrap .sp-code-stage {
+  flex: 1 1 0%;
+  width: 100%;
+  min-width: 0;
+}
+
+.sp-code-scroll.sp-code-wrap .sp-code-gutter {
+  display: none;
+}
+
+.sp-code-scroll.sp-code-wrap .sp-code-pre,
+.sp-code-scroll.sp-code-wrap .sp-code-ta {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  width: 100%;
+  min-width: 0;
+}
+
 .sp-tok-kw { color: var(--sp-syn-kw); font-weight: 500; }
 .sp-tok-str { color: var(--sp-syn-str); }
 .sp-tok-num { color: var(--sp-syn-num); }

@@ -278,6 +278,8 @@ export async function executeSelfDeploy({
   tag = "self-deploy",
   promote = true,
   smokeTimeoutMs = 10000,
+  smokeRetries = 4,
+  smokeRetryDelayMs = 1200,
   fetchImpl = fetch,
 } = {}) {
   const t0 = Date.now();
@@ -351,31 +353,45 @@ export async function executeSelfDeploy({
   const versionPrefix = versionId.slice(0, 8);
   const previewUrl = `${HTTPS}${versionPrefix}-${scriptName}.${workersSubdomain}.workers.dev/health`;
 
-  let smokeCheck;
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => { controller.abort(); }, smokeTimeoutMs);
-    const probeRes = await fetchImpl(previewUrl, {
-      method: "GET",
-      signal: controller.signal,
-      headers: { "user-agent": "spore-self-deploy/1.0" },
-    }).finally(() => { clearTimeout(timer); });
-    const probeBody = await probeRes.json().catch(() => null);
-    smokeCheck = {
-      ok: probeRes.ok && Boolean(probeBody?.ok),
-      status: probeRes.status,
-      url: previewUrl,
-      versionId: probeBody?.versionId || null,
-      skipped: false,
-    };
-  } catch (err) {
-    smokeCheck = {
-      ok: false,
-      status: 0,
-      url: previewUrl,
-      error: String(err?.message || err),
-      skipped: false,
-    };
+  let smokeCheck = { ok: false, status: 0, url: previewUrl, attempts: 0, skipped: false };
+  const maxAttempts = Math.max(1, Number(smokeRetries || 1));
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => { controller.abort(); }, smokeTimeoutMs);
+      const probeRes = await fetchImpl(previewUrl, {
+        method: "GET",
+        signal: controller.signal,
+        headers: { "user-agent": "spore-self-deploy/1.0" },
+      }).finally(() => { clearTimeout(timer); });
+      const probeBody = await probeRes.json().catch(() => null);
+      smokeCheck = {
+        ok: probeRes.ok && Boolean(probeBody?.ok),
+        status: probeRes.status,
+        url: previewUrl,
+        versionId: probeBody?.versionId || null,
+        attempts: attempt,
+        skipped: false,
+      };
+      if (smokeCheck.ok) {
+        break;
+      }
+      if (probeRes.status >= 500 && probeRes.status !== 502 && probeRes.status !== 503 && probeRes.status !== 504) {
+        break;
+      }
+    } catch (err) {
+      smokeCheck = {
+        ok: false,
+        status: 0,
+        url: previewUrl,
+        error: String(err?.message || err),
+        attempts: attempt,
+        skipped: false,
+      };
+    }
+    if (attempt < maxAttempts && smokeRetryDelayMs > 0) {
+      await new Promise((resolve) => { setTimeout(resolve, smokeRetryDelayMs); });
+    }
   }
 
   if (!smokeCheck.ok) {

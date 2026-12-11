@@ -2054,6 +2054,20 @@ export class LinuxBox extends DurableObject {
       return Response.json({ ok: true, source: this.binsSource, ...warmed });
     }
 
+    if (url.pathname === "/self-deploy/sources" && request.method === "GET") {
+      const map = this.workspaceStore.captureMap();
+      const decoder = new TextDecoder();
+      const files = {};
+      for (const entry of map.values()) {
+        if (entry.kind !== "file" || !entry.data) {continue;}
+        const rel = String(entry.path || "").replace(/^\/+/, "");
+        if ((rel.startsWith("src/") && rel.endsWith(".mjs")) || (rel.startsWith("shared/") && rel.endsWith(".json"))) {
+          files[rel] = decoder.decode(entry.data);
+        }
+      }
+      return Response.json({ ok: true, box: this.boxName, files }, { headers: { "cache-control": "no-store" } });
+    }
+
     if (url.pathname === "/self-deploy" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const map = this.workspaceStore.captureMap();
@@ -3812,7 +3826,12 @@ const LAB_RUNNERS = {
     }),
 };
 
-async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage = false } = {}) {
+async function resolveAuthorizedBoxTarget(
+  rawBox,
+  request,
+  env,
+  { requireManage = false, requireWrite = false } = {},
+) {
   const cleanRaw = String(rawBox || "").trim();
   const identity = await resolveIdentity(request, env);
   if (cleanRaw) {
@@ -3829,7 +3848,8 @@ async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage 
           loginUrl: "/auth/login",
         };
       }
-      if (requireManage && !manageCheck?.allow) {
+      const isAnonScratch = String(reg.data.record.ownerSub || "") === "anonymous";
+      if ((requireManage || (requireWrite && !isAnonScratch)) && !manageCheck?.allow) {
         return {
           ok: false,
           status: manageCheck?.status || 403,
@@ -3861,6 +3881,36 @@ async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage 
         }
       }
     }
+  }
+  const showcaseMatch = cleanRaw
+    ? SHOWCASE_PUBLIC_BOXES.find(
+        (entry) => entry.name.toLowerCase() === cleanRaw.toLowerCase() && entry.ownerHandle === "acoyfellow"
+      ) || null
+    : null;
+  if (showcaseMatch) {
+    const isOwnerOrAdmin = Boolean(
+      identity?.authenticated &&
+        identity?.user &&
+        (identity.user.isAdmin ||
+          String(identity.user.email || "").toLowerCase() === String(showcaseMatch.ownerEmail || "").toLowerCase())
+    );
+    if ((requireManage || requireWrite) && !isOwnerOrAdmin) {
+      return {
+        ok: false,
+        status: identity?.authenticated ? 403 : 401,
+        code: identity?.authenticated ? "FORBIDDEN_NOT_OWNER" : "AUTH_REQUIRED",
+        error: `Only ${showcaseMatch.ownerHandle} or an admin can modify ${showcaseMatch.name}.`,
+        loginUrl: "/auth/login",
+      };
+    }
+    return {
+      ok: true,
+      box: showcaseMatch.name,
+      record: null,
+      identity,
+      showcaseOwner: showcaseMatch.ownerHandle,
+      forceShadow: !isOwnerOrAdmin,
+    };
   }
   const isExternalPreview = isExternalPreviewBoxName(cleanRaw);
   if (isExternalPreview) {
@@ -4449,14 +4499,37 @@ async function handleGitRoutes(request, env, url) {
         { status: target.ok ? 403 : target.status || 401, headers: { "cache-control": "no-store" } },
       );
     }
+    const body = await request.json().catch(() => ({}));
     const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
-    return stub.fetch(
-      new Request(`https:${String.fromCharCode(47, 47)}spore.internal/self-deploy?box=${encodeURIComponent(target.box)}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: await request.text(),
+    const srcRes = await stub.fetch(
+      new Request(`https:${String.fromCharCode(47, 47)}spore.internal/self-deploy/sources?box=${encodeURIComponent(target.box)}`, {
+        method: "GET",
       }),
     );
+    const srcJson = await srcRes.json().catch(() => null);
+    if (!srcRes.ok || !srcJson?.ok || !srcJson?.files) {
+      return Response.json(
+        { ok: false, stage: "sources", error: "Failed to read workspace source files from DO." },
+        { status: 500, headers: { "cache-control": "no-store" } },
+      );
+    }
+    const result = await executeSelfDeploy({
+      files: srcJson.files,
+      bucket: env?.SPORE_BINS || null,
+      apiToken: env?.CF_SELF_DEPLOY_TOKEN || "",
+      accountId: env?.CF_ACCOUNT_ID || "29db7c74093386544fed8046ef083a4b",
+      scriptName: env?.CF_SELF_DEPLOY_SCRIPT || "spore",
+      workersSubdomain: env?.CF_WORKERS_SUBDOMAIN || "customer0",
+      message: typeof body?.message === "string" && body.message.trim()
+        ? body.message.trim()
+        : `Self-deploy from ${target.box} Durable Object`,
+      tag: typeof body?.tag === "string" && body.tag.trim() ? body.tag.trim() : "self-deploy",
+      promote: body?.promote !== false,
+    });
+    return Response.json(result, {
+      status: result.ok ? 200 : result.stage === "auth" ? 503 : 422,
+      headers: { "cache-control": "no-store" },
+    });
   }
   const syncFilesMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/sync-files$/);
   if (syncFilesMatch && request.method === "POST") {
@@ -7896,11 +7969,17 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       if (innerPath.startsWith("/_")) {
         return new Response("Not found", { status: 404 });
       }
+      const rawBoxParam = String(url.searchParams.get("box") || "").trim().toLowerCase();
+      const requireWrite = innerPath.startsWith("/files/") && request.method !== "GET" && request.method !== "HEAD";
       const requireManage =
+        (innerPath === "/exec" && rawBoxParam === "spore") ||
         (innerPath === "/reset" && url.searchParams.get("wipe") === "1") ||
         (innerPath.startsWith("/net/rules") && request.method !== "GET") ||
         (innerPath === "/net/policy" && request.method !== "GET");
-      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env, { requireManage });
+      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env, {
+        requireManage,
+        requireWrite,
+      });
       if (!target.ok) {
         return Response.json(target, { status: target.status || 401 });
       }
@@ -7917,10 +7996,16 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
       const forwardHeaders = new Headers(request.headers);
       forwardHeaders.set("x-spore-client-ip", extractClientIp(request));
-      return stub.fetch(new Request(`https://spore.internal${innerPath}${url.search}`, {
+      let forwardBody = request.method === "GET" || request.method === "HEAD" ? undefined : request.body;
+      if (innerPath === "/exec" && request.method === "POST" && target.forceShadow) {
+        const execPayload = await request.json().catch(() => ({}));
+        forwardBody = JSON.stringify({ ...execPayload, shadow: true });
+        forwardHeaders.set("content-type", "application/json");
+      }
+      return stub.fetch(new Request(`https:${String.fromCharCode(47, 47)}spore.internal${innerPath}${url.search}`, {
         method: request.method,
         headers: forwardHeaders,
-        body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
+        body: forwardBody,
       }));
     }
     const sporeLegacyMatch = request.method === "GET" ? url.pathname.match(/^\/spore\/([a-z0-9][a-z0-9._-]{0,63})\/?$/i) : null;

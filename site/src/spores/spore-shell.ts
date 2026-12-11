@@ -41,6 +41,7 @@ import { BranchesModalMount } from "./branches-modal";
 import { SplitDiffMount } from "./split-diff-view";
 import { SporeScoutMount } from "./scout-sensor";
 import { detectLanguage, tokenizeSource } from "./syntax";
+import { formatSourceForReadability } from "./code-format";
 
 export type SporeSettingsSection =
   | "commands"
@@ -86,6 +87,8 @@ export interface SporeShellState {
   };
   readonly overlay: SporeShellOverlay;
   readonly copiedKey: string | null;
+  readonly codeWordWrap: boolean;
+  readonly codeMenuOpen: boolean;
 }
 
 export const INITIAL_SPORE_SHELL_STATE: SporeShellState = {
@@ -104,6 +107,8 @@ export const INITIAL_SPORE_SHELL_STATE: SporeShellState = {
   },
   overlay: { kind: "none" },
   copiedKey: null,
+  codeWordWrap: false,
+  codeMenuOpen: false,
 };
 
 function parentDirsOf(filePath: string): ReadonlyArray<string> {
@@ -206,6 +211,15 @@ export function reduceSporeShellState(
   }
   if (action === "toggle-explorer") {
     return { ...st, explorer: st.explorer === "tree" ? "closed" : "tree" };
+  }
+  if (action === "toggle-code-menu") {
+    return { ...st, codeMenuOpen: !st.codeMenuOpen };
+  }
+  if (action === "close-code-menu") {
+    return { ...st, codeMenuOpen: false };
+  }
+  if (action === "toggle-word-wrap") {
+    return { ...st, codeWordWrap: !st.codeWordWrap, codeMenuOpen: false };
   }
   if (action === "toggle-dir") {
     const exists = st.collapsedDirs.includes(arg);
@@ -1223,6 +1237,77 @@ export function renderSporeShellView<M>(
               splitRightIcon(h, "w-3.5 h-3.5 shrink-0 hidden xl:inline-block"),
               h.span.children("Live")
             ),
+          h.div.class("relative").children(
+            h.button
+              .attr("type", "button")
+              .id("btn-code-view-menu")
+              .attr("aria-haspopup", "menu")
+              .attr("aria-expanded", shell.codeMenuOpen ? "true" : "false")
+              .attr("title", "Code view & format options")
+              .attr("aria-label", "Code view & format options")
+              .class(
+                shell.codeMenuOpen || shell.codeWordWrap
+                  ? "sp-btn sp-btn-xs border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] text-[var(--sp-accent)]"
+                  : "sp-btn sp-btn-secondary sp-btn-xs"
+              )
+              .on("click", opts.onShellAction("toggle-code-menu"))
+              .children(moreHorizontalIcon(h, "w-3.5 h-3.5")),
+            shell.codeMenuOpen
+              ? h.div
+                  .id("code-view-menu")
+                  .attr("role", "menu")
+                  .class(
+                    "absolute right-0 top-full mt-1.5 z-40 w-56 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-base)] shadow-lg py-1 flex flex-col"
+                  )
+                  .children(
+                    h.button
+                      .attr("type", "button")
+                      .id("btn-toggle-word-wrap")
+                      .attr("role", "menuitemcheckbox")
+                      .attr("aria-checked", shell.codeWordWrap ? "true" : "false")
+                      .class(
+                        "w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 text-[var(--sp-text)] hover:bg-[var(--sp-surface)] cursor-pointer"
+                      )
+                      .on("click", opts.onShellAction("toggle-word-wrap"))
+                      .children(
+                        h.span.children("Word wrap"),
+                        h.span.class("inline-flex items-center gap-1 font-mono text-[10px] text-[var(--sp-text-muted)]").children(
+                          shell.codeWordWrap ? checkIcon(h, "w-3.5 h-3.5 text-[var(--sp-accent)]") : h.span.children("Off")
+                        )
+                      ),
+                    h.button
+                      .attr("type", "button")
+                      .id("btn-format-code")
+                      .attr("role", "menuitem")
+                      .class(
+                        "w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 text-[var(--sp-text)] hover:bg-[var(--sp-surface)] cursor-pointer"
+                      )
+                      .on("click", () => {
+                        const formatted = formatSourceForReadability(path, activeText);
+                        return repoActions.onDraftChange(formatted.text);
+                      })
+                      .children(
+                        h.span.children("Format code"),
+                        h.span.class("font-mono text-[10px] text-[var(--sp-text-muted)]").children("Pretty")
+                      ),
+                    h.div.class("my-1 border-t border-[var(--sp-hairline)]").children(),
+                    h.button
+                      .attr("type", "button")
+                      .id("btn-copy-file-content")
+                      .attr("role", "menuitem")
+                      .class(
+                        "w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 text-[var(--sp-text)] hover:bg-[var(--sp-surface)] cursor-pointer"
+                      )
+                      .on("click", opts.onCopyText(`code:${path}`, activeText))
+                      .children(
+                        h.span.children(shell.copiedKey === `code:${path}` ? "Copied file" : "Copy file"),
+                        shell.copiedKey === `code:${path}`
+                          ? checkIcon(h, "w-3.5 h-3.5 text-[var(--sp-accent)]")
+                          : copyIcon(h, "w-3.5 h-3.5 text-[var(--sp-text-muted)]")
+                      )
+                  )
+              : h.span.class("hidden").children("")
+          ),
           h.button
             .attr("type", "button")
             .attr("title", "Close file (back to files)")
@@ -1240,7 +1325,7 @@ export function renderSporeShellView<M>(
           ? h.div.class("flex-1 flex items-center justify-center text-xs text-[var(--sp-text-muted)]").children(
               "Select a file from Explorer to inspect or edit it."
             )
-          : h.div.class("sp-code-scroll").children(
+          : h.div.class(shell.codeWordWrap ? "sp-code-scroll sp-code-wrap" : "sp-code-scroll").children(
               h.div.attr("aria-hidden", "true").class("sp-code-gutter tabular-nums").children(
                 ...lines.map((_, i) => h.div.key(`ln-${i}`).children(String(i + 1)))
               ),

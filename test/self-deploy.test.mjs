@@ -127,12 +127,47 @@ describe("self-deploy", () => {
       bucket: makeVendorBucket(),
       apiToken: "cf-tok-test",
       accountId: "acc-1",
+      smokeRetries: 1,
+      smokeRetryDelayMs: 0,
       fetchImpl,
     });
     assert.equal(res.ok, false);
     assert.equal(res.stage, "smoke_check");
     assert.equal(res.promoted, false);
     assert.equal(calls.length, 2);
+  });
+
+  it("retries transient 502 preview propagation responses before promoting", async () => {
+    let healthHits = 0;
+    const fetchImpl = async (url) => {
+      if (url.endsWith("/versions")) {
+        return Response.json({ success: true, result: { id: "11223344-5555-6666-7777-888888888888" } });
+      }
+      if (url.endsWith("/health")) {
+        healthHits += 1;
+        if (healthHits < 3) {
+          return Response.json({ ok: false }, { status: 502 });
+        }
+        return Response.json({ ok: true, versionId: "11223344-5555-6666-7777-888888888888" });
+      }
+      if (url.endsWith("/deployments")) {
+        return Response.json({ success: true, result: { id: "dep-retry-ok" } });
+      }
+      throw new Error(`unexpected call ${url}`);
+    };
+    const res = await executeSelfDeploy({
+      files: VALID_FILES,
+      bucket: makeVendorBucket(),
+      apiToken: "cf-tok-test",
+      accountId: "acc-1",
+      smokeRetries: 4,
+      smokeRetryDelayMs: 0,
+      fetchImpl,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.stage, "promoted");
+    assert.equal(res.smokeCheck.attempts, 3);
+    assert.equal(res.deploymentId, "dep-retry-ok");
   });
 
   it("uploads preview version, verifies /health, and promotes 100%", async () => {

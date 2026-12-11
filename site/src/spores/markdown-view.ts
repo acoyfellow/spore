@@ -223,6 +223,54 @@ export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string
       host.append(ol);
       continue;
     }
+    if (
+      trimmed.includes("|") &&
+      i + 1 < lines.length &&
+      /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$/.test(lines[i + 1].trim())
+    ) {
+      const splitRow = (rawRow: string): string[] =>
+        rawRow
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((cell) => cell.trim());
+      const headerCells = splitRow(trimmed);
+      i += 2;
+      const wrap = document.createElement("div");
+      wrap.className = "overflow-x-auto my-2 rounded-lg border border-[var(--sp-hairline)]";
+      const table = document.createElement("table");
+      table.className = "w-full border-collapse text-[13px] text-[var(--sp-text)]";
+      const thead = document.createElement("thead");
+      thead.className = "bg-[var(--sp-surface)] border-b border-[var(--sp-hairline)]";
+      const headTr = document.createElement("tr");
+      for (const cell of headerCells) {
+        const th = document.createElement("th");
+        th.className = "text-left font-semibold px-3 py-2 text-xs text-[var(--sp-text-subtle)]";
+        appendInlineNodes(th, cell, imgNodes);
+        headTr.append(th);
+      }
+      thead.append(headTr);
+      table.append(thead);
+      const tbody = document.createElement("tbody");
+      while (i < lines.length && lines[i].trim().includes("|") && !lines[i].trim().startsWith("```")) {
+        const rowCells = splitRow(lines[i]);
+        const tr = document.createElement("tr");
+        tr.className = "border-b last:border-b-0 border-[var(--sp-hairline)]";
+        for (let c = 0; c < Math.max(headerCells.length, rowCells.length); c += 1) {
+          const td = document.createElement("td");
+          td.className = "px-3 py-2 align-top";
+          appendInlineNodes(td, rowCells[c] || "", imgNodes);
+          tr.append(td);
+        }
+        tbody.append(tr);
+        i += 1;
+      }
+      table.append(tbody);
+      wrap.append(table);
+      host.append(wrap);
+      continue;
+    }
     const p = document.createElement("p");
     p.className = "text-[13.5px] leading-relaxed text-[var(--sp-text)]";
     let first = true;

@@ -2693,6 +2693,13 @@ const SporeApp = Html.component({
             RunWaveActionCmd.make({ action: "community.load", arg: "", waveHub: busyHub, activeBox: $.model.box })
           );
         }
+        if (field === "repo.draft" && ($.model.shell as SporeShellState).codeMenuOpen) {
+          return $.set({
+            ...$.model,
+            waveHub: nextHub,
+            shell: reduceSporeShellState($.model.shell as SporeShellState, "close-code-menu"),
+          });
+        }
         return $.set({ ...$.model, waveHub: nextHub });
       },
       WaveActionTriggered: ({ action, arg }) => {
