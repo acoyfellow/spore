@@ -473,7 +473,7 @@ function flattenAxTree(tree) {
     .map((node) => ({ role: String(node.role?.value ?? ""), name: String(node.name?.value ?? "") }));
 }
 
-async function driveCdp(cdp, request) {
+async function driveCdp(cdp, request, settleMs = 0) {
   const { action, url, selector, text, expression, viewport, fidelity } = request;
   await cdp.send("Page.enable");
   await cdp.send("Runtime.enable");
@@ -487,6 +487,10 @@ async function driveCdp(cdp, request) {
     const loadPromise = typeof cdp.waitForEvent === "function" ? cdp.waitForEvent("Page.loadEventFired", 5000) : null;
     await cdp.send("Page.navigate", { url });
     if (loadPromise) {await loadPromise;}
+    const waitMs = Math.max(0, Math.min(5000, Number(settleMs) || 0));
+    if (waitMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
   }
   if (action === "click") {await clickNode(cdp, selector);}
   if (action === "type") {await typeIntoNode(cdp, selector, text);}
@@ -603,6 +607,7 @@ export async function runCdpBrowserAction({
   fidelity,
   lattice,
   allowHttp,
+  settleMs,
 }) {
   const started = Date.now();
   const checked = validateBrowserAction({ action, url, selector, ref, text, expression, viewport, fidelity, allowHttp });
@@ -614,7 +619,7 @@ export async function runCdpBrowserAction({
     let session;
     try {
       session = await acquireSession(env.BROWSER);
-      const snapshot = await driveCdp(session.cdp, request);
+      const snapshot = await driveCdp(session.cdp, request, settleMs);
       const consoleLogs = [...(session.cdp.consoleLogs || [])];
       return {
         ok: true,

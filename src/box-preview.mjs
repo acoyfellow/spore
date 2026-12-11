@@ -30,7 +30,7 @@ const WORKER_ENTRY_CANDIDATES = [
 const STATIC_ENTRY_CANDIDATES = ["index.html", "public/index.html"];
 const MODULE_EXTENSIONS = [".js", ".mjs", ".json"];
 const PREVIEW_HTML_CSP =
-  "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' wss: https:; object-src 'none'; base-uri 'self'";
+  "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' wss: https:; object-src 'none'; base-uri 'self'";
 
 const CONTENT_TYPES = {
   html: "text/html; charset=utf-8",
@@ -133,6 +133,7 @@ export async function serveBoxLivePreview({
   const box = String(boxName || "box");
   const { mode, entryPath } = detectPreviewEntrypoint(workspace);
   const previewHeaders = {
+    "Access-Control-Allow-Origin": "*",
     "X-Spore-Preview-Box": box,
     "X-Spore-Preview-Mode": mode,
     "X-Spore-Zero-Containers": "1",
