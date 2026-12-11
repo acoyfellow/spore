@@ -29,6 +29,7 @@
   "scripts": {
     "prepare:vendor": "node scripts/prepare.mjs",
     "site:install": "test -d site/node_modules || npm --prefix site ci",
+    "domain:install": "test -d domain/node_modules || npm --prefix domain ci",
     "site:build": "npm run site:install && npm --prefix site run build",
     "site:typecheck": "npm --prefix site run typecheck",
     "build": "node scripts/prepare.mjs && npm run site:build",
@@ -37,7 +38,7 @@
     "predeploy": "npm run build",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "lint": "oxlint .",
+    "lint": "npm run domain:install && oxlint .",
     "guards": "node scripts/check-adr-guards.mjs",
     "specs:check": "node scripts/model-check.mjs",
     "drift:check": "node scripts/check-drift-lock.mjs",

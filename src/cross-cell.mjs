@@ -19,6 +19,58 @@ function slugifyBranch(raw) {
   return clean || "proposal";
 }
 
+export function crossCellCanonical(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(crossCellCanonical).join(",") + "]";
+  const keys = Object.keys(value).sort((a, b) => a.localeCompare(b));
+  return "{" + keys.map((k) => JSON.stringify(k) + ":" + crossCellCanonical(value[k])).join(",") + "}";
+}
+
+export function crossCellSigningPayload(fields) {
+  return crossCellCanonical({
+    sourceCellUrl: fields.sourceCellUrl,
+    sourceBox: fields.sourceBox,
+    targetBox: fields.targetBox,
+    branchSlug: fields.branchSlug,
+    baseSha: fields.baseSha || "",
+    digest: fields.digest,
+    expiresAt: fields.expiresAt || "",
+    nonce: fields.nonce || "",
+    proofOutputHash: fields.proofOutputHash || "",
+  });
+}
+
+export async function computeCrossCellBoundHash(fields) {
+  return sha256Hex(crossCellSigningPayload(fields));
+}
+
+function base64UrlToBytes(text) {
+  const b64 = String(text || "").replaceAll("-", "+").replaceAll("_", "/");
+  const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+  const bin = atob(padded);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+export async function verifyCrossCellSignature(proposal) {
+  if (!proposal.signature || !proposal.publicKeyJwk) {
+    return { ok: false, detail: "missing signature or public key" };
+  }
+  try {
+    const key = await crypto.subtle.importKey("jwk", proposal.publicKeyJwk, { name: "Ed25519" }, false, ["verify"]);
+    const ok = await crypto.subtle.verify(
+      { name: "Ed25519" },
+      key,
+      base64UrlToBytes(proposal.signature),
+      ENCODER.encode(crossCellSigningPayload(proposal)),
+    );
+    return { ok, detail: ok ? "Ed25519 signature verified" : "Ed25519 signature invalid" };
+  } catch (error) {
+    return { ok: false, detail: `signature verify error: ${String(error?.message || error)}` };
+  }
+}
+
 export async function validateCrossCellProposal(payload) {
   if (!payload || typeof payload !== "object") {
     return { ok: false, status: 400, code: "INVALID_PAYLOAD", error: "Proposal body must be a JSON object." };
@@ -102,6 +154,32 @@ export async function validateCrossCellProposal(payload) {
     files: Object.keys(files).sort((a, b) => a.localeCompare(b)).map((k) => [k, files[k]]),
   });
   const digest = await sha256Hex(canonicalKey);
+  const expiresAt = String(payload.expiresAt || "").trim().slice(0, 40);
+  const nonce = String(payload.nonce || "").trim().slice(0, 80);
+  const signature = String(payload.signature || "").trim().slice(0, 512);
+  const proofOutputHash = String(payload.proofOutputHash || "").trim().toLowerCase().slice(0, 64);
+  const publicKeyJwk = payload.publicKeyJwk && typeof payload.publicKeyJwk === "object" && !Array.isArray(payload.publicKeyJwk)
+    ? payload.publicKeyJwk
+    : null;
+  const boundHash = await computeCrossCellBoundHash({
+    sourceCellUrl,
+    sourceBox,
+    targetBox,
+    branchSlug,
+    baseSha,
+    digest,
+    expiresAt,
+    nonce,
+    proofOutputHash,
+  });
+  if (payload.boundHash && String(payload.boundHash).toLowerCase() !== boundHash) {
+    return {
+      ok: false,
+      status: 400,
+      code: "BOUND_HASH_MISMATCH",
+      error: "boundHash does not match proposal content.",
+    };
+  }
   const proposalId = `fed-${digest.slice(0, 12)}`;
   const sourceHost = new URL(sourceCellUrl).host;
 
@@ -118,6 +196,12 @@ export async function validateCrossCellProposal(payload) {
       title,
       author,
       baseSha,
+      expiresAt,
+      nonce,
+      signature,
+      publicKeyJwk,
+      proofOutputHash,
+      boundHash,
       files,
       fileCount: Object.keys(files).length,
       totalBytes,
@@ -177,6 +261,38 @@ export async function evaluateCrossCellProofGate({ proposal, env = null }) {
     });
   }
 
+  const requireSignature = Boolean(env?.CROSS_CELL_REQUIRE_SIGNATURE);
+  if (proposal.signature || requireSignature) {
+    const verified = await verifyCrossCellSignature(proposal);
+    checks.push({ name: "cell_signature", pass: verified.ok, detail: verified.detail });
+  }
+  if (proposal.expiresAt) {
+    const expiry = Date.parse(proposal.expiresAt);
+    const inWindow = Number.isFinite(expiry) && expiry > Date.now();
+    const hasNonce = Boolean(proposal.nonce);
+    const pass = inWindow && hasNonce;
+    const detail = pass
+      ? "envelope inside replay window"
+      : inWindow
+        ? "envelope missing nonce"
+        : "envelope expired";
+    checks.push({ name: "envelope_expiry", pass, detail });
+  } else if (requireSignature) {
+    checks.push({ name: "envelope_expiry", pass: false, detail: "signed envelope must carry expiresAt and nonce" });
+  }
+  if (typeof env?.CROSS_CELL_RERUN === "function") {
+    const rerun = await env.CROSS_CELL_RERUN({ proposal });
+    const outputHash = rerun?.output !== undefined && rerun?.output !== null ? await sha256Hex(String(rerun.output)) : "";
+    const pass = rerun?.exitCode === 0 && (!proposal.proofOutputHash || outputHash === proposal.proofOutputHash);
+    checks.push({
+      name: "target_gate_rerun",
+      pass,
+      detail: pass
+        ? "target re-run matched receipt"
+        : `target re-run failed exit=${rerun?.exitCode} outputHashMatch=${outputHash === proposal.proofOutputHash}`,
+    });
+  }
+
   const imprint = await sealCommitImprint({
     boxName: proposal.targetBox,
     commitOid: proposal.proposalId,
@@ -230,6 +346,8 @@ export async function materializeCrossCellProposal({ env, payload }) {
     title: proposal.title,
     author: proposal.author,
     baseSha: proposal.baseSha,
+    boundHash: proposal.boundHash,
+    digest: proposal.digest,
     fileCount: proposal.fileCount,
     totalBytes: proposal.totalBytes,
     proof,
