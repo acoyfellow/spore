@@ -62,6 +62,14 @@
     {
       "binding": "GIT_ENGINE",
       "service": "spore-git"
+    },
+    {
+      "binding": "NIMBUS",
+      "service": "spore-nimbus"
+    },
+    {
+      "binding": "DO86",
+      "service": "spore-do86"
     }
   ],
   "version_metadata": {

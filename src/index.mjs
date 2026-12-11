@@ -25,6 +25,23 @@ import {
   proxyGitEngineSmartHttp,
   repackGitEngineRepo,
 } from "./git-engine.mjs";
+import {
+  execNimbusCommand,
+  getNimbusHealth,
+  getNimbusStatus,
+  proxyNimbusWebSocket,
+  readNimbusPath,
+  runNimbusCode,
+  writeNimbusFile,
+} from "./nimbus-bridge.mjs";
+import {
+  bootDo86Machine,
+  getDo86Catalog,
+  getDo86Health,
+  getDo86MachineInfo,
+  proxyDo86Socket,
+  runDo86MachineAction,
+} from "./do86-bridge.mjs";
 import { createSporeBinsFs, loadManifestEntries } from "./bin-lazy-fs.mjs";
 import { NetProxyStore } from "./net-proxy.mjs";
 import { R2WritableFs } from "./r2-rw-fs.mjs";
@@ -3992,7 +4009,113 @@ function gitAuthErrorResponse({ status = 401, code = "AUTH_REQUIRED", error = "A
   return Response.json({ ok: false, code, error }, { status, headers });
 }
 
+async function handleNimbusAndDo86Routes(request, env, url) {
+  if (url.pathname === "/api/nimbus/health" && request.method === "GET") {
+    const health = await getNimbusHealth(env);
+    return Response.json(health, {
+      status: health.ok ? 200 : 502,
+      headers: { "cache-control": "no-store" },
+    });
+  }
+  if (url.pathname === "/api/do86/health" && request.method === "GET") {
+    const health = await getDo86Health(env);
+    return Response.json(health, {
+      status: health.ok ? 200 : 502,
+      headers: { "cache-control": "no-store" },
+    });
+  }
+  if (url.pathname === "/api/do86/catalog" && request.method === "GET") {
+    const catalog = await getDo86Catalog(env);
+    return Response.json(catalog, {
+      status: catalog.status || (catalog.ok ? 200 : 502),
+      headers: { "cache-control": "no-store" },
+    });
+  }
+  const nimbusWsMatch = url.pathname.match(/^\/ws\/nimbus\/([^/]+)$/);
+  if (nimbusWsMatch && request.method === "GET") {
+    const rawBox = splitBoxRef(decodeURIComponent(nimbusWsMatch[1]));
+    if (!rawBox) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env);
+    if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+    return proxyNimbusWebSocket(env, target.box, request);
+  }
+  const do86WsMatch = url.pathname.match(/^\/ws\/do86\/([^/]+)$/);
+  if (do86WsMatch && request.method === "GET") {
+    const rawBox = splitBoxRef(decodeURIComponent(do86WsMatch[1]));
+    if (!rawBox) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env);
+    if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+    return proxyDo86Socket(env, target.box, request);
+  }
+  const nimbusMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/nimbus\/(exec|run|files|status)$/);
+  if (nimbusMatch) {
+    const rawBox = splitBoxRef(decodeURIComponent(nimbusMatch[1]));
+    const action = nimbusMatch[2];
+    if (!rawBox) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env);
+    if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+    if (action === "exec" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const result = await execNimbusCommand(env, target.box, {
+        command: body?.command,
+        cwd: body?.cwd,
+        timeoutMs: body?.timeoutMs,
+      });
+      return Response.json(result, { status: result.status || 200, headers: { "cache-control": "no-store" } });
+    }
+    if (action === "run" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const result = await runNimbusCode(env, target.box, {
+        language: body?.language,
+        code: body?.code,
+      });
+      return Response.json(result, { status: result.status || 200, headers: { "cache-control": "no-store" } });
+    }
+    if (action === "files" && request.method === "GET") {
+      const result = await readNimbusPath(env, target.box, url.searchParams.get("path") || "/home/user");
+      return Response.json(result, { status: result.status || 200, headers: { "cache-control": "no-store" } });
+    }
+    if (action === "files" && request.method === "PUT") {
+      const targetPath = url.searchParams.get("path") || "";
+      const content = await request.text();
+      const result = await writeNimbusFile(env, target.box, targetPath, content);
+      return Response.json(result, { status: result.status || 200, headers: { "cache-control": "no-store" } });
+    }
+    if (action === "status" && request.method === "GET") {
+      const result = await getNimbusStatus(env, target.box);
+      return Response.json(result, { status: result.status || 200, headers: { "cache-control": "no-store" } });
+    }
+  }
+  const do86Match = url.pathname.match(/^\/api\/boxes\/([^/]+)\/x86(?:\/([a-z]+))?$/);
+  if (do86Match) {
+    const rawBox = splitBoxRef(decodeURIComponent(do86Match[1]));
+    const action = do86Match[2] || "";
+    if (!rawBox) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env);
+    if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+    if (!action && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const result = await bootDo86Machine(env, target.box, {
+        os: body?.os || "linux",
+        cold: Boolean(body?.cold),
+      });
+      return Response.json(result, { status: result.status || 200, headers: { "cache-control": "no-store" } });
+    }
+    if (!action && request.method === "GET") {
+      const result = await getDo86MachineInfo(env, target.box);
+      return Response.json(result, { status: result.status || 200, headers: { "cache-control": "no-store" } });
+    }
+    if (action && request.method === "POST") {
+      const result = await runDo86MachineAction(env, target.box, action);
+      return Response.json(result, { status: result.status || 200, headers: { "cache-control": "no-store" } });
+    }
+  }
+  return null;
+}
+
 async function handleGitRoutes(request, env, url) {
+  const nimbusOrDo86 = await handleNimbusAndDo86Routes(request, env, url);
+  if (nimbusOrDo86) {return nimbusOrDo86;}
   if (url.pathname === "/api/git-engine/health" && request.method === "GET") {
     const health = await getGitEngineHealth(env);
     return Response.json(health, {
