@@ -74,6 +74,7 @@ test("real workerd E2E: Linux 7.3 kernel boot, measured bootMs, kw_warden symlin
     ],
     {
       cwd: REPO,
+      detached: true,
       env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -169,9 +170,22 @@ test("real workerd E2E: Linux 7.3 kernel boot, measured bootMs, kw_warden symlin
     assert.equal(snapRestore.data.ramRestored, false);
     assert.equal(snapRestore.data.verified, false);
   } finally {
-    child.kill("SIGTERM");
+    const killGroup = (sig) => {
+      if (child.pid) {
+        try {
+          process.kill(-child.pid, sig);
+        } catch {}
+      }
+      try {
+        child.kill(sig);
+      } catch {}
+    };
+    killGroup("SIGTERM");
     await sleep(300);
-    if (child.exitCode === null) {child.kill("SIGKILL");}
+    if (child.exitCode === null) {killGroup("SIGKILL");}
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+    child.unref();
     fs.rmSync(persistDir, { recursive: true, force: true });
   }
 });
