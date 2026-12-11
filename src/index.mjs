@@ -4054,7 +4054,7 @@ async function handleSporeOgPosterRoute(request, env, url, rawBox) {
         action: "screenshot",
         url: `${url.origin}/embed/${encodeURIComponent(boxName)}`,
         viewport: { width: 1280, height: 720 },
-        fidelity: "full",
+        fidelity: "visual",
       });
       if (snap?.ok && snap.screenshotBase64) {
         const pngBytes = decodeBase64Bytes(snap.screenshotBase64);
