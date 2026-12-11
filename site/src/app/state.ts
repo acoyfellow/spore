@@ -161,11 +161,27 @@ export const AppProps = Schema.Struct({
   initialBoot: Schema.Unknown,
 });
 
+export interface GitHubAutoImportBoot {
+  readonly ok: boolean;
+  readonly cached?: boolean;
+  readonly temporary?: boolean;
+  readonly boxName?: string;
+  readonly owner?: string;
+  readonly repo?: string;
+  readonly ref?: string;
+  readonly sourceUrl?: string;
+  readonly fileCount?: number;
+  readonly skippedCount?: number;
+  readonly expiresAt?: string;
+  readonly error?: string;
+}
+
 export interface ServerBootPayload {
   readonly auth?: AuthState;
   readonly boxes?: ReadonlyArray<SavedBox>;
   readonly boxMeta?: SavedBox | null;
   readonly boxAccessError?: { readonly status: number; readonly error: string } | null;
+  readonly autoImport?: GitHubAutoImportBoot | null;
 }
 
 export const readServerBootPayload = (): ServerBootPayload | null => {

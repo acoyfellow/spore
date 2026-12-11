@@ -3141,14 +3141,24 @@ const SporeApp = Html.component({
             : typed.page === "repo"
               ? (() => {
                   const activeBox = typed.box || typed.waveHub.repo.box || "default";
+                  const bootAuto = readServerBootPayload()?.autoImport || null;
+                  const isAutoImport = Boolean(bootAuto && bootAuto.ok && bootAuto.boxName === activeBox);
+                  const displayOwner = isAutoImport && bootAuto?.owner ? bootAuto.owner : (typed.repoOwner || "spore");
+                  const displayRepo = isAutoImport && bootAuto?.repo ? bootAuto.repo : activeBox;
+                  const autoError = bootAuto && !bootAuto.ok ? bootAuto.error : null;
+                  const summary = isAutoImport
+                    ? `Temporary 24h GitHub import from github.com/${displayOwner}/${displayRepo} (${bootAuto?.fileCount ?? 0} files). Click Fork to keep permanently in Spore.`
+                    : autoError
+                      ? `GitHub auto-import failed: ${autoError}`
+                      : "Live Durable Object workspace with nested files, Git Smart HTTP, and multi-tab PTY.";
                   return renderSporeShellView(h, {
                     meta: {
-                      ownerHandle: typed.repoOwner || "spore",
-                      displayName: activeBox,
+                      ownerHandle: displayOwner,
+                      displayName: displayRepo,
                       boxName: activeBox,
-                      title: `${typed.repoOwner || "spore"}/${activeBox}`,
-                      summary: "Live Durable Object workspace with nested files, Git Smart HTTP, and multi-tab PTY.",
-                      badge: "Durable Object",
+                      title: `${displayOwner}/${displayRepo}`,
+                      summary,
+                      badge: isAutoImport ? "Temp GitHub Import · 24h" : "Durable Object",
                     },
                     shell: typed.shell,
                     repo: typed.waveHub.repo,
@@ -3437,15 +3447,20 @@ if (rootEl && !breakoutIfNestedInSameOriginIframe()) {
       setTimeout(() => location.reload(), 900);
     },
   });
+  const bootPayload = readServerBootPayload();
+  const autoImportBox =
+    bootPayload?.autoImport?.ok && bootPayload.autoImport.boxName
+      ? bootPayload.autoImport.boxName
+      : null;
   const props = {
     initialTheme: readInitialTheme(),
     initialPage: initialRoute.page,
     initialDoc: initialRoute.docSlug,
-    initialBox: initialRoute.box,
+    initialBox: autoImportBox || initialRoute.box,
     initialTab: initialRoute.tab,
     initialLab: initialRoute.lab,
-    initialOwner: initialRoute.owner,
-    initialBoot: readServerBootPayload(),
+    initialOwner: bootPayload?.autoImport?.owner || initialRoute.owner,
+    initialBoot: bootPayload,
   };
   Effect.runFork(Layer.launch(BrowserHost.mount(SporeApp, props, rootEl)));
 }

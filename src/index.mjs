@@ -124,7 +124,7 @@ import { DEFAULT_VFS_SERVICES, HotSwapVfsRegistry } from "./vfs-registry.mjs";
 import { AiPlan9Fs, EngramPageCache, runHybridAiVfs } from "./ai-vfs.mjs";
 import { computeWorkspaceDiff } from "./box-diff.mjs";
 import { applyMergeOperationsToDo, computeBranchMergePlan, runBranchCheckGate } from "./branch-merge.mjs";
-import { ejectRepoToSpore } from "./eject.mjs";
+import { ejectRepoToSpore, parseEjectSource } from "./eject.mjs";
 import {
   buildViteHmrEvent,
   buildViteWorkspacePreview,
@@ -214,6 +214,11 @@ import { runSporeThesisLab } from "./thesis-lab.mjs";
 import { FaultDiskFs } from "./fault-disk-fs.mjs";
 import { SwarmFs } from "./swarm-fs.mjs";
 import { materializeCrossCellProposal } from "./cross-cell.mjs";
+import {
+  autoImportGitHubRepo,
+  isGitHubImportBoxName,
+  parseGitHubUrlShortcut,
+} from "./github-auto-import.mjs";
 import { runLibcfBatchedWorkload, runLibcfGainsBenchmark } from "./libcf-bridge.mjs";
 import { LibcfFs } from "./libcf-fs.mjs";
 import { LlmFs, LlmRateLimiter } from "./llm-fs.mjs";
@@ -3808,7 +3813,7 @@ async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage 
     }
   }
   const fallback = await resolveScopedBoxName(sanitizeBoxName(cleanRaw), request, env);
-  const isBuiltinShowcase = !cleanRaw || isBuiltinPublicBox(cleanRaw);
+  const isBuiltinShowcase = !cleanRaw || isBuiltinPublicBox(cleanRaw) || isGitHubImportBoxName(cleanRaw);
   if (!identity?.authenticated && !isBuiltinShowcase && env?.SPORE) {
     const maxAnonBoxes = Number(env?.SPORE_MAX_ANON_BOXES || 64);
     const anon = await callBoxRegistry(env, "ensure-anon", { name: cleanRaw, maxAnonBoxes });
@@ -3899,14 +3904,15 @@ async function buildServerBootPayload(request, env, url) {
   return { auth, boxes, boxMeta, boxAccessError };
 }
 
-async function serveHydratedSpaHtml(request, env, url) {
+async function serveHydratedSpaHtml(request, env, url, extraBoot = null) {
   const spaReq = new Request(new URL("/", request.url), { method: "GET" });
   const spaRes = await env.ASSETS.fetch(spaReq);
   if (spaRes.status === 404) {return spaRes;}
   const contentType = spaRes.headers.get("content-type") || "";
   if (!contentType.includes("text/html")) {return spaRes;}
   const html = await spaRes.text();
-  const payload = await buildServerBootPayload(request, env, url);
+  const basePayload = await buildServerBootPayload(request, env, url);
+  const payload = extraBoot && typeof extraBoot === "object" ? { ...basePayload, ...extraBoot } : basePayload;
   const hydrated = injectBootPayloadIntoHtml(html, payload);
   const headers = new Headers(spaRes.headers);
   headers.set("content-type", "text/html; charset=utf-8");
@@ -5808,13 +5814,13 @@ async function handleControlPlaneRoutes(request, env, url) {
 }
 
 export default {
-  async fetch(request, env) {
-    const res = await handleSporeWorkerFetch(request, env);
+  async fetch(request, env, ctx) {
+    const res = await handleSporeWorkerFetch(request, env, ctx);
     return stampVersionHeader(res, resolveDeployVersion(env));
   },
 };
 
-async function handleSporeWorkerFetch(request, env) {
+async function handleSporeWorkerFetch(request, env, ctx) {
     const privateGate = await enforcePrivateModeGate(request, env);
     if (privateGate) {return privateGate;}
     const url = new URL(request.url);
@@ -6077,8 +6083,67 @@ async function handleSporeWorkerFetch(request, env) {
         if (hydrated.status !== 404) {return hydrated;}
       }
     }
-    if (request.method === "GET" && env.ASSETS && parseCanonicalOwnerRepoRoute(url.pathname)) {
-      const hydrated = await serveHydratedSpaHtml(request, env, url);
+    if (request.method === "GET") {
+      const ghShortcut = parseGitHubUrlShortcut(url.pathname);
+      if (ghShortcut) {
+        const refQuery = ghShortcut.ref ? `?ref=${encodeURIComponent(ghShortcut.ref)}` : "";
+        return Response.redirect(
+          `${url.origin}/${encodeURIComponent(ghShortcut.owner)}/${encodeURIComponent(ghShortcut.repo)}${refQuery}`,
+          302,
+        );
+      }
+    }
+    if (url.pathname === "/api/github/auto-import" && (request.method === "GET" || request.method === "POST")) {
+      const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
+      let owner = String(body.owner || url.searchParams.get("owner") || "").trim();
+      let repo = String(body.repo || url.searchParams.get("repo") || "").trim();
+      let ref = String(body.ref || url.searchParams.get("ref") || "").trim();
+      const rawSource = String(body.source || url.searchParams.get("source") || "").trim();
+      if ((!owner || !repo) && rawSource) {
+        const parsed = parseEjectSource(rawSource);
+        if (parsed.ok && parsed.kind === "github") {
+          owner = parsed.owner;
+          repo = parsed.repo;
+          if (!ref && parsed.ref) {
+            ref = parsed.ref;
+          }
+        }
+      }
+      const force = Boolean(body.force) || url.searchParams.get("force") === "1" || url.searchParams.get("refresh") === "1";
+      const result = await autoImportGitHubRepo({ env, owner, repo, ref, force, ctx });
+      const repoUrl = result.ok
+        ? `/${encodeURIComponent(result.owner)}/${encodeURIComponent(result.repo)}`
+        : null;
+      return Response.json(
+        { ...result, repoUrl },
+        { status: result.status || (result.ok ? 200 : 400), headers: { "cache-control": "no-store" } },
+      );
+    }
+    const canonicalOwnerRepo =
+      request.method === "GET" && env.ASSETS ? parseCanonicalOwnerRepoRoute(url.pathname) : null;
+    if (canonicalOwnerRepo) {
+      let extraBoot = null;
+      const { owner, name: repoName } = canonicalOwnerRepo;
+      const isNativeSystemOwner = owner === "spore" || owner === "acoyfellow";
+      if (!isNativeSystemOwner && env?.SPORE) {
+        let isNativeSporeRepo = false;
+        try {
+          const prof = await callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(owner)}`);
+          if (prof.data?.found && prof.data?.profile) {
+            const boxProbe = await callBoxRegistry(env, "get", { name: repoName, identity: null });
+            if (boxProbe.data?.found) {
+              isNativeSporeRepo = true;
+            }
+          }
+        } catch {}
+        if (!isNativeSporeRepo) {
+          const ref = url.searchParams.get("ref") || "";
+          const force = url.searchParams.get("refresh") === "1";
+          const autoImport = await autoImportGitHubRepo({ env, owner, repo: repoName, ref, force, ctx });
+          extraBoot = { autoImport };
+        }
+      }
+      const hydrated = await serveHydratedSpaHtml(request, env, url, extraBoot);
       if (hydrated.status !== 404) {return hydrated;}
     }
     const canonicalProfile = request.method === "GET" && env.ASSETS ? parseCanonicalProfileRoute(url.pathname) : null;

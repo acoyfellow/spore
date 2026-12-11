@@ -248,6 +248,15 @@ export const syncDocumentTitle = (
   document.title = "Spore — Edge computers without containers";
 };
 
+const formatRepoUrlSlug = (owner: string | null, box: string): string => {
+  const cleanOwner = (owner || "spore").toLowerCase();
+  const prefix = `gh--${cleanOwner}--`;
+  if (box.toLowerCase().startsWith(prefix) && box.length > prefix.length) {
+    return box.slice(prefix.length);
+  }
+  return box;
+};
+
 export const pushRouteUrl = (
   page: PageKind,
   docSlug: DocSlug,
@@ -267,9 +276,9 @@ export const pushRouteUrl = (
     else if (page === "demo") {target = "/demo";}
     else if (page === "sketch") {target = "/sketch";}
     else if (page === "profile" && box) {target = `/${encodeURIComponent(box)}`;}
-    else if (page === "repo" && box) {target = `/${encodeURIComponent(owner || "spore")}/${encodeURIComponent(box)}`;}
+    else if (page === "repo" && box) {target = `/${encodeURIComponent(owner || "spore")}/${encodeURIComponent(formatRepoUrlSlug(owner, box))}`;}
     else if (page === "labs") {target = lab ? `/spore/${encodeURIComponent(lab)}` : "/explore";}
-    else if (page === "box" && box) {target = `/${encodeURIComponent(owner || "spore")}/${encodeURIComponent(box)}`;}
+    else if (page === "box" && box) {target = `/${encodeURIComponent(owner || "spore")}/${encodeURIComponent(formatRepoUrlSlug(owner, box))}`;}
     if (location.pathname + location.search !== target) {
       history.pushState({ page, docSlug, box, lab, owner }, "", target);
       if (typeof window !== "undefined") {
