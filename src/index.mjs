@@ -3943,9 +3943,18 @@ async function resolveAuthorizedBoxTarget(
     }
   }
   const closedDefault = isStrictClosedFrontDoor(request, env);
+  const isPublicShadowDemo = Boolean(
+    cleanRaw &&
+      cleanRaw.toLowerCase() !== "spore" &&
+      SHOWCASE_PUBLIC_BOXES.some(
+        (entry) => entry.name.toLowerCase() === cleanRaw.toLowerCase() && entry.ownerHandle === "acoyfellow"
+      )
+  );
+  const allowPublicShadowExec = effectiveAction === "exec" && !requireManage && !requireWrite && isPublicShadowDemo;
   if (
     closedDefault &&
     !identity?.authenticated &&
+    !allowPublicShadowExec &&
     (requireManage || requireWrite || effectiveAction === "exec" || effectiveAction === "write" || effectiveAction === "append_log" || effectiveAction === "record_verdict" || effectiveAction === "merge")
   ) {
     return {
