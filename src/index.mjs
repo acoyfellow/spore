@@ -4030,7 +4030,7 @@ async function handleSporeOgPosterRoute(request, env, url, rawBox) {
   }
   const extMeta = env?.SPORE && isExternalPreviewBoxName(boxName) ? await readExternalPreviewMeta(env, boxName) : null;
   const versionTag = extMeta?.headOid ? extMeta.headOid.slice(0, 12) : "v1";
-  const r2Key = `og-posters/v2-${boxName}-${versionTag}.png`;
+  const r2Key = `og-posters/v3-${boxName}-${versionTag}.png`;
   const refresh = url.searchParams.get("refresh") === "1";
   if (!refresh && env?.SPORE_BINS) {
     try {
@@ -4055,7 +4055,7 @@ async function handleSporeOgPosterRoute(request, env, url, rawBox) {
         url: `${url.origin}/embed/${encodeURIComponent(boxName)}`,
         viewport: { width: 1280, height: 720 },
         fidelity: "visual",
-        settleMs: 3000,
+        settleMs: 5000,
       });
       if (snap?.ok && snap.screenshotBase64) {
         const pngBytes = decodeBase64Bytes(snap.screenshotBase64);
