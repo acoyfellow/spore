@@ -174,7 +174,7 @@ import {
   resolveIdentity,
   resolveScopedBoxName,
 } from "./auth.mjs";
-import { deriveDefaultHandle, sanitizeHandle, stripProfileEmail } from "./community.mjs";
+import { deriveDefaultHandle, sanitizeHandle, SHOWCASE_PUBLIC_BOXES, stripProfileEmail } from "./community.mjs";
 import {
   BoxRegistryStore,
   canManageBox,
@@ -6152,6 +6152,24 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       if (request.method === "GET") {
         const reg = await callBoxRegistry(env, "get", { name: boxParam, identity });
         if (!reg.data?.found) {
+          const showcase = SHOWCASE_PUBLIC_BOXES.find((item) => item.name === boxParam);
+          if (showcase) {
+            return Response.json(
+              {
+                ok: true,
+                box: {
+                  name: showcase.name,
+                  doName: showcase.name,
+                  ownerHandle: showcase.ownerHandle,
+                  visibility: "public",
+                  image: showcase.image || "dev",
+                  description: showcase.description || "",
+                  tags: Array.isArray(showcase.tags) ? showcase.tags : [],
+                },
+              },
+              { headers: { "cache-control": "no-store" } },
+            );
+          }
           return Response.json({ ok: false, code: "BOX_NOT_FOUND", error: "Box not found." }, { status: 404 });
         }
         if (!reg.data.readCheck?.allow) {

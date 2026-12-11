@@ -125,6 +125,7 @@ export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string
   const lines = normalized.split("\n");
   let i = 0;
   while (i < lines.length) {
+    const startI = i;
     const trimmed = lines[i].trim();
     if (!trimmed) {
       i += 1;
@@ -150,6 +151,7 @@ export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string
       const hr = document.createElement("hr");
       hr.className = "border-0 border-t border-[var(--sp-hairline)] my-2";
       host.append(hr);
+      i += 1;
       continue;
     }
     const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
@@ -240,6 +242,9 @@ export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string
       i += 1;
     }
     host.append(p);
+    if (i === startI) {
+      i += 1;
+    }
   }
 }
 
