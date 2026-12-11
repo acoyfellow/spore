@@ -105,9 +105,9 @@ export function renderHeadMeta(origin, opts = {}) {
   return lines.join("\n");
 }
 
-const TITLE_TAG_RE = new RegExp("<title>[\\s\\S]*?<" + String.fromCharCode(47) + "title>\\s*", "gi");
-const META_SEO_RE = new RegExp('<meta\\s+(?:name|property)="(?:description|robots|og:[^"]+|twitter:[^"]+)"[^>]*>\\s*', "gi");
-const CANONICAL_LINK_RE = new RegExp('<link\\s+rel="canonical"[^>]*>\\s*', "gi");
+const TITLE_TAG_RE = new RegExp(String.raw`<title>[\s\S]*?<` + String.fromCharCode(47) + String.raw`title>\s*`, "gi");
+const META_SEO_RE = new RegExp(String.raw`<meta\s+(?:name|property)="(?:description|robots|og:[^"]+|twitter:[^"]+)"[^>]*>\s*`, "gi");
+const CANONICAL_LINK_RE = new RegExp(String.raw`<link\s+rel="canonical"[^>]*>\s*`, "gi");
 
 export function applyDynamicSeoToHtml(html, origin, opts) {
   if (!opts || typeof opts !== "object") {
