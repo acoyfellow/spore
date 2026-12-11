@@ -182,6 +182,7 @@ import {
   canReadBox,
   getParentBoxNameFromRecord,
   handleRegistrySocialRoute,
+  ANON_OWNER_SUB,
   isBuiltinPublicBox,
   isCowBranchRecord,
   matchRegistrySocialRoute,
@@ -3848,7 +3849,7 @@ async function resolveAuthorizedBoxTarget(
           loginUrl: "/auth/login",
         };
       }
-      const isAnonScratch = String(reg.data.record.ownerSub || "") === "anonymous";
+      const isAnonScratch = String(reg.data.record.ownerSub || "") === ANON_OWNER_SUB;
       if ((requireManage || (requireWrite && !isAnonScratch)) && !manageCheck?.allow) {
         return {
           ok: false,
