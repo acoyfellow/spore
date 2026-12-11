@@ -185,7 +185,7 @@ describe("Nimbus and do86 service binding bridges", () => {
               memoryMb: 64,
             });
           }
-          if (u.pathname === "/api/machines/sp-demo-x86/checkpoint" && req.method === "POST") {
+          if (u.pathname === "/api/machines/sp-demo-x86/save" && req.method === "POST") {
             return new Response(null, { status: 204 });
           }
           return new Response("Not Found", { status: 404 });

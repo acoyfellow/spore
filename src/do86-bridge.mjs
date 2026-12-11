@@ -1,6 +1,11 @@
 const SLASH = String.fromCharCode(47);
 const DO86_ORIGIN = ["https:", "", "do86-engine.internal"].join(SLASH);
-const ALLOWED_ACTIONS = new Set(["pause", "resume", "reset", "checkpoint"]);
+const ALLOWED_ACTIONS = new Set(["save", "sleep", "reboot", "optimize"]);
+const ACTION_ALIASES = {
+  checkpoint: "save",
+  pause: "sleep",
+  reset: "reboot",
+};
 
 export function hasDo86Engine(env) {
   return Boolean(env?.DO86 && typeof env.DO86.fetch === "function");
@@ -132,9 +137,10 @@ export async function runDo86MachineAction(env, boxName, action) {
   if (!hasDo86Engine(env)) {
     return { ok: false, status: 503, error: "DO86 service binding is not configured." };
   }
-  const cleanAction = String(action || "").trim().toLowerCase();
+  const rawAction = String(action || "").trim().toLowerCase();
+  const cleanAction = ACTION_ALIASES[rawAction] || rawAction;
   if (!ALLOWED_ACTIONS.has(cleanAction)) {
-    return { ok: false, status: 400, error: "Unsupported x86 action. Allowed: pause, resume, reset, checkpoint." };
+    return { ok: false, status: 400, error: "Unsupported x86 action. Allowed: save, sleep, reboot, optimize." };
   }
   const machineId = normalizeDo86MachineId(boxName);
   try {
