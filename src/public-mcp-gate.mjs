@@ -133,3 +133,22 @@ export async function resolveAuthenticatedMcpBox({ rawBox, resolveTarget }) {
   }
   return { ok: true, requestedBox: requested, doName: target.box, target };
 }
+
+export function evaluateOrphanDoAccess({ identity, name, registeredDoNames = [], friendlyLookupBox = "" } = {}) {
+  if (!identity?.authenticated || identity?.authMode === "crew-passport" || identity?.user?.isAdmin !== true) {
+    return { allow: false, status: identity?.authenticated ? 403 : 401, code: "ADMIN_REQUIRED", error: "Admin only." };
+  }
+  const clean = String(name || "").trim();
+  if (!clean || clean.startsWith("__") || clean.includes("/")) {
+    return { allow: false, status: 400, code: "INVALID_DO_NAME", error: "A plain Durable Object name is required." };
+  }
+  if (registeredDoNames.includes(clean) || friendlyLookupBox === clean) {
+    return {
+      allow: false,
+      status: 409,
+      code: "DO_IS_REGISTERED",
+      error: "This name is a registered box workspace; use the normal box APIs instead.",
+    };
+  }
+  return { allow: true, status: 200, code: "OK" };
+}

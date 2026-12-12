@@ -112,3 +112,33 @@ describe("Authenticated /mcp routes ?box=<name> to the registered Durable Object
     assert.equal(writePublic.status, 403);
   });
 });
+
+describe("Admin orphan-DO cleanup is admin-only and never touches registered workspaces", async () => {
+  const { evaluateOrphanDoAccess } = await import("../src/public-mcp-gate.mjs");
+  const admin = { authenticated: true, authMode: "git-token", user: { email: "a@x", isAdmin: true } };
+
+  it("denies anonymous, non-admins and crew passports", () => {
+    assert.equal(evaluateOrphanDoAccess({ identity: null, name: "rig" }).status, 401);
+    assert.equal(
+      evaluateOrphanDoAccess({ identity: { authenticated: true, user: { isAdmin: false } }, name: "rig" }).status,
+      403
+    );
+    assert.equal(
+      evaluateOrphanDoAccess({ identity: { ...admin, authMode: "crew-passport" }, name: "rig" }).allow,
+      false
+    );
+  });
+
+  it("refuses registered workspace DOs, registry DOs and path-like names", () => {
+    const reg = evaluateOrphanDoAccess({ identity: admin, name: "u-cc5eaacd--rig", registeredDoNames: ["u-cc5eaacd--rig"] });
+    assert.equal(reg.allow, false);
+    assert.equal(reg.code, "DO_IS_REGISTERED");
+    assert.equal(evaluateOrphanDoAccess({ identity: admin, name: "__spore_registry__" }).allow, false);
+    assert.equal(evaluateOrphanDoAccess({ identity: admin, name: "a/b" }).allow, false);
+    assert.equal(evaluateOrphanDoAccess({ identity: admin, name: "" }).allow, false);
+  });
+
+  it("allows an admin to address a bare unregistered DO", () => {
+    assert.equal(evaluateOrphanDoAccess({ identity: admin, name: "rig" }).allow, true);
+  });
+});

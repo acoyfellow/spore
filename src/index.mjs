@@ -289,6 +289,7 @@ import {
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
 import { buildExecAuditReceipt, normalizeExecCapabilities } from "./exec-audit.mjs";
 import {
+  evaluateOrphanDoAccess,
   evaluatePublicMcpAccess,
   mcpToolTargetOptions,
   PUBLIC_READONLY_MCP_TOOLS,
@@ -7456,6 +7457,41 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       return new Response(renderBenchHtml(url.origin), {
         headers: { "content-type": "text/html; charset=utf-8" },
       });
+    }
+    const orphanDoMatch = url.pathname.match(/^\/api\/admin\/orphan-do\/(list|read|wipe)$/);
+    if (orphanDoMatch) {
+      const identity = await resolveIdentityWithCrew(request, env);
+      const orphanName = String(url.searchParams.get("name") || "").trim();
+      const lookup = orphanName ? await callBoxRegistry(env, "get", { name: orphanName, identity }) : null;
+      const registeredDo = lookup?.data?.found ? String(lookup.data.record?.doName || "") : "";
+      const access = evaluateOrphanDoAccess({
+        identity,
+        name: orphanName,
+        registeredDoNames: registeredDo && registeredDo === orphanName ? [registeredDo] : [],
+        friendlyLookupBox: "",
+      });
+      if (!access.allow) {
+        return Response.json({ ok: false, code: access.code, error: access.error }, { status: access.status });
+      }
+      const orphanStub = env.SPORE.get(env.SPORE.idFromName(orphanName));
+      const orphanOrigin = ["https:", "", "spore.internal"].join("/");
+      const orphanQuery = `box=${encodeURIComponent(orphanName)}`;
+      const op = orphanDoMatch[1];
+      if (op === "list" && request.method === "GET") {
+        const res = await orphanStub.fetch(new Request(`${orphanOrigin}/files?overlayOnly=1&${orphanQuery}`));
+        return new Response(await res.text(), { status: res.status, headers: { "content-type": "application/json" } });
+      }
+      if (op === "read" && request.method === "GET") {
+        const relPath = String(url.searchParams.get("path") || "").replace(/^\/+/, "");
+        const encoded = relPath.split("/").map(encodeURIComponent).join("/");
+        const res = await orphanStub.fetch(new Request(`${orphanOrigin}/files/${encoded}?${orphanQuery}`));
+        return new Response(await res.arrayBuffer(), { status: res.status });
+      }
+      if (op === "wipe" && request.method === "POST") {
+        const res = await orphanStub.fetch(new Request(`${orphanOrigin}/reset?wipe=1&${orphanQuery}`, { method: "POST" }));
+        return new Response(await res.text(), { status: res.status, headers: { "content-type": "application/json" } });
+      }
+      return Response.json({ ok: false, error: "method not allowed" }, { status: 405 });
     }
     if (url.pathname === "/mcp") {
       if (request.method === "OPTIONS") {
