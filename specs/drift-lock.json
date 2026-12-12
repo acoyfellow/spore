@@ -26,9 +26,9 @@
     },
     "git-smart-http": {
       "spec": "specs/git-smart-http.spec.mjs",
-      "specSha256": "9c39170929aba4dcb62566eaeef8f39c49ad89b0dc4acde24da2f95b3f5d262c",
+      "specSha256": "8058b77b69449b33f9b8a08fa08cbcfc70eb86e7a45afc2d1bf75aef6b79327a",
       "ownerFiles": {
-        "src/git-smart-http.mjs": "6486cf7eb2e3113a16ac90e0e9e4e0bad1a20506f2a8a31756c26f9bb49c0134"
+        "src/git-smart-http.mjs": "96b2669b5437b1cb176471c576cb9b2584c558097e527fb14db2c00cc16e43c5"
       }
     },
     "security-ifc-verified-run": {

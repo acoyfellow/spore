@@ -196,6 +196,9 @@ import {
 import {
   buildGitAgentTrailers,
   buildServerStampedActor,
+  canAdministerCrew,
+  evaluateCrewBoxOwnership,
+  evaluateCrewGitPush,
   formatServerStampedLogEntry,
   isCrewBearerToken,
 } from "./crew-passports.mjs";
@@ -210,7 +213,12 @@ import {
   normalizeBindingIds,
 } from "./cell/deployer.mjs";
 import { isValidCellUrl, proxyRequestToUserCell } from "./cell/proxy.mjs";
-import { handleGitInfoRefs, handleGitReceivePack, handleGitUploadPack } from "./git-smart-http.mjs";
+import {
+  handleGitInfoRefs,
+  handleGitReceivePack,
+  handleGitUploadPack,
+  readReceivePackRefUpdates,
+} from "./git-smart-http.mjs";
 import {
   forkArtifactsRepo,
   getArtifactsGitStatus,
@@ -4047,6 +4055,14 @@ function isHumanOwnerOrAdmin(identity) {
   );
 }
 
+function crewAdminDenied(identity, verb) {
+  if (canAdministerCrew(identity)) {return null;}
+  return Response.json(
+    { ok: false, code: "ADMIN_REQUIRED", error: `Only a Spore admin can ${verb} crew passports.` },
+    { status: identity?.authenticated ? 403 : 401 }
+  );
+}
+
 function isStrictClosedFrontDoor(request, env) {
   if (String(env?.SPORE_OPEN_MODE || "").trim() === "1") {return false;}
   if (String(env?.SPORE_STRICT_AUTH || "").trim() === "1") {return true;}
@@ -4120,7 +4136,18 @@ async function resolveAuthorizedBoxTarget(
         };
       }
       const isAnonScratch = String(reg.data.record.ownerSub || "") === ANON_OWNER_SUB;
-      const crewAuthorized = identity?.authMode === "crew-passport" && Boolean(actor);
+      const isCrew = identity?.authMode === "crew-passport" && Boolean(actor);
+      if (isCrew && effectiveAction !== "read" && effectiveAction !== "git_read") {
+        const ownership = evaluateCrewBoxOwnership({
+          agent: identity.agent,
+          manageAllowed: Boolean(manageCheck?.allow),
+          isAnonScratch,
+        });
+        if (!ownership.allow) {
+          return { ok: false, status: ownership.status, code: ownership.code, error: ownership.error };
+        }
+      }
+      const crewAuthorized = isCrew;
       if (!crewAuthorized && (requireManage || (requireWrite && !isAnonScratch)) && !manageCheck?.allow) {
         return {
           ok: false,
@@ -4166,7 +4193,7 @@ async function resolveAuthorizedBoxTarget(
         (identity.user.isAdmin ||
           String(identity.user.email || "").toLowerCase() === String(showcaseMatch.ownerEmail || "").toLowerCase())
     );
-    const crewAuthorized = identity?.authMode === "crew-passport" && Boolean(actor);
+    const crewAuthorized = identity?.authMode === "crew-passport" && Boolean(actor) && isOwnerOrAdmin;
     if (!crewAuthorized && (requireManage || requireWrite) && !isOwnerOrAdmin) {
       return {
         ok: false,
@@ -4865,12 +4892,8 @@ async function handleGitRoutes(request, env, url) {
   if (url.pathname === "/api/crew/agents" && request.method === "GET") {
     const identity = await resolveIdentityWithCrew(request, env);
     if (identity?.crewError) {return Response.json(identity.crewError, { status: 401 });}
-    if (!isHumanOwnerOrAdmin(identity)) {
-      return Response.json(
-        { ok: false, code: "OWNER_AUTH_REQUIRED", error: "Sign in as cell owner or admin to list crew passports." },
-        { status: identity?.authenticated ? 403 : 401 }
-      );
-    }
+    const adminDenied = crewAdminDenied(identity, "list");
+    if (adminDenied) {return adminDenied;}
     const ownerQuery = identity.user.isAdmin ? "" : encodeURIComponent(identity.user.email);
     const res = await callRegistrySubRoute(env, "GET", `/_registry/crew/agents?ownerEmail=${ownerQuery}`);
     return Response.json(res.data, { status: res.status || 200, headers: { "cache-control": "no-store" } });
@@ -4878,12 +4901,8 @@ async function handleGitRoutes(request, env, url) {
   if (url.pathname === "/api/crew/agents" && request.method === "POST") {
     const identity = await resolveIdentityWithCrew(request, env);
     if (identity?.crewError) {return Response.json(identity.crewError, { status: 401 });}
-    if (!isHumanOwnerOrAdmin(identity)) {
-      return Response.json(
-        { ok: false, code: "OWNER_AUTH_REQUIRED", error: "Only an authenticated owner or admin can enroll crew passports." },
-        { status: identity?.authenticated ? 403 : 401 }
-      );
-    }
+    const adminDenied = crewAdminDenied(identity, "enroll");
+    if (adminDenied) {return adminDenied;}
     const body = await request.json().catch(() => ({}));
     const res = await callRegistrySubRoute(env, "POST", "/_registry/crew/enroll", {
       handle: body.handle,
@@ -4903,12 +4922,8 @@ async function handleGitRoutes(request, env, url) {
   if (crewRevokeMatch && request.method === "POST") {
     const identity = await resolveIdentityWithCrew(request, env);
     if (identity?.crewError) {return Response.json(identity.crewError, { status: 401 });}
-    if (!isHumanOwnerOrAdmin(identity)) {
-      return Response.json(
-        { ok: false, code: "OWNER_AUTH_REQUIRED", error: "Only an authenticated owner or admin can revoke crew passports." },
-        { status: identity?.authenticated ? 403 : 401 }
-      );
-    }
+    const adminDenied = crewAdminDenied(identity, "revoke");
+    if (adminDenied) {return adminDenied;}
     const agentId = decodeURIComponent(crewRevokeMatch[1]);
     const res = await callRegistrySubRoute(env, "POST", "/_registry/crew/revoke", {
       agentId,
@@ -4933,12 +4948,8 @@ async function handleGitRoutes(request, env, url) {
   if (crewGrantMatch && request.method === "POST") {
     const identity = await resolveIdentityWithCrew(request, env);
     if (identity?.crewError) {return Response.json(identity.crewError, { status: 401 });}
-    if (!isHumanOwnerOrAdmin(identity)) {
-      return Response.json(
-        { ok: false, code: "OWNER_AUTH_REQUIRED", error: "Only an authenticated owner or admin can issue grants." },
-        { status: identity?.authenticated ? 403 : 401 }
-      );
-    }
+    const adminDenied = crewAdminDenied(identity, "grant to");
+    if (adminDenied) {return adminDenied;}
     const agentId = decodeURIComponent(crewGrantMatch[1]);
     const body = await request.json().catch(() => ({}));
     const res = await callRegistrySubRoute(env, "POST", "/_registry/crew/grant", {
@@ -5204,7 +5215,10 @@ async function handleGitRoutes(request, env, url) {
       }
     );
   }
-  const target = await resolveAuthorizedBoxTarget(box, request, env, { requireManage: isWrite });
+  const target = await resolveAuthorizedBoxTarget(box, request, env, {
+    requireManage: isWrite,
+    action: isWrite ? "git_push" : "",
+  });
   if (!target.ok) {
     return gitAuthErrorResponse({
       status: target.status || 401,
@@ -5218,6 +5232,23 @@ async function handleGitRoutes(request, env, url) {
       code: "AUTH_REQUIRED",
       error: "Sign in or provide a Git access token to push.",
     });
+  }
+  const isCrewPush = isWrite && target.identity?.authMode === "crew-passport";
+  if (isCrewPush) {
+    const crewBranchBox = isCowBranchRecord(target.record);
+    const isReceivePost = action === "git-receive-pack" && request.method === "POST";
+    const bufferedBody = isReceivePost ? new Uint8Array(await request.arrayBuffer()) : null;
+    const crewPush = evaluateCrewGitPush({
+      refUpdates: bufferedBody ? readReceivePackRefUpdates(bufferedBody) : [],
+      isBranchBox: crewBranchBox,
+      requireRefs: isReceivePost,
+    });
+    if (!crewPush.allow) {
+      return gitAuthErrorResponse({ status: crewPush.status, code: crewPush.code, error: crewPush.error });
+    }
+    if (bufferedBody) {
+      request = new Request(request, { method: "POST", body: bufferedBody });
+    }
   }
   const resolvedBox = target.box;
   if (hasGitEngine(env)) {

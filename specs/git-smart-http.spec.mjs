@@ -4,10 +4,17 @@ export const spec = {
   validConfig: {
     acceptCorruptPack: false,
     requireOldOidMatch: true,
+    crewMayPushMain: false,
   },
   brokenConfig: {
     acceptCorruptPack: true,
     requireOldOidMatch: true,
+    crewMayPushMain: false,
+  },
+  crewBrokenConfig: {
+    acceptCorruptPack: false,
+    requireOldOidMatch: true,
+    crewMayPushMain: true,
   },
   expectedBrokenInvariant: "CorruptPackNeverAdvancesHead",
 
@@ -17,6 +24,8 @@ export const spec = {
       fileCount: 0,
       corruptAccepted: false,
       stalePushAccepted: false,
+      crewMovedMain: false,
+      crewFeatureRefs: 0,
     };
   },
 
@@ -51,6 +60,18 @@ export const spec = {
         next: { ...s, headOid: "0", fileCount: 0 },
       });
     }
+    out.push({
+      action: "crew_push_main",
+      next: cfg.crewMayPushMain
+        ? { ...s, headOid: "crew", crewMovedMain: true }
+        : { ...s },
+    });
+    if (s.crewFeatureRefs < 2) {
+      out.push({
+        action: "crew_push_feature_ref",
+        next: { ...s, crewFeatureRefs: s.crewFeatureRefs + 1 },
+      });
+    }
     return out;
   },
 
@@ -63,6 +84,9 @@ export const spec = {
     },
     ZeroHeadMatchesEmptyRepo(s) {
       return s.headOid !== "0" || s.fileCount === 0;
+    },
+    CrewNeverMovesMain(s) {
+      return !s.crewMovedMain && s.headOid !== "crew";
     },
   },
 };

@@ -838,6 +838,16 @@ function isOid(value) {
   return true;
 }
 
+export function readReceivePackRefUpdates(bodyBytes) {
+  const parsed = parsePktLines(toBytes(bodyBytes || new Uint8Array(0)));
+  const updates = [];
+  for (const line of parsed.lines) {
+    const update = parseRefUpdate(line.text);
+    if (update) {updates.push(update);}
+  }
+  return updates;
+}
+
 function parseRefUpdate(text) {
   if (typeof text !== "string" || text.length === 0) {return null;}
   const [refspec, ...rest] = text.split("\u0000");

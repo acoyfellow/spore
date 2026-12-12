@@ -110,6 +110,61 @@ export function matchBoxPattern(pattern, boxName) {
   return p === b;
 }
 
+export const PROTECTED_GIT_REFS = Object.freeze(["refs/heads/main", "refs/heads/master"]);
+
+export function canAdministerCrew(identity) {
+  return Boolean(
+    identity?.authenticated &&
+      identity?.authMode !== "crew-passport" &&
+      identity?.user?.email &&
+      identity?.user?.isAdmin === true
+  );
+}
+
+export function evaluateCrewBoxOwnership({ agent, manageAllowed = false, isAnonScratch = false } = {}) {
+  if (!agent) {
+    return { allow: false, status: 401, code: "AUTH_REQUIRED", error: "Authentication required." };
+  }
+  if (manageAllowed || isAnonScratch) {
+    return { allow: true, status: 200, code: "OK" };
+  }
+  return {
+    allow: false,
+    status: 403,
+    code: "FORBIDDEN_DELEGATOR_NOT_OWNER",
+    error: `${agent.displayName || agent.handle || "Agent"} was delegated by someone who cannot manage this box.`,
+  };
+}
+
+export function evaluateCrewGitPush({ refUpdates = [], isBranchBox = false, requireRefs = false } = {}) {
+  if (!isBranchBox) {
+    return {
+      allow: false,
+      status: 403,
+      code: "FORBIDDEN_CREW_PUSH_TO_TRUNK",
+      error: "Crew passports may only push to branch boxes, never to a trunk repo.",
+    };
+  }
+  if (requireRefs && refUpdates.length === 0) {
+    return {
+      allow: false,
+      status: 400,
+      code: "CREW_PUSH_REFS_REQUIRED",
+      error: "Crew push must name at least one ref update.",
+    };
+  }
+  const blocked = refUpdates.map((u) => String(u?.ref || "")).filter((ref) => PROTECTED_GIT_REFS.includes(ref));
+  if (blocked.length > 0) {
+    return {
+      allow: false,
+      status: 403,
+      code: "FORBIDDEN_CREW_PUSH_TO_MAIN",
+      error: `Crew passports cannot update ${blocked.join(", ")}; push a feature branch instead.`,
+    };
+  }
+  return { allow: true, status: 200, code: "OK" };
+}
+
 export function buildVerdictSigningPayload({
   agentId,
   box,

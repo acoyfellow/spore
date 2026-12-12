@@ -9,13 +9,16 @@ import {
   handleGitReceivePack,
   handleGitUploadPack,
   pktLine,
+  readReceivePackRefUpdates,
 } from "../../src/git-smart-http.mjs";
+import { evaluateCrewGitPush } from "../../src/crew-passports.mjs";
+import { exploreSpec } from "../../scripts/model-check.mjs";
 
 const ZERO_OID = "0".repeat(40);
 const ENC = new TextEncoder();
 
-function buildReceivePackBody(oldOid, newOid, packBytes = new Uint8Array(0)) {
-  const header = ENC.encode(`${pktLine(`${oldOid} ${newOid} refs/heads/main\0report-status\n`)}0000`);
+function buildReceivePackBody(oldOid, newOid, packBytes = new Uint8Array(0), ref = "refs/heads/main") {
+  const header = ENC.encode(`${pktLine(`${oldOid} ${newOid} ${ref}\0report-status\n`)}0000`);
   const out = new Uint8Array(header.length + packBytes.length);
   out.set(header, 0);
   out.set(packBytes, header.length);
@@ -47,6 +50,54 @@ test("E2E golden path: git-smart-http clone, valid push, corrupt rejection & del
       fileCount: Object.keys(push1.pushedFiles).length,
       corruptAccepted: false,
       stalePushAccepted: false,
+      crewMovedMain: false,
+      crewFeatureRefs: 0,
+    },
+  });
+
+  const crewMainBody = buildReceivePackBody(built1.headOid, "2".repeat(40));
+  const crewMain = evaluateCrewGitPush({
+    refUpdates: readReceivePackRefUpdates(crewMainBody),
+    isBranchBox: true,
+    requireRefs: true,
+  });
+  assert.equal(crewMain.allow, false);
+  assert.equal(crewMain.code, "FORBIDDEN_CREW_PUSH_TO_MAIN");
+  trace.push({
+    action: "crew_push_main",
+    state: {
+      headOid: "c1",
+      fileCount: Object.keys(push1.pushedFiles).length,
+      corruptAccepted: false,
+      stalePushAccepted: false,
+      crewMovedMain: crewMain.allow,
+      crewFeatureRefs: 0,
+    },
+  });
+
+  const crewFeatureBody = buildReceivePackBody(ZERO_OID, "3".repeat(40), new Uint8Array(0), "refs/heads/rig/step-1");
+  const crewFeature = evaluateCrewGitPush({
+    refUpdates: readReceivePackRefUpdates(crewFeatureBody),
+    isBranchBox: true,
+    requireRefs: true,
+  });
+  assert.equal(crewFeature.allow, true);
+  const crewTrunk = evaluateCrewGitPush({
+    refUpdates: readReceivePackRefUpdates(crewFeatureBody),
+    isBranchBox: false,
+    requireRefs: true,
+  });
+  assert.equal(crewTrunk.allow, false);
+  assert.equal(crewTrunk.code, "FORBIDDEN_CREW_PUSH_TO_TRUNK");
+  trace.push({
+    action: "crew_push_feature_ref",
+    state: {
+      headOid: "c1",
+      fileCount: Object.keys(push1.pushedFiles).length,
+      corruptAccepted: false,
+      stalePushAccepted: false,
+      crewMovedMain: false,
+      crewFeatureRefs: 1,
     },
   });
 
@@ -63,6 +114,8 @@ test("E2E golden path: git-smart-http clone, valid push, corrupt rejection & del
       fileCount: Object.keys(push1.pushedFiles).length,
       corruptAccepted: badPush.ok,
       stalePushAccepted: false,
+      crewMovedMain: false,
+      crewFeatureRefs: 1,
     },
   });
 
@@ -78,9 +131,17 @@ test("E2E golden path: git-smart-http clone, valid push, corrupt rejection & del
       fileCount: 0,
       corruptAccepted: false,
       stalePushAccepted: false,
+      crewMovedMain: false,
+      crewFeatureRefs: 1,
     },
   });
 
   const check = verifyTraceAgainstSpec(gitSpec, trace);
   assert.equal(check.ok, true, JSON.stringify(check));
+});
+
+test("git-smart-http spec catches a config that lets crew passports move main", () => {
+  const res = exploreSpec(gitSpec, gitSpec.crewBrokenConfig);
+  assert.equal(res.ok, false);
+  assert.equal(res.violatedInvariant, "CrewNeverMovesMain");
 });
