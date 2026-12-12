@@ -128,6 +128,7 @@ import { RailReleaseStore, runRailReleasePipeline } from "./rail-gate.mjs";
 import { buildPlan9BrowserFiles, runCdpBrowserAction } from "./browser-engine.mjs";
 import { DEFAULT_VFS_SERVICES, HotSwapVfsRegistry } from "./vfs-registry.mjs";
 import { AiPlan9Fs, EngramPageCache, runHybridAiVfs } from "./ai-vfs.mjs";
+import { handleCrucibleRequest } from "./crucible.mjs";
 import { computeWorkspaceDiff } from "./box-diff.mjs";
 import { applyMergeOperationsToDo, computeBranchMergePlan, runBranchCheckGate } from "./branch-merge.mjs";
 import { ejectRepoToSpore } from "./eject.mjs";
@@ -600,6 +601,7 @@ export class LinuxBox extends DurableObject {
     }
 
     const t0 = Date.now();
+    this.ensureLabSeedFiles();
     this.bootPromise = (async () => {
       try {
         if (!this.binsManifestLoaded) {
@@ -992,7 +994,13 @@ export class LinuxBox extends DurableObject {
   }
 
   ensureLabSeedFiles() {
-    if (!this.boxName || (!this.boxName.startsWith("lab-") && this.boxName !== "starter-vite" && this.boxName !== "blood")) {return;}
+    if (
+      !this.boxName ||
+      (!this.boxName.startsWith("lab-") &&
+        this.boxName !== "starter-vite" &&
+        this.boxName !== "blood" &&
+        this.boxName !== "ghost")
+    ) {return;}
     const existing = this.workspaceStore.listFiles();
     const seedMap = buildLabSeedFiles(this.boxName);
     if (!seedMap) {return;}
@@ -1030,9 +1038,24 @@ export class LinuxBox extends DurableObject {
         needsBloodShowcaseBackfill = true;
       }
     }
+    let needsGhostShowcaseBackfill = false;
+    if (this.boxName === "ghost" && typeof seedMap["main.c"] === "string") {
+      const currentMain = this.workspaceStore.readFile("/main.c");
+      const decodedMain = currentMain ? new TextDecoder().decode(currentMain) : "";
+      if (
+        !existingPaths.has("main.c") ||
+        !existingPaths.has("pager.c") ||
+        !existingPaths.has("crucible.json") ||
+        !decodedMain.includes("int scan_len = frames / 3;") ||
+        !decodedMain.includes("int hot_len = hot_size * 3;")
+      ) {
+        needsGhostShowcaseBackfill = true;
+      }
+    }
     const needsLabPreviewBackfill =
       needsPolyglotBloodBackfill ||
       needsBloodShowcaseBackfill ||
+      needsGhostShowcaseBackfill ||
       (!hasPreviewEntry &&
         typeof seedMap["index.html"] === "string" &&
         (existingPaths.has("spore.json") || !existingPaths.has("README.md"))) ||
@@ -1048,10 +1071,14 @@ export class LinuxBox extends DurableObject {
         const forceBloodRefresh =
           needsBloodShowcaseBackfill &&
           (clean === "README.md" || clean === "bench.sh" || clean === "index.html");
+        const forceGhostRefresh =
+          needsGhostShowcaseBackfill &&
+          (clean === "main.c" || clean === "pager.c" || clean === "index.html" || clean === "README.md" || clean === "TRIAGE.md");
         if (
           !existingPaths.has(clean) ||
           forcePolyglotRefresh ||
           forceBloodRefresh ||
+          forceGhostRefresh ||
           (typeof seedMap["worker.mjs"] === "string" && (clean === "README.md" || clean === "spore.json"))
         ) {
           this.workspaceStore.putFile(`/${clean}`, enc.encode(text));
@@ -6239,6 +6266,10 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
       { ok: true, version: resolveDeployVersion(env), zeroContainers: true, hotReload: true },
       { headers: { "cache-control": "no-store" } },
     );
+  }
+
+  if (url.pathname.startsWith("/api/crucible/")) {
+    return handleCrucibleRequest(request, env);
   }
 
   if (url.pathname === "/api/runtimes" && request.method === "GET") {

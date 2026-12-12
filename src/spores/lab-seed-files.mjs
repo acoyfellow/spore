@@ -1,6 +1,7 @@
 import { MARIO_FREEZE_DSL, MARIO_POLICY_DSL, buildMarioVmCSource } from "./mario-vm.mjs";
 import { buildKitchenSinkSeedFiles } from "./kitchen-sink-seed.mjs";
 import { buildBloodSeedFiles } from "./blood-seed-files.mjs";
+import { buildGhostSeedFiles } from "./ghost-seed-files.mjs";
 import { SPLAT_PRESETS } from "./splat.mjs";
 import { PHYSICS_SIM_C } from "./universes.mjs";
 import canonicalDescriptions from "../../shared/spore-descriptions.json" with { type: "json" };
@@ -614,6 +615,9 @@ export function buildLabSeedFiles(boxName) {
   }
   if (cleanName === "blood") {
     return buildBloodSeedFiles();
+  }
+  if (cleanName === "ghost") {
+    return buildGhostSeedFiles();
   }
   const labId = normalizeLabId(boxName);
   if (!labId) {return null;}

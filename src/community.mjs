@@ -84,6 +84,16 @@ export const SHOWCASE_PUBLIC_BOXES = [
     tags: ["blood", "aarch64", "glibc", "bench"],
   },
   {
+    name: "ghost",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Spore Crucible #1 (arXiv:2612.16915v1 NOAH): 64 MiB Linux 7.3 DO paging a 256 MiB /mnt/ai/pages backing store — Control LRU vs NOAH Ghost Admission.",
+    tags: ["crucible", "arxiv", "c99", "pager"],
+  },
+  {
     name: "starter-vite",
     ownerEmail: SPORE_EMAIL,
     ownerHandle: "spore",

@@ -12,7 +12,15 @@ export const AI_VFS_PATHS = Object.freeze({
   engramQuery: "/mnt/ai/engram/query",
   engramResult: "/mnt/ai/engram/result",
   engramStats: "/mnt/ai/engram/stats",
+  pagesGhost: "/mnt/ai/pages/ghost.bin",
+  pagesStats: "/mnt/ai/pages/stats",
+  pagesReset: "/mnt/ai/pages/reset",
 });
+export const PAGE_STORE_PAGE_BYTES = 4096;
+export const PAGE_STORE_TOTAL_PAGES = 65_536;
+export const PAGE_STORE_TOTAL_BYTES = PAGE_STORE_PAGE_BYTES * PAGE_STORE_TOTAL_PAGES;
+export const PAGE_STORE_MAX_READ_BYTES = 262_144;
+export const PAGE_STORE_R2_KEY = "crucible/ghost/pages.bin";
 export const ENGRAM_MIN_CACHE_BYTES = 2 * 1024 * 1024;
 export const ENGRAM_MAX_CACHE_BYTES = 4 * 1024 * 1024;
 export const ENGRAM_DEFAULT_CACHE_BYTES = 2 * 1024 * 1024;
@@ -739,6 +747,116 @@ export class EngramPageCache {
   }
 }
 
+function synthesizeGhostRange(offset, length) {
+  const out = new Uint8Array(length);
+  let pos = 0;
+  while (pos < length) {
+    const absPos = offset + pos;
+    const pageIndex = Math.floor(absPos / PAGE_STORE_PAGE_BYTES);
+    const inPage = absPos - pageIndex * PAGE_STORE_PAGE_BYTES;
+    const chunk = Math.min(length - pos, PAGE_STORE_PAGE_BYTES - inPage);
+    let state = (Math.imul(pageIndex + 1, 0x9e3779b1) ^ 0x85ebca6b ^ (inPage >>> 2)) >>> 0;
+    for (let i = 0; i < chunk; i += 1) {
+      const bytePos = inPage + i;
+      state = (Math.imul(state ^ (bytePos & 0xff), 0x27d4eb2d) + 0x165667b1) >>> 0;
+      out[pos + i] = (state >>> 16) & 0xff;
+    }
+    pos += chunk;
+  }
+  return out;
+}
+
+export class BoundedR2PageStore {
+  constructor({
+    bucket = null,
+    key = PAGE_STORE_R2_KEY,
+    pageBytes = PAGE_STORE_PAGE_BYTES,
+    totalPages = PAGE_STORE_TOTAL_PAGES,
+  } = {}) {
+    this.bucket = bucket;
+    this.key = String(key || PAGE_STORE_R2_KEY);
+    this.pageBytes = Math.max(512, Math.min(65_536, Math.floor(Number(pageBytes) || PAGE_STORE_PAGE_BYTES)));
+    this.totalPages = Math.max(64, Math.floor(Number(totalPages) || PAGE_STORE_TOTAL_PAGES));
+    this.totalBytes = this.pageBytes * this.totalPages;
+    this.r2KeyMissing = false;
+    this.resetStats();
+  }
+
+  resetStats() {
+    this.logicalReads = 0;
+    this.physicalR2Reads = 0;
+    this.syntheticPageReads = 0;
+    this.bytesTransferred = 0;
+    this.uniquePages = new Set();
+    this.lastOffset = 0;
+    this.lastLength = 0;
+  }
+
+  async readRange(offset, length) {
+    const start = Math.max(0, Math.floor(Number(offset) || 0));
+    if (start >= this.totalBytes) {
+      return new Uint8Array(0);
+    }
+    const requested = Math.max(0, Math.floor(Number(length) || this.pageBytes));
+    const bounded = Math.min(requested, PAGE_STORE_MAX_READ_BYTES, this.totalBytes - start);
+    if (bounded <= 0) {
+      return new Uint8Array(0);
+    }
+    this.logicalReads += 1;
+    this.lastOffset = start;
+    this.lastLength = bounded;
+    const firstPage = Math.floor(start / this.pageBytes);
+    const lastPage = Math.floor((start + bounded - 1) / this.pageBytes);
+    for (let p = firstPage; p <= lastPage; p += 1) {
+      if (this.uniquePages.size < 65_536) {
+        this.uniquePages.add(p);
+      }
+    }
+    if (!this.r2KeyMissing && this.bucket && typeof this.bucket.get === "function") {
+      try {
+        const obj = await this.bucket.get(this.key, { range: { offset: start, length: bounded } });
+        if (!obj) {
+          this.r2KeyMissing = true;
+        } else if (typeof obj.arrayBuffer === "function") {
+          const raw = new Uint8Array(await obj.arrayBuffer());
+          if (raw.byteLength > 0) {
+            const slice = raw.byteLength === bounded ? raw : raw.slice(0, bounded);
+            this.physicalR2Reads += 1;
+            this.bytesTransferred += slice.byteLength;
+            return slice;
+          }
+        }
+      } catch {
+        this.r2KeyMissing = true;
+      }
+    }
+    this.syntheticPageReads += 1;
+    const bytes = synthesizeGhostRange(start, bounded);
+    this.bytesTransferred += bytes.byteLength;
+    return bytes;
+  }
+
+  stats() {
+    return {
+      key: this.key,
+      r2Bound: Boolean(this.bucket && typeof this.bucket.get === "function"),
+      backingFileBytes: this.totalBytes,
+      backingFileMiB: Math.round((this.totalBytes / (1024 * 1024)) * 100) / 100,
+      pageBytes: this.pageBytes,
+      totalPages: this.totalPages,
+      maxReadBytes: PAGE_STORE_MAX_READ_BYTES,
+      logicalReads: this.logicalReads,
+      physicalR2Reads: this.physicalR2Reads,
+      syntheticPageReads: this.syntheticPageReads,
+      bytesTransferred: this.bytesTransferred,
+      uniquePagesTouched: this.uniquePages.size,
+      lastOffset: this.lastOffset,
+      lastLength: this.lastLength,
+      boundedNoMaterialize: true,
+    };
+  }
+}
+
 function normalizePlan9Path(raw) {
   const parts = String(raw || "/")
     .replaceAll("\\", "/")
@@ -755,6 +873,9 @@ export class AiPlan9Fs {
       bucket: env?.SPORE_BINS || null,
       maxBytes: maxCacheBytes,
     });
+    this.pageStore = new BoundedR2PageStore({
+      bucket: env?.SPORE_BINS || null,
+    });
     this.version = 1;
     this.pending = null;
     this.lastEngramResult = JSON.stringify({ ok: true, ready: true, cache: this.engram.stats() }, null, 2) + "\n";
@@ -769,6 +890,7 @@ export class AiPlan9Fs {
           mountpoint: AI_VFS_MOUNTPOINT,
           tiers: [AI_TIERS.LOCAL, AI_TIERS.OFFLOAD],
           engram: this.engram.stats(),
+          pages: this.pageStore.stats(),
           lastTier: this.lastAiResult?.tier || null,
           externalBlockedByTaint: Boolean(this.lastAiResult?.externalBlockedByTaint),
           endpoints: [
@@ -780,6 +902,9 @@ export class AiPlan9Fs {
             "/mnt/ai/engram/query",
             "/mnt/ai/engram/result",
             "/mnt/ai/engram/stats",
+            "/mnt/ai/pages/ghost.bin",
+            "/mnt/ai/pages/stats",
+            "/mnt/ai/pages/reset",
           ],
         },
         null,
@@ -826,6 +951,7 @@ export class AiPlan9Fs {
     if (p === "/status") {return this.statusJson();}
     if (p === "/engram/stats") {return JSON.stringify(this.engram.stats(), null, 2) + "\n";}
     if (p === "/engram/result" || /^\/engram\/result\.\d+\.json$/.test(p)) {return this.lastEngramResult;}
+    if (p === "/pages/stats") {return JSON.stringify(this.pageStore.stats(), null, 2) + "\n";}
     if (p === "/route") {
       return (
         JSON.stringify(
@@ -854,10 +980,13 @@ export class AiPlan9Fs {
     if (this.pending) {await this.pending;}
     const p = normalizePlan9Path(rawPath);
     const now = Date.now();
-    if (p === "/" || p === "/engram") {
+    if (p === "/" || p === "/engram" || p === "/pages") {
       return { type: "dir", mode: 0o755, size: 0, mtimeMs: now };
     }
-    if (p === "/prompt" || p === "/engram/query") {
+    if (p === "/pages/ghost.bin") {
+      return { type: "file", mode: 0o444, size: this.pageStore.totalBytes, mtimeMs: now, version: this.version };
+    }
+    if (p === "/prompt" || p === "/engram/query" || p === "/pages/reset") {
       return { type: "file", mode: 0o666, size: 0, mtimeMs: now, version: this.version };
     }
     const text = this.readTextForPath(p);
@@ -878,6 +1007,7 @@ export class AiPlan9Fs {
         { name: "guardrail", type: "file" },
         { name: "out", type: "file" },
         { name: "engram", type: "dir" },
+        { name: "pages", type: "dir" },
       ];
     }
     if (p === "/engram") {
@@ -887,12 +1017,56 @@ export class AiPlan9Fs {
         { name: "stats", type: "file" },
       ];
     }
+    if (p === "/pages") {
+      return [
+        { name: "ghost.bin", type: "file" },
+        { name: "stats", type: "file" },
+        { name: "reset", type: "file" },
+      ];
+    }
     throw aiErr("ENOENT", p);
   }
 
   async open(rawPath) {
     if (this.pending) {await this.pending;}
     const p = normalizePlan9Path(rawPath);
+    if (p === "/pages/ghost.bin") {
+      const store = this.pageStore;
+      const version = this.version;
+      return {
+        async read(offset, length) {
+          return store.readRange(offset, length);
+        },
+        write() {
+          throw aiErr("EACCES", "read-only /mnt/ai/pages/ghost.bin");
+        },
+        getattr() {
+          return { type: "file", mode: 0o444, size: store.totalBytes, mtimeMs: Date.now(), version };
+        },
+        setattr() {},
+        async close() {},
+      };
+    }
+    if (p === "/pages/reset") {
+      const self = this;
+      return {
+        read() {
+          return new Uint8Array(0);
+        },
+        write(_offset, data) {
+          self.pageStore.resetStats();
+          self.version += 1;
+          const buf = data instanceof Uint8Array ? data : ENGRAM_ENC.encode(String(data || ""));
+          return buf.byteLength;
+        },
+        flush() {},
+        getattr() {
+          return { type: "file", mode: 0o666, size: 0, mtimeMs: Date.now(), version: self.version };
+        },
+        setattr() {},
+        async close() {},
+      };
+    }
     if (p === "/engram/query" || p === "/prompt") {
       const self = this;
       const chunks = [];
