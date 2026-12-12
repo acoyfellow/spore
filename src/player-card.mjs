@@ -24,6 +24,132 @@ export function buildEmbedFrameHeaders(extra = {}) {
   };
 }
 
+export function renderSporeEmbedTerminalHtml({
+  origin,
+  boxName,
+  title,
+  subtitle = "",
+  repoUrl,
+}) {
+  const base = String(origin || `${HTTPS_PREFIX}spore.customer0.dev`).replace(/\/+$/, "");
+  const safeBox = escapeHtml(boxName);
+  const safeTitle = escapeHtml(title || boxName);
+  const safeSubtitle = escapeHtml(subtitle || "Live Linux 7.3 terminal on Spore");
+  const fullRepoUrl = repoUrl && repoUrl.startsWith("http") ? repoUrl : `${base}${repoUrl || `/repo/${encodeURIComponent(boxName)}`}`;
+  const ptyPath = `/ws/pty?box=${encodeURIComponent(boxName)}&cols=96&rows=28`;
+  const execPath = `/api/exec?box=${encodeURIComponent(boxName)}`;
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${safeTitle} · Spore Terminal Embed</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;width:100%;height:100%;background:#070b08;color:#e5ece6;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow:hidden}
+  .shell{display:flex;flex-direction:column;height:100vh;width:100vw}
+  .bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid #1b271e;background:#0c120d;font-size:12px}
+  .left{display:flex;align-items:center;gap:8px;min-width:0}
+  .dot{width:8px;height:8px;border-radius:999px;background:#4ade80;box-shadow:0 0 8px rgba(74,222,128,0.65);flex-shrink:0}
+  .title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mode{font-size:10px;padding:2px 7px;border-radius:999px;border:1px solid rgba(74,222,128,0.32);color:#86efac;background:rgba(21,128,61,0.18)}
+  .out{flex:1;margin:0;padding:12px 14px;overflow:auto;font-size:12px;line-height:1.5;color:#d6e3d8;background:#070b08;white-space:pre-wrap;word-break:break-word}
+  .prompt-row{display:flex;align-items:center;gap:8px;padding:8px 14px;border-top:1px solid #1b271e;background:#0a0f0b}
+  .ps1{color:#4ade80;font-weight:600;user-select:none}
+  .cmd{flex:1;border:0;outline:0;background:transparent;color:#eef7ef;font:inherit;font-size:12px}
+  .btn{border:1px solid #1f2d22;background:#111a14;color:#d6e3d8;border-radius:6px;padding:4px 9px;font:inherit;font-size:11px;cursor:pointer}
+  .btn:hover{border-color:#4ade80;color:#fff}
+  .open{color:#86efac;text-decoration:none;font-size:11px}
+</style>
+</head>
+<body>
+<div class="shell" data-spore-embed-terminal="1" data-box="${safeBox}" data-pty-path="${escapeHtml(ptyPath)}">
+  <div class="bar">
+    <div class="left">
+      <span class="dot"></span>
+      <span class="title">${safeTitle}</span>
+      <span class="mode" id="term-mode">CONNECTING</span>
+    </div>
+    <a class="open" href="${escapeHtml(fullRepoUrl)}" target="_blank" rel="noopener noreferrer">Open in Spore ↗</a>
+  </div>
+  <pre class="out" id="term-out">${safeSubtitle}\n$ </pre>
+  <form class="prompt-row" id="term-form">
+    <span class="ps1">$</span>
+    <input class="cmd" id="term-input" type="text" autocomplete="off" spellcheck="false" placeholder="uname -a" aria-label="Shell command" />
+    <button class="btn" type="submit">Run</button>
+  </form>
+</div>
+<script>
+(function(){
+  var out = document.getElementById("term-out");
+  var modeEl = document.getElementById("term-mode");
+  var form = document.getElementById("term-form");
+  var input = document.getElementById("term-input");
+  var ptyPath = ${escapeJsString(ptyPath)};
+  var execPath = ${escapeJsString(execPath)};
+  var ws = null;
+  var ptyReady = false;
+  function append(text) {
+    out.textContent += text;
+    out.scrollTop = out.scrollHeight;
+  }
+  function connectPty() {
+    try {
+      var proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(proto + String.fromCharCode(47, 47) + location.host + ptyPath);
+      ws.onopen = function() {
+        ptyReady = true;
+        modeEl.textContent = "LIVE PTY";
+      };
+      ws.onmessage = function(ev) {
+        if (typeof ev.data === "string") {
+          append(ev.data);
+        }
+      };
+      ws.onerror = function() {
+        ptyReady = false;
+        modeEl.textContent = "EXEC FALLBACK";
+      };
+      ws.onclose = function() {
+        ptyReady = false;
+        modeEl.textContent = "EXEC FALLBACK";
+      };
+    } catch (_e) {
+      ptyReady = false;
+      modeEl.textContent = "EXEC FALLBACK";
+    }
+  }
+  connectPty();
+  form.addEventListener("submit", function(ev) {
+    ev.preventDefault();
+    var cmd = (input.value || "").trim();
+    if (!cmd) return;
+    input.value = "";
+    if (ptyReady && ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: "input", data: cmd + "\n" }));
+      return;
+    }
+    append(cmd + "\n");
+    fetch(execPath, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cmd: cmd, shadow: true })
+    }).then(function(r) { return r.json(); }).then(function(d) {
+      if (d && d.stdout) append(d.stdout);
+      if (d && d.stderr) append(d.stderr);
+      if (d && !d.ok && d.error) append(d.error + "\n");
+      append("$ ");
+    }).catch(function(err) {
+      append(String(err) + "\n$ ");
+    });
+  });
+})();
+</script>
+</body>
+</html>`;
+}
+
 export function renderSporeEmbedPlayerHtml({
   origin,
   boxName,

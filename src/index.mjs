@@ -245,6 +245,7 @@ import {
   buildEmbedFrameHeaders,
   renderNotFoundPage,
   renderSporeEmbedPlayerHtml,
+  renderSporeEmbedTerminalHtml,
 } from "./player-card.mjs";
 import { runLibcfBatchedWorkload, runLibcfGainsBenchmark } from "./libcf-bridge.mjs";
 import { LibcfFs } from "./libcf-fs.mjs";
@@ -278,6 +279,8 @@ import {
   renderHeadMeta,
 } from "./seo.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
+import { buildExecAuditReceipt, normalizeExecCapabilities } from "./exec-audit.mjs";
+import { evaluatePublicMcpAccess, PUBLIC_READONLY_MCP_TOOLS } from "./public-mcp-gate.mjs";
 import { WorkspaceStore } from "./workspace-store.mjs";
 import wardenBin from "./warden/warden_gen1.bin";
 import { canonicalizeSporeStep, WardenStore } from "./warden/warden.mjs";
@@ -584,89 +587,96 @@ export class LinuxBox extends DurableObject {
 
     const t0 = Date.now();
     this.bootPromise = (async () => {
-      if (!this.binsManifestLoaded) {
-        const loaded = await loadManifestEntries({ bucket: this.env?.SPORE_BINS || null });
-        this.binsSource = loaded.source;
-        this.binsFs.setEntries(
-          loaded.entries.filter((e) => !GLIBC_LIB_SET.has(String(e?.name || "").replace(/^\/+/, "")))
-        );
-        this.glibcFs.setEntries(loaded.entries);
-        this.binsManifestLoaded = true;
-      }
-      this.kwWarden.arm(false);
-      const vm = await createKernelOn(WORKER_PLATFORM, {
-        kernel: kernelMod,
-        memoryMiB: MEMORY_MIB,
-        jit: false,
-        vsock: true,
-        display: { width: GUI_DEFAULT_WIDTH, height: GUI_DEFAULT_HEIGHT },
-        hostImports: this.kwWarden.imports(),
-        telemetry: {
-          period: 0,
-          keepLog: true,
-          maxBytes: TELEMETRY_MAX_BYTES,
-          otel: {
-            dataCap: 1024,
-            fileIoMs: 0.000001,
-            sampleRatio: 0,
-          },
-        },
-        mounts: {
-          "/workspace": createWardenGuardedFs(this.workspaceFs, {
-            mountPoint: "/workspace",
-            wardenHost: this.kwWarden,
-          }),
-          "/opt/bin": { fs: createToolsFs(), readOnly: true },
-          "/opt/spore": { fs: this.binsFs, readOnly: true },
-          "/lib": { fs: this.glibcFs, readOnly: true },
-          "/mnt/r2": createWardenGuardedFs(this.getR2Fs(this.boxName), {
-            mountPoint: "/mnt/r2",
-            wardenHost: this.kwWarden,
-          }),
-          "/mnt/mcp": this.getMcpFs(this.boxName),
-          "/mnt/faultdisk": this.getFaultDiskFs(),
-          "/mnt/swarm": this.getSwarmFs(),
-          "/mnt/llm": this.getLlmFs(),
-          "/mnt/libcf": this.getLibcfFs(),
-          "/mnt/ai": this.getAiFs(),
-          "/mnt/chat": this.getChatFs(),
-        },
-        log: () => {},
-      });
-
-      this.vm = vm;
-      this.kwWarden.memory = vm.kernel.memory;
-      this.kwWarden.attach({ exports: vm.kernel.exports });
-      this.bootedAt = Date.now();
-      this.bootMs = this.bootedAt - t0;
-      recordRuntimeBootTelemetry("linux-do", this.bootMs);
-      this.bootPromise = null;
-      this.tracer?.setBoxId(this.boxName);
-      this.tracer?.record("vm_boot", {
-        verdict: "ok",
-        wallMs: this.bootMs,
-        bytesIn: MEMORY_MIB * 1024 * 1024,
-        bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
-      });
-      recordSporeEvent(this.env, {
-        event: "vm_boot",
-        target: this.boxName,
-        outcome: "ok",
-        durationMs: this.bootMs,
-        bytes: MEMORY_MIB * 1024 * 1024,
-        count: 1,
-      });
-
-      await vm.exec("/bin/true", [], { cwd: "/", timeout: 5000 }).catch(() => {});
-      resetTelemetryWindow(vm);
-
-      vm.exited.then(() => {
-        if (this.vm === vm) {
-          this.vm = null;
-          this.repoMount = null;
-          this.bootedAt = null;
+      try {
+        if (!this.binsManifestLoaded) {
+          const loaded = await loadManifestEntries({ bucket: this.env?.SPORE_BINS || null });
+          this.binsSource = loaded.source;
+          this.binsFs.setEntries(
+            loaded.entries.filter((e) => !GLIBC_LIB_SET.has(String(e?.name || "").replace(/^\/+/, "")))
+          );
+          this.glibcFs.setEntries(loaded.entries);
+          this.binsManifestLoaded = true;
         }
-      });
+        this.kwWarden.arm(false);
+        this.kwWarden.memory = null;
+        this.kwWarden.armedCell = null;
+        const vm = await createKernelOn(WORKER_PLATFORM, {
+          kernel: kernelMod,
+          memoryMiB: MEMORY_MIB,
+          jit: false,
+          vsock: true,
+          display: { width: GUI_DEFAULT_WIDTH, height: GUI_DEFAULT_HEIGHT },
+          hostImports: this.kwWarden.imports(),
+          telemetry: {
+            period: 0,
+            keepLog: true,
+            maxBytes: TELEMETRY_MAX_BYTES,
+            otel: {
+              dataCap: 1024,
+              fileIoMs: 0.000001,
+              sampleRatio: 0,
+            },
+          },
+          mounts: {
+            "/workspace": createWardenGuardedFs(this.workspaceFs, {
+              mountPoint: "/workspace",
+              wardenHost: this.kwWarden,
+            }),
+            "/opt/bin": { fs: createToolsFs(), readOnly: true },
+            "/opt/spore": { fs: this.binsFs, readOnly: true },
+            "/lib": { fs: this.glibcFs, readOnly: true },
+            "/mnt/r2": createWardenGuardedFs(this.getR2Fs(this.boxName), {
+              mountPoint: "/mnt/r2",
+              wardenHost: this.kwWarden,
+            }),
+            "/mnt/mcp": this.getMcpFs(this.boxName),
+            "/mnt/faultdisk": this.getFaultDiskFs(),
+            "/mnt/swarm": this.getSwarmFs(),
+            "/mnt/llm": this.getLlmFs(),
+            "/mnt/libcf": this.getLibcfFs(),
+            "/mnt/ai": this.getAiFs(),
+            "/mnt/chat": this.getChatFs(),
+          },
+          log: () => {},
+        });
+
+        this.vm = vm;
+        this.kwWarden.memory = vm.kernel.memory;
+        this.kwWarden.attach({ exports: vm.kernel.exports });
+        this.bootedAt = Date.now();
+        this.bootMs = this.bootedAt - t0;
+        recordRuntimeBootTelemetry("linux-do", this.bootMs);
+        this.tracer?.setBoxId(this.boxName);
+        this.tracer?.record("vm_boot", {
+          verdict: "ok",
+          wallMs: this.bootMs,
+          bytesIn: MEMORY_MIB * 1024 * 1024,
+          bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
+        });
+        recordSporeEvent(this.env, {
+          event: "vm_boot",
+          target: this.boxName,
+          outcome: "ok",
+          durationMs: this.bootMs,
+          bytes: MEMORY_MIB * 1024 * 1024,
+          count: 1,
+        });
+
+        await vm.exec("/bin/true", [], { cwd: "/", timeout: 5000 }).catch(() => {});
+        resetTelemetryWindow(vm);
+
+        vm.exited.then(() => {
+          if (this.vm === vm) {
+            this.vm = null;
+            this.repoMount = null;
+            this.bootedAt = null;
+            this.kwWarden.memory = null;
+            this.kwWarden.armedCell = null;
+          }
+        });
+      } finally {
+        this.bootPromise = null;
+      }
     })();
 
     try {
@@ -781,6 +791,47 @@ export class LinuxBox extends DurableObject {
                 : `Blocked by Sundog Warden via kwtel (-EPERM): ${kernelAudit.verdict?.action || "BLOCK_EXFIL"} (${kernelAudit.reasons.join(", ")})`,
           };
         }
+        const execMs = Date.now() - t0;
+        const audit = buildExecAuditReceipt({
+          capabilities: options.capabilities || null,
+          strace: Boolean(options.strace),
+          kernel,
+          kwDenies,
+          diff,
+          shadow: Boolean(options.shadow),
+          execMs,
+          exitCode: res.exitCode ?? 0,
+        });
+        if (audit?.capabilities?.blocked) {
+          this.workspaceStore.restoreMap(beforeMap);
+          if (diff.added.length || diff.modified.length || diff.deleted.length) {
+            await this.flushGuestFsCache();
+          }
+          return {
+            ok: false,
+            blocked: true,
+            errno: "EPERM",
+            blockSource: "capabilities",
+            exitCode: 126,
+            signal: null,
+            stdout: "",
+            stderr: audit.capabilities.violations.map((v) => v.detail).join("; "),
+            execMs,
+            coldBoot,
+            bootMs,
+            commandsRun: this.commandsRun,
+            shadow: Boolean(options.shadow),
+            committed: false,
+            step: this.workspaceStore.currentStep(),
+            diff,
+            kernel,
+            kernelAudit,
+            kwWardenDenies: kwDenies,
+            envelope: envelopeCheck,
+            audit,
+            error: `Blocked by capability policy (-EPERM): ${audit.capabilities.violations.map((v) => v.code).join(", ")}`,
+          };
+        }
         let signedReceipt = null;
         if (options.shadow) {
           this.workspaceStore.restoreMap(beforeMap);
@@ -820,7 +871,7 @@ export class LinuxBox extends DurableObject {
           signal: res.signal ?? null,
           stdout: res.stdout,
           stderr: res.stderr,
-          execMs: Date.now() - t0,
+          execMs,
           coldBoot,
           bootMs,
           commandsRun: this.commandsRun,
@@ -832,6 +883,7 @@ export class LinuxBox extends DurableObject {
           kernelAudit,
           kwWardenDenies: kwDenies,
           envelope: envelopeCheck,
+          ...(audit ? { audit } : {}),
           receipt: signedReceipt
             ? {
                 index: signedReceipt.index,
@@ -842,13 +894,24 @@ export class LinuxBox extends DurableObject {
         };
       } catch (err) {
         this.kwWarden.arm(false);
+        const timedOut =
+          controller.signal.aborted ||
+          err?.name === "AbortError" ||
+          /timed out|aborted/i.test(String(err?.message || ""));
         if (options.shadow) {
           this.workspaceStore.restoreMap(beforeMap);
-          await this.flushGuestFsCache();
+          if (!timedOut) {
+            await this.flushGuestFsCache();
+          }
         }
-        if (controller.signal.aborted) {
+        if (timedOut) {
           await this.resetVm();
-          throw new Error(`Command timed out after ${timeoutMs}ms`, { cause: err });
+          const timeoutErr = new Error(`Command timed out after ${timeoutMs}ms`, { cause: err });
+          timeoutErr.code = "EXEC_TIMEOUT";
+          timeoutErr.status = 408;
+          timeoutErr.timedOut = true;
+          timeoutErr.timeoutMs = timeoutMs;
+          throw timeoutErr;
         }
         throw err;
       } finally {
@@ -859,11 +922,18 @@ export class LinuxBox extends DurableObject {
   }
 
   async resetVm() {
-    if (!this.vm) {return;}
     const vm = this.vm;
     this.vm = null;
+    this.bootPromise = null;
+    this.repoMount = null;
     this.bootedAt = null;
     this.bootMs = null;
+    if (this.kwWarden) {
+      this.kwWarden.arm(false);
+      this.kwWarden.memory = null;
+      this.kwWarden.armedCell = null;
+    }
+    if (!vm) {return;}
     try {
       vm.dispose?.({ reason: "reset" });
     } catch {}
@@ -3448,6 +3518,18 @@ export class LinuxBox extends DurableObject {
           headers: { "x-warden-action": rawVerdict.action, "x-warden-gen": String(rawVerdict.generation) },
         });
       } catch (error) {
+        if (error?.code === "EXEC_TIMEOUT" || error?.status === 408) {
+          return Response.json(
+            {
+              ok: false,
+              timedOut: true,
+              code: "EXEC_TIMEOUT",
+              timeoutMs: Number(error.timeoutMs || clampTimeoutMs(body.timeoutMs, DEFAULT_EXEC_TIMEOUT_MS, MAX_EXEC_TIMEOUT_MS)),
+              error: String(error?.message || "Command timed out"),
+            },
+            { status: 408, headers: { "x-spore-timeout": "1" } }
+          );
+        }
         return Response.json({ ok: false, error: String(error?.message || error) }, { status: 500 });
       }
     }
@@ -3497,6 +3579,10 @@ export class LinuxBox extends DurableObject {
             );
           }
         }
+        const capSpec = normalizeExecCapabilities(body.capabilities);
+        const effectiveShadow = Boolean(shadow || capSpec?.fs === "ro");
+        const requestedTimeout = clampTimeoutMs(body.timeoutMs, DEFAULT_EXEC_TIMEOUT_MS, MAX_EXEC_TIMEOUT_MS);
+        const effectiveTimeoutMs = capSpec?.maxTimeoutMs ? Math.min(requestedTimeout, capSpec.maxTimeoutMs) : body.timeoutMs;
         const semguardGate = Boolean(body.semguardGate);
         const preGateMap = semguardGate ? this.workspaceStore.captureMap() : null;
         const execStart = Date.now();
@@ -3505,8 +3591,10 @@ export class LinuxBox extends DurableObject {
             stdin: typeof body.stdin === "string" ? body.stdin : undefined,
             cwd: body.cwd,
             env: body.env,
-            timeoutMs: body.timeoutMs,
-            shadow,
+            timeoutMs: effectiveTimeoutMs,
+            shadow: effectiveShadow,
+            capabilities: capSpec,
+            strace: Boolean(body.strace),
             envelope: body.envelope,
             outerCmd: cmd,
             stepKind: "exec",
@@ -3518,8 +3606,10 @@ export class LinuxBox extends DurableObject {
         try {
           result = await runExecAttempt();
         } catch (firstErr) {
-          this.vm = null;
-          this.bootPromise = null;
+          if (firstErr?.code === "EXEC_TIMEOUT" || firstErr?.timedOut || firstErr?.status === 408) {
+            throw firstErr;
+          }
+          await this.resetVm();
           try {
             result = await runExecAttempt();
           } catch {
@@ -3632,6 +3722,18 @@ export class LinuxBox extends DurableObject {
           }
         );
       } catch (error) {
+        if (error?.code === "EXEC_TIMEOUT" || error?.status === 408) {
+          return Response.json(
+            {
+              ok: false,
+              timedOut: true,
+              code: "EXEC_TIMEOUT",
+              timeoutMs: Number(error.timeoutMs || clampTimeoutMs(body.timeoutMs, DEFAULT_EXEC_TIMEOUT_MS, MAX_EXEC_TIMEOUT_MS)),
+              error: String(error?.message || "Command timed out"),
+            },
+            { status: 408, headers: { "x-spore-timeout": "1" } }
+          );
+        }
         return Response.json({ ok: false, error: String(error?.message || error) }, { status: 500 });
       }
     }
@@ -4258,6 +4360,21 @@ async function handleSporeEmbedRoute(request, env, url, rawBox) {
       headers: { "content-type": "text/html; charset=utf-8" },
     });
   }
+  const wantsTerminal = url.searchParams.get("terminal") === "1" || url.searchParams.get("mode") === "terminal";
+  const showcaseFast = SHOWCASE_PUBLIC_BOXES.find((item) => item.name === boxName.toLowerCase()) || null;
+  if (wantsTerminal && showcaseFast) {
+    const html = renderSporeEmbedTerminalHtml({
+      origin: url.origin,
+      boxName: showcaseFast.name,
+      title: `${showcaseFast.ownerHandle}/${showcaseFast.name}`,
+      subtitle: showcaseFast.description || `Live interactive terminal for ${showcaseFast.name}`,
+      repoUrl: `/${encodeURIComponent(showcaseFast.ownerHandle)}/${encodeURIComponent(showcaseFast.name)}`,
+    });
+    return new Response(html, {
+      status: 200,
+      headers: buildEmbedFrameHeaders({ "x-spore-embed-mode": "terminal" }),
+    });
+  }
   const target = await resolveAuthorizedBoxTarget(boxName, request, env);
   if (!target.ok) {
     return new Response(renderNotFoundHtml(url.origin, url.pathname), {
@@ -4266,6 +4383,19 @@ async function handleSporeEmbedRoute(request, env, url, rawBox) {
     });
   }
   const resolvedBox = target.box;
+  if (wantsTerminal) {
+    const html = renderSporeEmbedTerminalHtml({
+      origin: url.origin,
+      boxName: resolvedBox,
+      title: resolvedBox,
+      subtitle: target.record?.description || `Live interactive terminal for ${resolvedBox}`,
+      repoUrl: `/repo/${encodeURIComponent(resolvedBox)}`,
+    });
+    return new Response(html, {
+      status: 200,
+      headers: buildEmbedFrameHeaders({ "x-spore-embed-mode": "terminal" }),
+    });
+  }
   const extMeta = isExternalPreviewBoxName(resolvedBox) ? await readExternalPreviewMeta(env, resolvedBox) : null;
   const fileMap = await readBoxWorkspaceFileMap(env, resolvedBox);
   const fileNames = Object.keys(fileMap || {}).filter((k) => !k.startsWith(".spore-"));
@@ -6061,7 +6191,7 @@ async function persistBoxRailStore(env, box, store) {
   } catch {}
 }
 
-async function handleRailAndOsRoutes(request, env, url) {
+async function handleRailAndOsRoutes(request, env, url, ctx = null) {
   if (url.pathname === "/api/version" && request.method === "GET") {
     return Response.json(
       { ok: true, version: resolveDeployVersion(env), zeroContainers: true, hotReload: true },
@@ -6071,19 +6201,31 @@ async function handleRailAndOsRoutes(request, env, url) {
 
   if (url.pathname === "/api/runtimes" && request.method === "GET") {
     if (!getRuntimeBootTelemetry("linux-do").measured && env?.SPORE) {
-      try {
-        const probeBox = sanitizeBoxName(url.searchParams.get("box") || "default");
-        const probeStub = env.SPORE.get(env.SPORE.idFromName(probeBox));
-        const probeRes = await probeStub.fetch(new Request(`https:${String.fromCharCode(47, 47)}spore.internal/status?box=${encodeURIComponent(probeBox)}`));
-        if (probeRes.ok) {
-          const probeData = await probeRes.json().catch(() => null);
-          if (typeof probeData?.bootMs === "number" && Number.isFinite(probeData.bootMs)) {
-            recordRuntimeBootTelemetry("linux-do", probeData.bootMs);
+      const probeBox = sanitizeBoxName(url.searchParams.get("box") || "blood");
+      const probeTask = (async () => {
+        try {
+          const probeStub = env.SPORE.get(env.SPORE.idFromName(probeBox));
+          const probeRes = await probeStub.fetch(
+            new Request(`https:${String.fromCharCode(47, 47)}spore.internal/status?box=${encodeURIComponent(probeBox)}`)
+          );
+          if (probeRes.ok) {
+            const probeData = await probeRes.json().catch(() => null);
+            if (typeof probeData?.bootMs === "number" && Number.isFinite(probeData.bootMs)) {
+              recordRuntimeBootTelemetry("linux-do", probeData.bootMs);
+            }
           }
-        }
-      } catch {}
+        } catch {}
+      })();
+      if (url.searchParams.get("probe") === "1") {
+        await probeTask;
+      } else if (typeof ctx?.waitUntil === "function") {
+        ctx.waitUntil(probeTask);
+      }
     }
-    return Response.json({ ok: true, runtimes: listRuntimes(), defaultRuntime: normalizeRuntimeId("linux-do"), zeroContainers: true });
+    return Response.json(
+      { ok: true, runtimes: listRuntimes(), defaultRuntime: normalizeRuntimeId("linux-do"), zeroContainers: true },
+      { headers: { "cache-control": "public, max-age=30, stale-while-revalidate=300" } }
+    );
   }
 
   if (url.pathname === "/api/oracle/first-divergence" || url.pathname === "/mnt/oracle/first-divergence") {
@@ -6696,9 +6838,9 @@ async function handleRailAndOsRoutes(request, env, url) {
   return null;
 }
 
-async function handleControlPlaneRoutes(request, env, url) {
+async function handleControlPlaneRoutes(request, env, url, ctx = null) {
   return (
-    (await handleRailAndOsRoutes(request, env, url)) ||
+    (await handleRailAndOsRoutes(request, env, url, ctx)) ||
     (await handlePreviewRoutes(request, env, url)) ||
     (await handleGitRoutes(request, env, url)) ||
     (await handleCellRoutes(request, env, url)) ||
@@ -6718,7 +6860,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
     const privateGate = await enforcePrivateModeGate(request, env);
     if (privateGate) {return privateGate;}
     const url = new URL(request.url);
-    const controlPlane = await handleControlPlaneRoutes(request, env, url);
+    const controlPlane = await handleControlPlaneRoutes(request, env, url, ctx);
     if (controlPlane) {return controlPlane;}
     const labId = url.pathname.startsWith("/api/lab/") ? url.pathname.slice("/api/lab/".length) : "";
     if (request.method === "POST" && Object.hasOwn(LAB_RUNNERS, labId)) {
@@ -7278,21 +7420,83 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       if (request.method === "OPTIONS") {
         return handleMcpRequest(request, env, url);
       }
-      const mcpBox = sanitizeBoxName(url.searchParams.get("box"));
+      const isPublicShowcaseBox = (candidate) => {
+        const clean = String(candidate || "").trim().toLowerCase();
+        return Boolean(clean) && SHOWCASE_PUBLIC_BOXES.some((item) => item.name === clean);
+      };
       const identity = await resolveIdentityWithCrew(request, env);
       if (identity?.crewError) {
         return Response.json(identity.crewError, { status: identity.crewError.status || 401 });
       }
       if (!identity?.authenticated && String(env?.SPORE_OPEN_MODE || "").trim() !== "1") {
-        return Response.json(
-          {
+        let rawBodyText = "";
+        let rpcBody = null;
+        if (request.method === "POST") {
+          rawBodyText = await request.text().catch(() => "");
+          try {
+            rpcBody = rawBodyText ? JSON.parse(rawBodyText) : null;
+          } catch {
+            rpcBody = null;
+          }
+        }
+        const pubCheck = evaluatePublicMcpAccess({
+          httpMethod: request.method,
+          rpcBody,
+          queryBox: url.searchParams.get("box") || "",
+          isPublicBox: isPublicShowcaseBox,
+        });
+        if (!pubCheck.allow) {
+          return Response.json(
+            {
+              ok: false,
+              code: pubCheck.code || "AUTH_REQUIRED",
+              error: pubCheck.error || "MCP requires an authenticated session, break-glass token, or scoped Crew Passport.",
+            },
+            { status: pubCheck.status || 401 }
+          );
+        }
+        const pubUrl = new URL(url.toString());
+        pubUrl.searchParams.set("box", pubCheck.effectiveBox);
+        const pubRequest =
+          request.method === "POST"
+            ? new Request(pubUrl.toString(), {
+                method: "POST",
+                headers: request.headers,
+                body: rawBodyText,
+              })
+            : request;
+        const publicAuthContext = {
+          identity: { authenticated: false, authMode: "public-readonly", user: null },
+          actor: null,
+          crewToolsEnabled: false,
+          authorizeTool: async (toolName) => {
+            if (!PUBLIC_READONLY_MCP_TOOLS.has(toolName) || !isPublicShowcaseBox(pubCheck.effectiveBox)) {
+              return {
+                allow: false,
+                status: 401,
+                code: "AUTH_REQUIRED",
+                error: `Tool '${toolName}' requires an authenticated session or scoped Crew Passport.`,
+              };
+            }
+            return { allow: true, status: 200 };
+          },
+          onRecordVerdict: async () => ({
             ok: false,
             code: "AUTH_REQUIRED",
-            error: "MCP requires an authenticated session, break-glass token, or scoped Crew Passport.",
-          },
-          { status: 401 }
-        );
+            error: "record_verdict requires an enrolled Crew Passport.",
+          }),
+          onAppendLog: async () => ({
+            ok: false,
+            code: "AUTH_REQUIRED",
+            error: "append_contract_log requires authentication.",
+          }),
+        };
+        const res = await handleMcpRequest(pubRequest, env, pubUrl, publicAuthContext);
+        const headers = new Headers(res.headers);
+        headers.set("x-spore-mcp-tier", "public-readonly");
+        return new Response(res.body, { status: res.status, headers });
       }
+      const mcpBox = sanitizeBoxName(url.searchParams.get("box"));
       if (identity?.authMode === "crew-passport" && identity?.agent) {
         const boxCheck = await callRegistrySubRoute(env, "POST", "/_registry/crew/authorize", {
           agentId: identity.agent.agentId,
@@ -8662,6 +8866,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         const execPayload = await request.json().catch(() => ({}));
         forwardBody = JSON.stringify({ ...execPayload, shadow: true });
         forwardHeaders.set("content-type", "application/json");
+        forwardHeaders.delete("content-length");
       }
       const doRes = await stub.fetch(new Request(`https:${String.fromCharCode(47, 47)}spore.internal${innerPath}${url.search}`, {
         method: request.method,

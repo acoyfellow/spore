@@ -11,6 +11,7 @@ import {
   verifyBenchReceipt,
   verifyHistoryFile,
 } from "../scripts/climb.mjs";
+import { buildExecAuditReceipt, normalizeExecCapabilities } from "../src/exec-audit.mjs";
 
 const CORPUS_PATH = resolve(process.cwd(), "bench/corpus.json");
 
@@ -104,5 +105,59 @@ describe("spore-bench 4-axis hill-climbing corpus and signed receipts", () => {
 
     const historyCheck = verifyHistoryFile();
     assert.equal(historyCheck.ok, true);
+  });
+
+  it("enforces exec capability flags (net=false, fs=ro) and builds kwtel strace audit receipts", () => {
+    assert.equal(normalizeExecCapabilities(null), null);
+    assert.deepEqual(normalizeExecCapabilities({ net: false, fs: "ro" }), {
+      net: false,
+      fs: "ro",
+      maxTimeoutMs: null,
+    });
+
+    const clean = buildExecAuditReceipt({
+      capabilities: { net: false, fs: "ro" },
+      strace: true,
+      kernel: {
+        armed: true,
+        records: 180,
+        syscalls: { total: 140, unique: 28, top: [["openat", 12]] },
+        execs: [{ pid: 10, comm: "sh", path: "/bin/busybox" }],
+        files: [],
+        sockets: [],
+        networkAttempts: [],
+      },
+      diff: { added: [], modified: [], deleted: [], unchanged: 4, bytesDelta: 0 },
+      shadow: true,
+      execMs: 4,
+      exitCode: 0,
+    });
+    assert.equal(clean.capabilities.enforced, true);
+    assert.equal(clean.capabilities.blocked, false);
+    assert.equal(clean.capabilities.shadowEnforced, true);
+    assert.equal(clean.strace.enabled, true);
+    assert.equal(clean.strace.syscallsTotal, 140);
+
+    const violated = buildExecAuditReceipt({
+      capabilities: { net: false, fs: "ro" },
+      strace: true,
+      kernel: {
+        armed: true,
+        records: 210,
+        syscalls: { total: 155, unique: 31, top: [["connect", 1]] },
+        execs: [],
+        files: [],
+        sockets: [{ fd: 3 }],
+        networkAttempts: [{ ip: "1.1.1.1", port: 443 }],
+      },
+      diff: { added: ["/evil.txt"], modified: [], deleted: [], unchanged: 4, bytesDelta: 12 },
+      shadow: true,
+      execMs: 9,
+      exitCode: 0,
+    });
+    assert.equal(violated.capabilities.blocked, true);
+    assert.equal(violated.capabilities.violations.length, 2);
+    assert.equal(violated.capabilities.violations[0].code, "CAP_NET_DENIED");
+    assert.equal(violated.capabilities.violations[1].code, "CAP_FS_RO_VIOLATION");
   });
 });
