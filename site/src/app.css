@@ -292,7 +292,6 @@ body {
   .sp-shell-tab[data-active="true"] {
     color: var(--sp-text);
     border-bottom-color: var(--sp-accent);
-    font-weight: 600;
   }
 
   .sp-repo-bar {

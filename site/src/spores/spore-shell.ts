@@ -1989,11 +1989,7 @@ export function renderSporeShellView<M>(
 
       h.div.class("shrink-0 sp-repo-bar").children(
         h.div
-          .class(
-            shell.stage.kind === "files"
-              ? "sp-repo-heading max-w-[1260px] w-full mx-auto"
-              : "sp-repo-heading w-full"
-          )
+          .class("sp-repo-heading w-full")
           .children(
             h.div.class("flex items-center gap-2 min-w-0").children(
               h.span.class("hidden min-[360px]:inline-flex w-6 h-6 rounded-full bg-[var(--sp-accent-tint)] border border-[var(--sp-accent-border)] text-[var(--sp-accent)] text-xs font-mono font-semibold items-center justify-center shrink-0 uppercase").children(
