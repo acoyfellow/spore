@@ -105,3 +105,31 @@ export function evaluatePublicMcpAccess({
     reason: `readonly:${innerTool}`,
   };
 }
+
+export function mcpToolTargetOptions(action) {
+  const clean = String(action || "read").trim().toLowerCase();
+  if (clean === "read" || clean === "git_read") {
+    return { action: clean };
+  }
+  return { action: clean, requireWrite: true };
+}
+
+export async function resolveAuthenticatedMcpBox({ rawBox, resolveTarget }) {
+  const requested = String(rawBox || "").trim();
+  if (!requested) {
+    return { ok: false, status: 400, code: "BOX_REQUIRED", error: "MCP requires ?box=<name>." };
+  }
+  const target = await resolveTarget(requested, mcpToolTargetOptions("read"));
+  if (!target || !target.ok) {
+    return {
+      ok: false,
+      status: target?.status || 401,
+      code: target?.code || "AUTH_REQUIRED",
+      error: target?.error || "Not authorized for this box.",
+    };
+  }
+  if (!target.box) {
+    return { ok: false, status: 404, code: "BOX_NOT_FOUND", error: "Box could not be resolved." };
+  }
+  return { ok: true, requestedBox: requested, doName: target.box, target };
+}

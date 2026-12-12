@@ -288,7 +288,12 @@ import {
 } from "./seo.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
 import { buildExecAuditReceipt, normalizeExecCapabilities } from "./exec-audit.mjs";
-import { evaluatePublicMcpAccess, PUBLIC_READONLY_MCP_TOOLS } from "./public-mcp-gate.mjs";
+import {
+  evaluatePublicMcpAccess,
+  mcpToolTargetOptions,
+  PUBLIC_READONLY_MCP_TOOLS,
+  resolveAuthenticatedMcpBox,
+} from "./public-mcp-gate.mjs";
 import { WorkspaceStore } from "./workspace-store.mjs";
 import wardenBin from "./warden/warden_gen1.bin";
 import { canonicalizeSporeStep, WardenStore } from "./warden/warden.mjs";
@@ -7533,23 +7538,16 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         return new Response(res.body, { status: res.status, headers });
       }
       const mcpBox = sanitizeBoxName(url.searchParams.get("box"));
-      if (identity?.authMode === "crew-passport" && identity?.agent) {
-        const boxCheck = await callRegistrySubRoute(env, "POST", "/_registry/crew/authorize", {
-          agentId: identity.agent.agentId,
-          box: mcpBox,
-          action: "read",
-        });
-        if (!boxCheck.data?.allow) {
-          return Response.json(
-            {
-              ok: false,
-              code: boxCheck.data?.code || "FORBIDDEN_BOX_SCOPE",
-              error: boxCheck.data?.error || "Agent passport is not scoped to this box.",
-            },
-            { status: boxCheck.status || 403 }
-          );
-        }
+      const resolveMcpTarget = (boxName, options) => resolveAuthorizedBoxTarget(boxName, request, env, options);
+      const mcpRoute = await resolveAuthenticatedMcpBox({ rawBox: mcpBox, resolveTarget: resolveMcpTarget });
+      if (!mcpRoute.ok) {
+        return Response.json(
+          { ok: false, code: mcpRoute.code, error: mcpRoute.error },
+          { status: mcpRoute.status }
+        );
       }
+      const routedUrl = new URL(url.toString());
+      routedUrl.searchParams.set("box", mcpRoute.doName);
       const actor =
         identity?.authMode === "crew-passport" && identity?.agent
           ? buildServerStampedActor(identity.agent, { box: mcpBox })
@@ -7559,20 +7557,22 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         actor,
         crewToolsEnabled: true,
         authorizeTool: async (_toolName, action) => {
-          if (identity?.authMode !== "crew-passport" || !identity?.agent) {
-            return { allow: true, status: 200 };
+          const toolTarget = await resolveMcpTarget(mcpBox, mcpToolTargetOptions(action));
+          if (!toolTarget?.ok) {
+            return {
+              allow: false,
+              status: toolTarget?.status || 403,
+              code: toolTarget?.code || "FORBIDDEN_AGENT_SCOPE",
+              error: toolTarget?.error || "Action outside agent passport scope.",
+            };
           }
-          const check = await callRegistrySubRoute(env, "POST", "/_registry/crew/authorize", {
-            agentId: identity.agent.agentId,
-            box: mcpBox,
-            action,
-          });
-          return {
-            allow: Boolean(check.data?.allow),
-            status: check.status || (check.data?.allow ? 200 : 403),
-            code: check.data?.code || "FORBIDDEN_AGENT_SCOPE",
-            error: check.data?.error || "Action outside agent passport scope.",
-          };
+          if (toolTarget.box !== mcpRoute.doName) {
+            return { allow: false, status: 409, code: "BOX_ROUTE_MISMATCH", error: "Box resolved to a different workspace." };
+          }
+          if (action === "exec" && toolTarget.forceShadow) {
+            return { allow: false, status: 403, code: "FORBIDDEN_NOT_OWNER", error: "Only the owner can exec in this box over MCP." };
+          }
+          return { allow: true, status: 200 };
         },
         onRecordVerdict: async (payload) => {
           if (identity?.authMode !== "crew-passport" || !identity?.agent) {
@@ -7656,7 +7656,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           }
         },
       };
-      return handleMcpRequest(request, env, url, authContext);
+      return handleMcpRequest(request, env, routedUrl, authContext);
     }
     if (url.pathname === "/fonts/ObelMono-VF.woff2") {
       return new Response(obelMonoWoff2, {
