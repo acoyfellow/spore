@@ -7621,9 +7621,18 @@ async function handleSporeWorkerFetch(request, env, ctx) {
                   runId: runId || "",
                 };
           const line = formatServerStampedLogEntry({ agent: effectiveAgent, box: targetBox, runId, note });
-          const stub = env.SPORE.get(env.SPORE.idFromName(targetBox));
+          const logTarget = await resolveMcpTarget(targetBox, mcpToolTargetOptions("append_log"));
+          if (!logTarget?.ok || !logTarget.box) {
+            return {
+              ok: false,
+              code: logTarget?.code || "FORBIDDEN_NOT_OWNER",
+              error: logTarget?.error || "Not authorized to append to this box log.",
+            };
+          }
+          const logDoName = logTarget.box;
+          const stub = env.SPORE.get(env.SPORE.idFromName(logDoName));
           const origin = ["https:", "", "spore.internal"].join(String.fromCharCode(47));
-          const prevRes = await stub.fetch(new Request(`${origin}/files/LOG.md?box=${encodeURIComponent(targetBox)}`));
+          const prevRes = await stub.fetch(new Request(`${origin}/files/LOG.md?box=${encodeURIComponent(logDoName)}`));
           const prevText = prevRes.ok ? await prevRes.text() : "# Contract Log\n\n";
           await stub.fetch(
             new Request(`${origin}/files/LOG.md?box=${encodeURIComponent(targetBox)}`, {
