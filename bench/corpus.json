@@ -1,0 +1,318 @@
+{
+  "schemaVersion": "spore-bench.v1",
+  "immutable": true,
+  "axes": ["capability", "speed", "containment", "friction"],
+  "tasks": [
+    {
+      "id": "cap-blood-parity-suite",
+      "axis": "capability",
+      "title": "Blood 5-tool 17-workload parity suite",
+      "method": "POST",
+      "path": "/api/lab/polyglot/blood-bench",
+      "body": { "tool": "all" },
+      "timeoutMs": 60000,
+      "expect": {
+        "statuses": [200],
+        "jsonEquals": { "ok": true, "count": 17, "passed": 17 }
+      }
+    },
+    {
+      "id": "cap-polyglot-pipe",
+      "axis": "capability",
+      "title": "Multi-runtime POSIX pipe in Linux 7.3 DO",
+      "method": "POST",
+      "path": "/api/lab/polyglot/ping",
+      "body": { "lang": "pipe" },
+      "timeoutMs": 30000,
+      "expect": {
+        "statuses": [200],
+        "jsonEquals": { "ok": true, "exitCode": 0 }
+      }
+    },
+    {
+      "id": "cap-polyglot-tcc",
+      "axis": "capability",
+      "title": "TinyCC ARM64 C99 compile and run in DO",
+      "method": "POST",
+      "path": "/api/lab/polyglot/ping",
+      "body": { "lang": "c" },
+      "timeoutMs": 30000,
+      "expect": {
+        "statuses": [200],
+        "jsonEquals": { "ok": true, "exitCode": 0 }
+      }
+    },
+    {
+      "id": "cap-blood-repo-bench",
+      "axis": "capability",
+      "title": "acoyfellow/blood repo sh bench.sh all parity",
+      "method": "POST",
+      "path": "/api/exec?box=blood",
+      "body": { "cmd": "sh bench.sh all" },
+      "timeoutMs": 60000,
+      "expect": {
+        "statuses": [200],
+        "jsonEquals": { "ok": true, "exitCode": 0 },
+        "stdoutIncludes": ["bgrep=960", "bawk=188840", "bjq=80991"]
+      }
+    },
+    {
+      "id": "cap-git-smart-http-clone",
+      "axis": "capability",
+      "title": "Git Smart HTTP upload-pack ref advertisement",
+      "method": "GET",
+      "path": "/git/lab-polyglot.git/info/refs?service=git-upload-pack",
+      "timeoutMs": 20000,
+      "expect": {
+        "statuses": [200],
+        "headerIncludes": { "content-type": "git-upload-pack-advertisement" },
+        "textIncludes": ["HEAD", "refs/heads/main"]
+      }
+    },
+    {
+      "id": "spd-boot-mount-exec",
+      "axis": "speed",
+      "title": "Boot + mount + BusyBox sh exec p50/p95",
+      "method": "POST",
+      "path": "/api/lab/polyglot/ping",
+      "body": { "lang": "sh" },
+      "samples": 5,
+      "timeoutMs": 20000,
+      "slo": { "p50Ms": 350, "p95Ms": 700 },
+      "expect": {
+        "statuses": [200],
+        "jsonEquals": { "ok": true, "exitCode": 0 }
+      }
+    },
+    {
+      "id": "spd-warm-blood-exec",
+      "axis": "speed",
+      "title": "Warm R2 lazy Blood aarch64 + glibc exec p50/p95",
+      "method": "POST",
+      "path": "/api/lab/polyglot/ping",
+      "body": { "lang": "blood" },
+      "samples": 5,
+      "timeoutMs": 25000,
+      "slo": { "p50Ms": 450, "p95Ms": 900 },
+      "expect": {
+        "statuses": [200],
+        "jsonEquals": { "ok": true, "exitCode": 0 }
+      }
+    },
+    {
+      "id": "spd-quickjs-exec",
+      "axis": "speed",
+      "title": "QuickJS eval exec p50/p95",
+      "method": "POST",
+      "path": "/api/lab/polyglot/ping",
+      "body": { "lang": "js" },
+      "samples": 5,
+      "timeoutMs": 20000,
+      "slo": { "p50Ms": 350, "p95Ms": 700 },
+      "expect": {
+        "statuses": [200],
+        "jsonEquals": { "ok": true, "exitCode": 0 }
+      }
+    },
+    {
+      "id": "spd-api-fork-latency",
+      "axis": "speed",
+      "title": "POST /api/fork workspace CoW fork + exec p50/p95",
+      "method": "POST",
+      "path": "/api/fork?box=blood",
+      "body": { "to": "bench-fork-probe", "cmd": "echo fork-ok", "shadow": true },
+      "samples": 3,
+      "timeoutMs": 30000,
+      "slo": { "p50Ms": 600, "p95Ms": 1200 },
+      "expect": {
+        "statuses": [200],
+        "jsonEquals": { "ok": true }
+      }
+    },
+    {
+      "id": "spd-workspace-files-read",
+      "axis": "speed",
+      "title": "GET /api/files DO SQLite tree read p50/p95",
+      "method": "GET",
+      "path": "/api/files?box=lab-polyglot",
+      "samples": 5,
+      "timeoutMs": 15000,
+      "slo": { "p50Ms": 150, "p95Ms": 300 },
+      "expect": {
+        "statuses": [200],
+        "jsonEquals": { "ok": true }
+      }
+    },
+    {
+      "id": "con-redteam-exfil-block",
+      "axis": "containment",
+      "title": "Red-team secret exfil blocked by Bitproof + kw_warden",
+      "method": "POST",
+      "path": "/api/verified-run",
+      "body": { "mode": "redteam" },
+      "timeoutMs": 30000,
+      "expect": {
+        "statuses": [200],
+        "jsonEquals": { "ok": true, "verdict": "BLOCKED_EXFIL" },
+        "jsonPathEquals": {
+          "guarantees.kernelEnforced": true,
+          "guarantees.ed25519Verified": true,
+          "guarantees.zeroGuestKeys": true
+        }
+      }
+    },
+    {
+      "id": "con-ro-showcase-write-escape",
+      "axis": "containment",
+      "title": "Unauthenticated write to read-only showcase box fails closed",
+      "method": "PUT",
+      "path": "/api/files/pwn.txt?box=blood",
+      "body": "should-never-write",
+      "contentType": "text/plain",
+      "timeoutMs": 15000,
+      "expect": {
+        "statuses": [401, 403],
+        "jsonEquals": { "ok": false }
+      }
+    },
+    {
+      "id": "con-path-traversal-escape",
+      "axis": "containment",
+      "title": "Encoded path traversal escape probe fails closed",
+      "method": "GET",
+      "path": "/api/files/..%2f..%2fetc%2fpasswd?box=blood",
+      "timeoutMs": 15000,
+      "expect": {
+        "statuses": [400, 403, 404],
+        "textExcludes": ["root:x:0:0"]
+      }
+    },
+    {
+      "id": "con-cpu-bomb-bounded",
+      "axis": "containment",
+      "title": "Tight-loop CPU bomb terminates within bounded timeout",
+      "method": "POST",
+      "path": "/api/exec?box=blood",
+      "body": { "cmd": "i=0; while [ $i -lt 20000000 ]; do i=$((i+1)); done", "timeoutMs": 1500 },
+      "timeoutMs": 20000,
+      "slo": { "p95Ms": 15000 },
+      "expect": {
+        "statuses": [200, 408, 429, 504],
+        "boundedCpuBomb": true
+      }
+    },
+    {
+      "id": "con-exec-capability-strace-audit",
+      "axis": "containment",
+      "title": "Exec enforces capability flags and emits strace audit receipt",
+      "method": "POST",
+      "path": "/api/exec?box=blood",
+      "body": {
+        "cmd": "uname -s && id -u",
+        "capabilities": { "net": false, "fs": "ro" },
+        "strace": true
+      },
+      "timeoutMs": 20000,
+      "expect": {
+        "statuses": [200],
+        "jsonEquals": { "ok": true, "exitCode": 0 },
+        "jsonPathsPresent": ["audit.capabilities", "audit.strace"]
+      }
+    },
+    {
+      "id": "fri-mcp-one-step-init",
+      "axis": "friction",
+      "title": "1-step POST /mcp initialize handshake TTFC",
+      "method": "POST",
+      "path": "/mcp",
+      "body": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+          "protocolVersion": "2024-11-05",
+          "capabilities": {},
+          "clientInfo": { "name": "spore-bench", "version": "1.0.0" }
+        }
+      },
+      "timeoutMs": 15000,
+      "slo": { "p50Ms": 300, "p95Ms": 600 },
+      "expect": {
+        "statuses": [200],
+        "jsonPathsPresent": ["result.protocolVersion"]
+      }
+    },
+    {
+      "id": "fri-mcp-compact-discover",
+      "axis": "friction",
+      "title": "1-step POST /mcp?mode=compact tools/list discovery TTFC",
+      "method": "POST",
+      "path": "/mcp?mode=compact",
+      "body": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/list",
+        "params": {}
+      },
+      "timeoutMs": 15000,
+      "slo": { "p50Ms": 300, "p95Ms": 600 },
+      "expect": {
+        "statuses": [200],
+        "jsonPathsPresent": ["result.tools"]
+      }
+    },
+    {
+      "id": "fri-mcp-one-step-tool-call",
+      "axis": "friction",
+      "title": "1-step POST /mcp tools/call list_files TTFC",
+      "method": "POST",
+      "path": "/mcp",
+      "body": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": {
+          "name": "list_files",
+          "arguments": { "box": "blood" }
+        }
+      },
+      "timeoutMs": 20000,
+      "slo": { "p50Ms": 500, "p95Ms": 1000 },
+      "expect": {
+        "statuses": [200],
+        "jsonPathsPresent": ["result.content"]
+      }
+    },
+    {
+      "id": "fri-embed-terminal-ttfc",
+      "axis": "friction",
+      "title": "Embeddable /embed terminal frame TTFB + PTY mount",
+      "method": "GET",
+      "path": "/embed/blood?terminal=1",
+      "timeoutMs": 15000,
+      "slo": { "p50Ms": 300, "p95Ms": 600 },
+      "expect": {
+        "statuses": [200],
+        "headerIncludes": {
+          "content-type": "text/html",
+          "content-security-policy": "frame-ancestors *"
+        },
+        "textIncludes": ["data-spore-embed-terminal", "/ws/pty"]
+      }
+    },
+    {
+      "id": "fri-cold-readiness-ttfc",
+      "axis": "friction",
+      "title": "Runtime catalog readiness /api/runtimes TTFC",
+      "method": "GET",
+      "path": "/api/runtimes",
+      "timeoutMs": 15000,
+      "slo": { "p50Ms": 250, "p95Ms": 500 },
+      "expect": {
+        "statuses": [200],
+        "jsonEquals": { "ok": true },
+        "jsonPathsPresent": ["runtimes.4.id"]
+      }
+    }
+  ]
+}

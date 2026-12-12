@@ -29,6 +29,8 @@
   "scripts": {
     "prepare:vendor": "node scripts/prepare.mjs",
     "sync:blood-bins": "node scripts/sync-blood-bins-to-r2.mjs",
+    "climb": "node scripts/climb.mjs",
+    "climb:verify": "node scripts/climb.mjs --verify",
     "site:install": "test -d site/node_modules || npm --prefix site ci",
     "domain:install": "test -d domain/node_modules || npm --prefix domain ci",
     "site:build": "npm run site:install && npm --prefix site run build",
