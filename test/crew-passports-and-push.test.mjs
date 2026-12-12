@@ -301,14 +301,34 @@ describe("Repo Push Notifications & File Deep-Linking", () => {
     assert.equal(parseCanonicalRepoBlobRoute("/acoyfellow/blood/blob/main/../../etc/passwd"), null);
   });
 
-  it("auto-seeds the canonical acoyfellow/blood showcase workspace with all 4 files", () => {
+  it("auto-seeds the canonical acoyfellow/blood showcase workspace with real editable .blood source files", () => {
     const files = buildLabSeedFiles("blood");
     assert.ok(files);
-    assert.deepEqual(Object.keys(files).sort(), ["README.md", "bench.sh", "index.html", "sample.ndjson"]);
+    const keys = Object.keys(files).sort();
+    const bloodFiles = keys.filter((k) => k.endsWith(".blood"));
+    const cfgFiles = keys.filter((k) => k.startsWith("cfg/") && k.endsWith(".json"));
+    assert.equal(bloodFiles.length, 43);
+    assert.equal(cfgFiles.length, 8);
+    assert.equal(keys.length, 56);
+    assert.ok(keys.includes("README.md"));
+    assert.ok(keys.includes("bench.sh"));
+    assert.ok(keys.includes("index.html"));
+    assert.ok(keys.includes("data.csv"));
+    assert.ok(keys.includes("sample.ndjson"));
+    assert.ok(keys.includes("examples/hello.blood"));
+    assert.ok(keys.includes("examples/effects.blood"));
+    assert.ok(keys.includes("examples/packets.blood"));
+    assert.ok(keys.includes("src/mod0/file0.blood"));
+    assert.ok(keys.includes("src/mod7/file4.blood"));
     assert.match(files["README.md"], /\| `bjq` \| `0\.1\.1` \|/);
     assert.match(files["bench.sh"], /bjq -s/);
+    assert.match(files["bench.sh"], /bgrep -c 'fn ' src/);
+    assert.doesNotMatch(files["bench.sh"], /\/tmp\/blood-suite/);
+    assert.match(files["examples/hello.blood"], /effect Console/);
     assert.match(files["index.html"], /performance\.now\(\)/);
     const sampleLines = files["sample.ndjson"].trim().split("\n");
     assert.equal(sampleLines.length, 2000);
+    const csvLines = files["data.csv"].trim().split("\n");
+    assert.equal(csvLines.length, 2001);
   });
 });

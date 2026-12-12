@@ -1007,7 +1007,12 @@ export class LinuxBox extends DurableObject {
     if (this.boxName === "blood" && typeof seedMap["bench.sh"] === "string") {
       const currentBench = this.workspaceStore.readFile("/bench.sh");
       const decodedBench = currentBench ? new TextDecoder().decode(currentBench) : "";
-      if (!decodedBench.includes("run_bawk")) {
+      if (
+        !decodedBench.includes("run_bawk") ||
+        !existingPaths.has("examples/hello.blood") ||
+        !existingPaths.has("src/mod0/file0.blood") ||
+        !existingPaths.has("data.csv")
+      ) {
         needsBloodShowcaseBackfill = true;
       }
     }

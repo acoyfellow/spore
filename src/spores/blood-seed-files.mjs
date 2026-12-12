@@ -18,9 +18,127 @@ function buildSampleNdjson() {
   return `${lines.join("\n")}\n`;
 }
 
+function buildDataCsv() {
+  const lines = ["id,region,status,ms,bytes"];
+  for (let i = 0; i < 2000; i += 1) {
+    const region = REGIONS[i % REGIONS.length];
+    const status = STATUSES[i % STATUSES.length];
+    const ms = ((i * 37) % 180) + 5;
+    const bytes = ((i * 131) % 4096) + 64;
+    lines.push(`${i + 1},${region},${status},${ms},${bytes}`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+const HELLO_BLOOD = `module hello
+
+effect Console {
+  op println(msg: String) -> Unit
+}
+
+struct EdgeRun {
+  region: String,
+  latency_ms: u32,
+  memory_safe: bool,
+}
+
+fn format_summary(run: EdgeRun) -> String {
+  run.region
+}
+
+fn greet_spore(region: String) -> u32 / {Console} {
+  let run = EdgeRun {
+    region: region,
+    latency_ms: 4,
+    memory_safe: true,
+  }
+  perform Console.println(format_summary(run))
+  run.latency_ms
+}
+
+fn main() -> u32 {
+  handle greet_spore("ewr") with {
+    Console.println(msg) -> resume(())
+  }
+}
+`;
+
+const EFFECTS_BLOOD = `module effects
+
+effect Log {
+  op info(topic: String, msg: String) -> Unit
+  op warn(topic: String, msg: String) -> Unit
+}
+
+effect Metrics {
+  op count(name: String, delta: u64) -> Unit
+  op timing(name: String, ms: u32) -> Unit
+}
+
+struct AuditEvent {
+  seq: u64,
+  box_name: String,
+  syscalls: u32,
+}
+
+fn record_audit(ev: AuditEvent) -> u64 / {Log, Metrics} {
+  perform Log.info("audit", ev.box_name)
+  perform Metrics.count("syscalls_total", ev.syscalls as u64)
+  ev.seq + 1
+}
+`;
+
+const PACKETS_BLOOD = `module packets
+
+effect NetGuard {
+  op deny_egress(dest: String) -> Unit
+}
+
+struct Frame {
+  id: u64,
+  region: String,
+  status: u16,
+  bytes: u32,
+}
+
+fn is_error_status(frame: Frame) -> bool {
+  frame.status >= 400
+}
+
+fn inspect_frame(frame: Frame) -> u32 / {NetGuard} {
+  if is_error_status(frame) {
+    perform NetGuard.deny_egress(frame.region)
+    return 0
+  }
+  frame.bytes
+}
+`;
+
+function buildBloodModuleSource(dirIdx, fileIdx) {
+  const lines = [`module mod${dirIdx}_f${fileIdx}`];
+  for (let r = 0; r < 24; r += 1) {
+    lines.push(`effect Log${r} { op emit(msg: String) -> Unit }`);
+    lines.push(`struct Packet${dirIdx}_${fileIdx}_${r} { id: u64, bytes: u32 }`);
+    lines.push(
+      `fn handle_${dirIdx}_${fileIdx}_${r}(x: u64) -> u64 / {Log${r}} { x + ${r + 1} }`
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}
+
 const BLOOD_README = `# Blood in a Durable Object
 
 Five memory-safe CLI tools written end-to-end in **Blood** (\`zero unsafe\`, refinement types, typed effects, no GC) running natively on **Linux 7.3 aarch64** inside a zero-container Cloudflare Durable Object.
+
+## Repository Layout (All Live & Editable)
+
+- \`examples/hello.blood\` — entry-point Blood module with \`effect Console\` and algebraic \`handle ... with\`.
+- \`examples/effects.blood\` — composable \`Log\` and \`Metrics\` effect declarations.
+- \`examples/packets.blood\` — zero-unsafe packet inspection with \`NetGuard\` effect.
+- \`src/mod0/file0.blood\` … \`src/mod7/file4.blood\` — 40 live Blood modules (960 functions, 960 structs, 960 effects) searched directly by \`bgrep\`, \`bfd\`, and \`bdu\`.
+- \`cfg/svc0.json\` … \`cfg/svc7.json\` — service config JSON fixtures.
+- \`data.csv\` & \`sample.ndjson\` — 2,000-row structured telemetry datasets queried directly by \`bawk\` and \`bjq\`.
+- \`bench.sh\` & \`index.html\` — head-to-head parity suite and interactive runner.
 
 ## Installed Blood Tools (\`/opt/spore\`)
 
@@ -32,14 +150,9 @@ Five memory-safe CLI tools written end-to-end in **Blood** (\`zero unsafe\`, ref
 | \`bjq\` | \`0.1.1\` | \`jq\` (streaming JSON) | \`select(>=400)\`, \`-s\` slurp sum, \`group_by\`, pure-Blood \`test()\` |
 | \`bawk\` | \`0.1.1\` | \`awk\` (POSIX + SIMD) | CSV column sum, regex count, assoc array group, \`gsub()\` |
 
-## How It Works (Zero Containers)
-
-- Spore's \`LinuxBox\` Durable Object runs an unmodified Linux 7.3 \`aarch64\` kernel (\`unkernel\`).
-- Blood's official \`linux-arm64\` PIE binaries are stored in R2 \`SPORE_BINS\` and mounted lazily at \`/opt/spore\`.
-- A minimal 3-file Debian 12 \`glibc 2.36\` \`aarch64\` runtime (\`ld-linux-aarch64.so.1\`, \`libc.so.6\`, \`libm.so.6\`) is mounted lazily at \`/lib\` and \`/lib/aarch64-linux-gnu\` — **0 bytes added to the Worker bundle**.
-- Sync binaries into your R2 bucket with \`npm run sync:blood-bins\` (\`scripts/sync-blood-bins-to-r2.mjs\`).
-
 ## Try It Live
+
+Edit any \`.blood\` file above, then run:
 
 \`\`\`sh
 sh bench.sh all
@@ -55,51 +168,6 @@ const BLOOD_BENCH_SH = `#!/bin/sh
 set -eu
 MODE="\${1:-all}"
 
-ensure_corpus() {
-  if [ -f /tmp/blood-suite/.ready-v2 ]; then
-    return 0
-  fi
-  rm -rf /tmp/blood-suite
-  mkdir -p /tmp/blood-suite/src /tmp/blood-suite/cfg
-  qjs --std -e '
-const dirs = 8, perDir = 5;
-const regions = ["sjc","ewr","lhr","fra","nrt","sin"];
-const statuses = [200,200,200,201,204,404,500];
-for (let d = 0; d < dirs; d++) {
-  os.mkdir("/tmp/blood-suite/src/mod" + d);
-  for (let f = 0; f < perDir; f++) {
-    let body = "module mod" + d + "_f" + f + "\\n";
-    for (let r = 0; r < 24; r++) {
-      body += "effect Log" + r + " { op emit(msg: String) -> Unit }\\n";
-      body += "struct Packet" + d + "_" + f + "_" + r + " { id: u64, bytes: u32 }\\n";
-      body += "fn handle_" + d + "_" + f + "_" + r + "(x: u64) -> u64 / {Log" + r + "} { x + " + (r + 1) + " }\\n";
-    }
-    const fd = std.open("/tmp/blood-suite/src/mod" + d + "/file" + f + ".blood", "w");
-    fd.puts(body);
-    fd.close();
-  }
-}
-for (let c = 0; c < 24; c++) {
-  const fd = std.open("/tmp/blood-suite/cfg/svc" + c + ".json", "w");
-  fd.puts(JSON.stringify({ id: c, region: regions[c % regions.length], retries: (c % 4) + 1 }) + "\\n");
-  fd.close();
-}
-const csv = std.open("/tmp/blood-suite/data.csv", "w");
-csv.puts("id,region,status,ms,bytes\\n");
-for (let i = 0; i < 2000; i++) {
-  const region = regions[i % regions.length];
-  const status = statuses[i % statuses.length];
-  const ms = ((i * 37) % 180) + 5;
-  const bytes = ((i * 131) % 4096) + 64;
-  csv.puts((i + 1) + "," + region + "," + status + "," + ms + "," + bytes + "\\n");
-}
-csv.close();
-const done = std.open("/tmp/blood-suite/.ready-v2", "w");
-done.puts("ok\\n");
-done.close();
-'
-}
-
 run_versions() {
   echo "=== Blood Tools Versions ==="
   bjq --version
@@ -111,26 +179,26 @@ run_versions() {
 
 run_bgrep() {
   echo ""
-  echo "=== bgrep vs rg (40 Blood modules) ==="
-  echo "literal 'fn '    bgrep=$(bgrep -c 'fn ' /tmp/blood-suite/src | awk -F: '{s+=$NF} END{print s}')  rg=$(rg -c 'fn ' /tmp/blood-suite/src | awk -F: '{s+=$NF} END{print s}')"
-  echo "-l 'effect '     bgrep=$(bgrep -l 'effect ' /tmp/blood-suite/src | sort | wc -l | tr -d ' ')  rg=$(rg -l 'effect ' /tmp/blood-suite/src | sort | wc -l | tr -d ' ')"
-  echo "3-way regex      bgrep=$(bgrep 'fn |struct |effect ' /tmp/blood-suite/src | wc -l | tr -d ' ')  rg=$(rg 'fn |struct |effect ' /tmp/blood-suite/src | wc -l | tr -d ' ')"
-  echo "--files          bgrep=$(bgrep --files /tmp/blood-suite | wc -l | tr -d ' ')  rg=$(rg --files /tmp/blood-suite | wc -l | tr -d ' ')"
+  echo "=== bgrep vs rg (40 live Blood modules in ./src) ==="
+  echo "literal 'fn '    bgrep=$(bgrep -c 'fn ' src | awk -F: '{s+=$NF} END{print s}')  rg=$(rg -c 'fn ' src | awk -F: '{s+=$NF} END{print s}')"
+  echo "-l 'effect '     bgrep=$(bgrep -l 'effect ' src | sort | wc -l | tr -d ' ')  rg=$(rg -l 'effect ' src | sort | wc -l | tr -d ' ')"
+  echo "3-way regex      bgrep=$(bgrep 'fn |struct |effect ' src | wc -l | tr -d ' ')  rg=$(rg 'fn |struct |effect ' src | wc -l | tr -d ' ')"
+  echo "--files          bgrep=$(bgrep --files . | wc -l | tr -d ' ')  rg=$(rg --files . | wc -l | tr -d ' ')"
 }
 
 run_bfd() {
   echo ""
-  echo "=== bfd vs find ==="
-  echo "full tree walk   bfd=$(bfd -H -I '' /tmp/blood-suite | wc -l | tr -d ' ')  find=$(find /tmp/blood-suite -mindepth 1 | wc -l | tr -d ' ')"
-  echo "-e blood         bfd=$(bfd -H -I -e blood '' /tmp/blood-suite | wc -l | tr -d ' ')  find=$(find /tmp/blood-suite -name '*.blood' | wc -l | tr -d ' ')"
-  echo "-t d dirs        bfd=$(bfd -H -I -t d '' /tmp/blood-suite | wc -l | tr -d ' ')  find=$(find /tmp/blood-suite -mindepth 1 -type d | wc -l | tr -d ' ')"
+  echo "=== bfd vs find (live workspace tree) ==="
+  echo "full tree walk   bfd=$(bfd -H -I '' src examples cfg | wc -l | tr -d ' ')  find=$(find src examples cfg -mindepth 1 | wc -l | tr -d ' ')"
+  echo "-e blood         bfd=$(bfd -H -I -e blood '' . | wc -l | tr -d ' ')  find=$(find . -name '*.blood' | wc -l | tr -d ' ')"
+  echo "-t d dirs        bfd=$(bfd -H -I -t d '' src examples cfg | wc -l | tr -d ' ')  find=$(find src examples cfg -mindepth 1 -type d | wc -l | tr -d ' ')"
 }
 
 run_bdu() {
   echo ""
-  echo "=== bdu vs du ==="
-  echo "--json bytes     bdu=$(bdu --no-tui --json /tmp/blood-suite | bjq '.total_bytes')  du_est=$(du -sk /tmp/blood-suite | awk '{print $1 * 1024}')"
-  bdu --no-tui --by-ext /tmp/blood-suite | head -n 5
+  echo "=== bdu vs du (live workspace bytes) ==="
+  echo "--json bytes     bdu=$(bdu --no-tui --json src examples cfg | bjq '.total_bytes')  du_est=$(du -sk src examples cfg | awk '{s+=$1} END{print s * 1024}')"
+  bdu --no-tui --by-ext . | head -n 6
 }
 
 run_bjq() {
@@ -144,14 +212,13 @@ run_bjq() {
 
 run_bawk() {
   echo ""
-  echo "=== bawk vs awk (2000-row CSV + NDJSON) ==="
-  echo "CSV sum col 4    bawk=$(bawk -F, 'NR>1{s+=$4} END{print s}' /tmp/blood-suite/data.csv)  awk=$(awk -F, 'NR>1{s+=$4} END{print s}' /tmp/blood-suite/data.csv)"
+  echo "=== bawk vs awk (2000-row data.csv + sample.ndjson) ==="
+  echo "CSV sum col 4    bawk=$(bawk -F, 'NR>1{s+=$4} END{print s}' data.csv)  awk=$(awk -F, 'NR>1{s+=$4} END{print s}' data.csv)"
   echo "regex status=200 bawk=$(bawk -F, '/"status":200/{c+=1} END{print c}' sample.ndjson)  awk=$(awk -F, '/"status":200/{c+=1} END{print c}' sample.ndjson)"
-  echo "assoc group      bawk=$(bawk -F, 'NR>1{a[$2]+=$4} END{for(k in a) print k,a[k]}' /tmp/blood-suite/data.csv | sort | tr '\\n' ';')"
-  echo "gsub() rewrites  bawk=$(bawk '{n+=gsub(/sjc/,"SJC")} END{print n}' /tmp/blood-suite/data.csv)  awk=$(awk '{n+=gsub(/sjc/,"SJC")} END{print n}' /tmp/blood-suite/data.csv)"
+  echo "assoc group      bawk=$(bawk -F, 'NR>1{a[$2]+=$4} END{for(k in a) print k,a[k]}' data.csv | sort | tr '\\n' ';')"
+  echo "gsub() rewrites  bawk=$(bawk '{n+=gsub(/sjc/,"SJC")} END{print n}' data.csv)  awk=$(awk '{n+=gsub(/sjc/,"SJC")} END{print n}' data.csv)"
 }
 
-ensure_corpus
 case "$MODE" in
   bgrep) run_bgrep ;;
   bfd) run_bfd ;;
@@ -193,9 +260,9 @@ const BLOOD_INDEX_HTML = `<!doctype html>
 </head>
 <body>
   <main>
-    <div class="tag">BLOOD × LINUX 7.3 AARCH64 DO · 5 TOOLS · 17 WORKLOADS</div>
+    <div class="tag">BLOOD × LINUX 7.3 AARCH64 DO · 43 LIVE .BLOOD FILES · 5 TOOLS</div>
     <h1>Blood CLI Tools Live in a Durable Object</h1>
-    <p>Real <code>bgrep</code>, <code>bfd</code>, <code>bdu</code>, <code>bjq</code>, and <code>bawk</code> aarch64 ELF binaries running head-to-head inside Spore via lazy R2 glibc 2.36.</p>
+    <p>Real <code>bgrep</code>, <code>bfd</code>, <code>bdu</code>, <code>bjq</code>, and <code>bawk</code> aarch64 ELF binaries running directly over the editable <code>.blood</code> files in this workspace.</p>
     <div class="bar">
       <button class="primary" data-cmd="sh bench.sh all">Run All 5 Tools</button>
       <button data-cmd="sh bench.sh bgrep">bgrep vs rg</button>
@@ -204,7 +271,7 @@ const BLOOD_INDEX_HTML = `<!doctype html>
       <button data-cmd="sh bench.sh bjq">bjq vs jq</button>
       <button data-cmd="sh bench.sh bawk">bawk vs awk</button>
     </div>
-    <pre id="out">Click any button to execute Blood binaries live inside this Durable Object.</pre>
+    <pre id="out">Click any button to execute Blood binaries live against this workspace.</pre>
     <div class="meta" id="meta"></div>
   </main>
   <script>
@@ -237,10 +304,23 @@ const BLOOD_INDEX_HTML = `<!doctype html>
 `;
 
 export function buildBloodSeedFiles() {
-  return {
+  const files = {
     "README.md": BLOOD_README,
     "bench.sh": BLOOD_BENCH_SH,
     "index.html": BLOOD_INDEX_HTML,
+    "data.csv": buildDataCsv(),
     "sample.ndjson": buildSampleNdjson(),
+    "examples/hello.blood": HELLO_BLOOD,
+    "examples/effects.blood": EFFECTS_BLOOD,
+    "examples/packets.blood": PACKETS_BLOOD,
   };
+  for (let d = 0; d < 8; d += 1) {
+    for (let f = 0; f < 5; f += 1) {
+      files[`src/mod${d}/file${f}.blood`] = buildBloodModuleSource(d, f);
+    }
+  }
+  for (let c = 0; c < 8; c += 1) {
+    files[`cfg/svc${c}.json`] = `${JSON.stringify({ id: c, region: REGIONS[c % REGIONS.length], retries: (c % 4) + 1 }, null, 2)}\n`;
+  }
+  return files;
 }

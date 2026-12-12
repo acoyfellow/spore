@@ -104,6 +104,21 @@ const RUST_GRAMMAR: LangGrammar = {
   atoms: wordSet("true false Some None Ok Err"),
 };
 
+const BLOOD_GRAMMAR: LangGrammar = {
+  id: "blood",
+  label: "Blood",
+  lineComment: SLASH_SLASH,
+  blockStart: SLASH_STAR,
+  blockEnd: STAR_SLASH,
+  keywords: wordSet(
+    "as break const continue effect else enum fn for handle handler if impl in let loop match mod module mut op perform pub ref resume return self struct trait type use where while with"
+  ),
+  types: wordSet(
+    "bool char str i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 String Unit Vec Option Result"
+  ),
+  atoms: wordSet("true false Some None Ok Err"),
+};
+
 const GO_GRAMMAR: LangGrammar = {
   id: "go",
   label: "Go",
@@ -266,6 +281,7 @@ const EXT_TO_LANG: Record<string, { readonly id: string; readonly label: string 
   py: { id: "py", label: "Python" },
   pyi: { id: "py", label: "Python" },
   rs: { id: "rs", label: "Rust" },
+  blood: { id: "blood", label: "Blood" },
   go: { id: "go", label: "Go" },
   sql: { id: "sql", label: "SQL" },
   yml: { id: "yaml", label: "YAML" },
@@ -300,6 +316,7 @@ const GRAMMARS: Record<string, LangGrammar> = {
   ts: JS_GRAMMAR,
   py: PY_GRAMMAR,
   rs: RUST_GRAMMAR,
+  blood: BLOOD_GRAMMAR,
   go: GO_GRAMMAR,
   sh: SH_GRAMMAR,
   sql: SQL_GRAMMAR,
