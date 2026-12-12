@@ -42,7 +42,7 @@ import {
   proxyDo86Socket,
   runDo86MachineAction,
 } from "./do86-bridge.mjs";
-import { createGlibcLazyFs, createSporeBinsFs, GLIBC_LIB_SET, loadManifestEntries } from "./bin-lazy-fs.mjs";
+import { createGlibcLazyFs, createSporeBinsFs, DEFAULT_GLIBC_LIB_NAMES, GLIBC_LIB_SET, loadManifestEntries } from "./bin-lazy-fs.mjs";
 import { executeSelfDeploy, inspectSelfDeployReadiness } from "./self-deploy.mjs";
 import { NetProxyStore } from "./net-proxy.mjs";
 import { R2WritableFs } from "./r2-rw-fs.mjs";
@@ -260,7 +260,7 @@ import {
   runSyscallXray,
   runTccRaytracer,
 } from "./experiments-p4.mjs";
-import { runPolyglotBenchmark, runPolyglotPing } from "./polyglot.mjs";
+import { runBloodSuiteBenchmark, runPolyglotBenchmark, runPolyglotPing } from "./polyglot.mjs";
 import { runAssayRewindLab } from "./assay-rewind.mjs";
 import { createPassportAuthority, HOSTILE_GITHUB_ISSUE, runPassportLab } from "./mcp-trust.mjs";
 import { TCC_WRAPPER_SH } from "./tcc-wrapper.mjs";
@@ -908,7 +908,7 @@ export class LinuxBox extends DurableObject {
   }
 
   ensureLabSeedFiles() {
-    if (!this.boxName || (!this.boxName.startsWith("lab-") && this.boxName !== "starter-vite")) {return;}
+    if (!this.boxName || (!this.boxName.startsWith("lab-") && this.boxName !== "starter-vite" && this.boxName !== "blood")) {return;}
     const existing = this.workspaceStore.listFiles();
     const seedMap = buildLabSeedFiles(this.boxName);
     if (!seedMap) {return;}
@@ -929,7 +929,21 @@ export class LinuxBox extends DurableObject {
       existingPaths.has("worker.mjs") ||
       existingPaths.has("src/index.js") ||
       existingPaths.has("src/index.mjs");
+    const needsPolyglotBloodBackfill =
+      this.boxName === "lab-polyglot" &&
+      typeof seedMap["blood_bench.sh"] === "string" &&
+      !existingPaths.has("blood_bench.sh");
+    let needsBloodShowcaseBackfill = false;
+    if (this.boxName === "blood" && typeof seedMap["bench.sh"] === "string") {
+      const currentBench = this.workspaceStore.readFile("/bench.sh");
+      const decodedBench = currentBench ? new TextDecoder().decode(currentBench) : "";
+      if (!decodedBench.includes("run_bawk")) {
+        needsBloodShowcaseBackfill = true;
+      }
+    }
     const needsLabPreviewBackfill =
+      needsPolyglotBloodBackfill ||
+      needsBloodShowcaseBackfill ||
       (!hasPreviewEntry &&
         typeof seedMap["index.html"] === "string" &&
         (existingPaths.has("spore.json") || !existingPaths.has("README.md"))) ||
@@ -939,7 +953,18 @@ export class LinuxBox extends DurableObject {
       let added = 0;
       for (const [relPath, text] of Object.entries(seedMap)) {
         const clean = relPath.replace(/^\/+/, "");
-        if (!existingPaths.has(clean) || (typeof seedMap["worker.mjs"] === "string" && (clean === "README.md" || clean === "spore.json"))) {
+        const forcePolyglotRefresh =
+          needsPolyglotBloodBackfill &&
+          (clean === "README.md" || clean === "bench.sh" || clean === "worker.mjs" || clean === "spore.json" || clean === "index.html");
+        const forceBloodRefresh =
+          needsBloodShowcaseBackfill &&
+          (clean === "README.md" || clean === "bench.sh" || clean === "index.html");
+        if (
+          !existingPaths.has(clean) ||
+          forcePolyglotRefresh ||
+          forceBloodRefresh ||
+          (typeof seedMap["worker.mjs"] === "string" && (clean === "README.md" || clean === "spore.json"))
+        ) {
           this.workspaceStore.putFile(`/${clean}`, enc.encode(text));
           added += 1;
         }
@@ -2060,8 +2085,15 @@ export class LinuxBox extends DurableObject {
         this.glibcFs.setEntries(loaded.entries);
         this.binsManifestLoaded = true;
       }
-      const names = Array.isArray(body.bins) ? body.bins : [];
+      const names = Array.isArray(body.bins)
+        ? body.bins
+        : Array.isArray(body.names)
+          ? body.names
+          : [];
       const warmed = await this.binsFs.warm(names);
+      if (names.some((n) => ["bgrep", "bfd", "bdu", "bjq", "bawk"].includes(String(n)))) {
+        await this.glibcFs.warm(DEFAULT_GLIBC_LIB_NAMES).catch(() => {});
+      }
       return Response.json({ ok: true, source: this.binsSource, ...warmed });
     }
 
@@ -8111,6 +8143,15 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       const box = rawBox ? sanitizeBoxName(rawBox) : null;
       const langId = String(body.lang || url.searchParams.get("lang") || "sh");
       return Response.json(await runPolyglotPing({ env, box, langId }));
+    }
+    if (url.pathname === "/api/lab/polyglot/blood-bench" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const rawBox = body.box || url.searchParams.get("box") || "";
+      const box = rawBox ? sanitizeBoxName(rawBox) : null;
+      const tool = String(body.tool || url.searchParams.get("tool") || "all");
+      return Response.json(await runBloodSuiteBenchmark({ env, box, tool }), {
+        headers: { "cache-control": "no-store" },
+      });
     }
     if (url.pathname === "/api/lab/libcf-bench" && (request.method === "POST" || request.method === "GET")) {
       const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};

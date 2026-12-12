@@ -10,6 +10,7 @@ import {
 } from "../src/crew-passports.mjs";
 import { PushSubscriptionStore, dispatchRepoPush } from "../src/push-notifications.mjs";
 import { parseCanonicalRepoBlobRoute } from "../src/spores/canonical-route.mjs";
+import { buildLabSeedFiles } from "../src/spores/lab-seed-files.mjs";
 import { classifyMcpToolAction, handleMcpRequest } from "../src/mcp.mjs";
 
 const SHA_A = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -298,5 +299,16 @@ describe("Repo Push Notifications & File Deep-Linking", () => {
     const nestedFile = parseCanonicalRepoBlobRoute("/acoyfellow/spore/blob/main/src/crew-passports.mjs");
     assert.equal(nestedFile.filePath, "src/crew-passports.mjs");
     assert.equal(parseCanonicalRepoBlobRoute("/acoyfellow/blood/blob/main/../../etc/passwd"), null);
+  });
+
+  it("auto-seeds the canonical acoyfellow/blood showcase workspace with all 4 files", () => {
+    const files = buildLabSeedFiles("blood");
+    assert.ok(files);
+    assert.deepEqual(Object.keys(files).sort(), ["README.md", "bench.sh", "index.html", "sample.ndjson"]);
+    assert.match(files["README.md"], /\| `bjq` \| `0\.1\.1` \|/);
+    assert.match(files["bench.sh"], /bjq -s/);
+    assert.match(files["index.html"], /performance\.now\(\)/);
+    const sampleLines = files["sample.ndjson"].trim().split("\n");
+    assert.equal(sampleLines.length, 2000);
   });
 });

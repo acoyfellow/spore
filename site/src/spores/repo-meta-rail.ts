@@ -153,18 +153,17 @@ export const StarButtonMount = Mount.make(
           host.setAttribute("aria-pressed", starred ? "true" : "false");
           host.setAttribute("title", starred ? "Unstar this spore" : "Star this spore");
           host.className = starred
-            ? "sp-btn sp-btn-secondary sp-btn-xs inline-flex items-center gap-1.5 border-[var(--sp-warn)]/40 bg-[var(--sp-warn)]/10 text-[var(--sp-text)]"
-            : "sp-btn sp-btn-ghost sp-btn-xs inline-flex items-center gap-1.5";
+            ? "sp-btn sp-btn-secondary sp-header-action border-[var(--sp-warn)]/40 bg-[var(--sp-warn)]/10 text-[var(--sp-text)]"
+            : "sp-btn sp-btn-secondary sp-header-action";
           const icon = makeSvgIcon(STAR_PATH, {
             filled: starred,
-            className: starred ? "w-3.5 h-3.5 shrink-0 text-amber-500" : "w-3.5 h-3.5 shrink-0 text-[var(--sp-text-subtle)]",
+            className: starred ? "w-4 h-4 shrink-0 text-amber-500" : "w-4 h-4 shrink-0 text-[var(--sp-text-subtle)]",
           });
           const label = document.createElement("span");
-          label.className = "hidden sm:inline";
           label.textContent = starred ? "Starred" : "Star";
           const badge = document.createElement("span");
           badge.className =
-            "px-1.5 py-0.5 rounded-full bg-[var(--sp-recessed)] text-[10px] font-mono text-[var(--sp-text-muted)] tabular-nums";
+            "px-1.5 py-0.5 rounded-full bg-[var(--sp-recessed)] text-[11px] font-mono text-[var(--sp-text-muted)] tabular-nums";
           badge.textContent = stars.toLocaleString("en-US");
           host.append(icon, label, badge);
         };

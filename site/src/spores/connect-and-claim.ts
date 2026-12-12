@@ -31,33 +31,56 @@ function formatExpiryHours(expiresAt: string): string {
   return `${hours}h`;
 }
 
-export const ConnectPopoverMount = Mount.make(
-  "ConnectPopoverMount",
+function positionFixedPopover(anchor: HTMLElement | null, pop: HTMLElement, maxWidth: number): void {
+  if (typeof window === "undefined") {return;}
+  const inset = 12;
+  const vw = window.visualViewport?.width ?? window.innerWidth;
+  const vh = window.visualViewport?.height ?? window.innerHeight;
+  const panelW = Math.min(maxWidth, Math.max(200, vw - inset * 2));
+  pop.style.width = `${Math.round(panelW)}px`;
+  const anchorRect = anchor?.getBoundingClientRect();
+  const useMobileRight = vw < 640 || !anchorRect || (anchorRect.width === 0 && anchorRect.height === 0);
+  const rawLeft = useMobileRight ? vw - inset - panelW : anchorRect.right - panelW;
+  const clampedLeft = Math.max(inset, Math.min(rawLeft, vw - inset - panelW));
+  pop.style.left = `${Math.round(clampedLeft)}px`;
+  pop.style.right = "auto";
+  const topAnchor = anchorRect && anchorRect.height > 0 ? anchorRect.bottom + 8 : 112;
+  const spaceBelow = vh - topAnchor - inset;
+  const spaceAbove = (anchorRect && anchorRect.height > 0 ? anchorRect.top : 112) - inset - 8;
+  const popHeight = pop.offsetHeight || 280;
+  if (spaceBelow < Math.min(popHeight, 220) && spaceAbove > spaceBelow) {
+    const topPos = Math.max(inset, (anchorRect?.top ?? 112) - 8 - Math.min(popHeight, spaceAbove));
+    pop.style.top = `${Math.round(topPos)}px`;
+    pop.style.maxHeight = `${Math.max(160, Math.round(spaceAbove))}px`;
+  } else {
+    pop.style.top = `${Math.round(Math.max(inset, topAnchor))}px`;
+    pop.style.maxHeight = `${Math.max(160, Math.round(Math.max(spaceBelow, vh - topAnchor - inset)))}px`;
+  }
+}
+
+function broadcastCloseOtherPopovers(source: string): void {
+  if (typeof window === "undefined") {return;}
+  window.dispatchEvent(new CustomEvent("spore:close-popovers", { detail: { source } }));
+}
+
+export const WatchPopoverMount = Mount.make(
+  "WatchPopoverMount",
   {
     args: {
       boxName: Schema.String,
-      ownerHandle: Schema.String,
       displayName: Schema.String,
-      readOnly: Schema.Boolean,
-      sourceCloneUrl: Schema.String,
-      canonicalPath: Schema.String,
     },
   },
   (
     host: HTMLElement,
     args: {
       readonly boxName: string;
-      readonly ownerHandle: string;
       readonly displayName: string;
-      readonly readOnly: boolean;
-      readonly sourceCloneUrl: string;
-      readonly canonicalPath: string;
     }
   ) =>
     Effect.acquireRelease(
       Effect.sync(() => {
         let disposed = false;
-        let open = false;
         let subOpen = false;
         let subscribed = false;
         let subBusy = false;
@@ -70,11 +93,8 @@ export const ConnectPopoverMount = Mount.make(
           deploy: true,
           revoked: true,
         };
-        let tab: "agent" | "git" = "agent";
-        let client: AgentClientId = "claude";
-        let showReadOnlyAgent = !args.readOnly;
-        let copiedKey = "";
-        let copyTimer: number | null = null;
+        let activeAnchor: HTMLElement | null = null;
+        let activePop: HTMLElement | null = null;
 
         const base64UrlToUint8Array = (b64: string): Uint8Array => {
           const pad = "=".repeat((4 - (b64.length % 4)) % 4);
@@ -195,6 +215,220 @@ export const ConnectPopoverMount = Mount.make(
           }
         };
 
+        const reposition = () => {
+          if (subOpen && activePop) {
+            const fallback = document.getElementById("btn-repo-more") || activeAnchor;
+            const anchor = activeAnchor && activeAnchor.offsetWidth > 0 ? activeAnchor : fallback;
+            positionFixedPopover(anchor, activePop, 320);
+          }
+        };
+
+        const onOutsideClick = (ev: MouseEvent) => {
+          if (!subOpen) {return;}
+          if (!host.contains(ev.target as Node) && !(activePop && activePop.contains(ev.target as Node))) {
+            subOpen = false;
+            render();
+          }
+        };
+
+        const onKeyDown = (ev: KeyboardEvent) => {
+          if (subOpen && ev.key === "Escape") {
+            subOpen = false;
+            render();
+            activeAnchor?.focus();
+          }
+        };
+
+        const onCloseOthers = (ev: Event) => {
+          const detail = (ev as CustomEvent<{ source?: string }>).detail;
+          if (detail?.source !== "watch" && subOpen) {
+            subOpen = false;
+            render();
+          }
+        };
+
+        loadSubscriptionStatus();
+
+        const render = () => {
+          if (disposed) {return;}
+          if (activePop && activePop.parentNode) {
+            activePop.parentNode.removeChild(activePop);
+            activePop = null;
+          }
+          host.textContent = "";
+          host.className = "inline-flex items-center";
+
+          const subBtn = document.createElement("button");
+          subBtn.type = "button";
+          subBtn.id = "btn-repo-subscribe";
+          subBtn.setAttribute("aria-expanded", subOpen ? "true" : "false");
+          subBtn.className = subscribed
+            ? "sp-btn sp-btn-secondary sp-header-action border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+            : "sp-btn sp-btn-secondary sp-header-action";
+          subBtn.title = subscribed ? "Subscribed to push notifications" : "Subscribe to repo push notifications";
+          const bellSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          bellSvg.setAttribute("viewBox", "0 0 16 16");
+          bellSvg.setAttribute("fill", "none");
+          bellSvg.setAttribute("stroke", "currentColor");
+          bellSvg.setAttribute("stroke-width", "1.5");
+          bellSvg.setAttribute("aria-hidden", "true");
+          bellSvg.setAttribute("class", "w-4 h-4 shrink-0 text-[var(--sp-text-subtle)]");
+          const bellPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          bellPath.setAttribute("stroke-linecap", "round");
+          bellPath.setAttribute("stroke-linejoin", "round");
+          bellPath.setAttribute("d", "M8 2a4 4 0 0 0-4 4v2.6L2.8 11a.5.5 0 0 0 .44.75h9.52a.5.5 0 0 0 .44-.75L12 8.6V6a4 4 0 0 0-4-4Zm-1.5 11a1.5 1.5 0 0 0 3 0");
+          bellSvg.append(bellPath);
+          const subLabel = document.createElement("span");
+          subLabel.textContent = subscribed ? "Subscribed" : "Watch";
+          subBtn.append(bellSvg, subLabel);
+          subBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            const next = !subOpen;
+            if (next) {
+              broadcastCloseOtherPopovers("watch");
+            }
+            subOpen = next;
+            render();
+          };
+          activeAnchor = subBtn;
+          host.append(subBtn);
+
+          if (!subOpen) {return;}
+
+          const subPop = document.createElement("div");
+          subPop.id = "repo-subscribe-popover";
+          subPop.className = "sp-repo-popover flex flex-col gap-2.5 text-left";
+          subPop.onclick = (ev) => ev.stopPropagation();
+
+          const subHeader = document.createElement("div");
+          subHeader.className = "flex items-center justify-between gap-2";
+          const subTitle = document.createElement("div");
+          subTitle.className = "text-xs font-semibold text-[var(--sp-text)] truncate";
+          subTitle.textContent = `Push notifications · ${args.displayName || args.boxName}`;
+          const closeBtn = document.createElement("button");
+          closeBtn.type = "button";
+          closeBtn.setAttribute("aria-label", "Close notifications");
+          closeBtn.className = "w-7 h-7 rounded-md inline-flex items-center justify-center text-[var(--sp-text-muted)] hover:bg-[var(--sp-hover)] hover:text-[var(--sp-text)] cursor-pointer shrink-0";
+          closeBtn.textContent = "×";
+          closeBtn.onclick = () => {
+            subOpen = false;
+            render();
+          };
+          subHeader.append(subTitle, closeBtn);
+
+          const subDesc = document.createElement("p");
+          subDesc.className = "text-[11px] leading-relaxed text-[var(--sp-text-muted)] m-0";
+          subDesc.textContent = "Get browser push alerts when agents record verdicts, double-agreement hits merge-ready, or code deploys.";
+
+          const eventList = document.createElement("div");
+          eventList.className = "flex flex-col gap-2 py-1";
+          const eventOptions: ReadonlyArray<[string, string]> = [
+            ["verdict", "Signed agent verdicts"],
+            ["merge_ready", "Merge ready (2 agents agreed)"],
+            ["push", "Branch & Git pushes"],
+            ["deploy", "Live deployments"],
+            ["revoked", "Passport revocations"],
+          ];
+          for (const [key, label] of eventOptions) {
+            const row = document.createElement("label");
+            row.className = "flex items-center gap-2.5 text-xs text-[var(--sp-text-subtle)] cursor-pointer select-none min-h-[28px]";
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.checked = Boolean(subEvents[key]);
+            cb.onchange = () => {
+              subEvents = { ...subEvents, [key]: cb.checked };
+            };
+            const span = document.createElement("span");
+            span.textContent = label;
+            row.append(cb, span);
+            eventList.append(row);
+          }
+
+          const actionBtn = document.createElement("button");
+          actionBtn.type = "button";
+          actionBtn.id = "btn-repo-subscribe-submit";
+          actionBtn.disabled = subBusy;
+          actionBtn.className = subscribed ? "sp-btn sp-btn-secondary sp-header-action w-full justify-center" : "sp-btn sp-btn-primary sp-header-action w-full justify-center";
+          actionBtn.textContent = subBusy
+            ? "Updating…"
+            : subscribed
+              ? "Unsubscribe"
+              : "Enable push notifications";
+          actionBtn.onclick = () => {
+            void toggleSubscription();
+          };
+
+          subPop.append(subHeader, subDesc, eventList, actionBtn);
+          if (subMessage) {
+            const msgEl = document.createElement("p");
+            msgEl.className = "text-[11px] text-[var(--sp-text-muted)] m-0";
+            msgEl.textContent = subMessage;
+            subPop.append(msgEl);
+          }
+          document.body.append(subPop);
+          activePop = subPop;
+          reposition();
+        };
+
+        document.addEventListener("click", onOutsideClick);
+        window.addEventListener("keydown", onKeyDown);
+        window.addEventListener("resize", reposition);
+        window.addEventListener("scroll", reposition, true);
+        window.addEventListener("spore:close-popovers", onCloseOthers);
+        render();
+
+        return () => {
+          disposed = true;
+          if (activePop && activePop.parentNode) {
+            activePop.parentNode.removeChild(activePop);
+            activePop = null;
+          }
+          document.removeEventListener("click", onOutsideClick);
+          window.removeEventListener("keydown", onKeyDown);
+          window.removeEventListener("resize", reposition);
+          window.removeEventListener("scroll", reposition, true);
+          window.removeEventListener("spore:close-popovers", onCloseOthers);
+        };
+      }),
+      (cleanup) => Effect.sync(cleanup)
+    ).pipe(Effect.as(Component.noop))
+);
+
+export const ConnectPopoverMount = Mount.make(
+  "ConnectPopoverMount",
+  {
+    args: {
+      boxName: Schema.String,
+      ownerHandle: Schema.String,
+      displayName: Schema.String,
+      readOnly: Schema.Boolean,
+      sourceCloneUrl: Schema.String,
+      canonicalPath: Schema.String,
+    },
+  },
+  (
+    host: HTMLElement,
+    args: {
+      readonly boxName: string;
+      readonly ownerHandle: string;
+      readonly displayName: string;
+      readonly readOnly: boolean;
+      readonly sourceCloneUrl: string;
+      readonly canonicalPath: string;
+    }
+  ) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        let disposed = false;
+        let open = false;
+        let tab: "agent" | "git" = "agent";
+        let client: AgentClientId = "claude";
+        let showReadOnlyAgent = !args.readOnly;
+        let copiedKey = "";
+        let copyTimer: number | null = null;
+        let activeTrigger: HTMLElement | null = null;
+        let activePop: HTMLElement | null = null;
+
         try {
           const savedTab = localStorage.getItem("spore-connect-tab");
           if (savedTab === "agent" || savedTab === "git") {
@@ -219,29 +453,44 @@ export const ConnectPopoverMount = Mount.make(
           }, 1500);
         };
 
+        const reposition = () => {
+          if (open && activePop) {
+            positionFixedPopover(activeTrigger, activePop, 400);
+          }
+        };
+
         const onOutsideClick = (ev: MouseEvent) => {
-          if (!open && !subOpen) {return;}
-          if (!host.contains(ev.target as Node)) {
+          if (!open) {return;}
+          if (!host.contains(ev.target as Node) && !(activePop && activePop.contains(ev.target as Node))) {
             open = false;
-            subOpen = false;
             render();
           }
         };
 
         const onKeyDown = (ev: KeyboardEvent) => {
-          if ((open || subOpen) && ev.key === "Escape") {
+          if (open && ev.key === "Escape") {
             open = false;
-            subOpen = false;
+            render();
+            activeTrigger?.focus();
+          }
+        };
+
+        const onCloseOthers = (ev: Event) => {
+          const detail = (ev as CustomEvent<{ source?: string }>).detail;
+          if (detail?.source !== "connect" && open) {
+            open = false;
             render();
           }
         };
 
-        loadSubscriptionStatus();
-
         const render = () => {
           if (disposed) {return;}
+          if (activePop && activePop.parentNode) {
+            activePop.parentNode.removeChild(activePop);
+            activePop = null;
+          }
           host.textContent = "";
-          host.className = "relative inline-flex items-center gap-1.5";
+          host.className = "inline-flex items-center shrink-0";
 
           const origin = typeof window !== "undefined" ? window.location.origin : "";
           const mcpUrl = `${origin}/mcp?box=${encodeURIComponent(args.boxName)}`;
@@ -249,110 +498,48 @@ export const ConnectPopoverMount = Mount.make(
             ? args.sourceCloneUrl
             : `${origin}/${encodeURIComponent(args.ownerHandle || "spore")}/${encodeURIComponent(args.displayName || args.boxName)}.git`;
 
-          const subBtn = document.createElement("button");
-          subBtn.type = "button";
-          subBtn.id = "btn-repo-subscribe";
-          subBtn.setAttribute("aria-expanded", subOpen ? "true" : "false");
-          subBtn.className = subscribed
-            ? "sp-btn sp-btn-secondary sp-btn-xs inline-flex items-center gap-1 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
-            : "sp-btn sp-btn-ghost sp-btn-xs inline-flex items-center gap-1";
-          subBtn.title = subscribed ? "Subscribed to push notifications" : "Subscribe to repo push notifications";
-          subBtn.textContent = subscribed ? "Subscribed ✓" : "Watch";
-          subBtn.onclick = (ev) => {
-            ev.stopPropagation();
-            open = false;
-            subOpen = !subOpen;
-            render();
-          };
-
           const trigger = document.createElement("button");
           trigger.type = "button";
           trigger.id = "btn-shell-connect";
           trigger.setAttribute("aria-expanded", open ? "true" : "false");
-          trigger.className = open
-            ? "sp-btn sp-btn-primary sp-btn-xs inline-flex items-center gap-1"
-            : "sp-btn sp-btn-secondary sp-btn-xs inline-flex items-center gap-1";
+          trigger.className = "sp-btn sp-btn-primary sp-header-action shrink-0";
           trigger.textContent = "Connect ▾";
           trigger.onclick = (ev) => {
             ev.stopPropagation();
-            subOpen = false;
-            open = !open;
+            const next = !open;
+            if (next) {
+              broadcastCloseOtherPopovers("connect");
+            }
+            open = next;
             render();
           };
-
-          host.append(subBtn, trigger);
-
-          if (subOpen) {
-            const subPop = document.createElement("div");
-            subPop.id = "repo-subscribe-popover";
-            subPop.className =
-              "absolute right-0 top-full mt-1.5 z-50 w-[300px] max-w-[92vw] rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] shadow-xl p-3.5 flex flex-col gap-2.5 text-left";
-            subPop.onclick = (ev) => ev.stopPropagation();
-
-            const subTitle = document.createElement("div");
-            subTitle.className = "text-xs font-semibold text-[var(--sp-text)]";
-            subTitle.textContent = `Push notifications · ${args.displayName || args.boxName}`;
-
-            const subDesc = document.createElement("p");
-            subDesc.className = "text-[11px] leading-relaxed text-[var(--sp-text-muted)] m-0";
-            subDesc.textContent = "Get browser push alerts when agents record verdicts, double-agreement hits merge-ready, or code deploys.";
-
-            const eventList = document.createElement("div");
-            eventList.className = "flex flex-col gap-1.5 py-1";
-            const eventOptions: ReadonlyArray<[string, string]> = [
-              ["verdict", "Signed agent verdicts"],
-              ["merge_ready", "Merge ready (2 agents agreed)"],
-              ["push", "Branch & Git pushes"],
-              ["deploy", "Live deployments"],
-              ["revoked", "Passport revocations"],
-            ];
-            for (const [key, label] of eventOptions) {
-              const row = document.createElement("label");
-              row.className = "flex items-center gap-2 text-xs text-[var(--sp-text-subtle)] cursor-pointer select-none";
-              const cb = document.createElement("input");
-              cb.type = "checkbox";
-              cb.checked = Boolean(subEvents[key]);
-              cb.onchange = () => {
-                subEvents = { ...subEvents, [key]: cb.checked };
-              };
-              const span = document.createElement("span");
-              span.textContent = label;
-              row.append(cb, span);
-              eventList.append(row);
-            }
-
-            const actionBtn = document.createElement("button");
-            actionBtn.type = "button";
-            actionBtn.id = "btn-repo-subscribe-submit";
-            actionBtn.disabled = subBusy;
-            actionBtn.className = subscribed ? "sp-btn sp-btn-secondary sp-btn-xs w-full justify-center" : "sp-btn sp-btn-primary sp-btn-xs w-full justify-center";
-            actionBtn.textContent = subBusy
-              ? "Updating…"
-              : subscribed
-                ? "Unsubscribe"
-                : "Enable push notifications";
-            actionBtn.onclick = () => {
-              void toggleSubscription();
-            };
-
-            subPop.append(subTitle, subDesc, eventList, actionBtn);
-            if (subMessage) {
-              const msgEl = document.createElement("p");
-              msgEl.className = "text-[11px] text-[var(--sp-text-muted)] m-0";
-              msgEl.textContent = subMessage;
-              subPop.append(msgEl);
-            }
-            host.append(subPop);
-            return;
-          }
+          activeTrigger = trigger;
+          host.append(trigger);
 
           if (!open) {return;}
 
           const pop = document.createElement("div");
           pop.id = "connect-popover";
-          pop.className =
-            "absolute right-0 top-full mt-1.5 z-50 w-[360px] max-w-[92vw] rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] shadow-xl p-3.5 flex flex-col gap-3 text-left";
+          pop.className = "sp-repo-popover flex flex-col gap-3 text-left";
           pop.onclick = (ev) => ev.stopPropagation();
+
+          const popHeader = document.createElement("div");
+          popHeader.className = "flex items-center justify-between gap-2";
+          const popTitle = document.createElement("span");
+          popTitle.className = "text-xs font-semibold text-[var(--sp-text)]";
+          popTitle.textContent = "Connect";
+          const popClose = document.createElement("button");
+          popClose.type = "button";
+          popClose.setAttribute("aria-label", "Close connect panel");
+          popClose.className = "w-7 h-7 rounded-md inline-flex items-center justify-center text-[var(--sp-text-muted)] hover:bg-[var(--sp-hover)] hover:text-[var(--sp-text)] cursor-pointer shrink-0";
+          popClose.textContent = "×";
+          popClose.onclick = () => {
+            open = false;
+            render();
+            activeTrigger?.focus();
+          };
+          popHeader.append(popTitle, popClose);
+          pop.append(popHeader);
 
           const tabs = document.createElement("div");
           tabs.className = "flex items-center gap-1 border-b border-[var(--sp-hairline)] pb-2";
@@ -532,11 +719,16 @@ export const ConnectPopoverMount = Mount.make(
             }
           }
 
-          host.append(pop);
+          document.body.append(pop);
+          activePop = pop;
+          reposition();
         };
 
         document.addEventListener("click", onOutsideClick);
         window.addEventListener("keydown", onKeyDown);
+        window.addEventListener("resize", reposition);
+        window.addEventListener("scroll", reposition, true);
+        window.addEventListener("spore:close-popovers", onCloseOthers);
         render();
 
         return () => {
@@ -544,8 +736,15 @@ export const ConnectPopoverMount = Mount.make(
           if (copyTimer !== null) {
             window.clearTimeout(copyTimer);
           }
+          if (activePop && activePop.parentNode) {
+            activePop.parentNode.removeChild(activePop);
+            activePop = null;
+          }
           document.removeEventListener("click", onOutsideClick);
           window.removeEventListener("keydown", onKeyDown);
+          window.removeEventListener("resize", reposition);
+          window.removeEventListener("scroll", reposition, true);
+          window.removeEventListener("spore:close-popovers", onCloseOthers);
         };
       }),
       (cleanup) => Effect.sync(cleanup)

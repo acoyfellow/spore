@@ -120,6 +120,13 @@ export function editIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
   );
 }
 
+export function arrowLeftIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
+  return svgBase(h, cls).children(
+    h.path.attrs({ d: "M12.75 8h-9.5" }),
+    h.path.attrs({ d: "M7 4.25 3.25 8 7 11.75" })
+  );
+}
+
 export function arrowRightIcon<M>(h: Html.H<M>, cls = "w-3.5 h-3.5 shrink-0") {
   return svgBase(h, cls).children(
     h.path.attrs({ d: "M3.25 8h9.5" }),

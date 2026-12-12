@@ -22,7 +22,7 @@ async function warmBinsBox(env, box, names) {
       new Request(`https://spore.internal/bins/warm?box=${encodeURIComponent(box)}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ names }),
+        body: JSON.stringify({ bins: names }),
       })
     )
     .catch(() => {});
@@ -119,6 +119,15 @@ export const POLYGLOT_LANGUAGES = [
     cmd: "/opt/spore/atomvm /opt/spore/beam-demo.avm",
     agentRole: "Preemptive BEAM actors, message passing, and supervisor crash-restart in 706 KB with zero JIT.",
   },
+  {
+    id: "blood",
+    name: "Blood CLI Suite",
+    runtime: "Blood aarch64 + R2 glibc 2.36",
+    binPath: "/opt/spore/bjq",
+    source: "R2 lazy",
+    cmd: `printf '{"lang":"blood","unsafe":0,"tools":5}\\n' | /opt/spore/bjq -r '"hello from " + .lang + " (unsafe=" + (.unsafe|tostring) + ", tools=" + (.tools|tostring) + ")"'`,
+    agentRole: "Memory-safe systems CLIs (bgrep, bfd, bdu, bjq, bawk) with zero unsafe, refinement types, typed effects, and no GC.",
+  },
 ];
 
 export const POLYGLOT_PIPE_CMD = [
@@ -146,9 +155,9 @@ export const POLYGLOT_FIELD_NOTE = [
     why: "Lua is the smallest full language VM for sandboxed user hooks and config filters. Janet ships a built-in PEG parser that beats fragile regexes for log/protocol extraction. TinyCC lets agents synthesize and run real ARM64 C repros in milliseconds.",
   },
   {
-    tier: "Tier 3 — Prebuilt Static Tools",
-    langs: "Static Rust (355 KB), Static Go (1.5 MB)",
-    why: "In a 64 MiB no-JIT VM, you do not run rustc or the Go compiler on-box; you ship small static musl/CGO=0 binaries via R2 lazy mounts. Rust wins on footprint and zero-GC determinism (355 KB); Go unlocks huge existing infra CLIs (nats, opa) when pinned to GOMAXPROCS=1.",
+    tier: "Tier 3 — Prebuilt Static & Safe Systems Tools",
+    langs: "Blood (bgrep/bfd/bdu/bjq/bawk), Static Rust (355 KB), Static Go (1.5 MB)",
+    why: "In a 64 MiB no-JIT VM, ship compact prebuilt ARM64 binaries via R2 lazy mounts. Blood delivers zero-unsafe drop-in replacements for rg, fd, du, jq, and awk over a minimal 3-file lazy glibc 2.36 overlay; Rust wins on minimal musl footprint (355 KB); Go unlocks existing infra CLIs when pinned to GOMAXPROCS=1.",
   },
 ];
 
@@ -171,7 +180,313 @@ const LANG_WARM_BINS = {
   go: ["hello-go"],
   c: ["tcc", "tcc-sysroot.tar.gz"],
   beam: ["atomvm", "beam-demo.avm"],
+  blood: ["bgrep", "bfd", "bdu", "bjq", "bawk"],
 };
+
+export const BLOOD_TOOL_IDS = ["bgrep", "bfd", "bdu", "bjq", "bawk"];
+
+export const BLOOD_BENCH_SETUP_CMD = [
+  `if [ ! -f /workspace/blood_bench/ready.txt ]; then`,
+  `rm -rf /workspace/blood_bench && mkdir -p /workspace/blood_bench/src /workspace/blood_bench/cfg &&`,
+  `qjs --std -e '
+const dirs = 8, perDir = 5;
+const regions = ["sjc","ewr","lhr","fra","nrt","sin"];
+const statuses = [200,200,200,201,204,404,500];
+for (let d = 0; d < dirs; d++) {
+  os.mkdir("/workspace/blood_bench/src/mod" + d);
+  for (let f = 0; f < perDir; f++) {
+    let body = "module mod" + d + "_f" + f + "\\n";
+    for (let r = 0; r < 24; r++) {
+      body += "effect Log" + r + " { op emit(msg: String) -> Unit }\\n";
+      body += "struct Packet" + d + "_" + f + "_" + r + " { id: u64, bytes: u32 }\\n";
+      body += "fn handle_" + d + "_" + f + "_" + r + "(x: u64) -> u64 / {Log" + r + "} { x + " + (r + 1) + " }\\n";
+    }
+    const fd = std.open("/workspace/blood_bench/src/mod" + d + "/file" + f + ".blood", "w");
+    fd.puts(body);
+    fd.close();
+  }
+}
+for (let c = 0; c < 24; c++) {
+  const fd = std.open("/workspace/blood_bench/cfg/svc" + c + ".json", "w");
+  fd.puts(JSON.stringify({ id: c, region: regions[c % regions.length], retries: (c % 4) + 1 }) + "\\n");
+  fd.close();
+}
+const nd = std.open("/workspace/blood_bench/sample.ndjson", "w");
+const csv = std.open("/workspace/blood_bench/data.csv", "w");
+csv.puts("id,region,status,ms,bytes\\n");
+for (let i = 0; i < 2000; i++) {
+  const region = regions[i % regions.length];
+  const status = statuses[i % statuses.length];
+  const ms = ((i * 37) % 180) + 5;
+  const bytes = ((i * 131) % 4096) + 64;
+  nd.puts(JSON.stringify({ id: i + 1, region, status, ms, ok: status < 400 }) + "\\n");
+  csv.puts((i + 1) + "," + region + "," + status + "," + ms + "," + bytes + "\\n");
+}
+nd.close();
+csv.close();
+const done = std.open("/workspace/blood_bench/ready.txt", "w");
+done.puts("ok\\n");
+done.close();
+';`,
+  `fi`,
+].join(" ");
+
+export const BLOOD_SUITE_BENCHMARKS = [
+  {
+    id: "bgrep-literal",
+    tool: "bgrep",
+    baselineTool: "rg",
+    label: "literal 'fn ' count",
+    desc: "Count literal 'fn ' matches across 40 Blood source modules",
+    bloodCmd: `/opt/spore/bgrep -c 'fn ' blood_bench/src | awk -F: '{s+=$NF} END{print s}'`,
+    baseCmd: `/opt/spore/rg -c 'fn ' blood_bench/src | awk -F: '{s+=$NF} END{print s}'`,
+    checkParity: true,
+  },
+  {
+    id: "bgrep-files",
+    tool: "bgrep",
+    baselineTool: "rg",
+    label: "-l 'effect ' files",
+    desc: "List files matching 'effect ' sorted",
+    bloodCmd: `/opt/spore/bgrep -l 'effect ' blood_bench/src | sort | wc -l`,
+    baseCmd: `/opt/spore/rg -l 'effect ' blood_bench/src | sort | wc -l`,
+    checkParity: true,
+  },
+  {
+    id: "bgrep-alternation",
+    tool: "bgrep",
+    baselineTool: "rg",
+    label: "3-way alternation",
+    desc: "Regex alternation 'fn |struct |effect ' total lines",
+    bloodCmd: `/opt/spore/bgrep 'fn |struct |effect ' blood_bench/src | wc -l`,
+    baseCmd: `/opt/spore/rg 'fn |struct |effect ' blood_bench/src | wc -l`,
+    checkParity: true,
+  },
+  {
+    id: "bgrep-list-files",
+    tool: "bgrep",
+    baselineTool: "rg",
+    label: "--files tree scan",
+    desc: "Enumerate all searchable files in corpus",
+    bloodCmd: `/opt/spore/bgrep --files blood_bench | wc -l`,
+    baseCmd: `/opt/spore/rg --files blood_bench | wc -l`,
+    checkParity: true,
+  },
+  {
+    id: "bfd-walk",
+    tool: "bfd",
+    baselineTool: "find",
+    label: "full tree walk",
+    desc: "Walk every file & directory under corpus",
+    bloodCmd: `/opt/spore/bfd -H -I '' blood_bench | wc -l`,
+    baseCmd: `find blood_bench -mindepth 1 | wc -l`,
+    checkParity: true,
+  },
+  {
+    id: "bfd-ext",
+    tool: "bfd",
+    baselineTool: "find",
+    label: "-e blood filter",
+    desc: "Find all .blood source files",
+    bloodCmd: `/opt/spore/bfd -H -I -e blood '' blood_bench | wc -l`,
+    baseCmd: `find blood_bench -name '*.blood' | wc -l`,
+    checkParity: true,
+  },
+  {
+    id: "bfd-dirs",
+    tool: "bfd",
+    baselineTool: "find",
+    label: "-t d directories",
+    desc: "List all subdirectories under corpus",
+    bloodCmd: `/opt/spore/bfd -H -I -t d '' blood_bench | wc -l`,
+    baseCmd: `find blood_bench -mindepth 1 -type d | wc -l`,
+    checkParity: true,
+  },
+  {
+    id: "bdu-json",
+    tool: "bdu",
+    baselineTool: "du",
+    label: "--json disk total",
+    desc: "Byte-exact JSON tree summary vs POSIX du -sk",
+    bloodCmd: `/opt/spore/bdu --no-tui --json blood_bench | /opt/spore/bjq '.total_bytes'`,
+    baseCmd: `du -sk blood_bench | awk '{print $1 * 1024}'`,
+    checkParity: false,
+  },
+  {
+    id: "bdu-by-ext",
+    tool: "bdu",
+    baselineTool: "du",
+    label: "--by-ext breakdown",
+    desc: "Group disk usage by file extension",
+    bloodCmd: `/opt/spore/bdu --no-tui --by-ext blood_bench | head -n 4`,
+    baseCmd: `du -sk blood_bench/src blood_bench/cfg`,
+    checkParity: false,
+  },
+  {
+    id: "bjq-filter",
+    tool: "bjq",
+    baselineTool: "jq",
+    label: "NDJSON select>=400",
+    desc: "Stream-filter error rows across 2,000 NDJSON records",
+    bloodCmd: `/opt/spore/bjq -c 'select(.status >= 400)' blood_bench/sample.ndjson | wc -l`,
+    baseCmd: `jq -c 'select(.status >= 400)' blood_bench/sample.ndjson | wc -l`,
+    checkParity: true,
+  },
+  {
+    id: "bjq-slurp-sum",
+    tool: "bjq",
+    baselineTool: "jq",
+    label: "-s slurp sum(ms)",
+    desc: "Slurp 2,000 records, filter status==200, sum ms",
+    bloodCmd: `/opt/spore/bjq -s 'map(select(.status == 200) | .ms) | add' blood_bench/sample.ndjson`,
+    baseCmd: `jq -s 'map(select(.status == 200) | .ms) | add' blood_bench/sample.ndjson`,
+    checkParity: true,
+  },
+  {
+    id: "bjq-group-by",
+    tool: "bjq",
+    baselineTool: "jq",
+    label: "group_by(.region)",
+    desc: "Group 2,000 records by region and count each bucket",
+    bloodCmd: `/opt/spore/bjq -s -c 'group_by(.region) | map({r:.[0].region,n:length})' blood_bench/sample.ndjson`,
+    baseCmd: `jq -s -c 'group_by(.region) | map({r:.[0].region,n:length})' blood_bench/sample.ndjson`,
+    checkParity: true,
+  },
+  {
+    id: "bjq-regex",
+    tool: "bjq",
+    baselineTool: "jq",
+    label: "pure-Blood test()",
+    desc: "Regex match region ^(sjc|ewr)$ in pure Blood",
+    bloodCmd: `/opt/spore/bjq -c 'select(.region | test("^(sjc|ewr)$"))' blood_bench/sample.ndjson | wc -l`,
+    baseCmd: `jq -c 'select(.region | test("^(sjc|ewr)$"))' blood_bench/sample.ndjson | wc -l`,
+    checkParity: true,
+  },
+  {
+    id: "bawk-sum-col",
+    tool: "bawk",
+    baselineTool: "awk",
+    label: "CSV sum column $4",
+    desc: "Sum latency column across 2,000 CSV rows",
+    bloodCmd: `/opt/spore/bawk -F, 'NR>1{s+=$4} END{print s}' blood_bench/data.csv`,
+    baseCmd: `awk -F, 'NR>1{s+=$4} END{print s}' blood_bench/data.csv`,
+    checkParity: true,
+  },
+  {
+    id: "bawk-regex-count",
+    tool: "bawk",
+    baselineTool: "awk",
+    label: "regex status==200",
+    desc: "Match regex and count matching NDJSON lines",
+    bloodCmd: `/opt/spore/bawk -F, '/"status":200/{c+=1} END{print c}' blood_bench/sample.ndjson`,
+    baseCmd: `awk -F, '/"status":200/{c+=1} END{print c}' blood_bench/sample.ndjson`,
+    checkParity: true,
+  },
+  {
+    id: "bawk-group",
+    tool: "bawk",
+    baselineTool: "awk",
+    label: "assoc array group",
+    desc: "Aggregate latency per region in associative array",
+    bloodCmd: `/opt/spore/bawk -F, 'NR>1{a[$2]+=$4} END{for(k in a) print k,a[k]}' blood_bench/data.csv | sort | tr '\\n' ';'`,
+    baseCmd: `awk -F, 'NR>1{a[$2]+=$4} END{for(k in a) print k,a[k]}' blood_bench/data.csv | sort | tr '\\n' ';'`,
+    checkParity: true,
+  },
+  {
+    id: "bawk-gsub",
+    tool: "bawk",
+    baselineTool: "awk",
+    label: "gsub() rewrite",
+    desc: "Global regex substitution across 2,000 CSV rows",
+    bloodCmd: `/opt/spore/bawk '{n+=gsub(/sjc/,"SJC")} END{print n}' blood_bench/data.csv`,
+    baseCmd: `awk '{n+=gsub(/sjc/,"SJC")} END{print n}' blood_bench/data.csv`,
+    checkParity: true,
+  },
+];
+
+export async function runBloodSuiteBenchmark({ env, box = null, tool = "all" }) {
+  const startedAt = Date.now();
+  const cleanTool = String(tool || "all").trim().toLowerCase();
+  const selected =
+    cleanTool === "all"
+      ? BLOOD_SUITE_BENCHMARKS
+      : BLOOD_SUITE_BENCHMARKS.filter((b) => b.tool === cleanTool);
+  if (selected.length === 0) {
+    return {
+      ok: false,
+      error: `Unknown Blood tool filter: ${cleanTool}`,
+      tool: cleanTool,
+      results: [],
+      wallMs: Date.now() - startedAt,
+    };
+  }
+  const targetBox = box || "polyglot-blood-bench";
+  try {
+    const warmBins = [...new Set([...BLOOD_TOOL_IDS, "rg"])];
+    await warmBinsBoxOnce(env, targetBox, warmBins);
+    const setupRes = await execBox(env, targetBox, BLOOD_BENCH_SETUP_CMD, 25_000);
+    if ((setupRes?.exitCode ?? -1) !== 0) {
+      return {
+        ok: false,
+        tool: cleanTool,
+        error: `Corpus setup failed: ${String(setupRes?.stderr || setupRes?.stdout || "unknown error").slice(0, 200)}`,
+        results: [],
+        wallMs: Date.now() - startedAt,
+      };
+    }
+
+    const results = [];
+    for (const item of selected) {
+      const bloodRes = await execBox(env, targetBox, item.bloodCmd, 20_000);
+      const baseRes = await execBox(env, targetBox, item.baseCmd, 20_000);
+      const bloodOut = String(bloodRes?.stdout || "").trim();
+      const baseOut = String(baseRes?.stdout || "").trim();
+      const bloodOk = (bloodRes?.exitCode ?? -1) === 0;
+      const baseOk = (baseRes?.exitCode ?? -1) === 0;
+      const bloodMs = Number(bloodRes?.execMs ?? 0);
+      const baseMs = Number(baseRes?.execMs ?? 0);
+      const parityOk = item.checkParity ? bloodOk && baseOk && bloodOut === baseOut : bloodOk && bloodOut.length > 0;
+      const speedup = bloodMs > 0 && baseMs > 0 ? Math.round((baseMs / bloodMs) * 100) / 100 : null;
+      results.push({
+        id: item.id,
+        tool: item.tool,
+        baselineTool: item.baselineTool,
+        label: item.label,
+        desc: item.desc,
+        bloodOk,
+        baseOk,
+        parityOk,
+        checkParity: item.checkParity,
+        bloodMs,
+        baseMs,
+        speedup,
+        bloodSyscalls: Number(bloodRes?.kernel?.syscalls?.total ?? 0),
+        baseSyscalls: Number(baseRes?.kernel?.syscalls?.total ?? 0),
+        bloodOut: bloodOut.slice(0, 120),
+        baseOut: baseOut.slice(0, 120),
+        bloodErr: String(bloodRes?.stderr || bloodRes?.error || "").trim().slice(0, 160),
+        baseErr: String(baseRes?.stderr || baseRes?.error || "").trim().slice(0, 160),
+      });
+    }
+
+    return {
+      ok: results.every((r) => r.bloodOk && r.parityOk),
+      tool: cleanTool,
+      count: results.length,
+      passed: results.filter((r) => r.bloodOk && r.parityOk).length,
+      wallMs: Date.now() - startedAt,
+      results,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      tool: cleanTool,
+      error: `Blood benchmark suite failed: ${String(error?.message || error)}`,
+      results: [],
+      wallMs: Date.now() - startedAt,
+    };
+  }
+}
 
 function buildLibcfSearchPayload(n = 1024, d = 128, q = 1) {
   const buf = new Uint8Array((n + q) * d);

@@ -64,9 +64,9 @@ export const INITIAL_POLYGLOT_STATE: PolyglotState = {
       why: "Lua is the smallest full scripting VM for sandboxed hooks and config filters. Janet ships a built-in PEG parser that beats fragile regexes for log/protocol extraction. TinyCC compiles and runs real ARM64 C repros in milliseconds.",
     },
     {
-      tier: "Tier 3 — Prebuilt Static Tools",
-      langs: "Static Rust (355 KB), Static Go (1.5 MB)",
-      why: "Ship static musl/CGO=0 binaries via R2 lazy mounts instead of running heavy compilers in 64 MiB. Rust wins on footprint and zero-GC determinism; Go unlocks existing infra CLIs when pinned to GOMAXPROCS=1.",
+      tier: "Tier 3 — Prebuilt Static & Safe Systems Tools",
+      langs: "Blood (bgrep/bfd/bdu/bjq/bawk), Static Rust (355 KB), Static Go (1.5 MB)",
+      why: "Ship prebuilt ARM64 binaries via R2 lazy mounts instead of running heavy compilers in 64 MiB. Blood delivers zero-unsafe drop-in replacements for rg, fd, du, jq, and awk over a 3-file lazy glibc 2.36 overlay; Rust wins on footprint; Go unlocks existing infra CLIs with GOMAXPROCS=1.",
     },
   ],
 };
@@ -81,12 +81,13 @@ interface LangSpec {
 const LIVE_LANGS: ReadonlyArray<LangSpec> = [
   { id: "libcf", label: "libcf C++23", color: "#f97316", fast: true },
   { id: "libcf-simd", label: "libcf SIMD128", color: "#fb923c", fast: false },
+  { id: "blood", label: "Blood CLI", color: "#dc1f3a", fast: false },
   { id: "sh", label: "BusyBox sh", color: "#16a34a", fast: true },
   { id: "qjs", label: "QuickJS", color: "#eab308", fast: true },
   { id: "sqlite3", label: "SQLite 3", color: "#0284c7", fast: true },
   { id: "lua", label: "Lua 5.4", color: "#6366f1", fast: false },
   { id: "micropython", label: "MicroPython", color: "#3b82f6", fast: false },
-  { id: "rust", label: "Rust", color: "#dc2626", fast: false },
+  { id: "rust", label: "Rust", color: "#b91c1c", fast: false },
   { id: "janet", label: "Janet", color: "#a855f7", fast: false },
   { id: "go", label: "Go", color: "#06b6d4", fast: false },
   { id: "c", label: "TinyCC C", color: "#64748b", fast: false },
@@ -148,7 +149,7 @@ const PolyglotLiveChartMount = Mount.make("PolyglotLiveChartMount", { args: {} }
 
       const getActiveQueue = (): ReadonlyArray<LangSpec> => {
         if (scope === "h2h") {
-          const ids = new Set(["libcf", "libcf-simd", "sh", "qjs", "rust", "go"]);
+          const ids = new Set(["libcf", "libcf-simd", "blood", "sh", "qjs", "rust", "go"]);
           return LIVE_LANGS.filter((l) => ids.has(l.id));
         }
         if (scope === "fast") {return LIVE_LANGS.filter((l) => l.fast);}
@@ -284,7 +285,7 @@ const PolyglotLiveChartMount = Mount.make("PolyglotLiveChartMount", { args: {} }
 
         chipsRow.append(makeChip("h2h", "Head-to-head: libcf C++23 vs Spore DO"));
         chipsRow.append(makeChip("fast", "Fast 4 (libcf · sh · js · sqlite)"));
-        chipsRow.append(makeChip("all", "All 12 runtimes"));
+        chipsRow.append(makeChip("all", `All ${LIVE_LANGS.length} runtimes`));
         for (const lang of LIVE_LANGS) {
           chipsRow.append(makeChip(lang.id, lang.label, lang.color));
         }
@@ -748,6 +749,235 @@ const PolyglotLiveChartMount = Mount.make("PolyglotLiveChartMount", { args: {} }
   ).pipe(Effect.as(Component.noop))
 );
 
+interface BloodBenchRow {
+  readonly id: string;
+  readonly tool: string;
+  readonly baselineTool: string;
+  readonly label: string;
+  readonly desc: string;
+  readonly bloodOk: boolean;
+  readonly baseOk: boolean;
+  readonly parityOk: boolean;
+  readonly checkParity: boolean;
+  readonly bloodMs: number;
+  readonly baseMs: number;
+  readonly speedup: number | null;
+  readonly bloodSyscalls: number;
+  readonly baseSyscalls: number;
+  readonly bloodOut: string;
+  readonly baseOut: string;
+  readonly bloodErr: string;
+  readonly baseErr: string;
+}
+
+const BLOOD_TOOL_TABS: ReadonlyArray<{ readonly id: string; readonly label: string; readonly vs: string }> = [
+  { id: "all", label: "All 5 tools (17)", vs: "rg · find · du · jq · awk" },
+  { id: "bgrep", label: "bgrep", vs: "vs rg" },
+  { id: "bfd", label: "bfd", vs: "vs find" },
+  { id: "bdu", label: "bdu", vs: "vs du" },
+  { id: "bjq", label: "bjq", vs: "vs jq" },
+  { id: "bawk", label: "bawk", vs: "vs awk" },
+];
+
+const BloodBenchSuiteMount = Mount.make("BloodBenchSuiteMount", { args: {} }, (root: HTMLElement) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      let alive = true;
+      let activeTool = "all";
+      let running = false;
+      let error: string | null = null;
+      let wallMs: number | null = null;
+      let rows: ReadonlyArray<BloodBenchRow> = [];
+
+      const runBench = async (tool: string) => {
+        if (!alive || running) {return;}
+        activeTool = tool;
+        running = true;
+        error = null;
+        render();
+        try {
+          const res = await fetch("/api/lab/polyglot/blood-bench", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ tool }),
+          });
+          const data = (await res.json()) as {
+            ok?: boolean;
+            error?: string;
+            wallMs?: number;
+            results?: ReadonlyArray<BloodBenchRow>;
+          };
+          if (!alive) {return;}
+          wallMs = typeof data.wallMs === "number" ? data.wallMs : null;
+          rows = Array.isArray(data.results) ? data.results : [];
+          if (!data.ok && data.error) {
+            error = data.error;
+          }
+        } catch (err) {
+          if (!alive) {return;}
+          error = String((err as { message?: string })?.message || err);
+        } finally {
+          running = false;
+          if (alive) {render();}
+        }
+      };
+
+      const render = () => {
+        if (!alive) {return;}
+        root.textContent = "";
+
+        const card = document.createElement("div");
+        card.className = "rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] p-4 flex flex-col gap-3";
+
+        const head = document.createElement("div");
+        head.className = "flex flex-wrap items-start justify-between gap-3";
+
+        const titleCol = document.createElement("div");
+        titleCol.className = "flex flex-col gap-1";
+        const badgeRow = document.createElement("div");
+        badgeRow.className = "flex items-center gap-2";
+        const dot = document.createElement("span");
+        dot.className = "w-2 h-2 rounded-full";
+        dot.style.background = "#dc1f3a";
+        const kicker = document.createElement("span");
+        kicker.className = "text-[11px] font-mono uppercase tracking-wider font-semibold";
+        kicker.style.color = "#dc1f3a";
+        kicker.textContent = "Blood CLI Suite · 5 Tools · 17 Head-to-Head Workloads";
+        badgeRow.append(dot, kicker);
+
+        const desc = document.createElement("p");
+        desc.className = "m-0 text-xs text-[var(--sp-text-subtle)] max-w-2xl";
+        desc.textContent =
+          "Run safe Blood binaries (bgrep, bfd, bdu, bjq, bawk — zero unsafe, zero C, R2 lazy glibc 2.36) head-to-head against rg, find, du, jq, and awk inside the same Linux aarch64 runtime with exact output parity checks.";
+        titleCol.append(badgeRow, desc);
+
+        const runBtn = document.createElement("button");
+        runBtn.type = "button";
+        runBtn.id = "btn-run-blood-suite";
+        runBtn.disabled = running;
+        runBtn.className = "sp-btn sp-btn-primary sp-btn-xs shrink-0";
+        runBtn.textContent = running ? `Running ${activeTool}…` : `Run ${activeTool === "all" ? "all 17 benchmarks" : `${activeTool} suite`}`;
+        runBtn.addEventListener("click", () => {
+          void runBench(activeTool);
+        });
+
+        head.append(titleCol, runBtn);
+        card.append(head);
+
+        const tabBar = document.createElement("div");
+        tabBar.className = "flex flex-wrap items-center gap-1.5";
+        for (const tab of BLOOD_TOOL_TABS) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.dataset.bloodTool = tab.id;
+          const isActive = activeTool === tab.id;
+          btn.className = isActive
+            ? "px-2.5 py-1 rounded-md text-xs font-mono font-medium border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] text-[var(--sp-accent)] cursor-pointer"
+            : "px-2.5 py-1 rounded-md text-xs font-mono text-[var(--sp-text-subtle)] border border-[var(--sp-hairline)] bg-[var(--sp-base)] hover:text-[var(--sp-text)] cursor-pointer";
+          btn.textContent = tab.label;
+          btn.title = tab.vs;
+          btn.addEventListener("click", () => {
+            activeTool = tab.id;
+            render();
+          });
+          tabBar.append(btn);
+        }
+        card.append(tabBar);
+
+        if (error) {
+          const errEl = document.createElement("div");
+          errEl.className = "text-xs font-mono text-[var(--sp-danger)] px-3 py-2 rounded-md border border-[var(--sp-danger)]/30 bg-[var(--sp-danger-tint)]";
+          errEl.textContent = error;
+          card.append(errEl);
+        }
+
+        if (rows.length > 0) {
+          const passed = rows.filter((r) => r.bloodOk && r.parityOk).length;
+          const summary = document.createElement("div");
+          summary.className = "flex flex-wrap items-center gap-3 text-[11px] font-mono text-[var(--sp-text-muted)]";
+          summary.textContent = `${passed}/${rows.length} parity verified${wallMs !== null ? ` · wall ${wallMs} ms` : ""}`;
+          card.append(summary);
+
+          const wrap = document.createElement("div");
+          wrap.className = "overflow-x-auto rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-base)]";
+          const tbl = document.createElement("table");
+          tbl.className = "w-full text-left text-xs font-mono border-collapse";
+          const thead = document.createElement("thead");
+          thead.className = "border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] text-[10.5px] uppercase tracking-wider text-[var(--sp-text-muted)]";
+          const hr = document.createElement("tr");
+          for (const hLabel of ["Tool", "Workload", "Blood", "Baseline", "Ratio", "Syscalls", "Parity"]) {
+            const th = document.createElement("th");
+            th.className = "py-2 px-2.5 font-medium whitespace-nowrap";
+            th.textContent = hLabel;
+            hr.append(th);
+          }
+          thead.append(hr);
+
+          const tbody = document.createElement("tbody");
+          for (const row of rows) {
+            const tr = document.createElement("tr");
+            tr.className = "border-b border-[var(--sp-hairline)] last:border-b-0";
+
+            const tdTool = document.createElement("td");
+            tdTool.className = "py-2 px-2.5 whitespace-nowrap font-semibold";
+            tdTool.style.color = "#dc1f3a";
+            tdTool.textContent = `${row.tool} vs ${row.baselineTool}`;
+
+            const tdWork = document.createElement("td");
+            tdWork.className = "py-2 px-2.5 text-[var(--sp-text)]";
+            tdWork.textContent = row.label;
+            tdWork.title = `${row.desc}${row.bloodOut ? ` · out=${row.bloodOut}` : ""}`;
+
+            const tdBlood = document.createElement("td");
+            tdBlood.className = "py-2 px-2.5 tabular-nums whitespace-nowrap text-[var(--sp-text)]";
+            tdBlood.textContent = row.bloodOk ? `${row.bloodMs} ms` : "ERR";
+
+            const tdBase = document.createElement("td");
+            tdBase.className = "py-2 px-2.5 tabular-nums whitespace-nowrap text-[var(--sp-text-muted)]";
+            tdBase.textContent = row.baseOk ? `${row.baseMs} ms` : "ERR";
+
+            const tdRatio = document.createElement("td");
+            tdRatio.className = "py-2 px-2.5 tabular-nums whitespace-nowrap font-semibold";
+            if (row.speedup !== null) {
+              tdRatio.textContent = `${row.speedup.toFixed(2)}×`;
+              tdRatio.style.color = row.speedup >= 1 ? "var(--sp-accent)" : "var(--sp-text-muted)";
+            } else {
+              tdRatio.textContent = "—";
+            }
+
+            const tdSys = document.createElement("td");
+            tdSys.className = "py-2 px-2.5 tabular-nums whitespace-nowrap text-[var(--sp-text-muted)]";
+            tdSys.textContent = `${row.bloodSyscalls} / ${row.baseSyscalls}`;
+
+            const tdParity = document.createElement("td");
+            tdParity.className = "py-2 px-2.5 whitespace-nowrap";
+            tdParity.textContent = row.parityOk ? "✓ match" : "✗ diff";
+            tdParity.style.color = row.parityOk ? "var(--sp-accent)" : "var(--sp-danger)";
+            if (!row.parityOk) {
+              tdParity.title = `blood=${row.bloodOut || row.bloodErr} | base=${row.baseOut || row.baseErr}`;
+            }
+
+            tr.append(tdTool, tdWork, tdBlood, tdBase, tdRatio, tdSys, tdParity);
+            tbody.append(tr);
+          }
+          tbl.append(thead, tbody);
+          wrap.append(tbl);
+          card.append(wrap);
+        }
+
+        root.append(card);
+      };
+
+      render();
+      return () => {
+        alive = false;
+      };
+    }),
+    (cleanup) => Effect.sync(cleanup)
+  ).pipe(Effect.as(Component.noop))
+);
+
 export const renderPolyglotStage = <M>(
   h: Html.H<M>,
   st: PolyglotState,
@@ -762,6 +992,11 @@ export const renderPolyglotStage = <M>(
         .children(""),
 
       h.div
+        .key("polyglot-blood-suite")
+        .onMount(BloodBenchSuiteMount({}))
+        .children(""),
+
+      h.div
         .class("pt-4 border-t border-[var(--sp-hairline)] flex flex-col gap-3")
         .children(
           h.div
@@ -769,7 +1004,7 @@ export const renderPolyglotStage = <M>(
             .children(
               h.span
                 .class("text-xs font-mono uppercase tracking-wider text-[var(--sp-text-muted)]")
-                .children("Full 10-Runtime Benchmark + 7-Stage POSIX Pipe"),
+                .children("Full 11-Runtime Benchmark + 7-Stage POSIX Pipe"),
               h.button
                 .attr("type", "button")
                 .id("btn-run-polyglot")
