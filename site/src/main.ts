@@ -10,6 +10,7 @@ import type { AdminOverviewData, AdminState } from './admin';
 import { DEMO_DEFAULT_TASKS, INITIAL_DEMO_STATE, renderDemoPage } from './demo';
 import type { DemoPageState, VerifiedRunResult } from './demo';
 import { renderHomePage } from './home';
+import { renderNotFound } from "./not-found";
 import { INITIAL_AUTH_STATE, appShell, sharedTopBar } from './chrome';
 import type { AuthState, SavedBox } from './chrome';
 import {
@@ -241,6 +242,7 @@ const SporeApp = Html.component({
     const base = $.set({
       theme: $.props.initialTheme,
       page: $.props.initialPage,
+      repoUrlInput: "",
       docSlug: $.props.initialDoc,
       copiedDocKey: null,
       box: $.props.initialBox,
@@ -496,6 +498,7 @@ const SporeApp = Html.component({
   },
   update: ($, message) =>
     AppMessage.match(message, {
+      RepoUrlChanged: ({ value }) => $.set({ ...$.model, repoUrlInput: value }),
       NavigatedHome: () => {
         const curHub = $.model.waveHub as WaveHubState;
         const needsFeed = curHub.community.items.length === 0 && !curHub.community.loading;
@@ -2910,8 +2913,14 @@ const SporeApp = Html.component({
       .key("spore-app-shell")
       .onMount(HistoryListener())
       .children(
-        typed.page === "new"
-          ? renderCreateBox(h, {
+        typed.page === "notFound"
+          ? appShell(
+              h,
+              { nav: { ...sharedNav, activeBox: null, activeNav: "home" }, mainClass: "flex-1 grid place-items-center p-5" },
+              renderNotFound(h, readServerBootPayload()?.notFound, typed.repoUrlInput, (value) => AppMessage.RepoUrlChanged({ value }))
+            )
+          : typed.page === "new"
+            ? renderCreateBox(h, {
               ...sharedNav,
               form: typed.createForm,
               onSelectRuntime: (runtime: SporeRuntimeId) => AppMessage.FormRuntimeSelected({ runtime }),

@@ -74,9 +74,9 @@
     },
     "source-import-claim": {
       "spec": "specs/source-import-claim.spec.mjs",
-      "specSha256": "8f1de14ce53f783ef973c73550e9a27907fdf4ccf50fe284f2a6a9779554b352",
+      "specSha256": "2ab71ab09b69fbb7c9e605719caebd86aaf1cc4f26e753b2b7e6aa39c691f21e",
       "ownerFiles": {
-        "src/player-card.mjs": "559c406f573b8c4b5141f2a38e1805b32ec3446800febfd83ee109d0fbb58021",
+        "src/player-card.mjs": "074dccb801f5064c9bbf58eae506789fd20f269364af476b2c8f89b28bdf23b2",
         "src/source-import.mjs": "a12e1b38e70969ea56ee4dd3dc3148973c82ed2d5939ab89bc7206164dbf47d5"
       }
     }

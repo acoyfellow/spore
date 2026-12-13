@@ -11,8 +11,47 @@ import {
 } from "../../src/source-import.mjs";
 import { buildPackfile, buildWorkspaceGitObjects, pktLine } from "../../src/git-smart-http.mjs";
 
+import { exploreSpec } from "../../scripts/model-check.mjs";
+import { spec } from "../../specs/source-import-claim.spec.mjs";
+import { readEmbedListing, renderSporeEmbedPlayerHtml, selectPreviewRootEntries } from "../../src/player-card.mjs";
+
 const SLASH = String.fromCharCode(47);
 const HTTPS = ["https:", "", ""].join(SLASH);
+
+test("source-import-claim: embed discovery lists once and never eagerly reads blobs", async () => {
+  const broken = exploreSpec(spec, { ...spec.validConfig, ...spec.previewBrokenConfig });
+  assert.equal(broken.violatedInvariant, "EmbedListingNeverReadsBlobs");
+  assert.equal(exploreSpec(spec, spec.validConfig).ok, true);
+  const calls = [];
+  const files = Array.from({ length: 500 }, (_, i) => ({ kind: "file", path: "/lib/" + i + ".ts" }));
+  files.push({ kind: "file", path: "/.spore/cow-base.json" }, { kind: "file", path: "/README.md" });
+  const stub = {
+    fetch(request) {
+      calls.push([request.method, request.url]);
+      return Response.json({ files });
+    },
+  };
+  const listing = await readEmbedListing(stub, "demo");
+  assert.deepEqual(calls, [["GET", HTTPS + "spore.internal/files?box=demo"]]);
+  assert.equal(listing.fileNames.length, 501);
+  assert.equal(listing.hasWebPreview, false);
+  const html = renderSporeEmbedPlayerHtml({ boxName: "demo", ...listing });
+  assert.match(html, /let current = "README.md"/);
+  assert.doesNotMatch(html, /cow-base/);
+  files.push({ kind: "file", path: "/public/index.html" });
+  assert.equal((await readEmbedListing(stub, "demo")).hasWebPreview, true);
+  assert.equal(selectPreviewRootEntries(files), files);
+  const plain = files.filter((f) => !f.path.startsWith("/.spore/"));
+  assert.deepEqual(selectPreviewRootEntries(plain), [{ kind: "file", path: "/public/index.html" }]);
+  for (const path of ["/worker.js", "/vite.config.ts"]) {
+    const dynamic = [...plain, { kind: "file", path }];
+    assert.equal(selectPreviewRootEntries(dynamic), dynamic);
+  }
+  const empty = renderSporeEmbedPlayerHtml({ boxName: "empty", repoUrl: "/repo/empty" });
+  assert.match(empty, /No files to preview yet/);
+  assert.match(empty, /Open in Spore/);
+  assert.doesNotMatch(empty, /Loading workspace|<iframe/);
+});
 
 function makeMemorySporeEnv() {
   const stores = new Map();

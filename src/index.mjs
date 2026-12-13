@@ -44,7 +44,7 @@ import {
   proxyDo86Socket,
   runDo86MachineAction,
 } from "./do86-bridge.mjs";
-import { createGlibcLazyFs, createSporeBinsFs, DEFAULT_GLIBC_LIB_NAMES, GLIBC_LIB_SET, loadManifestEntries } from "./bin-lazy-fs.mjs";
+import { createGlibcLazyFs, createSporeBinsFs, DEFAULT_GLIBC_LIB_NAMES, GLIBC_LIB_SET, createManifestLoader } from "./bin-lazy-fs.mjs";
 import { executeSelfDeploy, inspectSelfDeployReadiness } from "./self-deploy.mjs";
 import { NetProxyStore } from "./net-proxy.mjs";
 import { R2WritableFs } from "./r2-rw-fs.mjs";
@@ -256,9 +256,13 @@ import {
 } from "./source-import.mjs";
 import {
   buildEmbedFrameHeaders,
+  notFoundDetails,
+  readEmbedListing,
+  renderNotFoundContent,
   renderNotFoundPage,
   renderSporeEmbedPlayerHtml,
   renderSporeEmbedTerminalHtml,
+  selectPreviewRootEntries,
 } from "./player-card.mjs";
 import { runLibcfBatchedWorkload, runLibcfGainsBenchmark } from "./libcf-bridge.mjs";
 import { LibcfFs } from "./libcf-fs.mjs";
@@ -290,6 +294,7 @@ import {
   buildSitemapXml,
   FAVICON_SVG,
   renderHeadMeta,
+  repoCoverSeo,
 } from "./seo.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
 import { buildExecAuditReceipt, normalizeExecCapabilities } from "./exec-audit.mjs";
@@ -350,6 +355,7 @@ export class LinuxBox extends DurableObject {
     this.repoMount = null;
     this.binsFs = createSporeBinsFs({ bucket: env?.SPORE_BINS || null });
     this.glibcFs = createGlibcLazyFs({ bucket: env?.SPORE_BINS || null });
+    this.loadBinsManifest = createManifestLoader(env?.SPORE_BINS || null);
     this.binsManifestLoaded = false;
     this.binsSource = "default";
     this.r2Fs = null;
@@ -597,6 +603,15 @@ export class LinuxBox extends DurableObject {
     return this.mcpFs;
   }
 
+  async ensureBinsManifest() {
+    if (this.binsManifestLoaded) {return;}
+    const loaded = await this.loadBinsManifest();
+    this.binsSource = loaded.source;
+    this.binsFs.setEntries(loaded.entries.filter((entry) => !GLIBC_LIB_SET.has(String(entry?.name || "").replace(/^\/+/, ""))));
+    this.glibcFs.setEntries(loaded.entries);
+    this.binsManifestLoaded = true;
+  }
+
   async ensureBooted() {
     if (this.vm) {return { coldBoot: false, bootMs: this.bootMs };}
     if (this.bootPromise) {
@@ -608,15 +623,7 @@ export class LinuxBox extends DurableObject {
     this.ensureLabSeedFiles();
     this.bootPromise = (async () => {
       try {
-        if (!this.binsManifestLoaded) {
-          const loaded = await loadManifestEntries({ bucket: this.env?.SPORE_BINS || null });
-          this.binsSource = loaded.source;
-          this.binsFs.setEntries(
-            loaded.entries.filter((e) => !GLIBC_LIB_SET.has(String(e?.name || "").replace(/^\/+/, "")))
-          );
-          this.glibcFs.setEntries(loaded.entries);
-          this.binsManifestLoaded = true;
-        }
+        await this.ensureBinsManifest();
         this.kwWarden.arm(false);
         this.kwWarden.memory = null;
         this.kwWarden.armedCell = null;
@@ -2196,15 +2203,7 @@ export class LinuxBox extends DurableObject {
 
     if (url.pathname === "/bins/warm" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
-      if (!this.binsManifestLoaded) {
-        const loaded = await loadManifestEntries({ bucket: this.env?.SPORE_BINS || null });
-        this.binsSource = loaded.source;
-        this.binsFs.setEntries(
-          loaded.entries.filter((e) => !GLIBC_LIB_SET.has(String(e?.name || "").replace(/^\/+/, "")))
-        );
-        this.glibcFs.setEntries(loaded.entries);
-        this.binsManifestLoaded = true;
-      }
+      await this.ensureBinsManifest();
       const names = Array.isArray(body.bins)
         ? body.bins
         : Array.isArray(body.names)
@@ -3212,15 +3211,7 @@ export class LinuxBox extends DurableObject {
     }
 
     if (url.pathname === "/bins/status" && request.method === "GET") {
-      if (!this.binsManifestLoaded) {
-        const loaded = await loadManifestEntries({ bucket: this.env?.SPORE_BINS || null });
-        this.binsSource = loaded.source;
-        this.binsFs.setEntries(
-          loaded.entries.filter((e) => !GLIBC_LIB_SET.has(String(e?.name || "").replace(/^\/+/, "")))
-        );
-        this.glibcFs.setEntries(loaded.entries);
-        this.binsManifestLoaded = true;
-      }
+      await this.ensureBinsManifest();
       return Response.json({
         ok: true,
         source: this.binsSource,
@@ -3792,17 +3783,22 @@ export class LinuxBox extends DurableObject {
   }
 }
 
-function renderNotFoundHtml(origin, pathname, opts = {}) {
-  return renderNotFoundPage({
-    origin,
-    pathname,
-    status: opts.status || 404,
-    title: opts.title || "",
-    subtitle: opts.subtitle || "",
-    owner: opts.owner || "",
-    repo: opts.repo || "",
-    renderHeadMetaFn: renderHeadMeta,
-  });
+async function serveNotFound(request, env, url, options = {}) {
+  const details = notFoundDetails({ pathname: url.pathname, ...options });
+  const headers = { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "x-robots-tag": "noindex, nofollow" };
+  if (env.ASSETS) {
+    const spa = await serveHydratedSpaHtml(request, env, url, { notFound: details }, {
+      title: `${details.title} · Spore`,
+      description: details.subtitle,
+      path: details.pathname,
+      robots: "noindex, nofollow",
+    });
+    if (spa.ok && spa.headers.get("content-type")?.includes("text/html")) {
+      return new Response(spa.body, { status: details.status, headers });
+    }
+  }
+  const fallback = renderNotFoundPage({ ...options, origin: url.origin, pathname: url.pathname, renderHeadMetaFn: renderHeadMeta });
+  return new Response(fallback, { status: details.status, headers });
 }
 
 async function callBoxRegistry(env, action, body) {
@@ -3916,7 +3912,8 @@ async function readBoxWorkspaceFileMap(env, box, opts = {}) {
     .catch(() => ({}));
   const entries = Array.isArray(listing.files) ? listing.files : [];
   const rawFileMap = new Map();
-  for (const entry of entries) {
+  const selected = opts.previewRoot ? selectPreviewRootEntries(entries) : entries;
+  for (const entry of selected) {
     const path = String(entry?.path || "");
     const kind = String(entry?.kind || "file");
     if (!path || kind !== "file") {continue;}
@@ -4400,7 +4397,10 @@ async function serveHydratedSpaHtml(request, env, url, extraBoot = null, seoOpts
   const html = seoOpts ? applyDynamicSeoToHtml(rawHtml, url.origin, seoOpts) : rawHtml;
   const basePayload = await buildServerBootPayload(request, env, url);
   const payload = extraBoot && typeof extraBoot === "object" ? { ...basePayload, ...extraBoot } : basePayload;
-  const hydrated = injectBootPayloadIntoHtml(html, payload);
+  const shell = payload.notFound
+    ? html.replace("</body>", () => `<noscript>${renderNotFoundContent(payload.notFound)}</noscript></body>`)
+    : html;
+  const hydrated = injectBootPayloadIntoHtml(shell, payload);
   const headers = new Headers(spaRes.headers);
   headers.set("content-type", "text/html; charset=utf-8");
   headers.set(
@@ -4460,10 +4460,7 @@ function decodeBase64Bytes(b64) {
 async function handleSporeEmbedRoute(request, env, url, rawBox) {
   const boxName = sanitizeBoxName(decodeURIComponent(String(rawBox || "")));
   if (!boxName || !env?.SPORE) {
-    return new Response(renderNotFoundHtml(url.origin, url.pathname), {
-      status: 404,
-      headers: { "content-type": "text/html; charset=utf-8" },
-    });
+    return serveNotFound(request, env, url);
   }
   const wantsTerminal = url.searchParams.get("terminal") === "1" || url.searchParams.get("mode") === "terminal";
   const showcaseFast = SHOWCASE_PUBLIC_BOXES.find((item) => item.name === boxName.toLowerCase()) || null;
@@ -4482,10 +4479,7 @@ async function handleSporeEmbedRoute(request, env, url, rawBox) {
   }
   const target = await resolveAuthorizedBoxTarget(boxName, request, env);
   if (!target.ok) {
-    return new Response(renderNotFoundHtml(url.origin, url.pathname), {
-      status: 404,
-      headers: { "content-type": "text/html; charset=utf-8" },
-    });
+    return serveNotFound(request, env, url);
   }
   const resolvedBox = target.box;
   if (wantsTerminal) {
@@ -4502,32 +4496,29 @@ async function handleSporeEmbedRoute(request, env, url, rawBox) {
     });
   }
   const extMeta = isExternalPreviewBoxName(resolvedBox) ? await readExternalPreviewMeta(env, resolvedBox) : null;
-  const fileMap = await readBoxWorkspaceFileMap(env, resolvedBox);
-  const fileNames = Object.keys(fileMap || {}).filter((k) => !k.startsWith(".spore-"));
-  const hasWebPreview = Boolean(
-    extMeta?.hasWebPreview ||
-      fileMap?.["index.html"] ||
-      fileMap?.["public/index.html"] ||
-      fileMap?.["vite.config.ts"] ||
-      fileMap?.["vite.config.js"]
-  );
-  const title = extMeta ? `${extMeta.host}/${extMeta.repoPath}` : resolvedBox;
-  const subtitle = extMeta?.description || target.record?.description || `Live interactive Spore workspace (${fileNames.length} files)`;
-  const repoUrl = extMeta?.canonicalPath || `/repo/${encodeURIComponent(resolvedBox)}`;
+  const stub = env.SPORE.get(env.SPORE.idFromName(resolvedBox));
+  const listing = await readEmbedListing(stub, resolvedBox).catch(() => null);
+  const fileNames = listing?.fileNames || [];
+  const hasWebPreview = Boolean(extMeta?.hasWebPreview || listing?.hasWebPreview);
+  const title = extMeta ? `${extMeta.host}/${extMeta.repoPath}` : showcaseFast ? `${showcaseFast.ownerHandle}/${boxName}` : boxName;
+  const subtitle = extMeta?.description || showcaseFast?.description || target.record?.description ||
+    (!listing ? "Preview unavailable. Open the repository to try again." : fileNames.length ? `Spore workspace (${fileNames.length} files)` : "No files to preview yet.");
+  const repoUrl = extMeta?.canonicalPath || `/repo/${encodeURIComponent(boxName)}`;
   const html = renderSporeEmbedPlayerHtml({
     origin: url.origin,
-    boxName: resolvedBox,
+    boxName,
     title,
     subtitle,
     repoUrl,
-    appUrl: `/app/${encodeURIComponent(resolvedBox)}/`,
+    appUrl: `/app/${encodeURIComponent(boxName)}/`,
     hasWebPreview,
     isUnclaimed: Boolean(extMeta),
     sourceUrl: extMeta?.canonicalUrl || "",
     headOid: extMeta?.headOid || "",
     fileNames,
   });
-  return new Response(html, { status: 200, headers: buildEmbedFrameHeaders() });
+  const headers = buildEmbedFrameHeaders(target.identity?.authenticated || !listing ? { "cache-control": "private, no-store" } : {});
+  return new Response(html, { status: 200, headers });
 }
 
 async function handleSporeOgPosterRoute(request, env, url, rawBox) {
@@ -4540,7 +4531,7 @@ async function handleSporeOgPosterRoute(request, env, url, rawBox) {
   }
   const extMeta = env?.SPORE && isExternalPreviewBoxName(boxName) ? await readExternalPreviewMeta(env, boxName) : null;
   const versionTag = extMeta?.headOid ? extMeta.headOid.slice(0, 12) : "v1";
-  const r2Key = `og-posters/v5-${boxName}-${versionTag}.png`;
+  const r2Key = `og-posters/v6-${boxName}-${versionTag}.png`;
   const refresh = url.searchParams.get("refresh") === "1";
   if (!refresh && env?.SPORE_BINS) {
     try {
@@ -6209,7 +6200,7 @@ async function handlePreviewRoutes(request, env, url) {
     if (!box) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
     const target = await resolveAuthorizedBoxTarget(box, request, env);
     if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
-    const fileMap = await readBoxWorkspaceFileMap(env, target.box);
+    const fileMap = await readBoxWorkspaceFileMap(env, target.box, { previewRoot: subpath === "/" && request.method === "GET" });
     const appBase = `/${routeKind}/${encodeURIComponent(box)}`;
     const res = await serveBoxLivePreview({ env, boxName: box, fileMap, request, subpath, appBase });
     const scoutOpt = url.searchParams.get("scout");
@@ -7233,7 +7224,9 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       request.method === "GET" &&
       env.ASSETS
     ) {
-      const hydrated = await serveHydratedSpaHtml(request, env, url);
+      const repoAlias = /^\/repo\/([^/]+)\/?$/.exec(url.pathname);
+      const cover = repoAlias ? repoCoverSeo(url.origin, SHOWCASE_PUBLIC_BOXES.find((item) => item.name === repoAlias[1])) : null;
+      const hydrated = await serveHydratedSpaHtml(request, env, url, null, cover);
       if (hydrated.status !== 404) {
         if (
           url.pathname === "/admin" ||
@@ -7366,14 +7359,11 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           if (accept.includes("application/json")) {
             return Response.json({ ok: false, code: extRoute.code, error: extRoute.error }, { status: extRoute.status || 400 });
           }
-          return new Response(
-            renderNotFoundHtml(url.origin, url.pathname, {
-              status: extRoute.status || 400,
-              title: "Unsupported repository URL",
-              subtitle: extRoute.error,
-            }),
-            { status: extRoute.status || 400, headers: { "content-type": "text/html; charset=utf-8" } }
-          );
+          return serveNotFound(request, env, url, {
+            status: extRoute.status || 400,
+            title: "Unsupported repository URL",
+            subtitle: extRoute.error,
+          });
         }
         if (extRoute.needsCanonicalRedirect) {
           return Response.redirect(`${url.origin}${extRoute.canonicalPath}${url.search}`, 308);
@@ -7406,14 +7396,11 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           if (accept.includes("application/json")) {
             return Response.json({ ok: false, code: probe.code, error: probe.error }, { status: st });
           }
-          return new Response(
-            renderNotFoundHtml(url.origin, url.pathname, {
-              status: st,
-              title: st === 502 ? `Couldn't reach ${extRoute.host}` : `${extRoute.host}/${extRoute.repoPath} isn't reachable as a public Git repo`,
-              subtitle: probe.error,
-            }),
-            { status: st, headers: { "content-type": "text/html; charset=utf-8" } }
-          );
+          return serveNotFound(request, env, url, {
+            status: st,
+            title: st === 502 ? `Couldn't reach ${extRoute.host}` : `${extRoute.host}/${extRoute.repoPath} isn't reachable as a public Git repo`,
+            subtitle: probe.error,
+          });
         }
         const probedPreview = {
           kind: "unclaimed-external",
@@ -7493,12 +7480,12 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         if (accept.includes("application/json")) {
           return Response.json({ ok: false, error: "not_found" }, { status: 404 });
         }
-        return new Response(
-          renderNotFoundHtml(url.origin, url.pathname, { status: 404, owner, repo: repoName }),
-          { status: 404, headers: { "content-type": "text/html; charset=utf-8" } }
-        );
+        return serveNotFound(request, env, url, { owner, repo: repoName });
       }
-      const seoOpts = buildSporePlayerSeo({
+      const cover = !canonicalRepoBlob && isNativeSystemOwner
+        ? repoCoverSeo(url.origin, SHOWCASE_PUBLIC_BOXES.find((item) => item.name === repoName))
+        : null;
+      const seoOpts = cover || buildSporePlayerSeo({
         origin: url.origin,
         boxName: resolvedBoxName,
         title: canonicalRepoBlob ? `${canonicalRepoBlob.filePath} · ${owner}/${repoName}` : `${owner}/${repoName}`,
@@ -9126,10 +9113,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       return Response.json({ ok: false, error: "not_found" }, { status: 404 });
     }
     if (accept.includes("text/html") || !url.pathname.startsWith("/api/")) {
-      return new Response(renderNotFoundHtml(url.origin, url.pathname), {
-        status: 404,
-        headers: { "content-type": "text/html; charset=utf-8" },
-      });
+      return serveNotFound(request, env, url);
     }
     return new Response("Not found", { status: 404 });
 }

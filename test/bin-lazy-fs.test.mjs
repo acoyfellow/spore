@@ -6,9 +6,33 @@ import {
   createSporeBinsFs,
   DEFAULT_BIN_NAMES,
   loadManifestEntries,
+  createManifestLoader,
 } from "../src/bin-lazy-fs.mjs";
 
 describe("BinLazyFs", () => {
+  it("coalesces concurrent boot/status reads and reuses only fresh R2 manifests for the same bucket", async () => {
+    let count = 0;
+    let time = 0;
+    const bucket = {};
+    const load = async () => ({ source: "r2", entries: [{ name: String(++count) }] });
+    const loader = () => createManifestLoader(bucket, load, () => time);
+    const first = loader();
+    const [a, b] = await Promise.all([first(), first()]);
+    assert.equal(a, b);
+    assert.equal(await loader()(), a);
+    assert.equal(count, 1);
+    assert.notEqual(await createManifestLoader({}, load, () => time)(), a);
+    time = 60_000;
+    assert.notEqual(await loader()(), a);
+    assert.equal(count, 3);
+  });
+
+  it("does not retain fallback manifests after a transient failure", async () => {
+    let count = 0;
+    const read = createManifestLoader({}, async () => ({ source: ++count > 1 ? "r2" : "default", entries: [] }));
+    assert.equal((await read()).source, "default");
+    assert.equal((await read()).source, "r2");
+  });
   it("lists and stats binaries without fetching bytes until open", async () => {
     const calls = [];
     const fs = new BinLazyFs({

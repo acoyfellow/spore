@@ -2,9 +2,24 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, renderHeadMeta } from "../src/seo.mjs";
+import { buildLlmsTxt, buildManifest, buildRobotsTxt, buildSitemapXml, renderHeadMeta, repoCoverSeo } from "../src/seo.mjs";
+import { SHOWCASE_PUBLIC_BOXES } from "../src/community.mjs";
 
 const root = join(import.meta.dirname, "..");
+
+test("showcase repo covers use static large images without booting a player", () => {
+  const origin = "https://spore.customer0.dev";
+  for (const name of ["spore", "blood"]) {
+    const cover = repoCoverSeo(origin, SHOWCASE_PUBLIC_BOXES.find((item) => item.name === name));
+    assert.equal(cover.path, "/acoyfellow/" + name);
+    assert.equal(existsSync(join(root, "site/public", new URL(cover.image).pathname)), true);
+    const meta = renderHeadMeta(origin, cover);
+    assert.ok(meta.includes(cover.image));
+    assert.match(meta, /twitter:card" content="summary_large_image/);
+    assert.doesNotMatch(meta, /og:video|twitter:player/);
+  }
+  assert.equal(repoCoverSeo(origin, undefined), null);
+});
 
 test("PWA and OpenGraph image assets exist", () => {
   assert.equal(existsSync(join(root, "src", "assets", "og.png")), true);

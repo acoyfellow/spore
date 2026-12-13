@@ -1,3 +1,6 @@
+import { detectPreviewEntrypoint } from "./box-preview.mjs";
+import { isViteOrTypeScriptWorkspace } from "./vite-bridge.mjs";
+
 const SLASH = String.fromCharCode(47);
 const HTTPS_PREFIX = ["https:", "", ""].join(SLASH);
 
@@ -150,6 +153,29 @@ export function renderSporeEmbedTerminalHtml({
 </html>`;
 }
 
+export function selectPreviewRootEntries(entries) {
+  const files = entries.filter((entry) => entry?.kind === "file" && typeof entry.path === "string");
+  const paths = new Map(files.map((entry) => [entry.path.replace(/^\/+/, ""), entry]));
+  if (paths.has(".spore/cow-base.json")) {return entries;}
+  const names = new Map(Array.from(paths.keys(), (name) => [name, " "]));
+  const { mode, entryPath } = detectPreviewEntrypoint(names);
+  if (mode !== "static-html" || !paths.has(entryPath) || isViteOrTypeScriptWorkspace(names)) {return entries;}
+  return [paths.get(entryPath)];
+}
+
+export async function readEmbedListing(stub, box) {
+  const response = await stub.fetch(new Request(`https://spore.internal/files?box=${encodeURIComponent(box)}`));
+  if (!response.ok) {throw new Error("Workspace listing unavailable");}
+  const { files } = await response.json();
+  if (!Array.isArray(files)) {throw new Error("Invalid workspace listing");}
+  const fileNames = files
+    .filter((entry) => entry?.kind === "file" && typeof entry.path === "string")
+    .map((entry) => entry.path.replace(/^\/+/, ""))
+    .filter((path) => path && !path.startsWith(".spore/") && !path.startsWith(".spore-"));
+  const hasWebPreview = fileNames.some((name) => name === "index.html" || name === "public/index.html");
+  return { fileNames, hasWebPreview };
+}
+
 export function renderSporeEmbedPlayerHtml({
   origin,
   boxName,
@@ -202,14 +228,24 @@ export function renderSporeEmbedPlayerHtml({
 </html>`;
   }
 
-  const shownFiles = (Array.isArray(fileNames) ? fileNames : [])
-    .filter((f) => f && !f.startsWith(".spore-"))
-    .slice(0, 10);
+  if (!fileNames.length) {
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle} · Spore</title>
+<style>
+body{margin:0;background:#07100d;color:#f4faf6;font:clamp(14px,2.5vw,24px)/1.45 system-ui}
+main{min-height:100vh;box-sizing:border-box;display:grid;align-content:center;justify-items:start;padding:6vw;gap:1em}
+h1,p{margin:0;overflow-wrap:anywhere}p{max-width:48ch;color:#b9cabe}a{color:#83ff72}img{width:2em}
+</style></head><body><main><img src="/favicon.svg" alt="Spore"><h1>${safeTitle}</h1>
+<p>${subtitle ? safeSubtitle : "No files to preview yet."}</p>
+<a href="${escapeHtml(fullRepoUrl)}" target="_blank" rel="noopener noreferrer">Open in Spore ↗</a></main></body></html>`;
+  }
+
   const initialFile =
-    shownFiles.find((f) => /^readme/i.test(f)) ||
-    shownFiles.find((f) => /\.(ts|tsx|js|mjs|py|rs|go|c|sh|json)$/i.test(f)) ||
-    shownFiles[0] ||
+    fileNames.find((f) => /^readme(?:\.|$)/i.test(f)) ||
+    fileNames.find((f) => /\.(ts|tsx|js|mjs|py|rs|go|c|sh|json)$/i.test(f)) ||
+    fileNames[0] ||
     "";
+  const shownFiles = initialFile ? [initialFile, ...fileNames.filter((name) => name !== initialFile).slice(0, 9)] : [];
 
   return `<!doctype html>
 <html lang="en">
@@ -251,22 +287,22 @@ export function renderSporeEmbedPlayerHtml({
   <pre id="viewer">Loading workspace files…</pre>
   <div class="foot">
     <span>Interactive Spore preview · read-only</span>
-    <span>${shownFiles.length} files</span>
+    <span>${fileNames.length} files</span>
   </div>
 </div>
 <script>
 const BOX = ${escapeJsString(boxName)};
-const FILES = ${JSON.stringify(shownFiles)};
+const FILES = ${JSON.stringify(shownFiles).replaceAll("<", String.raw`\u003c`)};
 let current = ${escapeJsString(initialFile)};
 const tabsEl = document.getElementById("tabs");
 const viewerEl = document.getElementById("viewer");
 async function loadFile(path) {
   current = path;
   renderTabs();
-  if (!path) { viewerEl.textContent = "No files to preview."; return; }
+  if (!path) { viewerEl.textContent = "Open this Spore to explore the repository."; return; }
   viewerEl.textContent = "Loading " + path + "…";
   try {
-    const res = await fetch("/api/files/" + encodeURIComponent(path) + "?box=" + encodeURIComponent(BOX));
+    const res = await fetch("/api/files/" + path.split("/").map(encodeURIComponent).join("/") + "?box=" + encodeURIComponent(BOX));
     if (!res.ok) { viewerEl.textContent = "Could not load " + path; return; }
     const txt = await res.text();
     viewerEl.textContent = txt.slice(0, 24000);
@@ -292,134 +328,31 @@ loadFile(current);
 </html>`;
 }
 
-export function renderNotFoundPage({
-  origin,
-  pathname,
-  status = 404,
-  title = "",
-  subtitle = "",
-  owner = "",
-  repo = "",
-  renderHeadMetaFn = null,
-}) {
-  const base = String(origin || `${HTTPS_PREFIX}spore.customer0.dev`).replace(/\/+$/, "");
-  const safePath = escapeHtml(pathname || "/");
-  const pageTitle = title || (owner && repo ? `No Spore at /${owner}/${repo}` : "Page not found");
-  const pageSubtitle =
-    subtitle || "It doesn't exist, or you need to sign in to see it.";
-  const headMeta =
-    typeof renderHeadMetaFn === "function"
-      ? renderHeadMetaFn(base, {
-          title: `${pageTitle} · Spore`,
-          description: pageSubtitle,
-          path: pathname || "/",
-          robots: "noindex, nofollow",
-        })
-      : `<title>${escapeHtml(pageTitle)} · Spore</title>`;
+export function notFoundDetails({ pathname = "/", status = 404, title, subtitle, owner, repo }) {
+  const hosts = owner && repo && !owner.includes(".") && status === 404
+    ? ["github.com", "gitlab.com", "codeberg.org"]
+    : [];
+  return {
+    pathname,
+    status,
+    title: title || (owner && repo ? `No Spore at /${owner}/${repo}` : "Page not found"),
+    subtitle: subtitle || "It doesn't exist, or you need to sign in to see it.",
+    suggestions: hosts.map((host) => `/${host}/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`),
+  };
+}
 
-  const showSuggestions = Boolean(owner && repo && !owner.includes(".") && status === 404);
-  const suggestionsHtml = showSuggestions
-    ? `<div class="suggest">
-        <div class="suggest-label">Looking for an external Git repository?</div>
-        <div class="suggest-links">
-          <a class="chip" href="/github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}">github.com/${escapeHtml(owner)}/${escapeHtml(repo)} →</a>
-          <a class="chip" href="/gitlab.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}">gitlab.com/${escapeHtml(owner)}/${escapeHtml(repo)} →</a>
-          <a class="chip" href="/codeberg.org/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}">codeberg.org/${escapeHtml(owner)}/${escapeHtml(repo)} →</a>
-        </div>
-      </div>`
-    : "";
+export function renderNotFoundContent({ title, subtitle, suggestions, status, pathname }) {
+  const links = suggestions.map((path) => `<p><a href="${escapeHtml(path)}">${escapeHtml(path.slice(1))}</a></p>`).join("");
+  return `<main><p>HTTP ${Number(status)} · ${escapeHtml(pathname)}</p><h1>${escapeHtml(title)}</h1>
+<p>${escapeHtml(subtitle)}</p>${links}<a href="/explore">Explore Spores</a> · <a href="/">Home</a></main>`;
+}
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-${headMeta}
-<script>
-  try {
-    const saved = localStorage.getItem("spore-theme");
-    const prefersDark = matchMedia("(prefers-color-scheme: dark)").matches;
-    if (saved === "dark" || (!saved && prefersDark)) document.documentElement.classList.add("dark");
-  } catch {}
-</script>
-<style>
-  :root{--bg:#f8faf7;--card:#ffffff;--line:#e4e8e2;--ink:#111713;--muted:#5c6860;--accent:#15803d;--accent-soft:#ecfdf3;--chip:#f2f5f1}
-  .dark{--bg:#070b08;--card:#0e1410;--line:#1d2820;--ink:#edf2ee;--muted:#8fa094;--accent:#4ade80;--accent-soft:rgba(74,222,128,0.12);--chip:#131c15}
-  *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;display:flex;flex-direction:column}
-  header{height:54px;padding:0 24px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;background:var(--card)}
-  .brand{display:inline-flex;align-items:center;gap:8px;color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}
-  .nav{display:flex;align-items:center;gap:14px;font-size:13px}
-  .nav a{color:var(--muted);text-decoration:none}
-  .nav a:hover{color:var(--ink)}
-  main{flex:1;display:flex;align-items:center;justify-content:center;padding:32px 20px}
-  .card{width:100%;max-width:560px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:18px}
-  .code{display:inline-flex;align-items:center;gap:6px;width:fit-content;padding:3px 9px;border-radius:999px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;background:var(--chip);color:var(--muted);border:1px solid var(--line)}
-  h1{margin:0;font-size:22px;line-height:1.25;letter-spacing:-0.02em}
-  p{margin:0;font-size:14px;line-height:1.6;color:var(--muted)}
-  .import-box{display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--line)}
-  .import-label{font-size:12px;font-weight:600;color:var(--ink)}
-  .row{display:flex;gap:8px}
-  input{flex:1;min-width:0;height:38px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
-  button{height:38px;padding:0 14px;border-radius:9px;border:0;background:var(--accent);color:#fff;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap}
-  .dark button{color:#052e16}
-  .suggest{display:flex;flex-direction:column;gap:8px}
-  .suggest-label{font-size:12px;color:var(--muted)}
-  .suggest-links{display:flex;flex-wrap:wrap;gap:6px}
-  .chip{display:inline-flex;align-items:center;padding:5px 10px;border-radius:8px;background:var(--chip);border:1px solid var(--line);color:var(--ink);text-decoration:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
-  .chip:hover{border-color:var(--accent)}
-  .actions{display:flex;align-items:center;gap:12px;padding-top:4px;font-size:13px}
-  .actions a{color:var(--accent);text-decoration:none;font-weight:500}
-  .err-msg{font-size:12px;color:#ef4444;display:none}
-</style>
-</head>
-<body>
-<header>
-  <a class="brand" href="/">spore</a>
-  <nav class="nav">
-    <a href="/explore">Explore</a>
-    <a href="/docs">Docs</a>
-  </nav>
-</header>
-<main>
-  <section class="card" aria-label="Not found">
-    <span class="code">HTTP ${Number(status)} · ${safePath}</span>
-    <div>
-      <h1>${escapeHtml(pageTitle)}</h1>
-      <p style="margin-top:8px">${escapeHtml(pageSubtitle)}</p>
-    </div>
-    ${suggestionsHtml}
-    <form class="import-box" id="open-git-form">
-      <label class="import-label" for="git-url-input">Open any public Git repository live</label>
-      <div class="row">
-        <input id="git-url-input" type="text" placeholder="github.com/owner/repo or gitlab.com/group/repo" autocomplete="off" spellcheck="false">
-        <button type="submit">Boot live →</button>
-      </div>
-      <div class="err-msg" id="git-url-err"></div>
-    </form>
-    <div class="actions">
-      <a href="/explore">Explore Spores</a>
-      <a href="/">← Home</a>
-    </div>
-  </section>
-</main>
-<script>
-document.getElementById("open-git-form").addEventListener("submit", function (ev) {
-  ev.preventDefault();
-  const raw = String(document.getElementById("git-url-input").value || "").trim();
-  const errEl = document.getElementById("git-url-err");
-  if (!raw) return;
-  const schemeSep = String.fromCharCode(47, 47);
-  let cleaned = raw.replace(new RegExp("^https?:" + schemeSep, "i"), "").replace(/^git@([^:]+):/i, "$1/").replace(/\\.git$/i, "").replace(/^\\/+|\\/+$/g, "");
-  const first = cleaned.split("/")[0] || "";
-  if (!first.includes(".") || cleaned.split("/").length < 2) {
-    errEl.textContent = "Include the Git host, e.g. github.com/owner/repo or gitlab.com/group/repo.";
-    errEl.style.display = "block";
-    return;
-  }
-  window.location.href = "/" + cleaned;
-});
-</script>
-</body>
-</html>`;
+export function renderNotFoundPage(options) {
+  const details = notFoundDetails(options);
+  const { title, subtitle, pathname } = details;
+  const meta = options.renderHeadMetaFn?.(options.origin, {
+    title: `${title} · Spore`, description: subtitle, path: pathname, robots: "noindex, nofollow",
+  }) || `<title>${escapeHtml(title)} · Spore</title>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${meta}</head>
+<body>${renderNotFoundContent(details)}</body></html>`;
 }

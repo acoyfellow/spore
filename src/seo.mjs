@@ -74,7 +74,9 @@ export function renderHeadMeta(origin, opts = {}) {
     `<meta property="og:image:height" content="${imageHeight}">`,
     `<meta property="og:image:alt" content="${escapeAttr(imageAlt)}">`,
   ];
-  if (!playerUrl) {
+  if (opts?.imageOnly) {
+    lines.push(`<meta name="twitter:card" content="summary_large_image">`);
+  } else if (!playerUrl) {
     lines.push(
       `<meta property="og:video" content="${base}/og.mp4">`,
       `<meta property="og:video:secure_url" content="${base}/og.mp4">`,
@@ -108,6 +110,19 @@ export function renderHeadMeta(origin, opts = {}) {
 const TITLE_TAG_RE = new RegExp(String.raw`<title>[\s\S]*?<` + String.fromCharCode(47) + String.raw`title>\s*`, "gi");
 const META_SEO_RE = new RegExp(String.raw`<meta\s+(?:name|property)="(?:description|robots|og:[^"]+|twitter:[^"]+)"[^>]*>\s*`, "gi");
 const CANONICAL_LINK_RE = new RegExp(String.raw`<link\s+rel="canonical"[^>]*>\s*`, "gi");
+
+export function repoCoverSeo(origin, showcase) {
+  if (!showcase || !["blood", "spore"].includes(showcase.name)) {return null;}
+  const slug = `${showcase.ownerHandle}/${showcase.name}`;
+  return {
+    title: `${slug} · Spore`,
+    description: showcase.description,
+    path: `/${slug}`,
+    image: `${origin}/assets/covers/${showcase.name}.png`,
+    imageAlt: `${slug} — ${showcase.description}`,
+    imageOnly: true,
+  };
+}
 
 export function applyDynamicSeoToHtml(html, origin, opts) {
   if (!opts || typeof opts !== "object") {

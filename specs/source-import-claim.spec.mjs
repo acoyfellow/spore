@@ -17,6 +17,7 @@ export const spec = {
     allowUnclaimedWrite: false,
     return200OnAbsentNative: false,
   },
+  previewBrokenConfig: { eagerFileReads: true },
   expectedBrokenInvariant: "OnlyExactClaimTagSucceeds",
 
   init() {
@@ -33,6 +34,7 @@ export const spec = {
       spoofedClaimAccepted: false,
       redirectedClaimAccepted: false,
       absentNativeReturned200: false,
+      eagerFileReads: false,
     };
   },
 
@@ -63,6 +65,10 @@ export const spec = {
     }
 
     if (s.extState === "unclaimed") {
+      out.push({
+        action: "get_embed_listing",
+        next: cfg.eagerFileReads ? { ...s, eagerFileReads: true } : { ...s },
+      });
       out.push({
         action: "visitor_write_unclaimed",
         next: cfg.allowUnclaimedWrite
@@ -135,6 +141,9 @@ export const spec = {
   },
 
   invariants: {
+    EmbedListingNeverReadsBlobs(s) {
+      return !s.eagerFileReads;
+    },
     GetNeverTriggersClone(s) {
       return !s.cloneViaGet;
     },

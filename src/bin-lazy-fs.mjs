@@ -177,6 +177,27 @@ export class BinLazyFs {
   }
 }
 
+const recentManifests = new WeakMap();
+const manifestTtlMs = 60_000;
+let releaseManifest;
+
+export function createManifestLoader(bucket, load = loadManifestEntries, now = Date.now) {
+  let pending;
+  return () => {
+    const cached = bucket && recentManifests.get(bucket);
+    if (cached && cached.expiresAt > now()) {return Promise.resolve(cached.value);}
+    if (!pending) {
+      pending = load({ bucket }).then((value) => {
+        if (bucket && value.source === "r2") {
+          recentManifests.set(bucket, { value, expiresAt: now() + manifestTtlMs });
+        }
+        return value;
+      }).finally(() => {pending = null;});
+    }
+    return pending;
+  };
+}
+
 export async function loadManifestEntries({ bucket = null, releaseBaseUrl = DEFAULT_SPORE_RELEASE_BASE, fetchImpl = fetch } = {}) {
   if (bucket && typeof bucket.get === "function") {
     try {
@@ -190,6 +211,8 @@ export async function loadManifestEntries({ bucket = null, releaseBaseUrl = DEFA
     } catch {}
   }
   if (releaseBaseUrl && typeof fetchImpl === "function") {
+    const sharedRelease = releaseBaseUrl === DEFAULT_SPORE_RELEASE_BASE && fetchImpl === fetch;
+    if (sharedRelease && releaseManifest?.expiresAt > Date.now()) {return releaseManifest.value;}
     try {
       const res = await fetchImpl(`${releaseBaseUrl.replace(/\/+$/, "")}/manifest.json`, {
         headers: { "user-agent": "spore-bin-lazy-fs/1.0" },
@@ -197,7 +220,9 @@ export async function loadManifestEntries({ bucket = null, releaseBaseUrl = DEFA
       if (res.ok) {
         const parsed = await res.json();
         if (Array.isArray(parsed?.entries) && parsed.entries.length > 0) {
-          return { source: "release", entries: parsed.entries };
+          const value = { source: "release", entries: parsed.entries };
+          if (sharedRelease) {releaseManifest = { value, expiresAt: Date.now() + manifestTtlMs };}
+          return value;
         }
       }
     } catch {}

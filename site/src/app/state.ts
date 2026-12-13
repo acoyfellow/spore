@@ -64,7 +64,7 @@ export const removeBoxFromList = (boxes: ReadonlyArray<SavedBox>, name: string):
 export const Theme = Schema.Literals(["light", "dark"]);
 export type Theme = typeof Theme.Type;
 
-export const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs", "explore", "profile", "account", "repo", "cell", "offline", "admin", "demo", "sketch"]);
+export const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs", "explore", "profile", "account", "repo", "cell", "offline", "admin", "demo", "sketch", "notFound"]);
 export type PageKind = typeof PageKind.Type;
 
 export const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
@@ -198,7 +198,16 @@ export interface ExternalPreviewBoot {
   readonly ref?: string;
 }
 
+export interface NotFoundDetails {
+  readonly pathname: string;
+  readonly status: number;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly suggestions: ReadonlyArray<string>;
+}
+
 export interface ServerBootPayload {
+  readonly notFound?: NotFoundDetails;
   readonly auth?: AuthState;
   readonly boxes?: ReadonlyArray<SavedBox>;
   readonly boxMeta?: SavedBox | null;
@@ -221,6 +230,7 @@ export const readServerBootPayload = (): ServerBootPayload | null => {
 export const AppModel = Schema.Struct({
   theme: Theme,
   page: PageKind,
+  repoUrlInput: Schema.String,
   docSlug: DocSlugSchema,
   copiedDocKey: Schema.NullOr(Schema.String),
   box: Schema.NullOr(Schema.String),
@@ -410,6 +420,7 @@ export type AppModel = Omit<
 };
 
 export const AppMessage = UiSchema.TaggedEnum({
+  RepoUrlChanged: { value: Schema.String },
   NavigatedHome: {},
   NavigatedNew: {},
   NavigatedLabs: {},

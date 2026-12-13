@@ -6,6 +6,7 @@ import { getLabEntry } from '../labs-catalog';
 
 
 import type { PageKind, Theme } from "./state";
+import { readServerBootPayload } from "./state";
 
 export const applyThemeDom = (theme: Theme) => {
   const root = document.documentElement;
@@ -29,6 +30,9 @@ export const parseRoute = (
   owner: string | null;
   filePath: string | null;
 } => {
+  if (readServerBootPayload()?.notFound?.pathname === pathname) {
+    return { page: "notFound", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
+  }
   const params = new URLSearchParams(search);
   const queryFile = params.get("file") ? String(params.get("file")).replace(/^\/+/, "") : null;
   const clean = pathname.replace(/\/+$/, "");
@@ -262,6 +266,10 @@ export const syncDocumentTitle = (
   box: string | null,
   lab: ActiveLabId | null = null
 ) => {
+  if (page === "notFound") {
+    document.title = (readServerBootPayload()?.notFound?.title || "Page not found") + " · Spore";
+    return;
+  }
   if (page === "docs") {
     const meta = DOC_PAGES.find((d) => d.slug === docSlug);
     document.title = meta ? `${meta.label} · docs — spore` : "docs — spore";
