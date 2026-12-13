@@ -734,9 +734,22 @@ function handleProfileRoute({ request, url, boxRegistry, cellRegistry, community
     const viewer = url.searchParams.get("viewer") || "";
     const origin = url.searchParams.get("origin") || "";
     const includeBranches = url.searchParams.get("includeBranches") === "1";
-    const rawOwned = boxRegistry
-      .listBoxesByOwnerEmail(profile.email)
-      .filter((r) => includePrivate || r.visibility === "public");
+    const extraEmails = String(url.searchParams.get("extraEmails") || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const ownerEmails = [profile.email, ...extraEmails].filter(Boolean);
+    const seenBoxNames = new Set();
+    const mergedOwned = [];
+    for (const ownerEmail of ownerEmails) {
+      for (const rec of boxRegistry.listBoxesByOwnerEmail(ownerEmail)) {
+        const key = String(rec.name || "").toLowerCase();
+        if (!key || seenBoxNames.has(key)) {continue;}
+        seenBoxNames.add(key);
+        mergedOwned.push(rec);
+      }
+    }
+    const rawOwned = mergedOwned.filter((r) => includePrivate || r.visibility === "public");
     const ownedRecords = attachBranchCounts(rawOwned, { includeBranches })
       .map((r) => ({
         ...serializePublicBox(r),

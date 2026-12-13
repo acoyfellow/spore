@@ -268,7 +268,17 @@ export function renderPublicProfileView<M>(
     if (pinnedFirst.length > 0) {return pinnedFirst.slice(0, 6);}
     return allVisibleBoxes
       .slice()
-      .sort((a, b) => (b.stars || 0) - (a.stars || 0) || a.name.localeCompare(b.name))
+      .sort((a, b) => {
+        if (ownerMode) {
+          const aPriv = (a.visibility || "public") === "private" ? 1 : 0;
+          const bPriv = (b.visibility || "public") === "private" ? 1 : 0;
+          if (bPriv !== aPriv) {return bPriv - aPriv;}
+          const ta = Date.parse(a.updatedAt || a.createdAt || "") || 0;
+          const tb = Date.parse(b.updatedAt || b.createdAt || "") || 0;
+          if (tb !== ta) {return tb - ta;}
+        }
+        return (b.stars || 0) - (a.stars || 0) || a.name.localeCompare(b.name);
+      })
       .slice(0, 6);
   })();
 

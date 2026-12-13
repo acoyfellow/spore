@@ -5465,14 +5465,20 @@ async function handleCommunityRoutes(request, env, url) {
       );
     }
 
+    const handleLower = String(rawProfile.handle || "").toLowerCase();
     const isOwnProfile = Boolean(
       (viewerEmail && rawProfile.email && viewerEmail.toLowerCase() === String(rawProfile.email).toLowerCase()) ||
-        (String(rawProfile.handle || "").toLowerCase() === "spore" && adminGate.allow)
+        ((handleLower === "spore" || handleLower === "acoyfellow") && adminGate.allow)
     );
+    const extraEmails =
+      handleLower === "acoyfellow" && String(rawProfile.email || "").toLowerCase() !== "acoyfellow@customer0.dev"
+        ? "acoyfellow@customer0.dev"
+        : "";
     const params = new URLSearchParams({
       handle: rawProfile.handle,
       includeBoxes: "1",
       includePrivate: isOwnProfile ? "1" : "0",
+      ...(extraEmails ? { extraEmails } : {}),
       viewer: viewerEmail,
       origin: url.origin,
     });
