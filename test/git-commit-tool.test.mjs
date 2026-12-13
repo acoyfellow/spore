@@ -123,7 +123,7 @@ describe("git_commit: identity is stamped from the passport", () => {
 });
 
 describe("git_commit: end-to-end flow against a fake engine", () => {
-  function deps({ branchRefs = [], files, trunk, pushOk = true }) {
+  function deps({ branchRefs = [], files, trunk, pushOk = true, existingIds = [] }) {
     const calls = { pushes: [] };
     return {
       calls,
@@ -131,6 +131,7 @@ describe("git_commit: end-to-end flow against a fake engine", () => {
         displayBox: "rig--br-step-1",
         readRepoStatus: async () => ({ refs: branchRefs }),
         readWorkspaceFiles: async () => files,
+        readRepoObjectIds: async () => new Set(existingIds),
         readTrunkBase: async () => trunk,
         pushReceivePack: async (box, body) => {
           calls.pushes.push({ box, body });
@@ -177,6 +178,28 @@ describe("git_commit: end-to-end flow against a fake engine", () => {
     const res = await runCrewGitCommit({ agent: AGENT, box: "b", branch: "rig/step-1", message: "m", isBranchBox: true, deps: d });
     assert.equal(res.parentSha, prev);
     assert.ok(new TextDecoder().decode(calls.pushes[0].body.subarray(0, 120)).includes(`${prev} ${res.sha} refs/heads/rig/step-1`));
+  });
+
+  it("never re-sends objects the branch repo already stores (engine rejects duplicate objects)", async () => {
+    const prior = await buildWorkspaceGitObjects({ "README.md": "# rig\n" }, { timestamp: 1 });
+    const { deps: d, calls } = deps({
+      branchRefs: [{ refname: "refs/heads/rig/step-1", oid: prior.commitOid }],
+      files: { "README.md": "# rig\n", "new.txt": "n\n" },
+      existingIds: prior.objects.map((o) => o.hash),
+    });
+    const res = await runCrewGitCommit({ agent: AGENT, box: "b", branch: "rig/step-1", message: "m", isBranchBox: true, deps: d });
+    assert.equal(res.ok, true);
+    const body = calls.pushes[0].body;
+    const packStart = body.findIndex((_, i) => body[i] === 0x50 && body[i + 1] === 0x41 && body[i + 2] === 0x43 && body[i + 3] === 0x4b);
+    const count = new DataView(body.buffer, body.byteOffset + packStart + 8, 4).getUint32(0);
+    assert.equal(count, 3, "only new blob, new tree, new commit");
+  });
+
+  it("refuses to push when existing objects cannot be read", async () => {
+    const { deps: d } = deps({ branchRefs: [{ refname: "refs/heads/x", oid: "b".repeat(40) }], files: { a: "1" } });
+    d.readRepoObjectIds = async () => null;
+    const res = await runCrewGitCommit({ agent: AGENT, box: "b", branch: "x", message: "m", isBranchBox: true, deps: d });
+    assert.equal(res.code, "GIT_ENGINE_READ_FAILED");
   });
 
   it("guards run before any engine or workspace access", async () => {

@@ -3869,6 +3869,21 @@ async function seedBoxOverlayFiles(env, boxName, filesObj) {
   }
 }
 
+async function readGitEngineObjects(env, doName, wantOid) {
+  const packed = await fetchGitEngineRepoPack(env, doName, wantOid);
+  const pack = packed.ok ? extractPackFromUploadPackResponse(packed.bytes) : null;
+  if (!pack) {return null;}
+  return unpackPackfile(pack);
+}
+
+async function readGitEngineObjectIds(env, doName) {
+  const status = await getGitEngineRepoStatus(env, doName);
+  if (!status?.exists) {return new Set();}
+  const anyRef = String(status.headOid || status.refs?.[0]?.oid || "");
+  const objects = await readGitEngineObjects(env, doName, anyRef).catch(() => null);
+  return objects ? new Set(objects.keys()) : null;
+}
+
 async function readTrunkBaseForCommit(env, request, parentName) {
   if (!parentName) {
     return { ok: false, error: "Branch box has no parent trunk recorded." };
@@ -3883,13 +3898,11 @@ async function readTrunkBaseForCommit(env, request, parentName) {
   if (!headSha) {
     return { ok: false, error: `Parent trunk '${parentName}' has no main head in the git engine.` };
   }
-  const packed = await fetchGitEngineRepoPack(env, trunkDo, headSha);
-  const pack = packed.ok ? extractPackFromUploadPackResponse(packed.bytes) : null;
-  if (!pack) {
-    return { ok: false, error: packed.error || "Could not read the parent trunk's objects." };
+  const trunkObjects = await readGitEngineObjects(env, trunkDo, headSha).catch(() => null);
+  if (!trunkObjects) {
+    return { ok: false, error: "Could not read the parent trunk's objects." };
   }
-  const objects = [...(await unpackPackfile(pack)).values()];
-  return { ok: true, headSha, objects };
+  return { ok: true, headSha, objects: [...trunkObjects.values()] };
 }
 
 async function readBoxWorkspaceFileMap(env, box, opts = {}) {
@@ -7716,6 +7729,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
               displayBox: mcpBox,
               readRepoStatus: (doName) => getGitEngineRepoStatus(env, doName),
               readWorkspaceFiles: (doName) => readBoxWorkspaceFileMap(env, doName),
+              readRepoObjectIds: (doName) => readGitEngineObjectIds(env, doName),
               pushReceivePack: (doName, body) => pushGitEngineReceivePack(env, doName, body, url.origin),
               readTrunkBase: () => readTrunkBaseForCommit(env, request, parentName),
             },

@@ -225,7 +225,16 @@ export async function runCrewGitCommit({ agent, box, branch, message, isBranchBo
     return { ok: false, status: 409, code: "EMPTY_WORKSPACE", error: "The box workspace has no files to commit." };
   }
   const built = await buildCrewCommit({ fileMap, parentSha, agent, box: deps.displayBox || box, message, timestamp: deps.now?.() });
-  const seen = new Set();
+  const existingIds = branchStatus?.exists === false ? new Set() : await deps.readRepoObjectIds(box);
+  if (!existingIds) {
+    return {
+      ok: false,
+      status: 502,
+      code: "GIT_ENGINE_READ_FAILED",
+      error: "Could not read the branch repo's existing objects; refusing to push a pack that may duplicate them.",
+    };
+  }
+  const seen = new Set(existingIds);
   const objects = [];
   for (const object of [...baseObjects, ...built.objects]) {
     if (seen.has(object.hash)) {continue;}
