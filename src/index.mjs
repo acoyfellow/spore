@@ -20,8 +20,10 @@ import { renderBenchHtml } from "./bench-page.mjs";
 import { createGitHubLazyFs, GitLazyFs } from "./git-lazy-fs.mjs";
 import {
   getGitEngineHealth,
+  fetchGitEngineRepoPack,
   getGitEngineRepoStatus,
   hasGitEngine,
+  pushGitEngineReceivePack,
   proxyGitEngineSmartHttp,
   repackGitEngineRepo,
 } from "./git-engine.mjs";
@@ -219,7 +221,9 @@ import {
   handleGitReceivePack,
   handleGitUploadPack,
   readReceivePackRefUpdates,
+  unpackPackfile,
 } from "./git-smart-http.mjs";
+import { extractPackFromUploadPackResponse, readRefOid, runCrewGitCommit } from "./git-commit.mjs";
 import {
   forkArtifactsRepo,
   getArtifactsGitStatus,
@@ -3863,6 +3867,29 @@ async function seedBoxOverlayFiles(env, boxName, filesObj) {
       })
     );
   }
+}
+
+async function readTrunkBaseForCommit(env, request, parentName) {
+  if (!parentName) {
+    return { ok: false, error: "Branch box has no parent trunk recorded." };
+  }
+  const reg = await callBoxRegistry(env, "get", { name: parentName, identity: null });
+  const trunkDo = reg.data?.found ? String(reg.data.record?.doName || "") : "";
+  if (!trunkDo) {
+    return { ok: false, error: `Parent trunk '${parentName}' is not registered.` };
+  }
+  const status = await getGitEngineRepoStatus(env, trunkDo);
+  const headSha = readRefOid(status?.refs, "refs/heads/main") || String(status?.headOid || "");
+  if (!headSha) {
+    return { ok: false, error: `Parent trunk '${parentName}' has no main head in the git engine.` };
+  }
+  const packed = await fetchGitEngineRepoPack(env, trunkDo, headSha);
+  const pack = packed.ok ? extractPackFromUploadPackResponse(packed.bytes) : null;
+  if (!pack) {
+    return { ok: false, error: packed.error || "Could not read the parent trunk's objects." };
+  }
+  const objects = [...(await unpackPackfile(pack)).values()];
+  return { ok: true, headSha, objects };
 }
 
 async function readBoxWorkspaceFileMap(env, box, opts = {}) {
@@ -7662,6 +7689,48 @@ async function handleSporeWorkerFetch(request, env, ctx) {
             `/_registry/crew/verdicts?box=${encodeURIComponent(String(b || mcpBox).toLowerCase())}&sha=${encodeURIComponent(fullSha || "")}`
           );
           return res.data;
+        },
+        onGitCommit: async ({ branch, message }) => {
+          if (identity?.authMode !== "crew-passport" || !identity?.agent) {
+            return { ok: false, code: "AGENT_PASSPORT_REQUIRED", error: "git_commit requires an enrolled Crew Passport." };
+          }
+          const commitTarget = await resolveMcpTarget(mcpBox, mcpToolTargetOptions("git_push"));
+          if (!commitTarget?.ok || !commitTarget.box) {
+            return {
+              ok: false,
+              code: commitTarget?.code || "FORBIDDEN_AGENT_SCOPE",
+              error: commitTarget?.error || "git_commit is outside this passport's scope.",
+            };
+          }
+          if (commitTarget.box !== mcpRoute.doName) {
+            return { ok: false, code: "BOX_ROUTE_MISMATCH", error: "Box resolved to a different workspace." };
+          }
+          const parentName = getParentBoxNameFromRecord(commitTarget.record);
+          const result = await runCrewGitCommit({
+            agent: identity.agent,
+            box: commitTarget.box,
+            branch,
+            message,
+            isBranchBox: isCowBranchRecord(commitTarget.record),
+            deps: {
+              displayBox: mcpBox,
+              readRepoStatus: (doName) => getGitEngineRepoStatus(env, doName),
+              readWorkspaceFiles: (doName) => readBoxWorkspaceFileMap(env, doName),
+              pushReceivePack: (doName, body) => pushGitEngineReceivePack(env, doName, body, url.origin),
+              readTrunkBase: () => readTrunkBaseForCommit(env, request, parentName),
+            },
+          });
+          if (result.ok) {
+            await callRegistrySubRoute(env, "POST", "/_registry/crew/audit", {
+              box: mcpBox.toLowerCase(),
+              agentId: identity.agent.agentId,
+              action: "git_push",
+              tool: "git_commit",
+              runId: "",
+              detail: `${result.branch} ${result.sha}`,
+            }).catch(() => {});
+          }
+          return result;
         },
         onAppendLog: async ({ box: b, note, runId }) => {
           const targetBox = sanitizeBoxName(b || mcpBox);

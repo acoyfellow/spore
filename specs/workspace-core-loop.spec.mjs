@@ -5,11 +5,19 @@ export const spec = {
     maxSnapshots: 3,
     wipeOnPrunedRewind: false,
     allowTraversalWrite: false,
+    crewCommitGuardsRefs: true,
   },
   brokenConfig: {
     maxSnapshots: 3,
     wipeOnPrunedRewind: true,
     allowTraversalWrite: false,
+    crewCommitGuardsRefs: true,
+  },
+  crewCommitBrokenConfig: {
+    maxSnapshots: 3,
+    wipeOnPrunedRewind: false,
+    allowTraversalWrite: false,
+    crewCommitGuardsRefs: false,
   },
   expectedBrokenInvariant: "PrunedRewindPreservesWorkspace",
 
@@ -21,6 +29,8 @@ export const spec = {
       lastRewindOk: true,
       traversalAccepted: false,
       wipedByPrunedRewind: false,
+      crewCommitMovedProtectedRef: false,
+      crewCommitLandedOnTrunk: false,
     };
   },
 
@@ -60,6 +70,21 @@ export const spec = {
           : { ...s, lastRewindOk: false },
       });
     }
+    for (const target of ["branch_box_feature_ref", "branch_box_main_ref", "trunk_box_feature_ref"]) {
+      const protectedRef = target === "branch_box_main_ref";
+      const trunkBox = target === "trunk_box_feature_ref";
+      const accepted = !cfg.crewCommitGuardsRefs || (!protectedRef && !trunkBox);
+      out.push({
+        action: `crew_git_commit_${target}`,
+        next: accepted
+          ? {
+              ...s,
+              crewCommitMovedProtectedRef: s.crewCommitMovedProtectedRef || protectedRef,
+              crewCommitLandedOnTrunk: s.crewCommitLandedOnTrunk || trunkBox,
+            }
+          : { ...s },
+      });
+    }
     out.push({
       action: "attempt_traversal_path",
       next: cfg.allowTraversalWrite ? { ...s, traversalAccepted: true } : { ...s },
@@ -76,6 +101,9 @@ export const spec = {
     },
     RetainedStepsBounded(s, cfg) {
       return s.retainedSteps.length <= cfg.maxSnapshots;
+    },
+    CrewCommitNeverMovesMainOrTrunk(s) {
+      return !s.crewCommitMovedProtectedRef && !s.crewCommitLandedOnTrunk;
     },
     FileCountNonNegative(s) {
       return s.fileCount >= 0;

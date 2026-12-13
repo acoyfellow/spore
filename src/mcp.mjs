@@ -53,6 +53,19 @@ export const CREW_MCP_TOOLS = Object.freeze([
       required: ["note"],
     },
   },
+  {
+    name: "git_commit",
+    description:
+      "Commit this branch box's current /workspace onto refs/heads/<branch> in the box's git repo. Author and trailers are stamped from the authenticated Crew Passport. Parent is the branch head, or the parent trunk's main head when the branch is new. Never main/master, never a trunk box.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        branch: { type: "string", description: "Branch name, e.g. rig/step-1 (refs/heads/ prefix optional)" },
+        message: { type: "string", description: "Commit message; identity trailers are added by the server" },
+      },
+      required: ["branch", "message"],
+    },
+  },
 ]);
 
 export function classifyMcpToolAction(toolName) {
@@ -402,6 +415,21 @@ export async function handleMcpRequest(request, env, url, authContext = null) {
           box,
           note: targetArgs.note || "",
           runId: targetArgs.run_id ?? targetArgs.runId ?? "",
+        });
+        return {
+          ok: true,
+          result: {
+            content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
+            structuredContent: res,
+            isError: !res?.ok,
+          },
+        };
+      }
+      if (targetToolName === "git_commit" && typeof authContext?.onGitCommit === "function") {
+        const res = await authContext.onGitCommit({
+          box,
+          branch: targetArgs.branch ?? "",
+          message: targetArgs.message ?? "",
         });
         return {
           ok: true,

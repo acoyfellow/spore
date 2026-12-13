@@ -191,3 +191,38 @@ export async function ejectGitHubIntoGitEngine(
     return { ok: false, available: true, error: String(err?.message || "git history eject failed") };
   }
 }
+
+export async function fetchGitEngineRepoPack(env, boxName, wantOid) {
+  if (!hasGitEngine(env)) {
+    return { ok: false, status: 503, error: "GIT_ENGINE service binding is not configured." };
+  }
+  const wantLine = `0032want ${String(wantOid || "").toLowerCase()}\n`;
+  const res = await env.GIT_ENGINE.fetch(
+    new Request(encodeRepoPath(boxName, "git-upload-pack"), {
+      method: "POST",
+      headers: { "content-type": "application/x-git-upload-pack-request" },
+      body: `${wantLine}00000009done\n`,
+    })
+  );
+  if (!res.ok) {
+    return { ok: false, status: res.status, error: `git engine upload-pack failed (${res.status})` };
+  }
+  return { ok: true, status: 200, bytes: new Uint8Array(await res.arrayBuffer()) };
+}
+
+export async function pushGitEngineReceivePack(env, boxName, body, origin = ENGINE_ORIGIN) {
+  if (!hasGitEngine(env)) {
+    return { ok: false, status: 503, error: "GIT_ENGINE service binding is not configured." };
+  }
+  const res = await env.GIT_ENGINE.fetch(
+    new Request(encodeRepoPath(boxName, "git-receive-pack"), {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-git-receive-pack-request",
+        "x-original-origin": origin,
+      },
+      body,
+    })
+  );
+  return { ok: res.ok, status: res.status, bytes: new Uint8Array(await res.arrayBuffer()) };
+}

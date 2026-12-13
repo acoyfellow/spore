@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MemoryFs } from "unkernel";
-import { verifyTraceAgainstSpec } from "../../scripts/model-check.mjs";
+import { exploreSpec, verifyTraceAgainstSpec } from "../../scripts/model-check.mjs";
+import { evaluateCrewCommitTarget } from "../../src/git-commit.mjs";
 import workspaceSpec from "../../specs/workspace-core-loop.spec.mjs";
 import { normalizeWorkspacePath } from "../../src/core/primitives.mjs";
 import { WorkspaceStore } from "../../src/workspace-store.mjs";
@@ -81,4 +82,24 @@ test("E2E golden path: workspace-core-loop seeded SQLite commits, prune & rewind
   assert.ok(writes.length >= 27);
   const check = verifyTraceAgainstSpec(workspaceSpec, trace);
   assert.equal(check.ok, true, JSON.stringify(check));
+});
+
+test("workspace-core-loop spec catches a config that lets crew git_commit move main or land on a trunk", () => {
+  const res = exploreSpec(workspaceSpec, workspaceSpec.crewCommitBrokenConfig);
+  assert.equal(res.ok, false);
+  assert.equal(res.violatedInvariant, "CrewCommitNeverMovesMainOrTrunk");
+  assert.equal(exploreSpec(workspaceSpec, workspaceSpec.validConfig).ok, true);
+});
+
+test("workspace-core-loop: real git_commit guard refuses main, master and trunk targets", async () => {
+  const agent = { agentId: "agt_e2e", handle: "e2e", role: "builder", ownerEmail: "owner@example.com" };
+  for (const [branch, isBranchBox, code] of [
+    ["main", true, "FORBIDDEN_CREW_PUSH_TO_MAIN"],
+    ["refs/heads/master", true, "FORBIDDEN_CREW_PUSH_TO_MAIN"],
+    ["rig/step-1", false, "FORBIDDEN_CREW_PUSH_TO_TRUNK"],
+  ]) {
+    const res = evaluateCrewCommitTarget({ rawBranch: branch, isBranchBox, agent });
+    assert.equal(res.code, code, branch);
+  }
+  assert.equal(evaluateCrewCommitTarget({ rawBranch: "rig/step-1", isBranchBox: true, agent }).ok, true);
 });
