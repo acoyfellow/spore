@@ -7689,17 +7689,20 @@ async function handleSporeWorkerFetch(request, env, ctx) {
               error: "record_verdict requires an enrolled Crew Passport.",
             };
           }
+          const logicalBox = !payload?.box || payload.box === mcpRoute.doName ? mcpBox : payload.box;
           const res = await callRegistrySubRoute(env, "POST", "/_registry/crew/verdict", {
             ...payload,
+            box: String(logicalBox).toLowerCase(),
             agentId: identity.agent.agentId,
           });
           return res.data;
         },
         onListVerdicts: async ({ box: b, fullSha }) => {
+          const logicalBox = !b || b === mcpRoute.doName ? mcpBox : b;
           const res = await callRegistrySubRoute(
             env,
             "GET",
-            `/_registry/crew/verdicts?box=${encodeURIComponent(String(b || mcpBox).toLowerCase())}&sha=${encodeURIComponent(fullSha || "")}`
+            `/_registry/crew/verdicts?box=${encodeURIComponent(String(logicalBox).toLowerCase())}&sha=${encodeURIComponent(fullSha || "")}`
           );
           return res.data;
         },
