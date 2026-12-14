@@ -772,12 +772,14 @@ export class BoundedR2PageStore {
     key = PAGE_STORE_R2_KEY,
     pageBytes = PAGE_STORE_PAGE_BYTES,
     totalPages = PAGE_STORE_TOTAL_PAGES,
+    strict = false,
   } = {}) {
     this.bucket = bucket;
     this.key = String(key || PAGE_STORE_R2_KEY);
     this.pageBytes = Math.max(512, Math.min(65_536, Math.floor(Number(pageBytes) || PAGE_STORE_PAGE_BYTES)));
     this.totalPages = Math.max(64, Math.floor(Number(totalPages) || PAGE_STORE_TOTAL_PAGES));
     this.totalBytes = this.pageBytes * this.totalPages;
+    this.strict = Boolean(strict);
     this.r2KeyMissing = false;
     this.resetStats();
   }
@@ -826,9 +828,15 @@ export class BoundedR2PageStore {
             return slice;
           }
         }
-      } catch {
+      } catch (err) {
         this.r2KeyMissing = true;
+        if (this.strict) {
+          throw aiErr("EIO", `strict R2 page read failed for ${this.key}: ${String(err?.message || err)}`);
+        }
       }
+    }
+    if (this.strict) {
+      throw aiErr("EIO", `strict R2 backing object unavailable: ${this.key}`);
     }
     this.syntheticPageReads += 1;
     const bytes = synthesizeGhostRange(start, bounded);
@@ -839,6 +847,7 @@ export class BoundedR2PageStore {
   stats() {
     return {
       key: this.key,
+      strict: this.strict,
       r2Bound: Boolean(this.bucket && typeof this.bucket.get === "function"),
       backingFileBytes: this.totalBytes,
       backingFileMiB: Math.round((this.totalBytes / (1024 * 1024)) * 100) / 100,

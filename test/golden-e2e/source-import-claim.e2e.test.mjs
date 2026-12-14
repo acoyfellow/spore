@@ -13,7 +13,13 @@ import { buildPackfile, buildWorkspaceGitObjects, pktLine } from "../../src/git-
 
 import { exploreSpec } from "../../scripts/model-check.mjs";
 import { spec } from "../../specs/source-import-claim.spec.mjs";
-import { readEmbedListing, renderSporeEmbedPlayerHtml, selectPreviewRootEntries } from "../../src/player-card.mjs";
+import {
+  buildNamesOnlyWorkspaceMap,
+  readEmbedListing,
+  renderSporeEmbedPlayerHtml,
+  selectPreviewEntries,
+  selectPreviewRootEntries,
+} from "../../src/player-card.mjs";
 
 const SLASH = String.fromCharCode(47);
 const HTTPS = ["https:", "", ""].join(SLASH);
@@ -43,6 +49,10 @@ test("source-import-claim: embed discovery lists once and never eagerly reads bl
   assert.equal(selectPreviewRootEntries(files), files);
   const plain = files.filter((f) => !f.path.startsWith("/.spore/"));
   assert.deepEqual(selectPreviewRootEntries(plain), [{ kind: "file", path: "/public/index.html" }]);
+  assert.deepEqual(selectPreviewEntries(plain, { subpath: "/index.html", method: "GET" }), [{ kind: "file", path: "/public/index.html" }]);
+  assert.deepEqual(selectPreviewEntries(plain, { subpath: "/does-not-exist.js", method: "GET" }), []);
+  assert.equal(buildNamesOnlyWorkspaceMap(files), null);
+  assert.equal(buildNamesOnlyWorkspaceMap(plain).has("public/index.html"), true);
   for (const path of ["/worker.js", "/vite.config.ts"]) {
     const dynamic = [...plain, { kind: "file", path }];
     assert.equal(selectPreviewRootEntries(dynamic), dynamic);

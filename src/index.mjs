@@ -256,14 +256,16 @@ import {
 } from "./source-import.mjs";
 import {
   buildEmbedFrameHeaders,
+  buildNamesOnlyWorkspaceMap,
   notFoundDetails,
   readEmbedListing,
   renderNotFoundContent,
   renderNotFoundPage,
   renderSporeEmbedPlayerHtml,
   renderSporeEmbedTerminalHtml,
-  selectPreviewRootEntries,
+  selectPreviewEntries,
 } from "./player-card.mjs";
+import { createGoldenBootSnapshotCache, createHeadOidCache } from "./boot-snapshot.mjs";
 import { runLibcfBatchedWorkload, runLibcfGainsBenchmark } from "./libcf-bridge.mjs";
 import { LibcfFs } from "./libcf-fs.mjs";
 import { LlmFs, LlmRateLimiter } from "./llm-fs.mjs";
@@ -346,6 +348,9 @@ function createToolsFs() {
   fs.writeFile("/tcc", new TextEncoder().encode(TCC_WRAPPER_SH), { mode: 0o755 });
   return fs;
 }
+
+const GOLDEN_BOOT_SNAPSHOT_CACHE = createGoldenBootSnapshotCache();
+const GIT_ENGINE_OID_CACHE = createHeadOidCache({ maxEntries: 64 });
 
 export class LinuxBox extends DurableObject {
   constructor(ctx, env) {
@@ -627,7 +632,7 @@ export class LinuxBox extends DurableObject {
         this.kwWarden.arm(false);
         this.kwWarden.memory = null;
         this.kwWarden.armedCell = null;
-        const vm = await createKernelOn(WORKER_PLATFORM, {
+        const baseKernelOptions = {
           kernel: kernelMod,
           memoryMiB: MEMORY_MIB,
           jit: false,
@@ -665,7 +670,22 @@ export class LinuxBox extends DurableObject {
             "/mnt/chat": this.getChatFs(),
           },
           log: () => {},
-        });
+        };
+        let restoredFromSnapshot = false;
+        let vm = null;
+        const hydratedSnapshot = await GOLDEN_BOOT_SNAPSHOT_CACHE.hydrate().catch(() => null);
+        if (hydratedSnapshot) {
+          try {
+            vm = await createKernelOn(WORKER_PLATFORM, { ...baseKernelOptions, restore: hydratedSnapshot });
+            restoredFromSnapshot = true;
+          } catch {
+            GOLDEN_BOOT_SNAPSHOT_CACHE.clear();
+            vm = null;
+          }
+        }
+        if (!vm) {
+          vm = await createKernelOn(WORKER_PLATFORM, baseKernelOptions);
+        }
 
         this.vm = vm;
         this.kwWarden.memory = vm.kernel.memory;
@@ -689,7 +709,15 @@ export class LinuxBox extends DurableObject {
           count: 1,
         });
 
-        await vm.exec("/bin/true", [], { cwd: "/", timeout: 5000 }).catch(() => {});
+        if (!restoredFromSnapshot) {
+          await vm.exec("/bin/true", [], { cwd: "/", timeout: 5000 }).catch(() => {});
+          if (!this.kwWarden.tainted && this.kwDenies.length === 0 && !GOLDEN_BOOT_SNAPSHOT_CACHE.has() && typeof vm.snapshot === "function") {
+            const snap = await vm.snapshot().catch(() => null);
+            if (snap) {
+              await GOLDEN_BOOT_SNAPSHOT_CACHE.capture(snap).catch(() => {});
+            }
+          }
+        }
         resetTelemetryWindow(vm);
 
         vm.exited.then(() => {
@@ -3876,8 +3904,17 @@ async function readGitEngineObjectIds(env, doName) {
   const status = await getGitEngineRepoStatus(env, doName);
   if (!status?.exists) {return new Set();}
   const anyRef = String(status.headOid || status.refs?.[0]?.oid || "");
+  if (anyRef) {
+    const cached = GIT_ENGINE_OID_CACHE.get(doName, anyRef);
+    if (cached) {return cached;}
+  }
   const objects = await readGitEngineObjects(env, doName, anyRef).catch(() => null);
-  return objects ? new Set(objects.keys()) : null;
+  if (!objects) {return null;}
+  const ids = new Set(objects.keys());
+  if (anyRef) {
+    GIT_ENGINE_OID_CACHE.set(doName, anyRef, ids);
+  }
+  return ids;
 }
 
 async function readTrunkBaseForCommit(env, request, parentName) {
@@ -3911,8 +3948,16 @@ async function readBoxWorkspaceFileMap(env, box, opts = {}) {
     .then((res) => res.json())
     .catch(() => ({}));
   const entries = Array.isArray(listing.files) ? listing.files : [];
+  if (opts.namesOnly) {
+    const namesOnlyMap = buildNamesOnlyWorkspaceMap(entries);
+    if (namesOnlyMap) {return namesOnlyMap;}
+  }
   const rawFileMap = new Map();
-  const selected = opts.previewRoot ? selectPreviewRootEntries(entries) : entries;
+  const selected = opts.previewSubpath
+    ? selectPreviewEntries(entries, { subpath: opts.previewSubpath, method: opts.previewMethod || "GET" })
+    : opts.previewRoot
+      ? selectPreviewEntries(entries, { subpath: "/", method: "GET" })
+      : entries;
   for (const entry of selected) {
     const path = String(entry?.path || "");
     const kind = String(entry?.kind || "file");
@@ -6184,7 +6229,7 @@ async function handlePreviewRoutes(request, env, url) {
     if (!box) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
     const target = await resolveAuthorizedBoxTarget(box, request, env);
     if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
-    const fileMap = await readBoxWorkspaceFileMap(env, target.box);
+    const fileMap = await readBoxWorkspaceFileMap(env, target.box, { namesOnly: true });
     return Response.json(buildBoxPreviewManifest({ boxName: box, fileMap, origin: url.origin }), {
       headers: { "cache-control": "no-store" },
     });
@@ -6200,7 +6245,10 @@ async function handlePreviewRoutes(request, env, url) {
     if (!box) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
     const target = await resolveAuthorizedBoxTarget(box, request, env);
     if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
-    const fileMap = await readBoxWorkspaceFileMap(env, target.box, { previewRoot: subpath === "/" && request.method === "GET" });
+    const fileMap = await readBoxWorkspaceFileMap(env, target.box, {
+      previewSubpath: subpath,
+      previewMethod: request.method.toUpperCase(),
+    });
     const appBase = `/${routeKind}/${encodeURIComponent(box)}`;
     const res = await serveBoxLivePreview({ env, boxName: box, fileMap, request, subpath, appBase });
     const scoutOpt = url.searchParams.get("scout");
@@ -7731,6 +7779,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
             },
           });
           if (result.ok) {
+            GIT_ENGINE_OID_CACHE.recordCommit(commitTarget.box, result.parentSha, result.sha, result.pushedOids || []);
             await callRegistrySubRoute(env, "POST", "/_registry/crew/audit", {
               box: mcpBox.toLowerCase(),
               agentId: identity.agent.agentId,

@@ -265,6 +265,7 @@ export async function runCrewGitCommit({ agent, box, branch, message, isBranchBo
     filesCommitted,
     treeSha: built.treeSha,
     author: built.author,
+    pushedOids: objects.map((object) => object.hash),
   };
 }
 

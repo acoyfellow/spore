@@ -163,6 +163,39 @@ export function selectPreviewRootEntries(entries) {
   return [paths.get(entryPath)];
 }
 
+export function selectPreviewEntries(entries, { subpath = "/", method = "GET" } = {}) {
+  const upperMethod = String(method || "GET").toUpperCase();
+  if (upperMethod !== "GET" && upperMethod !== "HEAD") {return entries;}
+  const normalizedSubpath = String(subpath || "/");
+  if (normalizedSubpath === "/") {return selectPreviewRootEntries(entries);}
+  const files = entries.filter((entry) => entry?.kind === "file" && typeof entry.path === "string");
+  const paths = new Map(files.map((entry) => [entry.path.replace(/^\/+/, ""), entry]));
+  if (paths.has(".spore/cow-base.json")) {return entries;}
+  const names = new Map(Array.from(paths.keys(), (name) => [name, " "]));
+  const { mode, entryPath } = detectPreviewEntrypoint(names);
+  if (mode !== "static-html" || !paths.has(entryPath) || isViteOrTypeScriptWorkspace(names)) {return entries;}
+  const cleanRel = normalizedSubpath.replace(/^\/+/, "");
+  if (!cleanRel) {return [paths.get(entryPath)];}
+  if (paths.has(cleanRel)) {return [paths.get(cleanRel)];}
+  if (entryPath.startsWith("public/") && paths.has(`public/${cleanRel}`)) {
+    return [paths.get(`public/${cleanRel}`)];
+  }
+  return [];
+}
+
+export function buildNamesOnlyWorkspaceMap(entries) {
+  const files = entries.filter((entry) => entry?.kind === "file" && typeof entry.path === "string");
+  const out = new Map();
+  for (const entry of files) {
+    const clean = entry.path.replace(/^\/+/, "");
+    if (!clean) {continue;}
+    if (clean === ".spore/cow-base.json") {return null;}
+    if (clean.startsWith(".spore/")) {continue;}
+    out.set(clean, " ");
+  }
+  return out;
+}
+
 export async function readEmbedListing(stub, box) {
   const response = await stub.fetch(new Request(`https://spore.internal/files?box=${encodeURIComponent(box)}`));
   if (!response.ok) {throw new Error("Workspace listing unavailable");}
