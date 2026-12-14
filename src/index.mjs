@@ -4203,10 +4203,10 @@ async function applyAccountRevocationCheck(identity, env) {
   if (mode !== "session" && mode !== "c0-session" && mode !== "token-session") {return identity;}
   if (!env?.SPORE) {return identity;}
   try {
-    const rev = await callRegistrySubRoute(
+    const rev = await callBoxRegistryRoute(
       env,
       "GET",
-      `/_registry/account/revoked?email=${encodeURIComponent(identity.user.email)}`
+      `/account/revoked?email=${encodeURIComponent(identity.user.email)}`
     );
     const watermark = Number(rev.data?.revokedAtMs || 0);
     if (isSessionRevokedByWatermark(identity, watermark)) {
@@ -4226,6 +4226,42 @@ async function applyAccountRevocationCheck(identity, env) {
 
 async function resolveIdentity(request, env) {
   return applyAccountRevocationCheck(await resolveBaseIdentity(request, env), env);
+}
+
+function sumCountsRecord(a = {}, b = {}) {
+  const out = {};
+  const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+  for (const k of keys) {
+    out[k] = Number(a?.[k] || 0) + Number(b?.[k] || 0);
+  }
+  return out;
+}
+
+async function fetchMergedAccountManifest(env, email) {
+  const q = encodeURIComponent(email);
+  const [primaryRes, crewRes] = await Promise.all([
+    callBoxRegistryRoute(env, "GET", `/account/manifest?email=${q}`),
+    callRegistrySubRoute(env, "GET", `/_registry/account/manifest?email=${q}`),
+  ]);
+  const primary = primaryRes.data?.manifest || null;
+  const crew = crewRes.data?.manifest || null;
+  if (!primary && !crew) {return null;}
+  const seenBoxIds = new Set();
+  const boxes = [];
+  for (const b of [...(primary?.boxes || []), ...(crew?.boxes || [])]) {
+    const key = String(b?.id || b?.doName || b?.name || "");
+    if (!key || seenBoxIds.has(key)) {continue;}
+    seenBoxIds.add(key);
+    boxes.push(b);
+  }
+  return {
+    email: primary?.email || crew?.email || email,
+    handle: primary?.handle || crew?.handle || "",
+    hasProfile: Boolean(primary?.hasProfile || crew?.hasProfile),
+    avatarUrl: primary?.avatarUrl || crew?.avatarUrl || "",
+    boxes,
+    counts: sumCountsRecord(primary?.counts, crew?.counts),
+  };
 }
 
 function isSameOriginMutationRequest(request, url) {
@@ -7218,12 +7254,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         );
       }
       const email = identity.user.email;
-      const manifestRes = await callRegistrySubRoute(
-        env,
-        "GET",
-        `/_registry/account/manifest?email=${encodeURIComponent(email)}`
-      );
-      const manifest = manifestRes.data?.manifest || null;
+      const manifest = await fetchMergedAccountManifest(env, email);
       const handle = manifest?.handle || deriveDefaultHandle(email) || "";
       const secret = resolveSessionSecret(env, request);
       const challenge = await createAccountDeleteChallenge({ email, handle, secret });
@@ -7263,12 +7294,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       }
       const body = await request.json().catch(() => ({}));
       const email = identity.user.email;
-      const manifestRes = await callRegistrySubRoute(
-        env,
-        "GET",
-        `/_registry/account/manifest?email=${encodeURIComponent(email)}`
-      );
-      const manifest = manifestRes.data?.manifest || null;
+      const manifest = await fetchMergedAccountManifest(env, email);
       const handle = manifest?.handle || deriveDefaultHandle(email) || "";
       const confirmCheck = verifyDeleteConfirmation({
         handle,
@@ -7296,11 +7322,38 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         });
       }
       const nowMs = Date.now();
-      const regDel = await callRegistrySubRoute(env, "POST", "/_registry/account/delete", {
-        email,
-        nowMs,
-        reason: "user_self_delete",
-      });
+      const [primaryDel, crewDel] = await Promise.all([
+        callBoxRegistryRoute(env, "POST", "/account/delete", {
+          email,
+          nowMs,
+          reason: "user_self_delete",
+        }),
+        callRegistrySubRoute(env, "POST", "/_registry/account/delete", {
+          email,
+          nowMs,
+          reason: "user_self_delete",
+        }),
+      ]);
+      const regDel = {
+        data: {
+          avatarUrl: primaryDel.data?.avatarUrl || crewDel.data?.avatarUrl || "",
+          revokedAtMs: primaryDel.data?.revokedAtMs || nowMs,
+          deletedBoxes: [
+            ...(primaryDel.data?.deletedBoxes || []),
+            ...(crewDel.data?.deletedBoxes || []),
+          ],
+          deletedCounts: sumCountsRecord(primaryDel.data?.deletedCounts, crewDel.data?.deletedCounts),
+          registryVerification: {
+            verifiedClean:
+              Boolean(primaryDel.data?.registryVerification?.verifiedClean) &&
+              Boolean(crewDel.data?.registryVerification?.verifiedClean),
+            remaining: sumCountsRecord(
+              primaryDel.data?.registryVerification?.remaining,
+              crewDel.data?.registryVerification?.remaining
+            ),
+          },
+        },
+      };
       const deletedBoxes = Array.isArray(regDel.data?.deletedBoxes) ? regDel.data.deletedBoxes : [];
       const boxPurges = [];
       for (const box of deletedBoxes) {
@@ -7377,7 +7430,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           { status: 400 }
         );
       }
-      const regRes = await callRegistrySubRoute(env, "POST", "/_registry/account/transfer-and-clean", {
+      const transferPayload = {
         sourceEmail,
         targetEmail,
         targetSub: body.targetSub || "",
@@ -7386,7 +7439,41 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         keepAgentHandles: Array.isArray(body.keepAgentHandles) ? body.keepAgentHandles : [],
         deleteAgentHandles: Array.isArray(body.deleteAgentHandles) ? body.deleteAgentHandles : [],
         deleteSourceProfile: body.deleteSourceProfile !== false,
+      };
+      const primaryRes = await callBoxRegistryRoute(env, "POST", "/account/transfer-and-clean", {
+        ...transferPayload,
+        scope: "primary",
       });
+      if (!primaryRes.ok) {
+        return Response.json(primaryRes.data, { status: primaryRes.status, headers: { "cache-control": "no-store" } });
+      }
+      const crewRes = await callRegistrySubRoute(env, "POST", "/_registry/account/transfer-and-clean", {
+        ...transferPayload,
+        scope: "crew",
+      });
+      const regRes = {
+        status: primaryRes.status,
+        data: {
+          ...primaryRes.data,
+          transferredAgents: [
+            ...(primaryRes.data?.transferredAgents || []),
+            ...(crewRes.data?.transferredAgents || []),
+          ],
+          deletedAgents: [
+            ...(primaryRes.data?.deletedAgents || []),
+            ...(crewRes.data?.deletedAgents || []),
+          ],
+          registryVerification: {
+            verifiedClean:
+              Boolean(primaryRes.data?.registryVerification?.verifiedClean) &&
+              Boolean(crewRes.data?.registryVerification?.verifiedClean),
+            remaining: sumCountsRecord(
+              primaryRes.data?.registryVerification?.remaining,
+              crewRes.data?.registryVerification?.remaining
+            ),
+          },
+        },
+      };
       const deletedBoxes = Array.isArray(regRes.data?.deletedBoxes) ? regRes.data.deletedBoxes : [];
       const boxPurges = [];
       for (const box of deletedBoxes) {
@@ -7446,10 +7533,32 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           { status: 400 }
         );
       }
-      const regDel = await callRegistrySubRoute(env, "POST", "/_registry/account/delete", {
-        email: targetEmail,
-        reason: `admin_delete:${reason.slice(0, 80)}`,
-      });
+      const [primaryDel, crewDel] = await Promise.all([
+        callBoxRegistryRoute(env, "POST", "/account/delete", {
+          email: targetEmail,
+          reason: `admin_delete:${reason.slice(0, 80)}`,
+        }),
+        callRegistrySubRoute(env, "POST", "/_registry/account/delete", {
+          email: targetEmail,
+          reason: `admin_delete:${reason.slice(0, 80)}`,
+        }),
+      ]);
+      const regDel = {
+        status: primaryDel.status,
+        data: {
+          ...primaryDel.data,
+          deletedCounts: sumCountsRecord(primaryDel.data?.deletedCounts, crewDel.data?.deletedCounts),
+          registryVerification: {
+            verifiedClean:
+              Boolean(primaryDel.data?.registryVerification?.verifiedClean) &&
+              Boolean(crewDel.data?.registryVerification?.verifiedClean),
+            remaining: sumCountsRecord(
+              primaryDel.data?.registryVerification?.remaining,
+              crewDel.data?.registryVerification?.remaining
+            ),
+          },
+        },
+      };
       const deletedBoxes = Array.isArray(regDel.data?.deletedBoxes) ? regDel.data.deletedBoxes : [];
       const boxPurges = [];
       for (const box of deletedBoxes) {
@@ -7590,10 +7699,16 @@ async function handleSporeWorkerFetch(request, env, ctx) {
             outcome: "ok",
             actor: identity?.role || "user",
           });
-          await callRegistrySubRoute(env, "POST", "/_registry/account/box-cleanup", {
-            boxName: boxParam,
-            doName: reg.data.doName,
-          }).catch(() => {});
+          await Promise.all([
+            callBoxRegistryRoute(env, "POST", "/account/box-cleanup", {
+              boxName: boxParam,
+              doName: reg.data.doName,
+            }).catch(() => {}),
+            callRegistrySubRoute(env, "POST", "/_registry/account/box-cleanup", {
+              boxName: boxParam,
+              doName: reg.data.doName,
+            }).catch(() => {}),
+          ]);
           const purge = await purgeExternalBoxData({
             env,
             boxName: boxParam,

@@ -519,6 +519,7 @@ export function transferAndCleanAccountInRegistry({
   keepAgentHandles = [],
   deleteAgentHandles = [],
   deleteSourceProfile = true,
+  scope = "all",
   nowMs = Date.now(),
 } = {}) {
   ensureAllRegistryStoresInitialized(services);
@@ -536,9 +537,10 @@ export function transferAndCleanAccountInRegistry({
   if (!sql) {
     return { ok: false, status: 500, code: "SQL_REQUIRED", error: "Registry SQL storage is required." };
   }
+  const storeScope = scope === "primary" || scope === "crew" ? scope : "all";
   const sourceProfile = services.communityStore.getProfileByEmail(srcEmail);
   const targetProfile = services.communityStore.getProfileByEmail(dstEmail);
-  if (!targetProfile) {
+  if (storeScope !== "crew" && !targetProfile) {
     return {
       ok: false,
       status: 404,
@@ -619,7 +621,7 @@ export function transferAndCleanAccountInRegistry({
     sourceEmail: srcEmail,
     sourceHandle: sourceProfile?.handle || "",
     targetEmail: dstEmail,
-    targetHandle: targetProfile.handle,
+    targetHandle: targetProfile?.handle || "",
     transferredBoxes,
     deletedBoxes,
     transferredAgents,
@@ -793,6 +795,7 @@ export async function handleRegistryAccountRoute({ pathname, request, url, servi
       keepAgentHandles: body.keepAgentHandles,
       deleteAgentHandles: body.deleteAgentHandles,
       deleteSourceProfile: body.deleteSourceProfile !== false,
+      scope: body.scope || "all",
       nowMs: Number(body.nowMs || Date.now()),
     });
     return Response.json(result, { status: result.status || (result.ok ? 200 : 500) });
