@@ -76,7 +76,10 @@ async function main() {
   const ref = String(process.env.SPORE_REF || "main").trim();
   const dryRun = process.env.DRY_RUN === "1" || process.argv.includes("--dry-run");
   const skipVerify = process.env.SKIP_VERIFY === "1";
-  const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || CANONICAL_SPORE_ACCOUNT_ID).trim();
+  const accountId = String(process.env.SPORE_ACCOUNT_ID || CANONICAL_SPORE_ACCOUNT_ID).trim();
+  if (accountId !== CANONICAL_SPORE_ACCOUNT_ID && process.env.ALLOW_NON_PROD_ACCOUNT !== "1") {
+    throw new Error(`Refusing deploy to non-prod account ${accountId}; expected ${CANONICAL_SPORE_ACCOUNT_ID}.`);
+  }
 
   const check = validateSporeDeployRepoUrl(repoUrl);
   if (!check.ok) {
