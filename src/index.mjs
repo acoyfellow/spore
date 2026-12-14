@@ -1170,8 +1170,8 @@ export class LinuxBox extends DurableObject {
             this.boxName === "dam" ||
             this.boxName === "pipe" ||
             this.boxName === "amnesia") &&
-          seedMap["index.html"].includes("orbital-daylight-v1") &&
-          !decoded.includes("orbital-daylight-v1");
+          seedMap["index.html"].includes("orbital-daylight-v2") &&
+          !decoded.includes("orbital-daylight-v2");
         if (decoded.includes("JSON.stringify({ command: cmd })") || needsCrucibleThemeUpgrade) {
           const beforeMap = this.workspaceStore.captureMap();
           this.workspaceStore.putFile("/index.html", enc.encode(seedMap["index.html"]));

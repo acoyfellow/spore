@@ -409,118 +409,146 @@ const INDEX_HTML = `<!doctype html>
 <title>GHOST — Spore Crucible (arXiv:2612.16915v1)</title>
 <style>
   :root {
-    --bg: #0c0d10;
-    --panel: #14161c;
-    --line: #262a34;
-    --text: #eef1f7;
-    --muted: #9aa3b2;
-    --accent: #f38020;
-    --good: #34d399;
-    --bad: #f87171;
-    --blue: #60a5fa;
+    --sky-zenith: #075985;
+    --sky-cerulean: #3599C7;
+    --sky-horizon: #A9DEEB;
+    --abyss-navy: #020C24;
+    --ceramic-white: #F8F9F7;
+    --ceramic-shadow: #E1E8EB;
+    --solar-flare: #FFDA55;
+    --amber-molten: #FF9418;
+    --vermilion: #C73512;
+    --ink-obsidian: #071426;
+    --ink-ceramic: #F8F9F7;
+    --gutter: clamp(6px, 0.83vw, 12px);
+    --pad: clamp(20px, 3vw, 44px);
+    --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif;
-    padding: 20px;
+    background: var(--ceramic-white);
+    color: var(--ink-obsidian);
+    font: 15px/1.5 Arial, "Helvetica Neue", sans-serif;
   }
-  .wrap { max-width: 1080px; margin: 0 auto; display: grid; gap: 16px; }
+  .wrap { max-width: 1280px; margin: 0 auto; display: grid; gap: var(--gutter); padding: var(--gutter); }
+  .bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px;
+    min-height: 60px; padding: 10px 18px; background: var(--ceramic-white); border: 1px solid var(--ink-obsidian);
+  }
+  .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 900; font-size: 18px; letter-spacing: -.04em; text-decoration: none; color: var(--ink-obsidian); }
+  .nav { display: flex; flex-wrap: wrap; gap: 16px; font: 600 12px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+  .nav a { color: var(--ink-obsidian); text-underline-offset: 4px; }
   .card {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 18px;
+    background: linear-gradient(130deg, #075985 0%, #1F7FAD 52%, #3599C7 100%);
+    color: var(--ink-ceramic);
+    padding: var(--pad);
+    display: grid;
+    gap: 16px;
   }
-  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
-  h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: -0.02em; }
-  h2 { margin: 0 0 10px; font-size: 15px; }
-  .muted { color: var(--muted); }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .card.abyss { background: var(--abyss-navy); color: var(--ink-ceramic); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
+  h1 { margin: 4px 0; font-size: clamp(26px, 3.4vw, 46px); font-weight: 900; line-height: .98; letter-spacing: -.045em; }
+  h2 { margin: 0 0 6px; font-size: clamp(20px, 2.2vw, 30px); font-weight: 900; letter-spacing: -.04em; text-transform: uppercase; }
+  .muted { opacity: .88; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
   .badge {
     display: inline-flex; align-items: center; gap: 6px;
-    padding: 3px 9px; border-radius: 999px; font-size: 12px;
-    border: 1px solid var(--line); background: #1b1e26;
+    padding: 4px 10px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+    border: 1px solid currentColor; background: rgba(2, 12, 36, 0.35); color: var(--ink-ceramic);
   }
-  .badge.good { border-color: #1f513f; color: var(--good); background: rgba(52,211,153,0.1); }
-  .badge.accent { border-color: rgba(243,128,32,0.45); color: var(--accent); background: rgba(243,128,32,0.12); }
+  .badge.good { background: var(--solar-flare); color: var(--ink-obsidian); border-color: var(--solar-flare); }
+  .badge.accent { background: var(--abyss-navy); color: var(--solar-flare); border-color: var(--amber-molten); }
   button {
-    cursor: pointer; border-radius: 8px; padding: 8px 14px; font-weight: 600; font-size: 13px;
-    border: 1px solid var(--line); background: #1d212b; color: var(--text);
+    cursor: pointer; border: 0; border-radius: 0; min-height: 46px; padding: 10px 20px;
+    font: 900 12.5px/1.1 var(--mono); letter-spacing: .05em; text-transform: uppercase;
+    background: var(--ink-obsidian); color: var(--ceramic-white);
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
   }
-  button.primary { background: var(--accent); color: #111; border-color: var(--accent); }
-  button:disabled { opacity: 0.55; cursor: wait; }
-  input, select {
-    background: #0e1015; color: var(--text); border: 1px solid var(--line);
-    border-radius: 8px; padding: 7px 10px; font-size: 13px;
+  button.primary { background: var(--amber-molten); color: var(--ink-obsidian); }
+  button.primary:hover:not(:disabled) { background: var(--solar-flare); }
+  button:disabled { opacity: .55; cursor: wait; }
+  :focus-visible { outline: 3px solid var(--solar-flare); outline-offset: 3px; }
+  input {
+    background: var(--ceramic-white); color: var(--ink-obsidian); border: 1px solid var(--ink-obsidian);
+    border-radius: 0; padding: 8px 10px; font: 700 13px/1.2 var(--mono);
   }
   .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
-  .bar-track { height: 14px; background: #0e1015; border-radius: 999px; overflow: hidden; border: 1px solid var(--line); }
-  .bar-fill { height: 100%; border-radius: 999px; transition: width 300ms ease; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
-  .kpi { background: #0e1015; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
-  .kpi-val { font-size: 20px; font-weight: 700; margin-top: 2px; }
-  canvas { width: 100%; height: 180px; background: #0e1015; border: 1px solid var(--line); border-radius: 10px; display: block; }
+  .bar-track { height: 14px; background: rgba(2, 12, 36, 0.35); border-inline: 1px solid var(--ink-ceramic); }
+  .bar-fill { height: 100%; transition: width 360ms ease; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--gutter); }
+  .kpi { background: rgba(2, 12, 36, 0.32); border: 1px solid rgba(248,249,247,0.45); padding: 12px 14px; }
+  .kpi-val { font-size: 20px; font-weight: 900; margin-top: 4px; color: var(--solar-flare); }
+  canvas { width: 100%; height: 180px; background: var(--abyss-navy); border: 1px solid rgba(248,249,247,0.45); display: block; }
   .feed-item {
-    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
-    background: #101218; display: grid; gap: 6px;
+    border: 1px solid rgba(169,222,235,0.28); padding: 14px;
+    background: rgba(7, 89, 133, 0.22); display: grid; gap: 8px;
   }
   .axes { display: flex; flex-wrap: wrap; gap: 6px; }
   pre {
-    margin: 0; padding: 12px; background: #0b0c10; border: 1px solid var(--line);
-    border-radius: 8px; overflow: auto; max-height: 240px; font-size: 12px;
+    margin: 0; padding: 14px; background: #010818; border: 1px solid rgba(169,222,235,0.28);
+    overflow: auto; max-height: 260px; font-size: 12px; color: var(--sky-horizon);
   }
 </style>
 </head>
-<body>
+<body data-crucible-theme="orbital-daylight-v2">
 <div class="wrap">
-  <div class="card">
+  <header class="bar">
+    <a class="brand" href="/app/crucible/">
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><polygon points="5,1 23,1 23,19 19,23 1,23 1,5" fill="#020C24"/><circle cx="13" cy="11" r="6" fill="#FF9418"/><circle cx="11" cy="10" r="4.2" fill="#075985"/></svg>
+      <span>SPORE / CRUCIBLE 01</span>
+    </a>
+    <nav class="nav" aria-label="GHOST navigation">
+      <a href="/app/crucible/">All 4 Experiments</a>
+      <a href="/acoyfellow/ghost">Source Repo</a>
+      <a href="/api/crucible/ledger">Ledger JSON</a>
+    </nav>
+  </header>
+  <main class="card">
     <div class="row">
       <div>
-        <span class="badge accent mono">SPORE CRUCIBLE · arXiv:2612.16915v1</span>
+        <span class="badge accent mono">SPORE CRUCIBLE #1 · arXiv:2612.16915v1 · AXIS M5 / I5</span>
         <h1>GHOST — Give a 64 MiB Linux VM a 256 MiB Memory</h1>
         <div class="muted">Real C99 compiled inside Linux 7.3 aarch64 reading bounded 4 KiB pages from <code class="mono">/mnt/ai/pages/ghost.bin</code> (256 MiB backing store).</div>
       </div>
       <div class="row">
-        <label class="muted mono">Ops <input id="ops-in" type="number" value="1200" min="400" max="4096" step="100" style="width:86px" /></label>
-        <label class="muted mono">Frames <input id="frames-in" type="number" value="32" min="16" max="128" step="8" style="width:74px" /></label>
+        <label class="mono">Ops <input id="ops-in" type="number" value="1200" min="400" max="4096" step="100" style="width:86px" /></label>
+        <label class="mono">Frames <input id="frames-in" type="number" value="32" min="16" max="128" step="8" style="width:74px" /></label>
         <button id="btn-run-ghost" class="primary">Run Live on Linux 7.3</button>
       </div>
     </div>
-    <div id="ghost-status" class="muted mono" style="margin-top:10px">Ready. Click "Run Live on Linux 7.3" to compile main.c + pager.c and race LRU vs NOAH Ghost Admission.</div>
+    <div id="ghost-status" class="mono" style="font-size:12px">Standby. Click "Run Live on Linux 7.3" to compile main.c + pager.c and race LRU vs NOAH Ghost Admission.</div>
     <div class="kpis" id="ghost-kpis"></div>
-    <div class="grid2" style="margin-top:14px">
+    <div class="grid2">
       <div>
         <div class="row" style="margin-bottom:6px">
-          <span class="mono">Control: Plain LRU</span>
+          <span class="mono">CONTROL · PLAIN LRU</span>
           <span id="lru-label" class="mono muted">—</span>
         </div>
-        <div class="bar-track"><div id="lru-bar" class="bar-fill" style="width:0%;background:var(--bad)"></div></div>
+        <div class="bar-track"><div id="lru-bar" class="bar-fill" style="width:0%;background:repeating-linear-gradient(115deg,#F8F9F7 0 2px,transparent 2px 5px)"></div></div>
       </div>
       <div>
         <div class="row" style="margin-bottom:6px">
-          <span class="mono">Treatment: NOAH Ghost Admission</span>
+          <span class="mono">TREATMENT · NOAH GHOST ADMISSION</span>
           <span id="ghost-label" class="mono muted">—</span>
         </div>
-        <div class="bar-track"><div id="ghost-bar" class="bar-fill" style="width:0%;background:var(--good)"></div></div>
+        <div class="bar-track"><div id="ghost-bar" class="bar-fill" style="width:0%;background:#FFDA55"></div></div>
       </div>
     </div>
-    <div style="margin-top:14px">
+    <div>
       <div class="row" style="margin-bottom:6px">
-        <span class="mono muted">16-Epoch Backing Reads Timeline (Red = LRU Thrashing · Green = NOAH Ghost)</span>
+        <span class="mono" style="font-size:12px">16-EPOCH BACKING READS TIMELINE (VERMILION = LRU THRASHING · SOLAR = NOAH GHOST)</span>
         <span id="hash-badge" class="badge mono">Hash: pending</span>
       </div>
       <canvas id="timeline-canvas" width="960" height="180"></canvas>
     </div>
-  </div>
+  </main>
 
-  <div class="card">
-    <div class="row" style="margin-bottom:12px">
+  <section class="card abyss">
+    <div class="row">
       <div>
-        <h2>Spore Crucible — Endless arXiv &amp; Internet Archive Hypothesis Machine</h2>
-        <div class="muted">Pulls live papers from <code class="mono">export.arxiv.org</code> + <code class="mono">archive.org</code>, scores them on the 6-axis Spore Pressure Matrix, and synthesizes a runnable <code class="mono">crucible.v1</code> dossier.</div>
+        <h2>Spore Crucible — Live arXiv &amp; Archive Spinner</h2>
+        <div class="muted">Pulls live papers from <code class="mono">export.arxiv.org</code> + <code class="mono">archive.org</code>, scores them on M/C/T/I/S/B, and synthesizes a runnable <code class="mono">crucible.v1</code> dossier.</div>
       </div>
       <div class="row">
         <input id="spin-source" type="text" placeholder="arxiv:2612.16987v1 or archive:msdos_SimCity_1989" style="width:300px" />
@@ -528,12 +556,12 @@ const INDEX_HTML = `<!doctype html>
         <button id="btn-spin-random">Random Paper</button>
       </div>
     </div>
-    <div id="spin-output" style="display:none;margin-bottom:14px">
+    <div id="spin-output" style="display:none">
       <div class="axes" id="spin-axes" style="margin-bottom:8px"></div>
       <pre id="spin-triage" class="mono"></pre>
     </div>
     <div id="crucible-feed" class="grid2"></div>
-  </div>
+  </section>
 </div>
 <script>
 const statusEl = document.getElementById("ghost-status");
@@ -554,7 +582,7 @@ function drawTimeline(lruArr, ghostArr) {
   const maxVal = Math.max(1, ...lruArr, ...ghostArr);
   const padL = 36, padR = 16, padT = 18, padB = 24;
   const cw = (w - padL - padR) / n;
-  ctx.strokeStyle = "#242834";
+  ctx.strokeStyle = "rgba(169,222,235,0.22)";
   ctx.lineWidth = 1;
   for (let g = 0; g <= 3; g++) {
     const y = padT + ((h - padT - padB) * g) / 3;
@@ -568,12 +596,12 @@ function drawTimeline(lruArr, ghostArr) {
     const bw = Math.max(6, cw * 0.36);
     const lh = ((lruArr[i] || 0) / maxVal) * (h - padT - padB);
     const gh = ((ghostArr[i] || 0) / maxVal) * (h - padT - padB);
-    ctx.fillStyle = "rgba(248,113,113,0.85)";
+    ctx.fillStyle = "#C73512";
     ctx.fillRect(x, h - padB - lh, bw, lh);
-    ctx.fillStyle = "rgba(52,211,153,0.9)";
+    ctx.fillStyle = "#FFDA55";
     ctx.fillRect(x + bw + 3, h - padB - gh, bw, gh);
   }
-  ctx.fillStyle = "#9aa3b2";
+  ctx.fillStyle = "#A9DEEB";
   ctx.font = "11px ui-monospace, monospace";
   ctx.fillText(String(maxVal) + " reads/epoch", 6, 13);
   ctx.fillText("hotset shift ->", padL + (w - padL - padR) * 0.48, h - 7);

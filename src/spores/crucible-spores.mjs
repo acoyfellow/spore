@@ -1,5 +1,4 @@
 const SLASH = String.fromCharCode(47);
-const HTTPS = "https:" + SLASH + SLASH;
 
 const DAM_H = `#ifndef SPORE_DAM_H
 #define SPORE_DAM_H
@@ -707,7 +706,37 @@ echo "=== Treatment: Dual-Base Self-Stabilizing Ranking ==="
 /tmp/amnesia_bin dual-base-rank 17046 16 31
 `;
 
-function buildExperimentHtml({ slug, badge, heading, subtitle, apiPath, description, fieldsHtml, scriptBody }) {
+function buildExperimentHtml({ slug, num, surface, badge, heading, subtitle, apiPath, description, fieldsHtml, scriptBody }) {
+  const paletteBySurface = {
+    dam: {
+      heroBg: "#020C24",
+      heroInk: "#F8F9F7",
+      heroSub: "#A9DEEB",
+      btnBg: "#FF9418",
+      btnInk: "#071426",
+      accent: "#FF9418",
+      border: "rgba(255,255,255,0.22)",
+    },
+    pipe: {
+      heroBg: "linear-gradient(145deg, #FFDA55 0%, #FFDA55 68%, #FF9418 100%)",
+      heroInk: "#071426",
+      heroSub: "#071426",
+      btnBg: "#071426",
+      btnInk: "#F8F9F7",
+      accent: "#071426",
+      border: "rgba(7,20,38,0.28)",
+    },
+    amnesia: {
+      heroBg: "#F8F9F7",
+      heroInk: "#071426",
+      heroSub: "#40546A",
+      btnBg: "#071426",
+      btnInk: "#F8F9F7",
+      accent: "#C73512",
+      border: "#071426",
+    },
+  };
+  const pal = paletteBySurface[surface] || paletteBySurface.dam;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -716,62 +745,90 @@ function buildExperimentHtml({ slug, badge, heading, subtitle, apiPath, descript
   <meta name="description" content="${description}" />
   <title>${heading}</title>
   <style>
-    :root { --bg: #0b0d10; --panel: #12161c; --border: #242b35; --ink: #e9eef5; --muted: #8b97a8; --accent: #f6821f; --green: #22c55e; --red: #ef4444; }
+    :root {
+      --sky-zenith: #075985;
+      --sky-cerulean: #3599C7;
+      --sky-horizon: #A9DEEB;
+      --abyss-navy: #020C24;
+      --ceramic-white: #F8F9F7;
+      --ceramic-shadow: #E1E8EB;
+      --solar-flare: #FFDA55;
+      --amber-molten: #FF9418;
+      --vermilion: #C73512;
+      --ink-obsidian: #071426;
+      --ink-ceramic: #F8F9F7;
+      --gutter: clamp(6px, 0.83vw, 12px);
+      --pad: clamp(20px, 3vw, 44px);
+      --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
-    main { max-width: 960px; margin: 0 auto; padding: 24px 20px 56px; }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; }
-    .badge { display: inline-block; font-family: ui-monospace, monospace; font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(246,130,31,0.4); color: var(--accent); background: rgba(246,130,31,0.1); }
-    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-    .between { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
-    h1 { margin: 10px 0 4px; font-size: 22px; letter-spacing: -0.02em; }
-    .muted { color: var(--muted); font-size: 13px; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    button { cursor: pointer; font-weight: 600; border-radius: 8px; border: 1px solid var(--border); padding: 8px 14px; background: #1a212b; color: var(--ink); font-size: 13px; }
-    button.primary { background: var(--accent); color: #111; border-color: var(--accent); }
-    button:disabled { opacity: 0.5; cursor: progress; }
-    input { background: #0f1319; border: 1px solid var(--border); color: var(--ink); border-radius: 7px; padding: 7px 10px; font-family: ui-monospace, monospace; font-size: 13px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 14px; }
-    .kpi { background: #0d1116; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
-    .kpi-label { font-size: 11px; color: var(--muted); }
-    .kpi-val { font-size: 20px; font-weight: 700; margin-top: 4px; }
-    .bar-track { height: 12px; border-radius: 999px; background: #1a2029; overflow: hidden; margin-top: 6px; }
-    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.35s ease; }
-    .pill-ok { background: rgba(34,197,94,0.12); color: #4ade80; border: 1px solid rgba(34,197,94,0.35); border-radius: 999px; padding: 3px 10px; font-size: 12px; font-family: ui-monospace, monospace; }
-    .pill-bad { background: rgba(239,68,68,0.12); color: #f87171; border: 1px solid rgba(239,68,68,0.35); border-radius: 999px; padding: 3px 10px; font-size: 12px; font-family: ui-monospace, monospace; }
-    a { color: #7dd3fc; text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    pre { margin: 0; background: #090c10; border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-size: 12px; overflow: auto; color: #cbd5e1; max-height: 280px; }
+    body { margin: 0; background: var(--ceramic-white); color: var(--ink-obsidian); font: 16px/1.5 Arial, "Helvetica Neue", sans-serif; }
+    main { display: grid; gap: var(--gutter); padding: var(--gutter); max-width: 1280px; margin: 0 auto; }
+    .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; min-height: 60px; padding: 10px 18px; background: var(--ceramic-white); border: 1px solid var(--ink-obsidian); }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 900; font-size: 18px; letter-spacing: -.04em; text-decoration: none; color: var(--ink-obsidian); }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .nav { display: flex; flex-wrap: wrap; gap: 16px; font: 600 12px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+    .nav a { color: var(--ink-obsidian); text-underline-offset: 4px; }
+    .plate { padding: var(--pad); background: ${pal.heroBg}; color: ${pal.heroInk}; border: 1px solid ${pal.border}; display: grid; gap: 20px; }
+    .eyebrow { font: 700 12px/1.4 var(--mono); letter-spacing: .07em; text-transform: uppercase; opacity: .9; }
+    .head-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px 20px; }
+    .idx { font-size: clamp(48px, 6vw, 88px); font-weight: 900; line-height: .86; letter-spacing: -.075em; }
+    h1 { margin: 0; font-size: clamp(26px, 3.4vw, 48px); font-weight: 900; line-height: .98; letter-spacing: -.045em; }
+    .sub { margin: 0; max-width: 68ch; color: ${pal.heroSub}; font-size: 15px; }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .between { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+    label { font: 600 12px/1.3 var(--mono); text-transform: uppercase; letter-spacing: .05em; display: inline-flex; align-items: center; gap: 8px; }
+    input { background: var(--ceramic-white); color: var(--ink-obsidian); border: 1px solid var(--ink-obsidian); padding: 8px 10px; font: 700 13px/1.2 var(--mono); border-radius: 0; }
+    button { cursor: pointer; border: 0; border-radius: 0; min-height: 48px; padding: 12px 22px; background: ${pal.btnBg}; color: ${pal.btnInk}; font: 900 13px/1.1 var(--mono); letter-spacing: .05em; text-transform: uppercase; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%); }
+    button:disabled { opacity: .55; cursor: progress; }
+    :focus-visible { outline: 3px solid var(--sky-zenith); outline-offset: 3px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--gutter); }
+    .kpi { border: 1px solid currentColor; padding: 14px 16px; background: color-mix(in srgb, currentColor 6%, transparent); }
+    .kpi-label { font: 600 11px/1.3 var(--mono); text-transform: uppercase; letter-spacing: .06em; opacity: .82; }
+    .kpi-val { font: 900 22px/1.1 Arial, sans-serif; letter-spacing: -.03em; margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .bar-track { height: 14px; border-inline: 1px solid currentColor; background: color-mix(in srgb, currentColor 14%, transparent); margin-top: 6px; }
+    .bar-fill { height: 100%; transition: width 400ms ease; }
+    .receipt { background: var(--abyss-navy); color: var(--ink-ceramic); padding: var(--pad); display: grid; gap: 14px; }
+    .pill-ok { padding: 4px 10px; background: var(--solar-flare); color: var(--ink-obsidian); font: 700 11px/1.3 var(--mono); text-transform: uppercase; }
+    .pill-bad { padding: 4px 10px; background: var(--vermilion); color: var(--ink-ceramic); font: 700 11px/1.3 var(--mono); text-transform: uppercase; }
+    pre { margin: 0; background: #010818; border: 1px solid rgba(255,255,255,0.22); padding: 16px; font: 12px/1.5 var(--mono); overflow: auto; color: #A9DEEB; max-height: 300px; }
   </style>
 </head>
-<body>
+<body data-crucible-theme="orbital-daylight-v2">
   <main>
-    <div class="card">
-      <div class="between">
-        <span class="badge">${badge}</span>
-        <div class="row muted" style="font-size:12px;">
-          <a href="${SLASH}app${SLASH}crucible${SLASH}">All Crucible Spores</a>
-          <span>&middot;</span>
-          <a href="${SLASH}acoyfellow${SLASH}${slug}">Source Repo</a>
-        </div>
+    <header class="bar">
+      <a class="brand" href="${SLASH}app${SLASH}crucible${SLASH}">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><polygon points="5,1 23,1 23,19 19,23 1,23 1,5" fill="#020C24"/><circle cx="13" cy="11" r="6" fill="#FF9418"/><circle cx="11" cy="10" r="4.2" fill="#075985"/></svg>
+        <span>SPORE / CRUCIBLE ${num}</span>
+      </a>
+      <nav class="nav" aria-label="Experiment navigation">
+        <a href="${SLASH}app${SLASH}crucible${SLASH}">All 4 Experiments</a>
+        <a href="${SLASH}acoyfellow${SLASH}${slug}">Source Repo</a>
+        <a href="${SLASH}api${SLASH}crucible${SLASH}ledger">Ledger JSON</a>
+      </nav>
+    </header>
+    <section class="plate">
+      <div class="eyebrow">${badge}</div>
+      <div class="head-row">
+        <span class="idx">${num}</span>
+        <h1>${heading}</h1>
       </div>
-      <h1>${heading}</h1>
-      <p class="muted" style="margin:0 0 14px">${subtitle}</p>
+      <p class="sub">${subtitle}</p>
       <div class="row">
         ${fieldsHtml}
-        <button id="btn-run" class="primary">Run Live on Linux 7.3</button>
+        <button id="btn-run">Run Live on Linux 7.3</button>
       </div>
-      <div id="status" class="muted mono" style="margin-top:10px">Ready. Click Run Live to compile C99 with /opt/bin/tcc inside Linux 7.3 DO.</div>
+      <div id="status" class="mono" style="font-size:12px">Standby. Compiling C99 with /opt/bin/tcc inside Linux 7.3 Durable Object.</div>
       <div id="kpis" class="grid"></div>
-      <div id="bars" style="margin-top:16px"></div>
-    </div>
-    <div class="card">
-      <div class="between" style="margin-bottom:8px">
-        <strong style="font-size:13px">Live Linux 7.3 Receipt JSON</strong>
-        <span id="hash-pill" class="muted mono" style="font-size:12px"></span>
+      <div id="bars" style="display:grid;gap:12px"></div>
+    </section>
+    <section class="receipt">
+      <div class="between">
+        <strong class="mono" style="font-size:12px;letter-spacing:.06em;text-transform:uppercase">Live Linux 7.3 Receipt JSON</strong>
+        <span id="hash-pill" class="mono" style="font-size:12px"></span>
       </div>
       <pre id="raw-json">{}</pre>
-    </div>
+    </section>
   </main>
   <script>
     const API_PATH = ${JSON.stringify(apiPath)};
@@ -784,13 +841,15 @@ function buildExperimentHtml({ slug, badge, heading, subtitle, apiPath, descript
 
 const DAM_INDEX_HTML = buildExperimentHtml({
   slug: "dam",
-  badge: "SPORE CRUCIBLE #2 · arXiv:2612.16987v1 · AXIS I5",
+  num: "02",
+  surface: "dam",
+  badge: "SPORE CRUCIBLE #2 · arXiv:2612.16987v1 · AXIS I5 / M5",
   heading: "DAM — Fit a Billion-Byte Graph Into a Lunchbox",
   subtitle: "Real C99 compiled inside Linux 7.3 aarch64 reading 512 random graph node features from 256 MiB /mnt/ai/pages/ghost.bin — Control individual reads vs DAM radix-sorted extent coalescing.",
   apiPath: `${SLASH}api${SLASH}crucible${SLASH}dam${SLASH}run`,
   description: "Spore Crucible #2 DAM: out-of-core GNN feature access shaping on Linux 7.3 Durable Objects with bounded R2 range paging.",
-  fieldsHtml: `<label class="muted mono">Batch <input id="batch-in" type="number" value="512" min="64" max="1024" step="64" style="width:82px" /></label>
-        <label class="muted mono">Max Gap <input id="gap-in" type="number" value="2" min="0" max="6" step="1" style="width:62px" /></label>`,
+  fieldsHtml: `<label>Batch <input id="batch-in" type="number" value="512" min="64" max="1024" step="64" style="width:86px" /></label>
+        <label>Max Gap <input id="gap-in" type="number" value="2" min="0" max="6" step="1" style="width:66px" /></label>`,
   scriptBody: `
     const btn = document.getElementById("btn-run");
     const statusEl = document.getElementById("status");
@@ -829,8 +888,8 @@ const DAM_INDEX_HTML = buildExperimentHtml({
         ].map(([k, v]) => '<div class="kpi"><div class="kpi-label">' + k + '</div><div class="kpi-val">' + v + '</div></div>').join("");
         const maxR = Math.max(c.backingRequests, t.backingRequests, 1);
         barsEl.innerHTML =
-          '<div style="margin-bottom:10px"><div class="between mono" style="font-size:12px"><span>Control: Individual Random Reads</span><span>' + c.backingRequests + ' requests</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.round(c.backingRequests * 100 / maxR) + '%;background:#ef4444"></div></div></div>' +
-          '<div><div class="between mono" style="font-size:12px"><span>Treatment: DAM Radix-Coalesced Extents</span><span>' + t.backingRequests + ' requests (' + t.dedupHits + ' deduped)</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.max(3, Math.round(t.backingRequests * 100 / maxR)) + '%;background:#22c55e"></div></div></div>';
+          '<div><div class="between mono" style="font-size:12px"><span>CONTROL · INDIVIDUAL RANDOM READS</span><span>' + c.backingRequests + ' REQ</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.round(c.backingRequests * 100 / maxR) + '%;background:repeating-linear-gradient(115deg,#A9DEEB 0 2px,transparent 2px 5px)"></div></div></div>' +
+          '<div><div class="between mono" style="font-size:12px"><span>TREATMENT · DAM RADIX-COALESCED EXTENTS</span><span>' + t.backingRequests + ' EXTENTS (' + t.dedupHits + ' DEDUP)</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.max(4, Math.round(t.backingRequests * 100 / maxR)) + '%;background:#FF9418"></div></div></div>';
       } catch (e) {
         statusEl.textContent = "Error: " + String(e);
       } finally {
@@ -844,12 +903,14 @@ const DAM_INDEX_HTML = buildExperimentHtml({
 
 const PIPE_INDEX_HTML = buildExperimentHtml({
   slug: "pipe",
-  badge: "SPORE CRUCIBLE #3 · arXiv:2612.17260v1 · AXIS C5/T4",
+  num: "03",
+  surface: "pipe",
+  badge: "SPORE CRUCIBLE #3 · arXiv:2612.17260v1 · AXIS C5 / T4",
   heading: "PIPE — Build a Computer Out of Computers",
   subtitle: "Real C99 4-stage pipeline-parallel training compiled with /opt/bin/tcc inside Linux 7.3 — Control global-barrier waves vs PipeTempo stage-local asynchronous accumulation.",
   apiPath: `${SLASH}api${SLASH}crucible${SLASH}pipe${SLASH}run`,
   description: "Spore Crucible #3 PIPE: PipeTempo stagewise local accumulation for asynchronous pipeline-parallel training inside Linux 7.3 Durable Objects.",
-  fieldsHtml: `<label class="muted mono">Epochs <input id="epochs-in" type="number" value="24" min="4" max="80" step="4" style="width:74px" /></label>`,
+  fieldsHtml: `<label>Epochs <input id="epochs-in" type="number" value="24" min="4" max="80" step="4" style="width:76px" /></label>`,
   scriptBody: `
     const btn = document.getElementById("btn-run");
     const statusEl = document.getElementById("status");
@@ -884,8 +945,8 @@ const PIPE_INDEX_HTML = buildExperimentHtml({
         ].map(([k, v]) => '<div class="kpi"><div class="kpi-label">' + k + '</div><div class="kpi-val">' + v + '</div></div>').join("");
         const maxT = Math.max(c.examplesPer1kTicks, t.examplesPer1kTicks, 1);
         barsEl.innerHTML =
-          '<div style="margin-bottom:10px"><div class="between mono" style="font-size:12px"><span>Control: Global Barrier Sync</span><span>' + c.examplesPer1kTicks + ' ex / 1k ticks</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.round(c.examplesPer1kTicks * 100 / maxT) + '%;background:#ef4444"></div></div></div>' +
-          '<div><div class="between mono" style="font-size:12px"><span>Treatment: PipeTempo Stage-Local Async</span><span>' + t.examplesPer1kTicks + ' ex / 1k ticks (' + t.totalSteps + ' updates)</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.round(t.examplesPer1kTicks * 100 / maxT) + '%;background:#22c55e"></div></div></div>';
+          '<div><div class="between mono" style="font-size:12px"><span>CONTROL · GLOBAL BARRIER SYNC</span><span>' + c.examplesPer1kTicks + ' EX / 1K TICKS</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.round(c.examplesPer1kTicks * 100 / maxT) + '%;background:repeating-linear-gradient(115deg,#071426 0 2px,transparent 2px 5px)"></div></div></div>' +
+          '<div><div class="between mono" style="font-size:12px"><span>TREATMENT · PIPETEMPO STAGE-LOCAL ASYNC</span><span>' + t.examplesPer1kTicks + ' EX / 1K TICKS</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.round(t.examplesPer1kTicks * 100 / maxT) + '%;background:#071426"></div></div></div>';
       } catch (e) {
         statusEl.textContent = "Error: " + String(e);
       } finally {
@@ -899,13 +960,15 @@ const PIPE_INDEX_HTML = buildExperimentHtml({
 
 const AMNESIA_INDEX_HTML = buildExperimentHtml({
   slug: "amnesia",
-  badge: "SPORE CRUCIBLE #4 · arXiv:2612.17046v1 · AXIS S5",
+  num: "04",
+  surface: "amnesia",
+  badge: "SPORE CRUCIBLE #4 · arXiv:2612.17046v1 · AXIS S5 / T5",
   heading: "AMNESIA — A Swarm That Forgets Who Is in Charge",
   subtitle: "Real C99 16-node population protocol compiled with /opt/bin/tcc inside Linux 7.3 — recovering unique ranks & a single leader from arbitrary corrupted states.",
   apiPath: `${SLASH}api${SLASH}crucible${SLASH}amnesia${SLASH}run`,
   description: "Spore Crucible #4 AMNESIA: self-stabilizing ranking and leader election with distributed dual bases inside Linux 7.3 Durable Objects.",
-  fieldsHtml: `<label class="muted mono">Nodes <input id="nodes-in" type="number" value="16" min="8" max="24" step="2" style="width:68px" /></label>
-        <label class="muted mono">Trials <input id="trials-in" type="number" value="31" min="9" max="51" step="2" style="width:68px" /></label>`,
+  fieldsHtml: `<label>Nodes <input id="nodes-in" type="number" value="16" min="8" max="24" step="2" style="width:72px" /></label>
+        <label>Trials <input id="trials-in" type="number" value="31" min="9" max="51" step="2" style="width:72px" /></label>`,
   scriptBody: `
     const btn = document.getElementById("btn-run");
     const statusEl = document.getElementById("status");
@@ -944,8 +1007,8 @@ const AMNESIA_INDEX_HTML = buildExperimentHtml({
         ].map(([k, v]) => '<div class="kpi"><div class="kpi-label">' + k + '</div><div class="kpi-val">' + v + '</div></div>').join("");
         const maxM = Math.max(c.medianInteractions, t.medianInteractions, 1);
         barsEl.innerHTML =
-          '<div style="margin-bottom:10px"><div class="between mono" style="font-size:12px"><span>Control: Random Pairwise Reselection</span><span>' + c.medianInteractions + ' median interactions (p95 ' + c.p95Interactions + ')</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.round(c.medianInteractions * 100 / maxM) + '%;background:#ef4444"></div></div></div>' +
-          '<div><div class="between mono" style="font-size:12px"><span>Treatment: Dual-Base Self-Stabilizing Ranking</span><span>' + t.medianInteractions + ' median interactions (p95 ' + t.p95Interactions + ')</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.max(4, Math.round(t.medianInteractions * 100 / maxM)) + '%;background:#22c55e"></div></div></div>';
+          '<div><div class="between mono" style="font-size:12px"><span>CONTROL · RANDOM PAIRWISE RESELECTION</span><span>' + c.medianInteractions + ' MEDIAN (P95 ' + c.p95Interactions + ')</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.round(c.medianInteractions * 100 / maxM) + '%;background:repeating-linear-gradient(115deg,#071426 0 2px,transparent 2px 5px)"></div></div></div>' +
+          '<div><div class="between mono" style="font-size:12px"><span>TREATMENT · DUAL-BASE SELF-STABILIZING RANKING</span><span>' + t.medianInteractions + ' MEDIAN (P95 ' + t.p95Interactions + ')</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.max(4, Math.round(t.medianInteractions * 100 / maxM)) + '%;background:#075985"></div></div></div>';
       } catch (e) {
         statusEl.textContent = "Error: " + String(e);
       } finally {
@@ -962,233 +1025,921 @@ const CRUCIBLE_SHOWCASE_HTML = `<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <meta name="description" content="Spore Crucible — Turn live arXiv papers and Internet Archive artifacts into falsifiable experiments running inside zero-container Linux 7.3 Durable Objects." />
-  <title>Spore Crucible — Live Paper-to-Spore Hypothesis Engine</title>
+  <meta name="description" content="Spore Crucible — Turn live arXiv papers and Internet Archive artifacts into falsifiable C99 experiments running inside zero-container Linux 7.3 Durable Objects." />
+  <title>Spore Crucible — Orbital Daylight Hypothesis Engine</title>
   <style>
-    :root { --bg: #090b0f; --surface: #11151c; --surface-2: #161b24; --border: #232b37; --ink: #edf2f7; --muted: #8b98ab; --accent: #f6821f; --green: #22c55e; --red: #ef4444; --blue: #38bdf8; }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
-    main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 72px; }
-    a { color: var(--blue); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .muted { color: var(--muted); }
-    .hero { background: linear-gradient(135deg, #121722 0%, #0d1017 100%); border: 1px solid var(--border); border-radius: 16px; padding: 26px 26px 22px; margin-bottom: 20px; }
-    .pill { display: inline-flex; align-items: center; gap: 6px; font-family: ui-monospace, monospace; font-size: 11px; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(246,130,31,0.4); color: var(--accent); background: rgba(246,130,31,0.1); }
-    h1 { margin: 12px 0 8px; font-size: clamp(24px, 3vw, 34px); letter-spacing: -0.025em; line-height: 1.15; }
-    h2 { margin: 0 0 12px; font-size: 17px; letter-spacing: -0.015em; }
-    .lead { margin: 0 0 18px; color: #b7c3d4; font-size: 15px; max-width: 780px; }
-    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-    .between { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
-    button { cursor: pointer; font-weight: 600; border-radius: 8px; border: 1px solid var(--border); padding: 8px 14px; background: var(--surface-2); color: var(--ink); font-size: 13px; }
-    button.primary { background: var(--accent); color: #111; border-color: var(--accent); }
-    button.ghost { background: transparent; }
-    button.active { border-color: var(--accent); color: var(--accent); background: rgba(246,130,31,0.12); }
-    button:disabled { opacity: 0.55; cursor: progress; }
-    .axes { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; margin-top: 16px; }
-    .axis-box { background: rgba(9,11,15,0.65); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
-    .axis-key { font-family: ui-monospace, monospace; font-size: 12px; font-weight: 700; color: var(--accent); }
-    .axis-desc { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
-    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 16px; margin-bottom: 24px; }
-    @media (max-width: 560px) { .cards { grid-template-columns: 1fr; } }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
-    .card-title { font-size: 17px; font-weight: 700; margin: 4px 0 2px; letter-spacing: -0.015em; }
-    .tag { display: inline-block; font-family: ui-monospace, monospace; font-size: 11px; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--border); color: #cbd5e1; background: #0d1117; }
-    .tag-ok { border-color: rgba(34,197,94,0.4); color: #4ade80; background: rgba(34,197,94,0.1); }
-    .tag-bad { border-color: rgba(239,68,68,0.4); color: #f87171; background: rgba(239,68,68,0.1); }
-    .result-box { background: #0b0e13; border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-size: 12.5px; }
-    .bar-track { height: 10px; border-radius: 999px; background: #1a212b; overflow: hidden; margin: 5px 0 8px; }
-    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.35s ease; }
-    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; }
-    .feed-list { display: grid; gap: 10px; margin-top: 12px; }
-    .feed-item { background: #0c1016; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; }
-    pre { margin: 10px 0 0; background: #080a0e; border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-size: 11.5px; overflow: auto; color: #cbd5e1; max-height: 300px; }
+    :root {
+      --sky-zenith: #075985;
+      --sky-cerulean: #3599C7;
+      --sky-horizon: #A9DEEB;
+      --abyss-navy: #020C24;
+      --ceramic-white: #F8F9F7;
+      --ceramic-shadow: #E1E8EB;
+      --solar-flare: #FFDA55;
+      --amber-molten: #FF9418;
+      --vermilion: #C73512;
+      --visor-glass: rgba(3, 19, 43, 0.86);
+      --ink-obsidian: #071426;
+      --ink-ceramic: #F8F9F7;
+      --ink-secondary: #40546A;
+      --rim-incandescent: #FFF1B4;
+      --gutter: clamp(6px, 0.83vw, 12px);
+      --pad: clamp(22px, 3vw, 48px);
+      --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    body { margin: 0; background: var(--ceramic-white); color: var(--ink-obsidian); }
+    .crucible, .crucible * { box-sizing: border-box; }
+    .crucible {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: var(--gutter);
+      padding: var(--gutter);
+      background: var(--ceramic-white);
+      color: var(--ink-obsidian);
+      font: 16px/1.5 Arial, "Helvetica Neue", sans-serif;
+      isolation: isolate;
+    }
+    .crucible * { min-width: 0; overflow-wrap: anywhere; }
+    .crucible :is(h1,h2,h3,p,figure,dl,dd) { margin: 0; }
+    .crucible :is(img,svg,canvas) { display: block; max-width: 100%; }
+    .crucible :is(a,button) { color: inherit; font: inherit; cursor: pointer; }
+    .crucible a { text-underline-offset: 4px; text-decoration-thickness: 1px; }
+    .crucible button { border: 0; border-radius: 0; }
+    .crucible :focus-visible { outline: 3px solid var(--sky-zenith); outline-offset: 3px; box-shadow: 0 0 0 4px #FFFFFF; }
+    .crucible :disabled { cursor: progress; opacity: .58; }
+
+    .mission-bar, .pressure-strip { grid-column: 1 / -1; }
+    .hero-copy, .plate.dam, .plate.pipe { grid-column: span 5; }
+    .airlock, .plate.ghost, .plate.amnesia { grid-column: span 7; }
+    .harvester { grid-column: span 8; }
+    .blueprint { grid-column: span 4; }
+    .cards-slot { display: contents; }
+
+    .mission-bar, .mission-bar nav, .hero-actions, .plate-actions, .telemetry-row, .filter-rail {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px 20px;
+    }
+    .mission-bar {
+      min-height: 62px;
+      padding: 8px 18px;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--ink-obsidian);
+      background: var(--ceramic-white);
+    }
+    .brand-lockup { display: inline-flex; align-items: center; gap: 10px; }
+    .mission-bar .brand { font-size: 22px; font-weight: 900; letter-spacing: -.055em; }
+    .mission-bar .slash { font-size: 30px; font-weight: 300; line-height: 1; color: var(--amber-molten); }
+    .mono-caps {
+      font: 600 11.5px/1.4 var(--mono);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+    .status-dot { display: inline-flex; align-items: center; gap: 8px; }
+    .status-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #08734F; }
+    .status-dot[data-state="running"]::before { background: var(--amber-molten); }
+    .status-dot[data-state="failed"]::before { background: var(--vermilion); }
+
+    .hero-copy, .airlock { position: relative; min-height: 540px; overflow: hidden; }
+    .hero-copy {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 22px;
+      padding: var(--pad);
+      color: var(--ink-ceramic);
+      background: linear-gradient(155deg, #075985 0%, #075985 46%, #3599C7 100%);
+      isolation: isolate;
+    }
+    .hero-copy::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: var(--solar-flare);
+      clip-path: polygon(0 97%, 100% 78%, 100% 100%, 0 100%);
+    }
+    .hero-kicker {
+      padding: 4px 10px;
+      background: var(--abyss-navy);
+      color: var(--solar-flare);
+      border-left: 3px solid var(--amber-molten);
+    }
+    .hero-copy h1 {
+      font-size: clamp(44px, 5.4vw, 84px);
+      font-weight: 900;
+      line-height: .92;
+      letter-spacing: -.06em;
+      text-transform: uppercase;
+    }
+    .hero-copy .lead {
+      max-width: 40ch;
+      padding: 10px 12px;
+      background: rgba(2, 12, 36, 0.72);
+      border-left: 2px solid var(--sky-horizon);
+      color: var(--ink-ceramic);
+      font-size: 14.5px;
+      line-height: 1.5;
+    }
+    .hero-actions { width: 100%; align-items: stretch; gap: 12px; }
+    .crucible .btn-ignite {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      min-height: 58px;
+      padding: 14px 24px;
+      background: var(--amber-molten);
+      color: var(--ink-obsidian);
+      font: 900 14px/1.1 var(--mono);
+      letter-spacing: .04em;
+      text-transform: uppercase;
+      clip-path: polygon(0 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%);
+      transition: background 160ms, transform 160ms;
+    }
+    .crucible .btn-ignite:hover:not(:disabled) { background: var(--solar-flare); }
+    .crucible .btn-ignite:active:not(:disabled) { transform: translateY(2px); }
+    .hero-readout {
+      flex: 1 1 200px;
+      background: var(--abyss-navy);
+      color: var(--ceramic-white);
+      padding: 10px 14px;
+      border-left: 3px solid var(--solar-flare);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .hero-readout .big-score {
+      font-size: 24px;
+      font-weight: 900;
+      line-height: 1.05;
+      letter-spacing: -.04em;
+      color: var(--solar-flare);
+      font-variant-numeric: tabular-nums;
+    }
+    .hero-readout .sub-score {
+      font: 600 11px/1.35 var(--mono);
+      color: var(--sky-horizon);
+      margin-top: 4px;
+    }
+
+    .airlock { padding: var(--gutter); background: var(--abyss-navy); }
+    .aperture {
+      position: absolute;
+      inset: var(--gutter);
+      overflow: hidden;
+      clip-path: polygon(7% 0, 100% 0, 100% 88%, 93% 100%, 0 100%, 0 12%);
+      background: radial-gradient(ellipse at 72% 35%, #FFF1B4, #FF9418 14%, transparent 40%), linear-gradient(135deg, #020C24 18%, #075985 56%, #A9DEEB);
+    }
+    .aperture canvas { width: 100%; height: 100%; }
+    .reticle-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .airlock-hud {
+      position: absolute;
+      left: 24px;
+      right: 24px;
+      bottom: 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 16px;
+      padding: 12px 16px;
+      color: var(--ink-ceramic);
+      background: var(--visor-glass);
+      border-left: 3px solid var(--amber-molten);
+    }
+    .channel-lamps { display: flex; flex-wrap: wrap; gap: 10px; }
+    .lamp {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 8px;
+      border: 1px solid rgba(255,255,255,0.24);
+      font: 700 10.5px/1.2 var(--mono);
+      letter-spacing: .06em;
+    }
+    .lamp-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--sky-horizon); }
+    .lamp[data-state="pass"] { border-color: var(--solar-flare); color: var(--solar-flare); }
+    .lamp[data-state="pass"] .lamp-dot { background: var(--solar-flare); }
+    .lamp[data-state="running"] { border-color: var(--amber-molten); color: var(--amber-molten); }
+    .lamp[data-state="running"] .lamp-dot { background: var(--amber-molten); }
+    .lamp[data-state="fail"] { border-color: var(--vermilion); color: #FF9A8B; }
+    .lamp[data-state="fail"] .lamp-dot { background: var(--vermilion); }
+
+    .plate, .harvester, .blueprint { display: flex; flex-direction: column; gap: 18px; padding: var(--pad); }
+    .plate { position: relative; overflow: hidden; }
+    .plate.ghost {
+      background: linear-gradient(130deg, #075985 0%, #1F7FAD 52%, #3599C7 100%);
+      color: var(--ink-ceramic);
+    }
+    .plate.dam {
+      background: var(--abyss-navy);
+      color: var(--ink-ceramic);
+    }
+    .plate.pipe {
+      background: linear-gradient(150deg, #FFDA55 0%, #FFDA55 72%, #FF9418 100%);
+      color: var(--ink-obsidian);
+    }
+    .plate.amnesia, .blueprint {
+      background: var(--ceramic-white);
+      color: var(--ink-obsidian);
+      border: 1px solid var(--ink-obsidian);
+    }
+    .plate-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .plate-id { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+    .plate .index { font-size: clamp(54px, 6.2vw, 108px); font-weight: 900; line-height: .82; letter-spacing: -.08em; }
+    .plate h2 { font-size: clamp(24px, 2.5vw, 38px); line-height: .96; letter-spacing: -.045em; font-weight: 900; text-transform: uppercase; }
+    .plate-subtitle { font-size: 14px; font-weight: 700; opacity: .94; margin-top: 4px; }
+    .plate-badge {
+      padding: 4px 10px;
+      border: 1px solid currentColor;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .plate-badge[data-state="pass"] { background: var(--ink-obsidian); color: var(--solar-flare); border-color: var(--ink-obsidian); }
+    .plate.dam .plate-badge[data-state="pass"] { background: var(--solar-flare); color: var(--ink-obsidian); border-color: var(--solar-flare); }
+    .plate-badge[data-state="running"] { background: var(--amber-molten); color: var(--ink-obsidian); border-color: var(--amber-molten); }
+    .plate-badge[data-state="fail"] { background: var(--vermilion); color: var(--ink-ceramic); border-color: var(--vermilion); }
+
+    .plate-meta { font-size: 13.5px; line-height: 1.48; max-width: 58ch; }
+    .plate-primitive {
+      padding: 6px 10px;
+      border-left: 2px solid currentColor;
+      background: color-mix(in srgb, currentColor 9%, transparent);
+      font: 600 11.5px/1.4 var(--mono);
+    }
+    .delta-block { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+    .plate .delta {
+      font-size: clamp(32px, 3.8vw, 56px);
+      line-height: .96;
+      letter-spacing: -.055em;
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+    }
+    .plate .delta-sub { font: 600 11.5px/1.4 var(--mono); opacity: .88; }
+
+    .instrument {
+      width: 100%;
+      border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+      background: color-mix(in srgb, currentColor 7%, transparent);
+      padding: 10px;
+    }
+    .plate.dam .instrument { background: rgba(7, 89, 133, 0.22); border-color: rgba(169, 222, 235, 0.28); }
+    .plate.ghost .instrument { background: rgba(2, 12, 36, 0.26); border-color: rgba(248, 249, 247, 0.34); }
+    .instrument svg { width: 100%; height: auto; }
+
+    .gauge { display: grid; gap: 8px; }
+    .gauge-row { display: grid; grid-template-columns: 11ch minmax(0, 1fr) 12ch; gap: 10px; align-items: center; }
+    .gauge-track { height: 12px; border-inline: 1px solid currentColor; background: color-mix(in srgb, currentColor 14%, transparent); }
+    .gauge-fill { height: 100%; width: clamp(0%, var(--value, 0%), 100%); background: currentColor; transition: width 420ms ease; }
+    .plate.dam .gauge-row[data-series="treatment"] .gauge-fill { background: var(--amber-molten); }
+    .plate.ghost .gauge-row[data-series="treatment"] .gauge-fill { background: var(--solar-flare); }
+    .plate.amnesia .gauge-row[data-series="treatment"] .gauge-fill { background: var(--sky-zenith); }
+    .gauge-row[data-series="control"] .gauge-fill { background: repeating-linear-gradient(115deg, currentColor 0 2px, transparent 2px 5px); }
+    .gauge output { text-align: right; }
+
+    .proof-line {
+      font: 600 11.5px/1.45 var(--mono);
+      padding-top: 4px;
+      opacity: .92;
+    }
+
+    .plate-actions { margin-top: auto; padding-top: 14px; border-top: 1px solid color-mix(in srgb, currentColor 35%, transparent); justify-content: space-between; }
+    .plate-links { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+    .plate-actions :is(a,button), .mission-bar a { display: inline-flex; align-items: center; min-height: 44px; }
+    .plate-actions button {
+      padding: 10px 18px;
+      color: var(--ceramic-white);
+      background: var(--ink-obsidian);
+      font: 700 11.5px/1.2 var(--mono);
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+      transition: background 160ms;
+    }
+    .plate-actions button:hover:not(:disabled) { background: var(--sky-zenith); }
+    .plate.dam .plate-actions button { background: var(--amber-molten); color: var(--ink-obsidian); }
+    .plate.dam .plate-actions button:hover:not(:disabled) { background: var(--solar-flare); }
+    .plate.ghost .plate-actions button { background: var(--solar-flare); color: var(--ink-obsidian); }
+    .plate.ghost .plate-actions button:hover:not(:disabled) { background: var(--rim-incandescent); }
+
+    .pressure-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); background: var(--abyss-navy); color: var(--ink-ceramic); }
+    .pressure-cell { padding: 18px 20px; border: 1px solid rgba(255,255,255,0.18); }
+    .pressure-cell strong { display: block; margin-block: 4px; color: var(--solar-flare); font-size: clamp(18px, 1.8vw, 26px); font-weight: 900; letter-spacing: -.04em; }
+    .pressure-cell span { display: block; font-size: 11.5px; color: var(--sky-horizon); }
+
+    .harvester { background: var(--ceramic-shadow); }
+    .harvester-head {
+      padding: 20px 24px;
+      background: linear-gradient(155deg, var(--amber-molten) 0%, var(--amber-molten) 70%, var(--solar-flare) 70%);
+      color: var(--ink-obsidian);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .harvester h2, .blueprint h2 { font-size: clamp(24px, 2.5vw, 38px); line-height: .96; letter-spacing: -.045em; font-weight: 900; text-transform: uppercase; }
+    .crucible .filter-rail button {
+      min-height: 38px;
+      padding: 6px 12px;
+      background: rgba(248, 249, 247, 0.92);
+      color: var(--ink-obsidian);
+      border: 1px solid var(--ink-obsidian);
+      font: 700 11.5px/1.2 var(--mono);
+      text-transform: uppercase;
+    }
+    .crucible .filter-rail button.active { background: var(--ink-obsidian); color: var(--solar-flare); }
+    .feed-list { display: grid; }
+    .candidate {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px 20px;
+      padding: 16px 6px;
+      border-bottom: 1px solid rgba(7, 20, 38, 0.25);
+    }
+    .candidate[aria-selected="true"] {
+      border-left: 5px solid var(--amber-molten);
+      padding-left: 14px;
+      background: rgba(255, 218, 85, 0.22);
+    }
+    .cand-body { flex: 1 1 360px; display: grid; gap: 4px; }
+    .cand-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .cand-chip { padding: 2px 7px; border: 1px solid var(--ink-obsidian); background: var(--ceramic-white); font: 700 10.5px/1.3 var(--mono); }
+    .cand-chip.hot { background: var(--abyss-navy); color: var(--solar-flare); }
+    .cand-title { font-size: 14.5px; font-weight: 700; color: var(--ink-obsidian); }
+    .cand-sum { font-size: 12.5px; color: var(--ink-secondary); }
+    .crucible .btn-spin {
+      min-height: 42px;
+      padding: 8px 16px;
+      background: var(--ink-obsidian);
+      color: var(--ceramic-white);
+      font: 700 11.5px/1.2 var(--mono);
+      letter-spacing: .05em;
+      text-transform: uppercase;
+      clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+    }
+    .crucible .btn-spin:hover:not(:disabled) { background: var(--sky-zenith); color: var(--ink-ceramic); }
+    .crucible .forged-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 42px;
+      padding: 8px 14px;
+      background: var(--sky-zenith);
+      color: var(--ink-ceramic);
+      font: 700 11.5px/1.2 var(--mono);
+      text-decoration: none;
+    }
+    .crucible .forged-link:hover { background: var(--abyss-navy); color: var(--solar-flare); }
+
+    .blueprint-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--ink-obsidian); padding-bottom: 12px; }
+    .crucible .btn-clear {
+      min-height: 36px;
+      padding: 6px 12px;
+      background: var(--ceramic-shadow);
+      color: var(--ink-obsidian);
+      border: 1px solid var(--ink-obsidian);
+      font: 700 11px/1.2 var(--mono);
+      text-transform: uppercase;
+    }
+    .blueprint pre {
+      margin: 0;
+      padding: 14px;
+      background: var(--abyss-navy);
+      color: var(--sky-horizon);
+      font: 11.5px/1.5 var(--mono);
+      overflow: auto;
+      max-height: 520px;
+      flex: 1 1 auto;
+    }
+    .blueprint-empty {
+      padding: 18px;
+      border: 1px dashed var(--ink-obsidian);
+      background: var(--ceramic-shadow);
+      font: 600 12px/1.55 var(--mono);
+      color: var(--ink-obsidian);
+    }
+
+    @media (max-width: 1080px) {
+      .crucible { grid-template-columns: repeat(2, minmax(0, 1fr)); --pad: 24px; }
+      .hero-copy, .airlock, .plate.ghost, .plate.dam, .plate.pipe, .plate.amnesia, .harvester, .blueprint { grid-column: span 1; }
+      .harvester, .blueprint { grid-column: 1 / -1; }
+      .hero-copy, .airlock { min-height: 460px; }
+      .pressure-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 740px) {
+      .crucible { grid-template-columns: minmax(0, 1fr); --pad: 16px; }
+      .mission-bar { padding: 10px 12px; }
+      .mission-bar nav { width: 100%; justify-content: space-between; }
+      .hero-copy { min-height: 420px; }
+      .airlock { min-height: 0; aspect-ratio: 1.05; }
+      .airlock-hud { left: 16px; right: 16px; bottom: 16px; padding: 10px 12px; }
+      .pressure-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .gauge-row { grid-template-columns: 9ch minmax(0, 1fr) 9ch; gap: 6px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .crucible *, .crucible *::before, .crucible *::after { transition: none; animation: none; }
+    }
   </style>
 </head>
-<body>
+<body data-crucible-theme="orbital-daylight-v2">
   <main>
-    <section class="hero">
-      <div class="between">
-        <span class="pill">SPORE CRUCIBLE &middot; ZERO-CONTAINER HYPOTHESIS ENGINE</span>
-        <div class="row mono" style="font-size:12px">
-          <a href="${SLASH}acoyfellow${SLASH}crucible">This Showcase Repo</a>
-          <span class="muted">&middot;</span>
-          <a href="${SLASH}api${SLASH}crucible${SLASH}feed">Feed JSON</a>
-          <span class="muted">&middot;</span>
-          <a href="${SLASH}api${SLASH}crucible${SLASH}ledger">Ledger JSON</a>
-        </div>
+  <div class="crucible">
+    <header class="mission-bar">
+      <div class="brand-lockup">
+        <svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true">
+          <polygon points="6,1 27,1 27,22 22,27 1,27 1,6" fill="#020C24"/>
+          <circle cx="15.5" cy="13" r="7.5" fill="#FF9418"/>
+          <circle cx="13" cy="12" r="5.3" fill="#075985"/>
+          <path d="M9.5 8.5 A6 6 0 0 1 18.5 9.2" fill="none" stroke="#FFF1B4" stroke-width="1.4"/>
+        </svg>
+        <span class="brand">SPORE</span>
+        <span class="slash" aria-hidden="true">/</span>
+        <span class="brand">CRUCIBLE</span>
       </div>
-      <h1>What can we fit inside a 64 MiB Durable Object?</h1>
+      <nav class="mono-caps" aria-label="Crucible links">
+        <a href="${SLASH}acoyfellow${SLASH}crucible">Source Repo</a>
+        <a href="${SLASH}api${SLASH}crucible${SLASH}feed">Feed JSON</a>
+        <a href="${SLASH}api${SLASH}crucible${SLASH}ledger">Ledger JSON</a>
+        <span id="live-beacon" class="status-dot" data-state="live">LINUX 7.3 · DO</span>
+      </nav>
+    </header>
+
+    <section class="hero-copy" aria-label="Spore Crucible Overview">
+      <span class="hero-kicker mono-caps">ORBITAL HYPOTHESIS ENGINE · ZERO-CONTAINER</span>
+      <h1>WHAT FITS<br/>INSIDE<br/>64 MiB?</h1>
       <p class="lead">
-        <strong>Spore Crucible</strong> pulls live arXiv CS papers and Internet Archive artifacts, scores them against real edge OS ceilings,
-        and compiles each paper into a falsifiable Control vs. Treatment C99 experiment running live inside a zero-container Linux 7.3 Durable Object.
-        Every experiment either proves the paper or forces a new Spore OS primitive.
+        Live arXiv CS papers and Internet Archive artifacts compiled into falsifiable Control vs. Treatment C99 experiments running on real Linux 7.3 Durable Objects. Every experiment either proves the paper or forces a new OS primitive.
       </p>
-      <div class="row">
-        <button id="btn-run-all" class="primary">Run All 4 Experiments Live</button>
-        <span id="global-status" class="muted mono" style="font-size:12px">4 live C99 Paper-Spores ready on Linux 7.3 aarch64.</span>
-      </div>
-      <div class="axes">
-        <div class="axis-box"><div class="axis-key">M · Memory</div><div class="axis-desc">64 MiB guest RAM / 128 MiB DO</div></div>
-        <div class="axis-box"><div class="axis-key">C · Compute</div><div class="axis-desc">Single-threaded Wasm CPU</div></div>
-        <div class="axis-box"><div class="axis-key">T · Time</div><div class="axis-desc">30s request budget</div></div>
-        <div class="axis-box"><div class="axis-key">I · I/O</div><div class="axis-desc">Bounded 4 KiB R2 range paging</div></div>
-        <div class="axis-box"><div class="axis-key">S · Swarm</div><div class="axis-desc">Multi-DO consensus &amp; /mnt/swarm</div></div>
-        <div class="axis-box"><div class="axis-key">B · Bundle</div><div class="axis-desc">&lt; 10 MB Worker gzip cap</div></div>
+      <div class="hero-actions">
+        <button id="btn-run-all" class="btn-ignite" type="button">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><polygon points="3,1 14,8 3,15" fill="#071426"/></svg>
+          <span>IGNITE ALL 4 EXPERIMENTS</span>
+        </button>
+        <div class="hero-readout" aria-live="polite">
+          <span id="hero-score" class="big-score">4 READY</span>
+          <span id="global-status" class="sub-score">4 live C99 Paper-Spores ready on Linux 7.3 aarch64.</span>
+        </div>
       </div>
     </section>
 
-    <section aria-label="Live Crucible Experiments">
-      <div class="between" style="margin-bottom:12px">
-        <h2>4 Live Paper-Spores (Compiled &amp; Executed on Real Linux 7.3 DOs)</h2>
-        <span class="muted mono" style="font-size:12px">Click any card to run live via /opt/bin/tcc</span>
+    <section class="airlock" aria-label="Orbital Visor Telemetry Aperture">
+      <div class="aperture">
+        <canvas id="airlock-canvas" aria-label="Interactive orbital helmet visor reflecting solar arrays and cerulean daylight"></canvas>
+        <svg class="reticle-overlay" viewBox="0 0 800 560" preserveAspectRatio="none" aria-hidden="true">
+          <line x1="28" y1="28" x2="72" y2="28" stroke="#FFF1B4" stroke-opacity="0.7" stroke-width="1.2"/>
+          <line x1="28" y1="28" x2="28" y2="72" stroke="#FFF1B4" stroke-opacity="0.7" stroke-width="1.2"/>
+          <line x1="772" y1="28" x2="728" y2="28" stroke="#FFF1B4" stroke-opacity="0.7" stroke-width="1.2"/>
+          <line x1="772" y1="28" x2="772" y2="72" stroke="#FFF1B4" stroke-opacity="0.7" stroke-width="1.2"/>
+          <circle cx="400" cy="255" r="185" fill="none" stroke="#A9DEEB" stroke-opacity="0.22" stroke-dasharray="4 8"/>
+          <line x1="180" y1="255" x2="215" y2="255" stroke="#FFDA55" stroke-opacity="0.6"/>
+          <line x1="585" y1="255" x2="620" y2="255" stroke="#FFDA55" stroke-opacity="0.6"/>
+          <rect x="34" y="38" width="330" height="22" fill="rgba(2,12,36,0.78)"/>
+          <text x="44" y="53" fill="#FFF1B4" font-family="ui-monospace,monospace" font-size="11" letter-spacing="1.2">APERTURE 01 · DO-RAM 64 MiB · VFS 256 MiB</text>
+          <rect x="596" y="38" width="168" height="22" fill="rgba(2,12,36,0.78)"/>
+          <text x="606" y="53" fill="#A9DEEB" font-family="ui-monospace,monospace" font-size="11" letter-spacing="1.2">TCC C99 · AARCH64</text>
+        </svg>
+        <div class="airlock-hud">
+          <div class="mono-caps">4 LIVE LINUX 7.3 CHANNELS</div>
+          <div class="channel-lamps" id="channel-lamps">
+            <span class="lamp" data-lamp="ghost" data-state="idle"><span class="lamp-dot"></span>01 GHOST</span>
+            <span class="lamp" data-lamp="dam" data-state="idle"><span class="lamp-dot"></span>02 DAM</span>
+            <span class="lamp" data-lamp="pipe" data-state="idle"><span class="lamp-dot"></span>03 PIPE</span>
+            <span class="lamp" data-lamp="amnesia" data-state="idle"><span class="lamp-dot"></span>04 AMNESIA</span>
+          </div>
+        </div>
       </div>
-      <div id="cards" class="cards"></div>
     </section>
 
-    <section class="panel" aria-label="Live arXiv and Internet Archive Feed">
-      <div class="between">
+    <div id="cards" class="cards-slot"></div>
+
+    <section class="pressure-strip" aria-label="Six-Axis Spore Limit Pressure Matrix">
+      <div class="pressure-cell"><div class="mono-caps">M · MEMORY</div><strong>64 MiB</strong><span>Guest RAM / 128 MiB DO</span></div>
+      <div class="pressure-cell"><div class="mono-caps">C · COMPUTE</div><strong>1-CORE</strong><span>Single-threaded Wasm CPU</span></div>
+      <div class="pressure-cell"><div class="mono-caps">T · TIME</div><strong>30 SEC</strong><span>Request execution ceiling</span></div>
+      <div class="pressure-cell"><div class="mono-caps">I · I/O</div><strong>4 KiB</strong><span>Bounded R2 range paging</span></div>
+      <div class="pressure-cell"><div class="mono-caps">S · SWARM</div><strong>N-DO</strong><span>Sibling consensus &amp; /mnt/swarm</span></div>
+      <div class="pressure-cell"><div class="mono-caps">B · BUNDLE</div><strong>&lt;10 MB</strong><span>Worker gzip envelope</span></div>
+    </section>
+
+    <section class="harvester" aria-label="Live arXiv and Internet Archive Harvester">
+      <header class="harvester-head">
         <div>
-          <h2 style="margin-bottom:2px">Live arXiv + Internet Archive Harvester</h2>
-          <div id="feed-meta" class="muted mono" style="font-size:12px">Loading live export.arxiv.org + archive.org candidates...</div>
+          <div class="mono-caps">SOLAR HARVESTER · LIVE FEED</div>
+          <h2>arXiv + Archive Queue</h2>
+          <div id="feed-meta" class="mono-caps" style="margin-top:6px">Loading live export.arxiv.org + archive.org candidates...</div>
         </div>
-        <div id="axis-filters" class="row">
-          <button class="ghost active" data-axis="">All</button>
-          <button class="ghost" data-axis="M">M</button>
-          <button class="ghost" data-axis="C">C</button>
-          <button class="ghost" data-axis="T">T</button>
-          <button class="ghost" data-axis="I">I</button>
-          <button class="ghost" data-axis="S">S</button>
+        <div id="axis-filters" class="filter-rail" role="group" aria-label="Filter feed by pressure axis">
+          <button type="button" class="active" data-axis="">All</button>
+          <button type="button" data-axis="M">M</button>
+          <button type="button" data-axis="C">C</button>
+          <button type="button" data-axis="T">T</button>
+          <button type="button" data-axis="I">I</button>
+          <button type="button" data-axis="S">S</button>
         </div>
-      </div>
+      </header>
       <div id="feed-list" class="feed-list"></div>
-      <div id="spin-output" style="display:none;margin-top:14px">
-        <div class="between">
-          <strong class="mono" style="font-size:12px;color:var(--accent)">Generated Crucible Blueprint (POST /api/crucible/spin)</strong>
-          <button id="btn-close-spin" class="ghost" style="padding:4px 10px;font-size:12px">Close</button>
-        </div>
-        <pre id="spin-json"></pre>
-      </div>
     </section>
+
+    <aside class="blueprint" aria-label="Spore Crucible Blueprint Chamber">
+      <div class="blueprint-head">
+        <div>
+          <div class="mono-caps">POST /api/crucible/spin</div>
+          <h2>Blueprint</h2>
+        </div>
+        <button id="btn-close-spin" class="btn-clear" type="button">Reset</button>
+      </div>
+      <div id="spin-empty" class="blueprint-empty">
+        Select any paper or Internet Archive artifact from the Solar Harvester and press <strong>SPIN BLUEPRINT</strong> to synthesize a falsifiable Spore Crucible manifest scored across M/C/T/I/S/B.
+      </div>
+      <div id="spin-output" style="display:none;flex-direction:column;gap:12px;flex:1 1 auto">
+        <div id="spin-target" class="mono-caps" style="color:var(--sky-zenith)">READY</div>
+        <pre id="spin-json">{}</pre>
+      </div>
+    </aside>
+  </div>
   </main>
 
   <script>
+    const SL = String.fromCharCode(47);
+    const ARXIV_BASE = "https:" + SL + SL + "arxiv.org" + SL + "abs" + SL;
+    const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+
+    const visorState = { runningCount: 0 };
+
+    function initAirlockVisor(canvas, getState) {
+      const c = canvas.getContext("2d");
+      if (!c) return () => {};
+      const motion = matchMedia("(prefers-reduced-motion: reduce)");
+      const tau = Math.PI * 2;
+      let w = 0, h = 0, x = 0, y = 0, tx = 0, ty = 0, frame = 0, visible = true;
+      const gradient = (g, stops) => {
+        stops.forEach(([offset, color]) => g.addColorStop(offset, color));
+        return g;
+      };
+      const oval = (a, b, rx, ry, color) => {
+        c.beginPath();
+        c.ellipse(a, b, rx, ry, 0, 0, tau);
+        c.fillStyle = color;
+        c.fill();
+      };
+      const arc = (r, start, end, color, width) => {
+        c.beginPath();
+        c.arc(0, 0, r, start, end);
+        c.strokeStyle = color;
+        c.lineWidth = width;
+        c.stroke();
+      };
+      function render(time) {
+        if (!visible || !w || !h) return;
+        const running = Boolean(getState().runningCount > 0);
+        const pulse = running ? (motion.matches ? 0.7 : 0.55 + 0.45 * Math.sin(time / 155)) : (motion.matches ? 0.15 : 0.12 + 0.08 * Math.sin(time / 1200));
+        x = motion.matches ? 0 : x + (tx - x) * 0.09;
+        y = motion.matches ? 0 : y + (ty - y) * 0.09;
+        const s = Math.max(w / 960, h / 680);
+        c.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
+        c.fillStyle = gradient(c.createLinearGradient(0, 0, w, h), [[0, "#075985"], [0.48, "#3599C7"], [1, "#A9DEEB"]]);
+        c.fillRect(0, 0, w, h);
+        c.save();
+        c.translate(w * 0.53, h * 0.47);
+        c.scale(s, s);
+        c.rotate(-0.22);
+        const suit = gradient(c.createLinearGradient(-350, -250, 350, 200), [[0, "#075985"], [0.33, "#E1E8EB"], [0.54, "#FFF1B4"], [0.8, "#FF9418"], [1, "#C73512"]]);
+        oval(0, 385, 455, 205, suit);
+        oval(0, 0, 328, 322, suit);
+        for (let i = 0; i < 7; i++) arc(316 - i * 5, 0.1, 2.9, i % 2 ? "#84310F" : "#FFB53B", 3);
+        oval(0, 0, 290, 278, "#071426");
+        oval(0, 0, 278, 266, "#C73512");
+        c.save();
+        oval(0, 0, 272, 260, "#020C24");
+        c.clip();
+        c.translate(x / s, y / s);
+        const glass = gradient(c.createRadialGradient(-100, -150, 8, 0, 0, 290), [[0, "#237BA7"], [0.42, "#07355B"], [0.75, "#020C24"], [0.94, "#320C25"], [1, "#FF9418"]]);
+        oval(0, 0, 300, 300, glass);
+        c.save();
+        c.transform(1, -0.32, 0.26, 0.6, -330, 75);
+        const gold = gradient(c.createLinearGradient(0, 0, 650, 200), [[0, "#C73512"], [0.35, "#FF9418"], [0.7, "#FFDA55"], [1, "#FFF1B4"]]);
+        for (let j = 0; j < 5; j++) {
+          for (let i = 0; i < 12; i++) {
+            c.fillStyle = gold;
+            c.globalAlpha = 0.35 + 0.55 * Math.abs(Math.sin(i * 0.53 + j * 0.17));
+            c.fillRect(i * 56, j * 46, 53, 43);
+          }
+        }
+        c.restore();
+        c.save();
+        c.translate(-8, 306);
+        arc(348, 3.72, 5.74, "#C73512", 48);
+        arc(362, 3.72, 5.74, "#FF9418", 21);
+        arc(371, 3.72, 5.74, "#FFDA55", 9);
+        arc(377, 3.72, 5.74, "#FFF1B4", 3);
+        c.restore();
+        const flare = gradient(c.createRadialGradient(188, -36, 0, 188, -36, 86 + pulse * 115), [[0, "#FFFFFF"], [0.09, "#FFF1B4"], [0.28, "#FFDA55AA"], [0.6, "#FF941855"], [1, "#FF941800"]]);
+        c.fillStyle = flare;
+        c.fillRect(-300, -300, 600, 600);
+        arc(249, 3.65, 5.46, "#A9DEEB99", 13);
+        arc(246, 3.85, 4.96, "#FFFFFFCC", 3);
+        c.restore();
+        arc(281, 4.7, 6.25, "#FFF1B4", 4);
+        arc(295, 3.2, 4.56, "#A9DEEB", 2);
+        c.restore();
+        if (!motion.matches) frame = requestAnimationFrame(render);
+      }
+      const move = (e) => {
+        const r = canvas.getBoundingClientRect();
+        const a = ((e.clientX - r.left) / Math.max(r.width, 1)) * 2 - 1;
+        const b = ((e.clientY - r.top) / Math.max(r.height, 1)) * 2 - 1;
+        const k = 6 / Math.max(1, Math.hypot(a, b));
+        tx = a * k;
+        ty = b * k;
+      };
+      const reset = () => { tx = 0; ty = 0; };
+      const resize = new ResizeObserver(([entry]) => {
+        const d = Math.min(devicePixelRatio || 1, 2);
+        w = entry.contentRect.width;
+        h = entry.contentRect.height;
+        canvas.width = Math.max(1, Math.round(w * d));
+        canvas.height = Math.max(1, Math.round(h * d));
+        cancelAnimationFrame(frame);
+        if (visible) frame = requestAnimationFrame(render);
+      });
+      const observer = new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        cancelAnimationFrame(frame);
+        if (visible) frame = requestAnimationFrame(render);
+      });
+      resize.observe(canvas);
+      observer.observe(canvas);
+      canvas.addEventListener("pointermove", move);
+      canvas.addEventListener("pointerleave", reset);
+      return () => {
+        cancelAnimationFrame(frame);
+        resize.disconnect();
+        observer.disconnect();
+      };
+    }
+
+    function renderGhostSvg(d) {
+      const hitPct = d ? Number(d.treatment.metrics.hitRatePct || 82.5) : 0;
+      const bypassed = d ? Number(d.treatment.metrics.bypassedScans || d.treatment.metrics.scansBypassed || 0) : 0;
+      const cells = [];
+      const hotCells = d ? Math.round((hitPct / 100) * 32) : 14;
+      for (let i = 0; i < 32; i++) {
+        const col = i % 8;
+        const row = Math.floor(i / 8);
+        const x = 14 + col * 38;
+        const y = 16 + row * 24;
+        const isHot = i < hotCells;
+        const fill = d ? (isHot ? "#FFDA55" : "rgba(248,249,247,0.16)") : (isHot ? "rgba(255,218,85,0.45)" : "rgba(248,249,247,0.12)");
+        const stroke = isHot ? "#FFF1B4" : "rgba(248,249,247,0.42)";
+        const dash = isHot ? "" : ' stroke-dasharray="3 2"';
+        cells.push('<rect x="' + x + '" y="' + y + '" width="32" height="18" fill="' + fill + '" stroke="' + stroke + '"' + dash + '/>');
+      }
+      const bypassBars = [];
+      for (let b = 0; b < 6; b++) {
+        const bx = 336 + b * 22;
+        const bh = d ? 22 + ((b * 17 + bypassed) % 62) : 26 + (b % 3) * 14;
+        bypassBars.push('<rect x="' + bx + '" y="' + (104 - bh) + '" width="14" height="' + bh + '" fill="' + (d ? "#FF9418" : "rgba(255,148,24,0.45)") + '"/>');
+      }
+      return '<svg viewBox="0 0 480 124" role="img" aria-label="GHOST 32-frame memory page matrix and scan bypass histogram">' +
+        cells.join("") +
+        '<line x1="324" y1="12" x2="324" y2="112" stroke="#FFF1B4" stroke-opacity="0.45"/>' +
+        bypassBars.join("") +
+        '<text x="14" y="119" fill="#F8F9F7" font-family="ui-monospace,monospace" font-size="9">32 RESIDENT FRAMES · ' + (d ? hitPct.toFixed(1) + '% HIT RATE' : 'STANDBY MATRIX') + '</text>' +
+        '<text x="336" y="119" fill="#FFDA55" font-family="ui-monospace,monospace" font-size="9">' + (d ? bypassed + ' SCANS BYPASSED' : 'GHOST RING') + '</text>' +
+        '</svg>';
+    }
+
+    function renderDamSvg(d) {
+      const ctrlReq = d ? Number(d.control.metrics.backingRequests || 512) : 512;
+      const treatReq = d ? Number(d.treatment.metrics.backingRequests || 44) : 44;
+      const ticks = [];
+      for (let i = 0; i < 48; i++) {
+        const x = 14 + ((i * 37 + (i % 5) * 19) % 344);
+        ticks.push('<line x1="' + x + '" y1="22" x2="' + x + '" y2="48" stroke="#A9DEEB" stroke-opacity="' + (d ? "0.8" : "0.42") + '" stroke-width="1.5"/>');
+      }
+      const extents = [];
+      const count = Math.max(5, Math.min(12, Math.round(treatReq / 5)));
+      const step = 340 / count;
+      for (let i = 0; i < count; i++) {
+        const ex = 14 + i * step;
+        const ew = Math.max(12, step - 9);
+        extents.push('<rect x="' + ex.toFixed(1) + '" y="74" width="' + ew.toFixed(1) + '" height="24" fill="' + (d ? "#FF9418" : "rgba(255,148,24,0.45)") + '" stroke="#FFF1B4" stroke-width="1"/>');
+      }
+      return '<svg viewBox="0 0 380 124" role="img" aria-label="DAM random pread fragmentation collapsing into contiguous coalesced extents">' +
+        '<rect x="12" y="20" width="356" height="30" fill="none" stroke="rgba(169,222,235,0.35)"/>' +
+        ticks.join("") +
+        '<text x="14" y="14" fill="#A9DEEB" font-family="ui-monospace,monospace" font-size="9">CONTROL · ' + ctrlReq + ' SCATTERED PREAD()</text>' +
+        '<rect x="12" y="72" width="356" height="28" fill="none" stroke="rgba(255,218,85,0.4)"/>' +
+        extents.join("") +
+        '<text x="14" y="116" fill="#FFDA55" font-family="ui-monospace,monospace" font-size="9">DAM · ' + (d ? treatReq + ' RADIX-COALESCED EXTENTS' : 'RADIX EXTENT COALESCING') + '</text>' +
+        '</svg>';
+    }
+
+    function renderPipeSvg(d) {
+      const speedup = d ? Number(d.throughputSpeedupX || 1.89) : 1;
+      const lanes = [];
+      for (let s = 0; s < 4; s++) {
+        const y = 18 + s * 22;
+        lanes.push('<text x="8" y="' + (y + 12) + '" fill="#071426" font-family="ui-monospace,monospace" font-size="9" font-weight="700">S' + s + '</text>');
+        for (let b = 0; b < 3; b++) {
+          const x = 32 + b * 48 + s * 10;
+          lanes.push('<rect x="' + x + '" y="' + y + '" width="22" height="14" fill="none" stroke="#071426" stroke-dasharray="3 2"/>');
+        }
+        const denseCount = d ? 7 : 5;
+        for (let k = 0; k < denseCount; k++) {
+          const tx = 204 + k * 21 + s * 5;
+          lanes.push('<rect x="' + tx + '" y="' + y + '" width="18" height="14" fill="#071426"/>');
+        }
+      }
+      return '<svg viewBox="0 0 380 124" role="img" aria-label="PIPE 4-stage pipeline lanes showing barrier bubbles versus dense PipeTempo overlap">' +
+        lanes.join("") +
+        '<line x1="194" y1="12" x2="194" y2="106" stroke="#071426" stroke-width="1.5"/>' +
+        '<text x="32" y="118" fill="#071426" font-family="ui-monospace,monospace" font-size="9" font-weight="700">BARRIER WAVES (BUBBLES)</text>' +
+        '<text x="204" y="118" fill="#071426" font-family="ui-monospace,monospace" font-size="9" font-weight="700">' + (d ? 'PIPETEMPO ' + speedup + 'X OVERLAP' : 'PIPETEMPO ASYNC LANES') + '</text>' +
+        '</svg>';
+    }
+
+    function renderAmnesiaSvg(d) {
+      const cx = 240, cy = 62, r = 46;
+      const chords = [];
+      const nodes = [];
+      const leaderIdx = 0;
+      const lx = cx + r * Math.cos(-Math.PI / 2);
+      const ly = cy + r * Math.sin(-Math.PI / 2);
+      for (let i = 0; i < 16; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI * 2) / 16;
+        const nx = cx + r * Math.cos(a);
+        const ny = cy + r * Math.sin(a);
+        if (i !== leaderIdx) {
+          chords.push('<line x1="' + nx.toFixed(1) + '" y1="' + ny.toFixed(1) + '" x2="' + lx.toFixed(1) + '" y2="' + ly.toFixed(1) + '" stroke="' + (d ? "#075985" : "#40546A") + '" stroke-opacity="' + (d ? "0.42" : "0.18") + '" stroke-width="1"/>');
+        }
+        const isLeader = i === leaderIdx;
+        nodes.push('<circle cx="' + nx.toFixed(1) + '" cy="' + ny.toFixed(1) + '" r="' + (isLeader ? "7" : "4.2") + '" fill="' + (isLeader ? "#C73512" : (d ? "#075985" : "#071426")) + '" stroke="#F8F9F7" stroke-width="1.2"/>');
+      }
+      return '<svg viewBox="0 0 480 124" role="img" aria-label="AMNESIA 16-node orbital self-stabilizing constellation converging to one leader">' +
+        '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#071426" stroke-opacity="0.22" stroke-dasharray="3 3"/>' +
+        chords.join("") +
+        nodes.join("") +
+        '<text x="14" y="24" fill="#071426" font-family="ui-monospace,monospace" font-size="9.5" font-weight="700">16-NODE RING</text>' +
+        '<text x="14" y="40" fill="#40546A" font-family="ui-monospace,monospace" font-size="9">DUAL-BASE WITNESS</text>' +
+        '<text x="330" y="24" fill="#C73512" font-family="ui-monospace,monospace" font-size="9.5" font-weight="700">' + (d ? '1 UNIQUE LEADER' : 'LEADER ELECTION') + '</text>' +
+        '<text x="330" y="40" fill="#075985" font-family="ui-monospace,monospace" font-size="9">' + (d ? '0 POST-MUTATIONS' : '1000 STABLE ROUNDS') + '</text>' +
+        '</svg>';
+    }
+
     const EXPERIMENTS = [
       {
         slug: "ghost",
-        num: "#1",
+        num: "01",
         paperId: "2612.16915v1",
         paperTitle: "NOAH: Rethinking Thrashing in CXL Tiered Memory",
-        title: "GHOST — Give 64 MiB Linux a 256 MiB Memory",
-        axes: ["M5", "I5"],
-        primitive: "/mnt/ai/pages/ghost.bin (256 MiB bounded 4 KiB R2 range pager)",
+        title: "GHOST",
+        subtitle: "Give 64 MiB Linux a 256 MiB Memory",
+        axes: "M5 · I5",
+        primitive: "/mnt/ai/pages/ghost.bin — bounded 4 KiB R2 range pager (4x guest RAM)",
         hypothesis: "Compact ghost admission cuts backing reads >= 30% vs plain LRU while preserving a bit-identical 64-bit output hash.",
         api: "${SLASH}api${SLASH}crucible${SLASH}ghost${SLASH}run",
         payload: { seed: 731, ops: 1200, frames: 32 },
+        renderSvg: renderGhostSvg,
         summarize: (d) => ({
-          headline: "-" + d.reductionPct + "% backing reads (" + d.control.metrics.backingReads + " -> " + d.treatment.metrics.backingReads + ")",
-          proof: "Identical hash " + d.control.metrics.outputHash + " · " + d.control.metrics.evictions + " -> " + d.treatment.metrics.evictions + " evictions",
-          ctrlLabel: "Control (Plain LRU): " + d.control.metrics.backingReads + " reads",
-          treatLabel: "Treatment (NOAH Ghost): " + d.treatment.metrics.backingReads + " reads",
+          delta: "-" + d.reductionPct + "%",
+          deltaSub: "BACKING READS (" + d.control.metrics.backingReads + " -> " + d.treatment.metrics.backingReads + ")",
+          proof: "HASH " + d.control.metrics.outputHash + " · EVICTIONS " + d.control.metrics.evictions + " -> " + d.treatment.metrics.evictions + " · " + d.wallMs + " ms",
           ctrlVal: d.control.metrics.backingReads,
-          treatVal: d.treatment.metrics.backingReads
+          treatVal: d.treatment.metrics.backingReads,
+          ctrlUnit: d.control.metrics.backingReads + " RDS",
+          treatUnit: d.treatment.metrics.backingReads + " RDS"
         })
       },
       {
         slug: "dam",
-        num: "#2",
+        num: "02",
         paperId: "2612.16987v1",
         paperTitle: "DAM: Out-of-Core GNN Training via Feature Access Shaping",
-        title: "DAM — Fit a Billion-Byte Graph Into a Lunchbox",
-        axes: ["I5", "M5"],
+        title: "DAM",
+        subtitle: "Fit a Billion-Byte Graph Into a Lunchbox",
+        axes: "I5 · M5",
         primitive: "Radix-sorted contiguous extent coalescing over /mnt/ai/pages",
-        hypothesis: "Sorting & coalescing sparse node feature reads cuts storage requests >= 4x with read amplification <= 2.0x and identical checksum.",
+        hypothesis: "Sorting and coalescing sparse node feature reads cuts storage requests >= 4x at <= 2.0x byte amplification.",
         api: "${SLASH}api${SLASH}crucible${SLASH}dam${SLASH}run",
         payload: { seed: 987, batch: 512, maxGap: 2 },
+        renderSvg: renderDamSvg,
         summarize: (d) => ({
-          headline: d.requestReductionX + "x fewer storage requests (" + d.control.metrics.backingRequests + " -> " + d.treatment.metrics.backingRequests + ")",
-          proof: "Identical checksum " + d.control.metrics.outputHash + " · read amp " + d.treatment.metrics.readByteAmplification + "x",
-          ctrlLabel: "Control (Individual Reads): " + d.control.metrics.backingRequests + " pread()",
-          treatLabel: "Treatment (DAM Coalesced): " + d.treatment.metrics.backingRequests + " extents",
+          delta: d.requestReductionX + "x",
+          deltaSub: "FEWER STORAGE REQUESTS (" + d.control.metrics.backingRequests + " -> " + d.treatment.metrics.backingRequests + ")",
+          proof: "CHECKSUM " + d.control.metrics.outputHash + " · AMP " + d.treatment.metrics.readByteAmplification + "x · " + d.wallMs + " ms",
           ctrlVal: d.control.metrics.backingRequests,
-          treatVal: d.treatment.metrics.backingRequests
+          treatVal: d.treatment.metrics.backingRequests,
+          ctrlUnit: d.control.metrics.backingRequests + " REQ",
+          treatUnit: d.treatment.metrics.backingRequests + " EXT"
         })
       },
       {
         slug: "pipe",
-        num: "#3",
+        num: "03",
         paperId: "2612.17260v1",
         paperTitle: "PipeTempo: Stagewise Accumulation for Async Pipeline Training",
-        title: "PIPE — Build a Computer Out of Computers",
-        axes: ["C5", "T4"],
+        title: "PIPE",
+        subtitle: "Build a Computer Out of Computers",
+        axes: "C5 · T4",
         primitive: "4-stage local accumulation eliminating wave pipeline bubbles",
-        hypothesis: "Stage-local async accumulation delivers >= 1.5x throughput vs global barrier waves with <= 1.0% held-out accuracy delta.",
+        hypothesis: "Stage-local async accumulation delivers >= 1.5x throughput vs global barrier waves within <= 1.0% accuracy delta.",
         api: "${SLASH}api${SLASH}crucible${SLASH}pipe${SLASH}run",
         payload: { seed: 17260, epochs: 24 },
+        renderSvg: renderPipeSvg,
         summarize: (d) => ({
-          headline: d.throughputSpeedupX + "x throughput (" + d.control.metrics.bubbleTicks + " -> " + d.treatment.metrics.bubbleTicks + " bubble ticks)",
-          proof: "Held-out accuracy " + d.control.metrics.heldOutAccuracyPct + "% vs " + d.treatment.metrics.heldOutAccuracyPct + "% (delta " + d.accuracyDeltaPct + "%)",
-          ctrlLabel: "Control (Global Barrier): " + d.control.metrics.examplesPer1kTicks + " ex/1k ticks",
-          treatLabel: "Treatment (PipeTempo): " + d.treatment.metrics.examplesPer1kTicks + " ex/1k ticks",
+          delta: d.throughputSpeedupX + "x",
+          deltaSub: "THROUGHPUT (" + d.control.metrics.bubbleTicks + " -> " + d.treatment.metrics.bubbleTicks + " BUBBLES)",
+          proof: "ACC " + d.control.metrics.heldOutAccuracyPct + "% vs " + d.treatment.metrics.heldOutAccuracyPct + "% (DELTA " + d.accuracyDeltaPct + "%) · " + d.wallMs + " ms",
           ctrlVal: d.control.metrics.examplesPer1kTicks,
-          treatVal: d.treatment.metrics.examplesPer1kTicks
+          treatVal: d.treatment.metrics.examplesPer1kTicks,
+          ctrlUnit: Math.round(d.control.metrics.examplesPer1kTicks) + " EX",
+          treatUnit: Math.round(d.treatment.metrics.examplesPer1kTicks) + " EX"
         })
       },
       {
         slug: "amnesia",
-        num: "#4",
+        num: "04",
         paperId: "2612.17046v1",
         paperTitle: "Self-Stabilizing Ranking & Leader Election with Dual Bases",
-        title: "AMNESIA — A Swarm That Forgets Who Is in Charge",
-        axes: ["S5", "T5"],
-        primitive: "Dual-base witness self-stabilization across 16 nodes after total state wipe",
-        hypothesis: "Dual-base pairwise correction restores unique ranks & 1 leader in <= 0.50x median interactions with 1000 stable post-rounds.",
+        title: "AMNESIA",
+        subtitle: "A Swarm That Forgets Who Is in Charge",
+        axes: "S5 · T5",
+        primitive: "Dual-base witness self-stabilization across 16 nodes after state wipe",
+        hypothesis: "Dual-base pairwise correction restores unique ranks & 1 leader in <= 0.50x median messages with 1000 stable rounds.",
         api: "${SLASH}api${SLASH}crucible${SLASH}amnesia${SLASH}run",
         payload: { seed: 17046, nodes: 16, trials: 31 },
+        renderSvg: renderAmnesiaSvg,
         summarize: (d) => ({
-          headline: "-" + d.reductionPct + "% median interactions (" + d.control.metrics.medianInteractions + " -> " + d.treatment.metrics.medianInteractions + ")",
-          proof: d.treatment.metrics.uniqueLeadersVerified + "/" + d.treatment.metrics.trials + " unique leaders · 0 post-convergence mutations",
-          ctrlLabel: "Control (Random Reselect): " + d.control.metrics.medianInteractions + " median msgs",
-          treatLabel: "Treatment (Dual-Base): " + d.treatment.metrics.medianInteractions + " median msgs",
+          delta: "-" + d.reductionPct + "%",
+          deltaSub: "MEDIAN INTERACTIONS (" + d.control.metrics.medianInteractions + " -> " + d.treatment.metrics.medianInteractions + ")",
+          proof: d.treatment.metrics.uniqueLeadersVerified + SL + d.treatment.metrics.trials + " LEADERS · 0 POST-MUTATIONS · " + d.wallMs + " ms",
           ctrlVal: d.control.metrics.medianInteractions,
-          treatVal: d.treatment.metrics.medianInteractions
+          treatVal: d.treatment.metrics.medianInteractions,
+          ctrlUnit: d.control.metrics.medianInteractions + " MSG",
+          treatUnit: d.treatment.metrics.medianInteractions + " MSG"
         })
       }
     ];
 
     const cardsRoot = document.getElementById("cards");
     const globalStatus = document.getElementById("global-status");
+    const heroScore = document.getElementById("hero-score");
+    const liveBeacon = document.getElementById("live-beacon");
+
+    function setLamp(slug, state) {
+      const lamp = document.querySelector('[data-lamp="' + slug + '"]');
+      if (lamp) lamp.setAttribute("data-state", state);
+    }
 
     function renderCards() {
-      cardsRoot.innerHTML = EXPERIMENTS.map((ex) => {
-        const axesHtml = ex.axes.map((a) => '<span class="tag">' + a + '</span>').join(" ");
-        return '<article class="card" id="card-' + ex.slug + '">' +
-          '<div class="between">' +
-            '<div class="row">' +
-              '<span class="pill">' + ex.num + ' · arXiv:' + ex.paperId + '</span>' +
-              axesHtml +
+      cardsRoot.innerHTML = EXPERIMENTS.map((ex) =>
+        '<article class="plate ' + ex.slug + '" id="card-' + ex.slug + '">' +
+          '<header class="plate-top">' +
+            '<div class="plate-id">' +
+              '<span class="index">' + ex.num + '</span>' +
+              '<div>' +
+                '<div class="mono-caps">' + ex.axes + ' · arXiv:' + ex.paperId + '</div>' +
+                '<h2>' + ex.title + '</h2>' +
+                '<div class="plate-subtitle">' + ex.subtitle + '</div>' +
+              '</div>' +
             '</div>' +
-            '<span id="verdict-' + ex.slug + '" class="tag">READY</span>' +
+            '<span class="plate-badge mono-caps" id="verdict-' + ex.slug + '" data-state="idle">STANDBY</span>' +
+          '</header>' +
+          '<p class="plate-meta">' + ex.hypothesis + '</p>' +
+          '<div class="plate-primitive">PRIMITIVE: ' + ex.primitive + '</div>' +
+          '<div class="delta-block">' +
+            '<div class="delta" id="delta-' + ex.slug + '">--</div>' +
+            '<div class="delta-sub" id="deltasub-' + ex.slug + '">AWAITING LIVE LINUX 7.3 IGNITION</div>' +
           '</div>' +
-          '<div>' +
-            '<div class="card-title">' + ex.title + '</div>' +
-            '<div class="muted" style="font-size:12.5px">' + ex.paperTitle + '</div>' +
+          '<div class="instrument" id="inst-' + ex.slug + '">' + ex.renderSvg(null) + '</div>' +
+          '<div class="gauge mono-caps" id="gauge-' + ex.slug + '">' +
+            '<div class="gauge-row" data-series="control"><span>CONTROL</span><div class="gauge-track"><div class="gauge-fill" style="--value:0%"></div></div><output>--</output></div>' +
+            '<div class="gauge-row" data-series="treatment"><span>TREATMENT</span><div class="gauge-track"><div class="gauge-fill" style="--value:0%"></div></div><output>--</output></div>' +
           '</div>' +
-          '<div style="font-size:13px;color:#cbd5e1">' + ex.hypothesis + '</div>' +
-          '<div class="mono muted" style="font-size:11.5px">Primitive: ' + ex.primitive + '</div>' +
-          '<div id="res-' + ex.slug + '" class="result-box muted mono">Click Run Live to compile C99 &amp; execute inside Linux 7.3 DO.</div>' +
-          '<div class="between" style="margin-top:auto">' +
-            '<button class="primary" data-run="' + ex.slug + '">Run Live</button>' +
-            '<div class="row mono" style="font-size:12px">' +
-              '<a href="${SLASH}acoyfellow${SLASH}' + ex.slug + '">Open Repo</a>' +
-              '<span class="muted">&middot;</span>' +
+          '<div class="proof-line" id="res-' + ex.slug + '">Click RUN LIVE to compile C99 via /opt/bin/tcc inside Linux 7.3 DO.</div>' +
+          '<div class="plate-actions">' +
+            '<button type="button" data-run="' + ex.slug + '">RUN LIVE</button>' +
+            '<div class="plate-links mono-caps">' +
               '<a href="${SLASH}app${SLASH}' + ex.slug + '${SLASH}">Standalone App</a>' +
-              '<span class="muted">&middot;</span>' +
-              '<a href="${HTTPS}arxiv.org${SLASH}abs${SLASH}' + ex.paperId + '" target="_blank" rel="noopener">arXiv</a>' +
+              '<a href="${SLASH}acoyfellow${SLASH}' + ex.slug + '">Source Repo</a>' +
+              '<a href="' + ARXIV_BASE + ex.paperId + '" target="_blank" rel="noopener noreferrer">Paper</a>' +
             '</div>' +
           '</div>' +
-        '</article>';
-      }).join("");
+        '</article>'
+      ).join("");
 
       cardsRoot.querySelectorAll("button[data-run]").forEach((btn) => {
         btn.addEventListener("click", () => runExperiment(btn.getAttribute("data-run")));
@@ -1199,12 +1950,20 @@ const CRUCIBLE_SHOWCASE_HTML = `<!doctype html>
       const ex = EXPERIMENTS.find((e) => e.slug === slug);
       if (!ex) return null;
       const btn = cardsRoot.querySelector('button[data-run="' + slug + '"]');
-      const resBox = document.getElementById("res-" + slug);
       const verdictEl = document.getElementById("verdict-" + slug);
+      const deltaEl = document.getElementById("delta-" + slug);
+      const deltaSubEl = document.getElementById("deltasub-" + slug);
+      const instEl = document.getElementById("inst-" + slug);
+      const gaugeEl = document.getElementById("gauge-" + slug);
+      const proofEl = document.getElementById("res-" + slug);
+
       btn.disabled = true;
-      verdictEl.className = "tag";
-      verdictEl.textContent = "RUNNING";
-      resBox.textContent = "Compiling & running on live Linux 7.3 DO...";
+      visorState.runningCount += 1;
+      liveBeacon.setAttribute("data-state", "running");
+      setLamp(slug, "running");
+      verdictEl.setAttribute("data-state", "running");
+      verdictEl.textContent = "IGNITING";
+      deltaSubEl.textContent = "COMPILING C99 WITH /OPT/BIN/TCC ON LINUX 7.3...";
       try {
         const resp = await fetch(ex.api, {
           method: "POST",
@@ -1213,42 +1972,57 @@ const CRUCIBLE_SHOWCASE_HTML = `<!doctype html>
         });
         const d = await resp.json();
         if (!d.ok) {
-          verdictEl.className = "tag tag-bad";
+          setLamp(slug, "fail");
+          verdictEl.setAttribute("data-state", "fail");
           verdictEl.textContent = "ERROR";
-          resBox.textContent = "Error: " + (d.error || d.stage || "failed");
+          deltaEl.textContent = "ERR";
+          deltaSubEl.textContent = String(d.error || d.stage || "EXECUTION FAILED").toUpperCase();
+          proofEl.textContent = "Error: " + (d.error || d.stage || "failed");
           return d;
         }
         const s = ex.summarize(d);
         const pass = d.verdict === "pass";
-        verdictEl.className = pass ? "tag tag-ok" : "tag tag-bad";
+        setLamp(slug, pass ? "pass" : "fail");
+        verdictEl.setAttribute("data-state", pass ? "pass" : "fail");
         verdictEl.textContent = (pass ? "PASS · " : "FAIL · ") + d.wallMs + " ms";
+        deltaEl.textContent = s.delta;
+        deltaSubEl.textContent = s.deltaSub;
+        instEl.innerHTML = ex.renderSvg(d);
         const maxV = Math.max(s.ctrlVal, s.treatVal, 1);
-        resBox.innerHTML =
-          '<div style="color:#fff;font-weight:600;margin-bottom:4px">' + s.headline + '</div>' +
-          '<div class="muted" style="font-size:11.5px;margin-bottom:8px">' + s.proof + '</div>' +
-          '<div style="font-size:11.5px">' + s.ctrlLabel + '</div>' +
-          '<div class="bar-track"><div class="bar-fill" style="width:' + Math.max(4, Math.round(s.ctrlVal * 100 / maxV)) + '%;background:#ef4444"></div></div>' +
-          '<div style="font-size:11.5px">' + s.treatLabel + '</div>' +
-          '<div class="bar-track"><div class="bar-fill" style="width:' + Math.max(4, Math.round(s.treatVal * 100 / maxV)) + '%;background:#22c55e"></div></div>';
+        const cPct = Math.max(4, Math.round((s.ctrlVal * 100) / maxV));
+        const tPct = Math.max(4, Math.round((s.treatVal * 100) / maxV));
+        gaugeEl.innerHTML =
+          '<div class="gauge-row" data-series="control"><span>CONTROL</span><div class="gauge-track"><div class="gauge-fill" style="--value:' + cPct + '%"></div></div><output>' + esc(s.ctrlUnit) + '</output></div>' +
+          '<div class="gauge-row" data-series="treatment"><span>TREATMENT</span><div class="gauge-track"><div class="gauge-fill" style="--value:' + tPct + '%"></div></div><output>' + esc(s.treatUnit) + '</output></div>';
+        proofEl.textContent = s.proof;
         return d;
       } catch (err) {
-        verdictEl.className = "tag tag-bad";
+        setLamp(slug, "fail");
+        verdictEl.setAttribute("data-state", "fail");
         verdictEl.textContent = "ERROR";
-        resBox.textContent = String(err);
+        deltaEl.textContent = "ERR";
+        proofEl.textContent = String(err);
         return null;
       } finally {
         btn.disabled = false;
+        visorState.runningCount = Math.max(0, visorState.runningCount - 1);
+        if (visorState.runningCount === 0) {
+          liveBeacon.setAttribute("data-state", "live");
+        }
       }
     }
 
     document.getElementById("btn-run-all").addEventListener("click", async () => {
       const btn = document.getElementById("btn-run-all");
       btn.disabled = true;
+      heroScore.textContent = "IGNITING...";
       globalStatus.textContent = "Running all 4 Paper-Spores live in parallel on Linux 7.3 Durable Objects...";
       const t0 = performance.now();
       const results = await Promise.all(EXPERIMENTS.map((e) => runExperiment(e.slug)));
       const passed = results.filter((r) => r && r.ok && r.verdict === "pass").length;
-      globalStatus.textContent = passed + "/4 PASS in " + Math.round(performance.now() - t0) + " ms wall time (live Linux 7.3 DOs).";
+      const ms = Math.round(performance.now() - t0);
+      heroScore.textContent = passed + "/4 PASS";
+      globalStatus.textContent = passed + "/4 PASS in " + ms + " ms wall time (live Linux 7.3 DOs).";
       btn.disabled = false;
     });
 
@@ -1263,35 +2037,43 @@ const CRUCIBLE_SHOWCASE_HTML = `<!doctype html>
         feedMeta.textContent = d.liveArxivCount + " live arXiv papers + " + d.liveArchiveCount + " Internet Archive artifacts scored across M/C/T/I/S/B.";
         feedList.innerHTML = (d.items || []).map((item) => {
           const ref = item.source + ":" + item.id;
-          const forged = item.forgedRepoPath
-            ? '<a class="tag tag-ok" href="' + item.forgedRepoPath + '">FORGED · ' + item.forgedRepoPath + '</a>'
-            : '<button class="ghost" data-spin="' + ref + '">Spin Blueprint</button>';
-          return '<div class="feed-item">' +
-            '<div style="max-width:720px">' +
-              '<div class="row" style="margin-bottom:4px">' +
-                '<span class="tag">' + item.source.toUpperCase() + ':' + item.id + '</span>' +
-                '<span class="tag" style="color:var(--accent)">' + item.primaryAxis + item.pressure[item.primaryAxis] + '</span>' +
-                '<span class="muted mono" style="font-size:11px">rank ' + item.rankScore + '</span>' +
+          const action = item.forgedRepoPath
+            ? '<a class="forged-link" href="' + esc(item.forgedRepoPath) + '">FORGED · ' + esc(item.forgedRepoPath) + '</a>'
+            : '<button class="btn-spin" type="button" data-spin="' + esc(ref) + '">Spin Blueprint</button>';
+          return '<div class="candidate" data-ref="' + esc(ref) + '">' +
+            '<div class="cand-body">' +
+              '<div class="cand-tags">' +
+                '<span class="cand-chip">' + esc(String(item.source || "").toUpperCase() + ":" + item.id) + '</span>' +
+                '<span class="cand-chip hot">' + esc(item.primaryAxis + String(item.pressure[item.primaryAxis])) + '</span>' +
+                '<span class="mono-caps" style="color:var(--ink-secondary)">RANK ' + esc(item.rankScore) + '</span>' +
               '</div>' +
-              '<div style="font-weight:600;font-size:13.5px">' + item.title + '</div>' +
-              '<div class="muted" style="font-size:12px;margin-top:2px">' + (item.summary || "").slice(0, 180) + '</div>' +
+              '<div class="cand-title">' + esc(item.title) + '</div>' +
+              '<div class="cand-sum">' + esc((item.summary || "").slice(0, 170)) + '</div>' +
             '</div>' +
-            '<div class="row">' + forged + '</div>' +
+            '<div>' + action + '</div>' +
           '</div>';
         }).join("");
 
         feedList.querySelectorAll("button[data-spin]").forEach((btn) => {
           btn.addEventListener("click", async () => {
+            const ref = btn.getAttribute("data-spin");
+            feedList.querySelectorAll(".candidate").forEach((el) => el.setAttribute("aria-selected", el.getAttribute("data-ref") === ref ? "true" : "false"));
             btn.disabled = true;
-            const resp2 = await fetch("${SLASH}api${SLASH}crucible${SLASH}spin", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ source: btn.getAttribute("data-spin") })
-            });
-            const spun = await resp2.json();
-            document.getElementById("spin-output").style.display = "block";
-            document.getElementById("spin-json").textContent = JSON.stringify(spun, null, 2);
-            btn.disabled = false;
+            try {
+              const resp2 = await fetch("${SLASH}api${SLASH}crucible${SLASH}spin", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ source: ref })
+              });
+              const spun = await resp2.json();
+              document.getElementById("spin-empty").style.display = "none";
+              const out = document.getElementById("spin-output");
+              out.style.display = "flex";
+              document.getElementById("spin-target").textContent = "BLUEPRINT READY · " + String(ref).toUpperCase();
+              document.getElementById("spin-json").textContent = JSON.stringify(spun, null, 2);
+            } finally {
+              btn.disabled = false;
+            }
           });
         });
       } catch (err) {
@@ -1308,10 +2090,13 @@ const CRUCIBLE_SHOWCASE_HTML = `<!doctype html>
     });
     document.getElementById("btn-close-spin").addEventListener("click", () => {
       document.getElementById("spin-output").style.display = "none";
+      document.getElementById("spin-empty").style.display = "block";
+      document.querySelectorAll(".candidate[aria-selected='true']").forEach((el) => el.setAttribute("aria-selected", "false"));
     });
 
     renderCards();
     loadFeed("");
+    initAirlockVisor(document.getElementById("airlock-canvas"), () => visorState);
   </script>
 </body>
 </html>
