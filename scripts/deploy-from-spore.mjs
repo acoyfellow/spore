@@ -94,7 +94,7 @@ async function main() {
 
   try {
     console.log(`[deploy-from-spore] cloning ${check.url} (ref=${ref}) into ${tmpDir}`);
-    run("git", ["clone", "--depth", "1", "--branch", ref, check.url, tmpDir], { env });
+    run("git", ["clone", "--branch", ref, "--single-branch", check.url, tmpDir], { env });
     const commitSha = runCapture("git", ["rev-parse", "HEAD"], { cwd: tmpDir, env });
     console.log(`[deploy-from-spore] checked out Spore commit ${commitSha}`);
 
