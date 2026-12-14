@@ -250,6 +250,7 @@ export function renderSporeEmbedPlayerHtml({
 </style>
 </head>
 <body>
+<main>
 <iframe src="${escapeHtml(fullAppUrl)}" title="${safeTitle}" sandbox="allow-scripts allow-forms allow-popups" allow="fullscreen; autoplay" referrerpolicy="no-referrer"></iframe>
 <a class="pill" href="${escapeHtml(fullRepoUrl)}" target="_blank" rel="noopener noreferrer">
   <span class="dot"></span>
@@ -257,6 +258,7 @@ export function renderSporeEmbedPlayerHtml({
   <span class="tag">${safeBadge}</span>
   <span class="open">Open in Spore ↗</span>
 </a>
+</main>
 </body>
 </html>`;
   }
@@ -297,7 +299,7 @@ h1,p{margin:0;overflow-wrap:anywhere}p{max-width:48ch;color:#b9cabe}a{color:#83f
   .badge{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;padding:2px 7px;border-radius:999px;border:1px solid rgba(74,222,128,0.3);color:#86efac;background:rgba(21,128,61,0.18);flex-shrink:0}
   .sub{padding:8px 16px;font-size:12px;color:#98a89b;border-bottom:1px solid #151f18;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tabs{display:flex;align-items:center;gap:6px;padding:8px 16px;overflow-x:auto;border-bottom:1px solid #151f18;background:#0a0f0b}
-  .tab{border:1px solid #1f2d22;background:#101712;color:#b8c7bb;border-radius:7px;padding:4px 9px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;cursor:pointer;white-space:nowrap}
+  .tab{border:1px solid #1f2d22;background:#101712;color:#b8c7bb;border-radius:7px;min-height:28px;padding:4px 9px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;cursor:pointer;white-space:nowrap}
   .tab.active{border-color:#4ade80;color:#eef7ef;background:#142519}
   pre{flex:1;margin:0;padding:14px 16px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.55;color:#d6e3d8;background:#070b08;white-space:pre-wrap;word-break:break-word}
   .foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 16px;border-top:1px solid #1b271e;background:#0c120d;font-size:12px;color:#8ea192}
@@ -306,7 +308,7 @@ h1,p{margin:0;overflow-wrap:anywhere}p{max-width:48ch;color:#b9cabe}a{color:#83f
 </style>
 </head>
 <body>
-<div class="wrap">
+<main class="wrap">
   <div class="top">
     <div class="brand">
       <span class="dot"></span>
@@ -322,7 +324,7 @@ h1,p{margin:0;overflow-wrap:anywhere}p{max-width:48ch;color:#b9cabe}a{color:#83f
     <span>Interactive Spore preview · read-only</span>
     <span>${fileNames.length} files</span>
   </div>
-</div>
+</main>
 <script>
 const BOX = ${escapeJsString(boxName)};
 const FILES = ${JSON.stringify(shownFiles).replaceAll("<", String.raw`\u003c`)};
