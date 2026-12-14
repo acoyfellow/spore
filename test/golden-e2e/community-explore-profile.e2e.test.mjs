@@ -1,9 +1,56 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { verifyTraceAgainstSpec } from "../../scripts/model-check.mjs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkProfileNavigation } from "../helpers/profile-browser.mjs";
+import { exploreSpec, verifyTraceAgainstSpec } from "../../scripts/model-check.mjs";
 import communitySpec from "../../specs/community-explore-profile.spec.mjs";
 import { CommunityStore } from "../../src/community.mjs";
 import { createSeededDoSqlite } from "../helpers/do-sqlite.mjs";
+
+test("profile repository links preserve owner on click, refresh and Back in Chrome", async (t) => {
+  const broken = exploreSpec(communitySpec, { ...communitySpec.validConfig, preserveRepoOwner: false });
+  assert.equal(broken.violatedInvariant, "ProfileLinkMatchesRepoOwner");
+  const dist = mkdtempSync(join(tmpdir(), "spore-profile-"));
+  t.after(() => rmSync(dist, { recursive: true, force: true }));
+  execFileSync("npm", ["--prefix", "site", "run", "build", "--", "--outDir", dist], { stdio: "pipe" });
+  const origin = ["http:", "", "127.0.0.1:8790"].join("/");
+  for (const fixture of [
+    { handle: "acoyfellow", owner: "acoyfellow", name: "rig", mobile: false },
+    { handle: "acoyfellow", owner: "acoyfellow", name: "rig", mobile: true },
+    { handle: "alice", owner: "team", name: "sample", mobile: false },
+  ]) {
+    const { handle, owner, name } = fixture;
+    const readme = "Workspace for " + owner + "/" + name;
+    const prepare = async (page) => {
+      await page.route("**/*", (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin !== origin) {return route.abort();}
+        const path = url.pathname;
+        if (path.startsWith("/assets/")) {return route.fulfill({ path: join(dist, path) });}
+        if (path === "/" + handle || path === "/" + owner + "/" + name) {
+          return route.fulfill({ path: join(dist, "index.html") });
+        }
+        if (path === "/api/profiles/" + handle) {
+          return route.fulfill({ json: {
+            ok: true, found: true, profile: { handle, displayName: "Profile " + handle },
+            boxes: [{ name, ownerHandle: owner, visibility: "public", image: "dev" }],
+          } });
+        }
+        if (url.searchParams.get("box") === name) {
+          if (path === "/api/files") {
+            return route.fulfill({ json: { ok: true, files: [{ path: "/README.md", kind: "file", size: readme.length }] } });
+          }
+          if (path === "/api/files/README.md") {return route.fulfill({ body: readme });}
+        }
+        return route.fulfill({ json: { ok: true, authenticated: false, boxes: [] } });
+      });
+    };
+    await checkProfileNavigation({ ...fixture, origin, readme, prepare });
+  }
+});
 
 test("E2E golden path: community-explore-profile seeded SQLite profiles, stars & forks verified against spec", () => {
   const { sql, writes } = createSeededDoSqlite();

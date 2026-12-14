@@ -7,6 +7,7 @@ import { getLabEntry } from '../labs-catalog';
 
 import type { PageKind, Theme } from "./state";
 import { readServerBootPayload } from "./state";
+import { formatRepoUrlSlug, repoPath } from "./repo-path";
 
 export const applyThemeDom = (theme: Theme) => {
   const root = document.documentElement;
@@ -326,15 +327,6 @@ export const syncDocumentTitle = (
   document.title = "Spore — Edge computers without containers";
 };
 
-const formatRepoUrlSlug = (owner: string | null, box: string): string => {
-  const cleanOwner = (owner || "spore").toLowerCase();
-  const prefix = `gh--${cleanOwner}--`;
-  if (box.toLowerCase().startsWith(prefix) && box.length > prefix.length) {
-    return box.slice(prefix.length);
-  }
-  return box;
-};
-
 export const pushRouteUrl = (
   page: PageKind,
   docSlug: DocSlug,
@@ -359,11 +351,11 @@ export const pushRouteUrl = (
       if (box.startsWith("ext--") && segs.length >= 2 && segs[0].includes(".")) {
         target = location.pathname + location.search;
       } else {
-        target = `/${encodeURIComponent(owner || "spore")}/${encodeURIComponent(formatRepoUrlSlug(owner, box))}`;
+        target = repoPath(owner, box);
       }
     }
     else if (page === "labs") {target = lab ? `/spore/${encodeURIComponent(lab)}` : "/explore";}
-    else if (page === "box" && box) {target = `/${encodeURIComponent(owner || "spore")}/${encodeURIComponent(formatRepoUrlSlug(owner, box))}`;}
+    else if (page === "box" && box) {target = repoPath(owner, box);}
     if (location.pathname + location.search !== target) {
       history.pushState({ page, docSlug, box, lab, owner }, "", target);
       if (typeof window !== "undefined") {

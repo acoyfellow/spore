@@ -2,10 +2,12 @@ export const spec = {
   id: "community-explore-profile",
   maxStates: 2500,
   validConfig: {
+    preserveRepoOwner: true,
     allowHandleHijack: false,
     allowNegativeStars: false,
   },
   brokenConfig: {
+    preserveRepoOwner: true,
     allowHandleHijack: true,
     allowNegativeStars: false,
   },
@@ -19,11 +21,18 @@ export const spec = {
       aliceStarred: false,
       starCount: 0,
       forkCount: 0,
+      repoRoute: null,
     };
   },
 
   actions(s, cfg) {
     const out = [];
+    if (!s.repoRoute) {
+      out.push({
+        action: "open_profile_repo",
+        next: { ...s, repoRoute: { owner: "team", name: "sample", href: "/team/sample", path: cfg.preserveRepoOwner ? "/team/sample" : "/spore/sample" } },
+      });
+    }
     if (s.aliceHandle !== "alpha") {
       out.push({
         action: "alice_claims_alpha",
@@ -75,6 +84,10 @@ export const spec = {
   },
 
   invariants: {
+    ProfileLinkMatchesRepoOwner(s) {
+      const route = s.repoRoute;
+      return !route || (route.href === route.path && route.path === "/" + route.owner + "/" + route.name);
+    },
     HandleOwnershipExclusive(s) {
       if (s.hijacked) {
         return false;

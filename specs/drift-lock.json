@@ -55,10 +55,10 @@
     },
     "community-explore-profile": {
       "spec": "specs/community-explore-profile.spec.mjs",
-      "specSha256": "643f8410a2a158af2f7937a657bc02b86ae9b7c5168149088317f1d631164f36",
+      "specSha256": "d9f524ecbe2468d1371fc5ad4175eee78e0c40e78a7329a6d097d4642d8c5899",
       "ownerFiles": {
         "site/src/spores/stage-community.ts": "de3c9ef20d05d7df30445f53d533ba023dd5c96892378fbbaa982885761be8e4",
-        "site/src/spores/stage-profile.ts": "4246e30e7d7dc49526b59ed7d6ec90809b31fc2b47b1dc2a59b7945a86410be1",
+        "site/src/spores/stage-profile.ts": "b5b05049bb86bd5b7e3effb1e51421ee49af7bea7132516f04eb5ec4a95a38b8",
         "site/src/spores/stage-repo.ts": "f84d8deb41d3c9704379b56f85c17462e36e63874ee2bebf216490d7667655ff",
         "src/community.mjs": "12faade9aca989d94d1db35cd24fc662b0abe3cacbcfc8005978b2b37269f016"
       }

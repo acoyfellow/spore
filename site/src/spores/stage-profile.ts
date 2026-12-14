@@ -4,6 +4,7 @@ import type * as Html from "effect/ui/html/Html";
 import type { ActiveLabId } from "../droplet";
 import { LAB_CATALOG, OFFICIAL_STARTER_IDS } from "../labs-catalog";
 import { sporeFace } from "../spore-face";
+import { repoPath } from "../app/repo-path";
 import {
   arrowRightIcon,
   atSignIcon,
@@ -178,7 +179,7 @@ export function renderPublicProfileView<M>(
     onTogglePin: (boxName: string) => M;
     onToggleBoxVisibility: (boxName: string, nextVis: "public" | "private") => M;
     onNewBox: () => M;
-    onOpenRepo: (boxName: string) => M;
+    onOpenRepo: (boxName: string, owner: string) => M;
     onOpenLab: (id: ActiveLabId) => M;
     onStarBox: (boxName: string) => M;
     onBackToExplore: () => M;
@@ -712,6 +713,20 @@ export function renderPublicProfileView<M>(
         : h.span.class("hidden").children("")
     );
 
+  const repoLink = (box: ProfileBoxItem, fallbackOwner = profile.handle) => {
+    const owner = box.ownerHandle || fallbackOwner;
+    return h.a
+      .attr("href", repoPath(owner, box.name))
+      .on(
+        "click",
+        (ev) => {
+          if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
+          return opts.onOpenRepo(box.name, owner);
+        },
+        { preventDefault: true }
+      );
+  };
+
   const renderBoxCard = (b: ProfileBoxItem) => {
     const isPrivate = (b.visibility || "public") === "private";
     const rt = runtimeFromBox(b);
@@ -721,17 +736,8 @@ export function renderPublicProfileView<M>(
       .children(
         h.div.class("flex flex-col gap-1.5").children(
           h.div.class("flex items-center justify-between gap-2").children(
-            h.a
-              .attr("href", `/${encodeURIComponent(b.ownerHandle || profile.handle)}/${encodeURIComponent(b.name)}`)
+            repoLink(b)
               .class("inline-flex items-center gap-1.5 inline-flex items-center min-h-6 font-mono text-sm font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0")
-              .on(
-                "click",
-                (ev) => {
-                  if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                  return opts.onOpenRepo(b.name);
-                },
-                { preventDefault: true }
-              )
               .children(isPrivate ? lockIcon(h) : repoIcon(h), b.name),
             h.span
               .class("px-2 py-0.5 rounded-full text-[10px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-muted)] shrink-0")
@@ -858,17 +864,8 @@ export function renderPublicProfileView<M>(
                   h.div.class("flex flex-col gap-1 min-w-0").children(
                     h.div.class("flex items-center gap-2 flex-wrap").children(
                       repoIcon(h),
-                      h.a
-                        .attr("href", `/spore/${encodeURIComponent(b.name)}`)
+                      repoLink(b)
                         .class("inline-flex items-center min-h-6 font-mono text-sm font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
-                        .on(
-                          "click",
-                          (ev) => {
-                            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                            return opts.onOpenRepo(b.name);
-                          },
-                          { preventDefault: true }
-                        )
                         .children(b.name),
                       h.span
                         .class("px-2 py-0.5 rounded-full text-[10px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-muted)]")
@@ -954,17 +951,8 @@ export function renderPublicProfileView<M>(
                   h.div.class("flex flex-col gap-1.5 min-w-0").children(
                     h.div.class("flex items-center gap-2 flex-wrap").children(
                       isPrivate ? lockIcon(h) : repoIcon(h),
-                      h.a
-                        .attr("href", `/${encodeURIComponent(profile.handle)}/${encodeURIComponent(b.name)}`)
+                      repoLink(b)
                         .class("inline-flex items-center min-h-6 font-mono text-[15px] font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
-                        .on(
-                          "click",
-                          (ev) => {
-                            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                            return opts.onOpenRepo(b.name);
-                          },
-                          { preventDefault: true }
-                        )
                         .children(b.name),
                       h.span
                         .class("px-2 py-0.5 rounded-full text-[10px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-muted)]")
@@ -1073,17 +1061,8 @@ export function renderPublicProfileView<M>(
                   h.div.class("flex flex-col gap-1.5 min-w-0").children(
                     h.div.class("flex items-center gap-2 flex-wrap").children(
                       repoIcon(h),
-                      h.a
-                        .attr("href", `/${encodeURIComponent(b.ownerHandle || "spore")}/${encodeURIComponent(b.name)}`)
+                      repoLink(b, "spore")
                         .class("inline-flex items-center min-h-6 font-mono text-[15px] font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
-                        .on(
-                          "click",
-                          (ev) => {
-                            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                            return opts.onOpenRepo(b.name);
-                          },
-                          { preventDefault: true }
-                        )
                         .children(b.ownerHandle ? `${b.ownerHandle} / ${b.name}` : b.name)
                     ),
                     b.description

@@ -602,6 +602,16 @@ const SporeApp = Html.component({
           switcherQuery: "",
           sessionEpoch: box !== $.model.box ? $.model.sessionEpoch + 1 : $.model.sessionEpoch,
         });
+        if (page === "profile" && box) {
+          const hub = $.model.waveHub as WaveHubState;
+          if (hub.profile.profile?.handle !== box) {
+            const waveHub = markWaveBusy(hub, "profile.load", box);
+            return next.set({ ...next.model, waveHub }).run(
+              SyncTitle.make({ page, docSlug, box, lab }),
+              RunWaveActionCmd.make({ action: "profile.load", arg: box, waveHub, activeBox: null })
+            );
+          }
+        }
         return page === "box" && box
           ? next.run(SyncTitle.make({ page, docSlug, box, lab }), LoadBoxStatusCmd.make({ box }))
           : next.run(SyncTitle.make({ page, docSlug, box, lab }));
@@ -3298,7 +3308,7 @@ const SporeApp = Html.component({
                     onToggleBoxVisibility: (boxName, nextVis) =>
                       AppMessage.WaveActionTriggered({ action: "profile.toggleVisibility", arg: `${boxName}:${nextVis}` }),
                     onNewBox: () => AppMessage.NavigatedNew(),
-                    onOpenRepo: (boxName) => AppMessage.NavigatedRepo({ box: boxName }),
+                    onOpenRepo: (box, owner) => AppMessage.NavigatedRepo({ box, owner }),
                     onOpenLab: (id) => AppMessage.SelectedLab({ lab: id }),
                     onStarBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.star", arg: boxName }),
                     onBackToExplore: () => AppMessage.NavigatedExplore(),
