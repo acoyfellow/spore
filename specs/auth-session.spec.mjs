@@ -8,11 +8,13 @@ export const spec = {
     allowOffLoopbackDevLogin: false,
     requirePkceStateMatch: true,
     allowOpenRedirect: false,
+    allowRevokedSessionReplay: false,
   },
   brokenConfig: {
     allowOffLoopbackDevLogin: true,
     requirePkceStateMatch: true,
     allowOpenRedirect: false,
+    allowRevokedSessionReplay: false,
   },
   expectedBrokenInvariant: "NoOffLoopbackDevLogin",
 
@@ -21,6 +23,7 @@ export const spec = {
       oauthStatePending: false,
       sessionActive: false,
       sessionExpired: false,
+      accountRevoked: false,
       sessionSource: "none",
       lastOriginLoopback: true,
       nextPath: "/",
@@ -43,6 +46,7 @@ export const spec = {
           oauthStatePending: false,
           sessionActive: true,
           sessionExpired: false,
+          accountRevoked: false,
           sessionSource: "oauth",
         },
       });
@@ -65,6 +69,7 @@ export const spec = {
         ...s,
         sessionActive: true,
         sessionExpired: false,
+        accountRevoked: false,
         sessionSource: "dev_login",
         lastOriginLoopback: true,
       },
@@ -95,6 +100,16 @@ export const spec = {
         action: "logout",
         next: { ...s, sessionActive: false, sessionExpired: false, sessionSource: "none" },
       });
+      out.push({
+        action: "delete_account_revoke_session",
+        next: {
+          ...s,
+          sessionActive: Boolean(cfg.allowRevokedSessionReplay),
+          sessionExpired: false,
+          accountRevoked: true,
+          sessionSource: cfg.allowRevokedSessionReplay ? s.sessionSource : "none",
+        },
+      });
     }
     return out;
   },
@@ -111,6 +126,9 @@ export const spec = {
     },
     ExpiredSessionNeverActive(s) {
       return !(s.sessionExpired && s.sessionActive);
+    },
+    DeletedAccountRevokesPriorSession(s) {
+      return !(s.accountRevoked && s.sessionActive);
     },
   },
 };

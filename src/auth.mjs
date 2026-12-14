@@ -480,6 +480,7 @@ export async function resolveIdentity(request, env) {
             ? "c0-session"
             : "session"
           : "token-session",
+        sessionIatMs: normalizeSessionIatMs(parsed.iat),
         user: buildUserObject(parsed, env),
       };
     }
@@ -840,12 +841,27 @@ export function injectBootPayloadIntoHtml(html, payload) {
   return `${tag}${html}`;
 }
 
-export function handleLogoutResponse(request) {
+export function normalizeSessionIatMs(raw) {
+  const n = Number(raw || 0);
+  if (!Number.isFinite(n) || n <= 0) {return 0;}
+  return n < 1_000_000_000_000 ? Math.floor(n * 1000) : Math.floor(n);
+}
+
+export function isSessionRevokedByWatermark(identity, revokedAtMs) {
+  const watermark = Number(revokedAtMs || 0);
+  if (!Number.isFinite(watermark) || watermark <= 0) {return false;}
+  if (!identity?.authenticated) {return false;}
+  const mode = String(identity.authMode || "");
+  if (mode !== "session" && mode !== "c0-session" && mode !== "token-session") {return false;}
+  const issuedMs = normalizeSessionIatMs(identity.sessionIatMs);
+  return issuedMs <= watermark;
+}
+
+export function appendClearSessionCookies(headers, request) {
   const url = new URL(request.url);
   const secure = url.protocol === "https:";
   const host = url.hostname.toLowerCase();
   const sharedDomain = host === "customer0.dev" || host.endsWith(".customer0.dev") ? ".customer0.dev" : "";
-  const headers = new Headers();
   headers.append("set-cookie", buildCookieHeader(SESSION_COOKIE_NAME, "", { maxAge: 0, secure }));
   headers.append("set-cookie", buildCookieHeader(SHARED_SESSION_COOKIE_NAME, "", { maxAge: 0, secure }));
   if (sharedDomain) {
@@ -855,6 +871,11 @@ export function handleLogoutResponse(request) {
     );
   }
   headers.append("set-cookie", buildCookieHeader(OAUTH_TX_COOKIE_NAME, "", { maxAge: 0, secure }));
+  return headers;
+}
+
+export function handleLogoutResponse(request) {
+  const headers = appendClearSessionCookies(new Headers(), request);
   if (request.method === "POST") {
     headers.set("content-type", "application/json");
     return new Response(JSON.stringify({ ok: true }), { status: 200, headers });

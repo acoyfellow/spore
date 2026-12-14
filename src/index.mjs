@@ -167,6 +167,7 @@ import { runCamLab } from "./spores/cam.mjs";
 import { loadProofBundle, mintProofOfExecution, verifyAndRerunProof } from "./spores/proof.mjs";
 import { SPORES } from "./spores.mjs";
 import {
+  appendClearSessionCookies,
   buildOAuthStartResponse,
   checkSporeAuth,
   enforcePrivateModeGate,
@@ -177,10 +178,22 @@ import {
   injectBootPayloadIntoHtml,
   isLoopbackRequest,
   isPrivateMode,
+  isSessionRevokedByWatermark,
   ownerScopeHash,
-  resolveIdentity,
+  resolveIdentity as resolveBaseIdentity,
   resolveScopedBoxName,
+  resolveSessionSecret,
 } from "./auth.mjs";
+import {
+  buildDeleteConfirmationPhrase,
+  createAccountDeleteChallenge,
+  handleRegistryAccountRoute,
+  isInteractiveAccountDeleteAllowed,
+  purgeExternalBoxData,
+  purgeUserR2Artifacts,
+  verifyAccountDeleteChallenge,
+  verifyDeleteConfirmation,
+} from "./account-delete.mjs";
 import { deriveDefaultHandle, sanitizeHandle, SHOWCASE_PUBLIC_BOXES, stripProfileEmail } from "./community.mjs";
 import {
   ANON_OWNER_SUB,
@@ -3033,6 +3046,17 @@ export class LinuxBox extends DurableObject {
       return Response.json(readRegistryAdminSnapshot(services));
     }
 
+    if (url.pathname.startsWith("/_registry/account/")) {
+      const services = this.getRegistryServices();
+      const handled = await handleRegistryAccountRoute({
+        pathname: url.pathname,
+        request,
+        url,
+        services,
+      });
+      if (handled) {return handled;}
+    }
+
     if (url.pathname.startsWith("/_registry/crew/") || url.pathname.startsWith("/_registry/push/")) {
       const services = this.getRegistryServices();
       const handled = await handleRegistryCrewAndPushRoute({
@@ -3212,17 +3236,46 @@ export class LinuxBox extends DurableObject {
 
     if (url.pathname === "/reset" && request.method === "POST") {
       const wipe = url.searchParams.get("wipe") === "1" || url.searchParams.get("wipe") === "true";
+      const purge = url.searchParams.get("purge") === "1" || url.searchParams.get("purge") === "true";
+      let verifiedClean = true;
       await this.enqueue(async () => {
         await this.resetVm();
         this.commandsRun = 0;
-        if (wipe) {
+        if (wipe || purge) {
           this.workspaceStore.clearAll();
           this.warden.resetState();
           this.kwWarden.tainted = false;
           this.kwWarden.warden.reset();
         }
+        if (purge) {
+          if (typeof this.ctx?.storage?.deleteAlarm === "function") {
+            await this.ctx.storage.deleteAlarm().catch(() => {});
+          }
+          if (typeof this.ctx?.storage?.deleteAll === "function") {
+            await this.ctx.storage.deleteAll();
+          }
+          this.registryServices = null;
+          this.boxRegistry = null;
+          if (this.ctx?.storage?.sql) {
+            const tables = this.ctx.storage.sql
+              .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'")
+              .toArray();
+            for (const row of tables) {
+              const name = String(row?.name || "").replaceAll(/[^a-zA-Z0-9_]/g, "");
+              if (name) {
+                try {
+                  this.ctx.storage.sql.exec(`DROP TABLE IF EXISTS "${name}"`);
+                } catch {}
+              }
+            }
+            const remainingTables = this.ctx.storage.sql
+              .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'")
+              .toArray();
+            verifiedClean = remainingTables.length === 0;
+          }
+        }
       });
-      return Response.json({ ok: true, reset: true, wiped: wipe });
+      return Response.json({ ok: true, reset: true, wiped: wipe || purge, purged: purge, verifiedClean });
     }
 
     if (url.pathname === "/chat") {
@@ -4142,6 +4195,57 @@ async function callRegistrySubRoute(env, method, path, body = undefined) {
   );
   const data = await res.json().catch(() => ({ ok: false }));
   return { status: res.status, data };
+}
+
+async function applyAccountRevocationCheck(identity, env) {
+  if (!identity?.authenticated || !identity?.user?.email) {return identity;}
+  const mode = String(identity.authMode || "");
+  if (mode !== "session" && mode !== "c0-session" && mode !== "token-session") {return identity;}
+  if (!env?.SPORE) {return identity;}
+  try {
+    const rev = await callRegistrySubRoute(
+      env,
+      "GET",
+      `/_registry/account/revoked?email=${encodeURIComponent(identity.user.email)}`
+    );
+    const watermark = Number(rev.data?.revokedAtMs || 0);
+    if (isSessionRevokedByWatermark(identity, watermark)) {
+      return {
+        ...identity,
+        authenticated: false,
+        authMode: "revoked",
+        sessionRevoked: true,
+        user: null,
+      };
+    }
+  } catch {
+    return identity;
+  }
+  return identity;
+}
+
+async function resolveIdentity(request, env) {
+  return applyAccountRevocationCheck(await resolveBaseIdentity(request, env), env);
+}
+
+function isSameOriginMutationRequest(request, url) {
+  const originHeader = String(request.headers.get("origin") || "").trim();
+  if (originHeader) {
+    try {
+      return new URL(originHeader).origin === url.origin;
+    } catch {
+      return false;
+    }
+  }
+  const refererHeader = String(request.headers.get("referer") || "").trim();
+  if (refererHeader) {
+    try {
+      return new URL(refererHeader).origin === url.origin;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 async function resolveIdentityWithCrew(request, env) {
@@ -5500,9 +5604,10 @@ async function handleCommunityRoutes(request, env, url) {
       const ownByEmail = await callBoxRegistryRoute(env, "GET", `/profile?email=${encodeURIComponent(viewerEmail)}`);
       const existingOwn = ownByEmail.data?.profile || null;
       const derived = deriveDefaultHandle(viewerEmail);
+      const isServiceToken = identity?.authMode === "git-token" || identity?.authMode === "bearer-token";
       if (existingOwn && derived && derived === cleanHandle) {
         rawProfile = existingOwn;
-      } else if (!existingOwn && derived && derived === cleanHandle) {
+      } else if (!isServiceToken && !existingOwn && derived && derived === cleanHandle) {
         const ensured = await callBoxRegistryRoute(env, "POST", "/profile", {
           ensure: true,
           email: viewerEmail,
@@ -7071,7 +7176,22 @@ async function handleSporeWorkerFetch(request, env, ctx) {
     }
     if (url.pathname === "/api/auth/me" && request.method === "GET") {
       const identity = await resolveIdentity(request, env);
+      if (identity?.sessionRevoked) {
+        const headers = appendClearSessionCookies(new Headers({ "cache-control": "no-store", "content-type": "application/json" }), request);
+        return new Response(
+          JSON.stringify({ ...identity, privateMode: isPrivateMode(env) }),
+          { status: 200, headers }
+        );
+      }
       if (identity?.authenticated && identity?.user?.email) {
+        const isServiceToken = identity.authMode === "git-token" || identity.authMode === "bearer-token";
+        if (isServiceToken) {
+          const handle = String(identity.user.sub || deriveDefaultHandle(identity.user.email) || "");
+          return Response.json(
+            { ...identity, privateMode: isPrivateMode(env), user: { ...identity.user, handle } },
+            { headers: { "cache-control": "no-store" } }
+          );
+        }
         const ensured = await callBoxRegistryRoute(env, "POST", "/profile", {
           ensure: true,
           email: identity.user.email,
@@ -7086,6 +7206,288 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       return Response.json(
         { ...identity, privateMode: isPrivateMode(env) },
         { headers: { "cache-control": "no-store" } }
+      );
+    }
+    if (url.pathname === "/api/account/delete-preview" && request.method === "GET") {
+      const identity = await resolveIdentityWithCrew(request, env);
+      const gate = isInteractiveAccountDeleteAllowed(identity);
+      if (!gate.allow) {
+        return Response.json(
+          { ok: false, code: gate.code, error: gate.error },
+          { status: gate.status, headers: { "cache-control": "no-store" } }
+        );
+      }
+      const email = identity.user.email;
+      const manifestRes = await callRegistrySubRoute(
+        env,
+        "GET",
+        `/_registry/account/manifest?email=${encodeURIComponent(email)}`
+      );
+      const manifest = manifestRes.data?.manifest || null;
+      const handle = manifest?.handle || deriveDefaultHandle(email) || "";
+      const secret = resolveSessionSecret(env, request);
+      const challenge = await createAccountDeleteChallenge({ email, handle, secret });
+      if (!challenge.ok) {
+        return Response.json(
+          { ok: false, code: "CHALLENGE_UNAVAILABLE", error: challenge.error || "Unable to issue delete challenge." },
+          { status: 500, headers: { "cache-control": "no-store" } }
+        );
+      }
+      return Response.json(
+        {
+          ok: true,
+          email,
+          handle,
+          requiredPhrase: buildDeleteConfirmationPhrase(handle),
+          challengeToken: challenge.token,
+          challengeExpiresAt: challenge.expiresAt,
+          manifest,
+        },
+        { headers: { "cache-control": "no-store" } }
+      );
+    }
+    if (url.pathname === "/api/account/delete" && request.method === "POST") {
+      if (!isSameOriginMutationRequest(request, url)) {
+        return Response.json(
+          { ok: false, code: "CROSS_ORIGIN_BLOCKED", error: "Cross-origin account deletion requests are blocked." },
+          { status: 403, headers: { "cache-control": "no-store" } }
+        );
+      }
+      const identity = await resolveIdentityWithCrew(request, env);
+      const gate = isInteractiveAccountDeleteAllowed(identity);
+      if (!gate.allow) {
+        return Response.json(
+          { ok: false, code: gate.code, error: gate.error },
+          { status: gate.status, headers: { "cache-control": "no-store" } }
+        );
+      }
+      const body = await request.json().catch(() => ({}));
+      const email = identity.user.email;
+      const manifestRes = await callRegistrySubRoute(
+        env,
+        "GET",
+        `/_registry/account/manifest?email=${encodeURIComponent(email)}`
+      );
+      const manifest = manifestRes.data?.manifest || null;
+      const handle = manifest?.handle || deriveDefaultHandle(email) || "";
+      const confirmCheck = verifyDeleteConfirmation({
+        handle,
+        email,
+        confirmPhrase: body.confirmPhrase,
+        confirmEmail: body.confirmEmail || "",
+      });
+      if (!confirmCheck.ok) {
+        return Response.json(confirmCheck, {
+          status: confirmCheck.status || 400,
+          headers: { "cache-control": "no-store" },
+        });
+      }
+      const secret = resolveSessionSecret(env, request);
+      const challengeCheck = await verifyAccountDeleteChallenge({
+        token: body.challengeToken,
+        email,
+        handle,
+        secret,
+      });
+      if (!challengeCheck.ok) {
+        return Response.json(challengeCheck, {
+          status: challengeCheck.status || 400,
+          headers: { "cache-control": "no-store" },
+        });
+      }
+      const nowMs = Date.now();
+      const regDel = await callRegistrySubRoute(env, "POST", "/_registry/account/delete", {
+        email,
+        nowMs,
+        reason: "user_self_delete",
+      });
+      const deletedBoxes = Array.isArray(regDel.data?.deletedBoxes) ? regDel.data.deletedBoxes : [];
+      const boxPurges = [];
+      for (const box of deletedBoxes) {
+        boxPurges.push(
+          await purgeExternalBoxData({
+            env,
+            boxName: box.name,
+            doName: box.doName,
+            ownerHandle: handle,
+          })
+        );
+      }
+      const userR2 = await purgeUserR2Artifacts({
+        env,
+        email,
+        handle,
+        avatarUrl: regDel.data?.avatarUrl || manifest?.avatarUrl || "",
+      });
+      const regClean = Boolean(regDel.data?.registryVerification?.verifiedClean);
+      const boxesClean = boxPurges.every((b) => b.ok);
+      const r2Clean = Boolean(userR2.ok);
+      const verifiedClean = regClean && boxesClean && r2Clean;
+      recordSporeEvent(env, {
+        event: "account_delete",
+        target: handle || email,
+        outcome: verifiedClean ? "ok" : "partial",
+        actor: "user",
+      });
+      const headers = appendClearSessionCookies(
+        new Headers({ "cache-control": "no-store", "content-type": "application/json" }),
+        request
+      );
+      return new Response(
+        JSON.stringify({
+          ok: verifiedClean,
+          verifiedClean,
+          verifiedAt: new Date().toISOString(),
+          handle,
+          revokedAtMs: regDel.data?.revokedAtMs || nowMs,
+          deleted: {
+            ...(regDel.data?.deletedCounts || {}),
+            externalBoxesPurged: boxPurges.filter((b) => b.ok).length,
+            r2ObjectsDeleted: userR2.deletedCount + boxPurges.reduce((sum, b) => sum + b.r2Deleted, 0),
+          },
+          remaining: {
+            ...(regDel.data?.registryVerification?.remaining || {}),
+            externalBoxPurgeFailures: boxPurges.filter((b) => !b.ok).length,
+            r2Objects: userR2.remainingCount + boxPurges.reduce((sum, b) => sum + b.r2Remaining, 0),
+          },
+          boxPurges,
+          userR2,
+        }),
+        { status: verifiedClean ? 200 : 500, headers }
+      );
+    }
+    if (url.pathname === "/api/admin/account/transfer-and-clean" && request.method === "POST") {
+      const identity = await resolveIdentityWithCrew(request, env);
+      const gate = checkAdminAccess(identity, env);
+      if (!gate.allow) {
+        return Response.json({ ok: false, code: gate.code, error: gate.error }, { status: gate.status });
+      }
+      const body = await request.json().catch(() => ({}));
+      const sourceEmail = String(body.sourceEmail || "").trim().toLowerCase();
+      const targetEmail = String(body.targetEmail || "").trim().toLowerCase();
+      const confirmSourceEmail = String(body.confirmSourceEmail || "").trim().toLowerCase();
+      const reason = String(body.reason || "").trim();
+      if (!sourceEmail || !targetEmail || sourceEmail !== confirmSourceEmail || !reason) {
+        return Response.json(
+          {
+            ok: false,
+            code: "ADMIN_CONFIRMATION_REQUIRED",
+            error: "sourceEmail, matching confirmSourceEmail, targetEmail, and reason are required.",
+          },
+          { status: 400 }
+        );
+      }
+      const regRes = await callRegistrySubRoute(env, "POST", "/_registry/account/transfer-and-clean", {
+        sourceEmail,
+        targetEmail,
+        targetSub: body.targetSub || "",
+        keepBoxNames: Array.isArray(body.keepBoxNames) ? body.keepBoxNames : [],
+        deleteBoxNames: Array.isArray(body.deleteBoxNames) ? body.deleteBoxNames : [],
+        keepAgentHandles: Array.isArray(body.keepAgentHandles) ? body.keepAgentHandles : [],
+        deleteAgentHandles: Array.isArray(body.deleteAgentHandles) ? body.deleteAgentHandles : [],
+        deleteSourceProfile: body.deleteSourceProfile !== false,
+      });
+      const deletedBoxes = Array.isArray(regRes.data?.deletedBoxes) ? regRes.data.deletedBoxes : [];
+      const boxPurges = [];
+      for (const box of deletedBoxes) {
+        boxPurges.push(
+          await purgeExternalBoxData({
+            env,
+            boxName: box.name,
+            doName: box.doName,
+            ownerHandle: regRes.data?.sourceHandle || "",
+          })
+        );
+      }
+      const userR2 = await purgeUserR2Artifacts({
+        env,
+        email: sourceEmail,
+        handle: regRes.data?.sourceHandle || "",
+      });
+      const verifiedClean =
+        Boolean(regRes.data?.registryVerification?.verifiedClean) &&
+        boxPurges.every((b) => b.ok) &&
+        Boolean(userR2.ok);
+      recordSporeEvent(env, {
+        event: "admin_account_transfer_and_clean",
+        target: sourceEmail,
+        outcome: verifiedClean ? "ok" : "partial",
+        actor: identity?.user?.email || "admin",
+      });
+      return Response.json(
+        {
+          ...regRes.data,
+          ok: verifiedClean,
+          verifiedClean,
+          reason,
+          boxPurges,
+          userR2,
+        },
+        { status: verifiedClean ? 200 : regRes.status || 500, headers: { "cache-control": "no-store" } }
+      );
+    }
+    if (url.pathname === "/api/admin/account/delete" && request.method === "POST") {
+      const identity = await resolveIdentityWithCrew(request, env);
+      const gate = checkAdminAccess(identity, env);
+      if (!gate.allow) {
+        return Response.json({ ok: false, code: gate.code, error: gate.error }, { status: gate.status });
+      }
+      const body = await request.json().catch(() => ({}));
+      const targetEmail = String(body.email || "").trim().toLowerCase();
+      const confirmEmail = String(body.confirmEmail || "").trim().toLowerCase();
+      const reason = String(body.reason || "").trim();
+      if (!targetEmail || targetEmail !== confirmEmail || !reason) {
+        return Response.json(
+          {
+            ok: false,
+            code: "ADMIN_CONFIRMATION_REQUIRED",
+            error: "email, matching confirmEmail, and reason are required.",
+          },
+          { status: 400 }
+        );
+      }
+      const regDel = await callRegistrySubRoute(env, "POST", "/_registry/account/delete", {
+        email: targetEmail,
+        reason: `admin_delete:${reason.slice(0, 80)}`,
+      });
+      const deletedBoxes = Array.isArray(regDel.data?.deletedBoxes) ? regDel.data.deletedBoxes : [];
+      const boxPurges = [];
+      for (const box of deletedBoxes) {
+        boxPurges.push(
+          await purgeExternalBoxData({
+            env,
+            boxName: box.name,
+            doName: box.doName,
+            ownerHandle: regDel.data?.handle || "",
+          })
+        );
+      }
+      const userR2 = await purgeUserR2Artifacts({
+        env,
+        email: targetEmail,
+        handle: regDel.data?.handle || "",
+        avatarUrl: regDel.data?.avatarUrl || "",
+      });
+      const verifiedClean =
+        Boolean(regDel.data?.registryVerification?.verifiedClean) &&
+        boxPurges.every((b) => b.ok) &&
+        Boolean(userR2.ok);
+      recordSporeEvent(env, {
+        event: "admin_account_delete",
+        target: targetEmail,
+        outcome: verifiedClean ? "ok" : "partial",
+        actor: identity?.user?.email || "admin",
+      });
+      return Response.json(
+        {
+          ...regDel.data,
+          ok: verifiedClean,
+          verifiedClean,
+          reason,
+          boxPurges,
+          userR2,
+        },
+        { status: verifiedClean ? 200 : regDel.status || 500, headers: { "cache-control": "no-store" } }
       );
     }
     if (url.pathname === "/api/boxes" && request.method === "GET") {
@@ -7188,10 +7590,16 @@ async function handleSporeWorkerFetch(request, env, ctx) {
             outcome: "ok",
             actor: identity?.role || "user",
           });
-          const targetStub = env.SPORE.get(env.SPORE.idFromName(reg.data.doName));
-          await targetStub
-            .fetch(new Request(`https://spore.internal/reset?box=${encodeURIComponent(reg.data.doName)}&wipe=1`, { method: "POST" }))
-            .catch(() => {});
+          await callRegistrySubRoute(env, "POST", "/_registry/account/box-cleanup", {
+            boxName: boxParam,
+            doName: reg.data.doName,
+          }).catch(() => {});
+          const purge = await purgeExternalBoxData({
+            env,
+            boxName: boxParam,
+            doName: reg.data.doName,
+          });
+          return Response.json({ ...reg.data, purge, verifiedClean: purge.ok }, { status: reg.status });
         }
         return Response.json(reg.data, { status: reg.status });
       }

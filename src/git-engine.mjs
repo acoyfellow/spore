@@ -226,3 +226,51 @@ export async function pushGitEngineReceivePack(env, boxName, body, origin = ENGI
   );
   return { ok: res.ok, status: res.status, bytes: new Uint8Array(await res.arrayBuffer()) };
 }
+
+export async function deleteGitEngineRepo(env, boxName) {
+  const cleanName = String(boxName || "").trim();
+  if (!cleanName) {
+    return { ok: false, available: hasGitEngine(env), deleted: false, verifiedClean: false, error: "boxName is required." };
+  }
+  if (!hasGitEngine(env)) {
+    return { ok: true, available: false, deleted: false, verifiedClean: true, skipped: true };
+  }
+  try {
+    const res = await env.GIT_ENGINE.fetch(
+      new Request(`${ENGINE_ORIGIN}/repo/${encodeURIComponent(cleanName)}`, {
+        method: "DELETE",
+      })
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        available: true,
+        status: res.status || 502,
+        deleted: false,
+        verifiedClean: false,
+        error: String(data?.error || `git engine delete failed (${res.status})`),
+      };
+    }
+    return {
+      ok: true,
+      available: true,
+      status: 200,
+      name: String(data.name || cleanName),
+      deleted: Boolean(data.deleted),
+      existed: Boolean(data.existed),
+      previousObjects: Number(data.previousObjects || 0),
+      previousPackBytes: Number(data.previousPackBytes || 0),
+      verifiedClean: Boolean(data.verifiedClean),
+      engine: String(data.engine || "wasm-git"),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      available: true,
+      deleted: false,
+      verifiedClean: false,
+      error: String(err?.message || "git engine delete request failed"),
+    };
+  }
+}

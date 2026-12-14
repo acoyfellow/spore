@@ -2745,6 +2745,15 @@ const SporeApp = Html.component({
       WaveActionDone: ({ action, arg, payload }) => {
         const p = (payload || {}) as Record<string, unknown>;
         const nextHub = applyWaveActionResult($.model.waveHub as WaveHubState, action, arg, p);
+        if (action === "account.deleteConfirm" && (p.ok || p.verifiedClean)) {
+          const auth = $.model.auth as AuthState;
+          return $.set({
+            ...$.model,
+            auth: { ...auth, authenticated: false, authMode: "anonymous", user: null },
+            boxes: [],
+            waveHub: nextHub,
+          });
+        }
         if (action === "profile.save" && p.ok && p.profile && typeof p.profile === "object") {
           const savedHandle = String((p.profile as Record<string, unknown>).handle || "");
           const auth = $.model.auth as AuthState;
@@ -3178,12 +3187,19 @@ const SporeApp = Html.component({
                     auth: typed.auth,
                     theme: typed.theme,
                     profile: typed.waveHub.profile,
+                    accountDelete: typed.waveHub.accountDelete,
                     onToggleTheme: () => AppMessage.ToggledTheme(),
                     onFieldChange: (field, value) => AppMessage.WaveFieldChanged({ field: `profile.${field}`, value }),
                     onSaveProfile: () => AppMessage.WaveActionTriggered({ action: "profile.save", arg: "" }),
                     onOpenPublicProfile: (handle) => AppMessage.NavigatedProfile({ handle }),
                     onOpenDocs: () => AppMessage.NavigatedDoc({ slug: "cell" }),
                     onSignOut: () => AppMessage.LogoutClicked(),
+                    onOpenDeletePreview: () => AppMessage.WaveActionTriggered({ action: "account.deletePreview", arg: "" }),
+                    onCloseDeleteModal: () => AppMessage.WaveFieldChanged({ field: "accountDelete.close", value: "1" }),
+                    onToggleDeleteAck: (checked) =>
+                      AppMessage.WaveFieldChanged({ field: "accountDelete.ack", value: checked ? "1" : "0" }),
+                    onDeletePhraseChange: (value) => AppMessage.WaveFieldChanged({ field: "accountDelete.phrase", value }),
+                    onConfirmDeleteAll: () => AppMessage.WaveActionTriggered({ action: "account.deleteConfirm", arg: "" }),
                   })
                 )
             : typed.page === "repo"

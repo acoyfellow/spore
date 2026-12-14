@@ -44,6 +44,8 @@ import type {
   ProfilePageState,
   PublicProfileData,
 } from './stage-profile';
+import { INITIAL_ACCOUNT_DELETE_STATE } from './stage-account';
+import type { AccountDeleteCounts, AccountDeleteReceipt, AccountDeleteState } from './stage-account';
 import { INITIAL_REPO_STATE } from './stage-repo';
 import type { RepoBrowserState, RepoBrowserTab, RepoFileEntry, RepoHistoryStep, RepoImprintCitation } from './stage-repo';
 import { checkBrowserOfflineCaps, OfflineWorkspaceStore } from "../offline-opfs";
@@ -118,6 +120,7 @@ export interface WaveHubState {
   readonly marionette: MarionetteLabState;
   readonly community: CommunityFeedState;
   readonly profile: ProfilePageState;
+  readonly accountDelete: AccountDeleteState;
   readonly boxTraces: ReadonlyArray<BoxDrawerTraceEntry>;
   readonly boxTracesLoading: boolean;
   readonly boxLoopFrozen: boolean;
@@ -145,6 +148,7 @@ export const INITIAL_WAVE_HUB_STATE: WaveHubState = {
   marionette: INITIAL_MARIONETTE_STATE,
   community: INITIAL_COMMUNITY_STATE,
   profile: INITIAL_PROFILE_STATE,
+  accountDelete: INITIAL_ACCOUNT_DELETE_STATE,
   boxTraces: [],
   boxTracesLoading: false,
   boxLoopFrozen: false,
@@ -304,6 +308,32 @@ export function applyWaveFieldChange(st: WaveHubState, field: string, value: str
       return { ...st, profile: { ...st.profile, editXHandle: value } };
     case "profile.cellUrl":
       return { ...st, profile: { ...st.profile, editCellUrl: value } };
+    case "accountDelete.close":
+      return {
+        ...st,
+        accountDelete: {
+          ...INITIAL_ACCOUNT_DELETE_STATE,
+          receipt: st.accountDelete.receipt,
+        },
+      };
+    case "accountDelete.ack":
+      return {
+        ...st,
+        accountDelete: {
+          ...st.accountDelete,
+          acknowledged: value === "1",
+          error: null,
+        },
+      };
+    case "accountDelete.phrase":
+      return {
+        ...st,
+        accountDelete: {
+          ...st.accountDelete,
+          typedPhrase: value,
+          error: null,
+        },
+      };
     case "repo.tab":
       return { ...st, repo: { ...st.repo, tab: value as RepoBrowserTab, notice: null, error: null } };
     case "repo.toggleEdit":
@@ -470,6 +500,24 @@ export function markWaveBusy(st: WaveHubState, action: string, arg: string): Wav
       };
     case "profile.save":
       return { ...st, profile: { ...st.profile, saving: true, error: null, savedNotice: null } };
+    case "account.deletePreview":
+      return {
+        ...st,
+        accountDelete: {
+          ...INITIAL_ACCOUNT_DELETE_STATE,
+          open: true,
+          loadingPreview: true,
+        },
+      };
+    case "account.deleteConfirm":
+      return {
+        ...st,
+        accountDelete: {
+          ...st.accountDelete,
+          deleting: true,
+          error: null,
+        },
+      };
     case "profile.togglePin":
     case "profile.toggleVisibility": {
       const boxName = arg.split(":")[0] || "";
@@ -718,6 +766,18 @@ export async function runWaveActionAsync(
           github: st.profile.editGithub,
           xHandle: st.profile.editXHandle,
           cellUrl: st.profile.editCellUrl,
+        }),
+      });
+    case "account.deletePreview":
+      return fetchJsonSafe("/api/account/delete-preview", { cache: "no-store" });
+    case "account.deleteConfirm":
+      return fetchJsonSafe("/api/account/delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          confirmPhrase: st.accountDelete.typedPhrase.trim(),
+          confirmEmail: st.accountDelete.email,
+          challengeToken: st.accountDelete.challengeToken,
         }),
       });
     case "profile.togglePin": {
@@ -1357,6 +1417,55 @@ export function applyWaveActionResult(
           error: errStr,
           profile: prof,
           savedNotice: errStr ? null : action === "profile.togglePin" ? "Pinned repositories updated." : "Profile saved.",
+        },
+      };
+    }
+    case "account.deletePreview": {
+      const manifest = (p.manifest || {}) as Record<string, unknown>;
+      const rawCounts = (manifest.counts || null) as AccountDeleteCounts | null;
+      const rawBoxes = Array.isArray(manifest.boxes)
+        ? (manifest.boxes as ReadonlyArray<Record<string, unknown>>).map((b) => String(b.name || "")).filter(Boolean)
+        : [];
+      return {
+        ...st,
+        accountDelete: {
+          ...st.accountDelete,
+          open: true,
+          loadingPreview: false,
+          handle: String(p.handle || st.profile.handle || ""),
+          email: String(p.email || ""),
+          requiredPhrase: String(p.requiredPhrase || ""),
+          challengeToken: String(p.challengeToken || ""),
+          counts: rawCounts,
+          boxNames: rawBoxes,
+          error: errStr,
+        },
+      };
+    }
+    case "account.deleteConfirm": {
+      if (!p.ok && !p.verifiedClean) {
+        return {
+          ...st,
+          accountDelete: {
+            ...st.accountDelete,
+            deleting: false,
+            error: errStr || "Account deletion could not be verified clean.",
+          },
+        };
+      }
+      const receipt: AccountDeleteReceipt = {
+        verifiedClean: Boolean(p.verifiedClean),
+        verifiedAt: String(p.verifiedAt || new Date().toISOString()),
+        handle: String(p.handle || st.accountDelete.handle || st.profile.handle || ""),
+        deleted: (p.deleted && typeof p.deleted === "object" ? p.deleted : {}) as Record<string, number>,
+        remaining: (p.remaining && typeof p.remaining === "object" ? p.remaining : {}) as Record<string, number>,
+      };
+      return {
+        ...st,
+        profile: INITIAL_PROFILE_STATE,
+        accountDelete: {
+          ...INITIAL_ACCOUNT_DELETE_STATE,
+          receipt,
         },
       };
     }
