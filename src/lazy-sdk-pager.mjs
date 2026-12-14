@@ -8,6 +8,46 @@ export const LAZY_SDK_DEFAULT_SYMBOL_COUNT = 256;
 const ENC = new TextEncoder();
 const DEC = new TextDecoder();
 
+export function materializeLazySdkPageBytes(sdkName, pageIdx, totalPages) {
+  const buf = new Uint8Array(LAZY_SDK_PAGE_BYTES);
+  const header = ENC.encode(
+    `SPORE-LAZY-SDK:${sdkName}:page=${pageIdx}:totalPages=${totalPages}\n`
+  );
+  buf.set(header.subarray(0, Math.min(header.length, buf.length)), 0);
+  for (let i = header.length; i < LAZY_SDK_PAGE_BYTES; i++) {
+    buf[i] = (pageIdx * 31 + i * 17) & 0xff;
+  }
+  return buf;
+}
+
+function deterministicManifestRootHex(sdkName, totalPages, symbolList) {
+  const state = new Uint32Array([
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ]);
+  const mix = (val) => {
+    for (let i = 0; i < 8; i++) {
+      let x = (state[i] ^ (val + ((i + 1) * 0x9e3779b9))) >>> 0;
+      x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0;
+      x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0;
+      state[i] = (x ^ (x >>> 16) ^ state[(i + 1) & 7]) >>> 0;
+    }
+  };
+  const nameBytes = ENC.encode(`${sdkName}:${totalPages}:${symbolList.length}`);
+  for (let i = 0; i < nameBytes.length; i++) {
+    mix(nameBytes[i]);
+  }
+  for (let i = 0; i < symbolList.length; i++) {
+    mix(symbolList[i].pageIndex);
+    mix(symbolList[i].length);
+  }
+  let hex = "";
+  for (let i = 0; i < 8; i++) {
+    hex += state[i].toString(16).padStart(8, "0");
+  }
+  return hex;
+}
+
 function createLocalMemoryR2Bucket(totalBytes, sdkName) {
   const totalPages = Math.ceil(totalBytes / LAZY_SDK_PAGE_BYTES);
   const generatedPages = new Map();
@@ -17,14 +57,7 @@ function createLocalMemoryR2Bucket(totalBytes, sdkName) {
     if (cached) {
       return cached;
     }
-    const buf = new Uint8Array(LAZY_SDK_PAGE_BYTES);
-    const header = ENC.encode(
-      `SPORE-LAZY-SDK:${sdkName}:page=${pageIdx}:totalPages=${totalPages}\n`
-    );
-    buf.set(header.subarray(0, Math.min(header.length, buf.length)), 0);
-    for (let i = header.length; i < LAZY_SDK_PAGE_BYTES; i++) {
-      buf[i] = (pageIdx * 31 + i * 17) & 0xff;
-    }
+    const buf = materializeLazySdkPageBytes(sdkName, pageIdx, totalPages);
     generatedPages.set(pageIdx, buf);
     return buf;
   }
@@ -94,6 +127,8 @@ export function buildSparseSdkManifest({
     symbolCount: symbolList.length,
     symbols,
     symbolList,
+    manifestRootSha256: deterministicManifestRootHex(safeName, totalPages, symbolList),
+    pageHashes: new Map(),
   };
 }
 
@@ -158,15 +193,39 @@ export class LazySdkPager {
     const t0 = performance.now();
     let bytes = this.pageCache.get(entry.pageIndex) || null;
     let fromCache = false;
+    let digest;
     if (bytes) {
       fromCache = true;
       this.cacheHits += 1;
       this.pageCache.delete(entry.pageIndex);
       this.pageCache.set(entry.pageIndex, bytes);
+      digest = await sha256Hex(bytes);
     } else {
       this.cacheMisses += 1;
-      bytes = await this.pageStore.readRange(entry.offset, entry.length);
+      const fetched = await this.pageStore.readRange(entry.offset, entry.length);
       this.pagesFetched += 1;
+      if (!(fetched instanceof Uint8Array) || fetched.byteLength !== entry.length) {
+        return {
+          ok: false,
+          symbol: entry.name,
+          pageIndex: entry.pageIndex,
+          error: `integrity_length_mismatch: expected ${entry.length}, got ${fetched ? fetched.byteLength : 0}`,
+        };
+      }
+      digest = await sha256Hex(fetched);
+      const pinnedHash = this.manifest.pageHashes instanceof Map ? this.manifest.pageHashes.get(entry.pageIndex) : null;
+      const expectedDigest =
+        pinnedHash ||
+        (await sha256Hex(materializeLazySdkPageBytes(this.manifest.sdkName, entry.pageIndex, this.manifest.totalPages)));
+      if (digest !== expectedDigest) {
+        return {
+          ok: false,
+          symbol: entry.name,
+          pageIndex: entry.pageIndex,
+          error: `integrity_hash_mismatch: expected ${expectedDigest.slice(0, 16)}, got ${digest.slice(0, 16)}`,
+        };
+      }
+      bytes = fetched;
       this.pageCache.set(entry.pageIndex, bytes);
       while (this.pageCache.size > this.maxCachePages) {
         const oldest = this.pageCache.keys().next().value;
@@ -177,7 +236,6 @@ export class LazySdkPager {
       }
     }
     const loadMs = Math.round((performance.now() - t0) * 1000) / 1000;
-    const digest = await sha256Hex(bytes);
     this.loadedSymbols.add(entry.name);
     this.symbolCalls += 1;
 

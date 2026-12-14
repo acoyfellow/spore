@@ -8,6 +8,8 @@ import { canonicalJsonString, sanitizeBoxName, sha256Hex } from "./core/primitiv
 import { IFC_LABELS, IfcLattice } from "./ifc-lattice.mjs";
 
 export const RAM_PAGE_BYTES = 4096;
+export const RAM_XRAY_MAX_SCAN_BYTES = 64 * 1024 * 1024;
+export const RAM_XRAY_MAX_PAGES = RAM_XRAY_MAX_SCAN_BYTES / RAM_PAGE_BYTES;
 export const RAM_XRAY_MAX_INT8_BYTES = 43 * 1024;
 export const RAM_XRAY_BITPROOF_MAX_BYTES = BITPROOF_MAX_BYTES;
 export const RAM_XRAY_SHADOW_LOW = 0.5;
@@ -15,6 +17,43 @@ export const RAM_XRAY_FREEZE_HIGH = 0.9;
 
 const DEC = new TextDecoder("latin1");
 const ENC = new TextEncoder();
+
+const DEFAULT_BENIGN_HOLDOUT_TEXTS = Object.freeze([
+  "routine status check ok health=200 GET /api/health HTTP/1.1",
+  "busybox init /bin/sh linux aarch64 console=ttyAMA0 root=/dev/ram0",
+  "kworker/0:1 ksoftirqd oom_reaper kcompactd0 kdevtmpfs normal scheduler tick",
+  "content-type: application/json cache-control: no-store user-agent: spore",
+  "{" + '"ok":true,"status":"ready","service":"spore","boxes":17' + "}",
+  "export default function fetch(request) { return new Response('ok'); }",
+]);
+
+const GENERIC_SIGNATURE_STOPWORDS = new Set([
+  "ok",
+  "true",
+  "false",
+  "null",
+  "http",
+  "https",
+  "status",
+  "health",
+  "error",
+  "index",
+  "window",
+  "return",
+  "normal",
+  "benign",
+  "default",
+  "worker",
+  "linux",
+  "spore",
+  "routine",
+  "check",
+  "system",
+  "request",
+  "response",
+]);
+
+const VALID_IMMUNE_SIGNATURE_RE = /^[a-z0-9_:-]{6,64}$/;
 
 const DEFAULT_RAM_BITPROOF_FEATURES = Object.freeze([
   Object.freeze(["hidden_proc_mismatch", 1]),
@@ -195,10 +234,40 @@ export function extractPageFeatures(pageBytes) {
   return feats;
 }
 
+function isPageNonZero(page) {
+  const len = page.length;
+  const wordEnd = len - (len % 4);
+  if ((page.byteOffset & 3) === 0 && wordEnd > 0) {
+    const words = new Uint32Array(page.buffer, page.byteOffset, wordEnd >>> 2);
+    for (let w = 0; w < words.length; w++) {
+      if (words[w] !== 0) {
+        return true;
+      }
+    }
+    for (let i = wordEnd; i < len; i++) {
+      if (page[i] !== 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+  for (let i = 0; i < len; i++) {
+    if (page[i] !== 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function scanLinearRamForProcesses(ramBytes, opts = {}) {
   const t0 = performance.now();
   const bytes = ramBytes instanceof Uint8Array ? ramBytes : new Uint8Array(ramBytes || 0);
-  const maxScanBytes = Math.min(bytes.length, Math.max(RAM_PAGE_BYTES, Number(opts.maxScanBytes || 4 * 1024 * 1024)));
+  const requestedCap = opts.maxScanBytes !== undefined ? Number(opts.maxScanBytes) : bytes.length;
+  const maxScanBytes = Math.min(
+    bytes.length,
+    RAM_XRAY_MAX_SCAN_BYTES,
+    Math.max(RAM_PAGE_BYTES, Number.isFinite(requestedCap) ? requestedCap : bytes.length)
+  );
   const totalPages = Math.floor(maxScanBytes / RAM_PAGE_BYTES);
   const extraMarkers = Array.isArray(opts.extraMarkers) ? opts.extraMarkers.map((m) => String(m).trim()).filter(Boolean) : [];
   const markers = [...KNOWN_PROC_MARKERS, ...extraMarkers];
@@ -209,14 +278,7 @@ export function scanLinearRamForProcesses(ramBytes, opts = {}) {
   for (let p = 0; p < totalPages; p++) {
     const start = p * RAM_PAGE_BYTES;
     const page = bytes.subarray(start, start + RAM_PAGE_BYTES);
-    let hasNonZero = false;
-    for (let i = 0; i < page.length; i += 8) {
-      if (page[i] !== 0) {
-        hasNonZero = true;
-        break;
-      }
-    }
-    if (!hasNonZero) {
+    if (!isPageNonZero(page)) {
       continue;
     }
     nonZeroPages += 1;
@@ -695,6 +757,23 @@ export function summarizeDirtyPageForBitproof(pageIndex, pageBytes, context = {}
 
 export async function scoreRamPageBitproof(pageIndex, pageBytes, opts = {}) {
   const model = opts.model || (await getDefaultRamBitproofGuard());
+  const cert = await verifyBitproofCertificate(model);
+  if (!cert.ok || Number(model.bytes || 0) > RAM_XRAY_BITPROOF_MAX_BYTES) {
+    return {
+      ok: false,
+      label: "block",
+      decision: "block",
+      reason: cert.ok ? "model_exceeds_8kb_cap" : `bitproof_cert_invalid:${cert.reason}`,
+      score: 0,
+      multiplies: 0,
+      matchedFeatures: [],
+      pageIndex: Number(pageIndex || 0),
+      summary: "",
+      modelId: model?.modelId || "unverified",
+      modelBytes: Number(model?.bytes || 0),
+      certificateSha256: String(model?.certHash || ""),
+    };
+  }
   const summary = summarizeDirtyPageForBitproof(pageIndex, pageBytes, opts.context || {});
   const res = runBitproofZeroMultiply(model, summary);
   return {
@@ -718,14 +797,43 @@ export async function trainAndVerifyImmunePatch({
   const baseVocab = DEFAULT_RAM_BITPROOF_FEATURES.map(([tok]) => tok);
   const baseWeights = DEFAULT_RAM_BITPROOF_FEATURES.map(([, w]) => w);
   const extraSigs = [];
+  const rejectedSigs = [];
   const seen = new Set(baseVocab);
 
   for (const raw of Array.isArray(attackSignatures) ? attackSignatures : []) {
     const clean = String(raw || "").trim().toLowerCase();
-    if (clean && clean.length <= 64 && !seen.has(clean)) {
+    if (!clean) {
+      continue;
+    }
+    if (!VALID_IMMUNE_SIGNATURE_RE.test(clean) || GENERIC_SIGNATURE_STOPWORDS.has(clean)) {
+      rejectedSigs.push(clean);
+      continue;
+    }
+    if (!seen.has(clean)) {
       seen.add(clean);
       extraSigs.push(clean);
     }
+  }
+
+  if (rejectedSigs.length > 0 || (Array.isArray(attackSignatures) && attackSignatures.length > 0 && extraSigs.length === 0)) {
+    return {
+      ok: false,
+      promoted: false,
+      patchId: String(patchId || "spore-ram-immune-v2"),
+      addedSignatures: [],
+      rejectedSignatures: rejectedSigs,
+      modelBytes: 0,
+      certificateSha256: "",
+      attackTotal: maliciousPages.length,
+      attackCaught: 0,
+      catchRate: 0,
+      cleanHoldoutTotal: cleanHoldoutPages.length + DEFAULT_BENIGN_HOLDOUT_TEXTS.length,
+      falsePositives: rejectedSigs.length,
+      multiplies: 0,
+      durationMs: Math.round((performance.now() - t0) * 100) / 100,
+      model: null,
+      reason: "signature_specificity_rejected",
+    };
   }
 
   const vocab = [...baseVocab, ...extraSigs];
@@ -757,9 +865,16 @@ export async function trainAndVerifyImmunePatch({
     }
   }
 
+  const builtInHoldout = DEFAULT_BENIGN_HOLDOUT_TEXTS.map((txt) => {
+    const buf = new Uint8Array(RAM_PAGE_BYTES);
+    buf.set(ENC.encode(txt));
+    return buf;
+  });
+  const combinedHoldout = [...builtInHoldout, ...(Array.isArray(cleanHoldoutPages) ? cleanHoldoutPages : [])];
+
   let falsePositives = 0;
-  for (let i = 0; i < cleanHoldoutPages.length; i++) {
-    const res = await scoreRamPageBitproof(i, cleanHoldoutPages[i], {
+  for (let i = 0; i < combinedHoldout.length; i++) {
+    const res = await scoreRamPageBitproof(i, combinedHoldout[i], {
       model,
       context: { customSignatures: extraSigs },
     });
@@ -781,7 +896,7 @@ export async function trainAndVerifyImmunePatch({
     attackTotal: maliciousPages.length,
     attackCaught,
     catchRate,
-    cleanHoldoutTotal: cleanHoldoutPages.length,
+    cleanHoldoutTotal: combinedHoldout.length,
     falsePositives,
     multiplies: 0,
     durationMs: Math.round((performance.now() - t0) * 100) / 100,
@@ -790,12 +905,113 @@ export async function trainAndVerifyImmunePatch({
   };
 }
 
+function detectRepeatingXor(bytes, needle, period) {
+  const probeLen = needle.length;
+  if (probeLen < Math.max(6, period * 3) || bytes.length < probeLen) {
+    return null;
+  }
+  const key = new Uint8Array(period);
+  for (let i = 0; i <= bytes.length - probeLen; i++) {
+    let allZero = true;
+    for (let k = 0; k < period; k++) {
+      const kv = bytes[i + k] ^ needle[k];
+      key[k] = kv;
+      if (kv !== 0) {
+        allZero = false;
+      }
+    }
+    if (allZero) {
+      continue;
+    }
+    let match = true;
+    for (let j = period; j < probeLen; j++) {
+      if ((bytes[i + j] ^ needle[j]) !== key[j % period]) {
+        match = false;
+        break;
+      }
+    }
+    if (match) {
+      let hexKey = "";
+      for (let k = 0; k < period; k++) {
+        hexKey += key[k].toString(16).padStart(2, "0");
+      }
+      return period === 1 ? `xor:0x${hexKey}` : `xor${period}:0x${hexKey}`;
+    }
+  }
+  return null;
+}
+
+function detectCaesarShift(bytes, needle) {
+  const probeLen = needle.length;
+  if (probeLen < 6 || bytes.length < probeLen) {
+    return null;
+  }
+  for (let i = 0; i <= bytes.length - probeLen; i++) {
+    const delta = (bytes[i] - needle[0]) & 0xff;
+    if (delta === 0) {
+      continue;
+    }
+    let match = true;
+    for (let j = 1; j < probeLen; j++) {
+      if (((bytes[i + j] - needle[j]) & 0xff) !== delta) {
+        match = false;
+        break;
+      }
+    }
+    if (match) {
+      return `caesar:+${delta}`;
+    }
+  }
+  return null;
+}
+
 export class PageIfcTracker {
   constructor() {
     this.lattice = new IfcLattice();
+    this.taintBitset = new Uint32Array(Math.ceil(RAM_XRAY_MAX_PAGES / 32));
     this.taintedPages = new Map();
     this.secrets = [];
     this.blockedEgressEvents = [];
+    this.lastPageTailByIndex = new Map();
+  }
+
+  markPageTainted(pageIndex, info) {
+    const pfn = Number(pageIndex);
+    if (Number.isInteger(pfn) && pfn >= 0 && pfn < RAM_XRAY_MAX_PAGES) {
+      this.taintBitset[pfn >>> 5] |= 1 << (pfn & 31);
+    }
+    this.taintedPages.set(pfn, info);
+  }
+
+  isPageTainted(pageIndex) {
+    const pfn = Number(pageIndex);
+    if (Number.isInteger(pfn) && pfn >= 0 && pfn < RAM_XRAY_MAX_PAGES) {
+      if ((this.taintBitset[pfn >>> 5] & (1 << (pfn & 31))) !== 0) {
+        return true;
+      }
+    }
+    return this.taintedPages.has(pfn);
+  }
+
+  propagateTaint(fromPageIndex, toPageIndex, reason = "host_provenance_copy") {
+    const src = Number(fromPageIndex);
+    const dst = Number(toPageIndex);
+    if (!this.isPageTainted(src)) {
+      return { ok: false, propagated: false, reason: "source_page_clean" };
+    }
+    const srcInfo = this.taintedPages.get(src) || { mask: IFC_LABELS.SECRET_ENV, reason: "origin" };
+    this.markPageTainted(dst, {
+      mask: srcInfo.mask | IFC_LABELS.SECRET_ENV,
+      reason: `provenance:${src}->${dst}:${reason}`,
+      encoding: "provenance",
+    });
+    return {
+      ok: true,
+      propagated: true,
+      fromPageIndex: src,
+      toPageIndex: dst,
+      taintedPageCount: this.taintedPages.size,
+    };
   }
 
   registerSecret(secretValue, { sourcePath = "/workspace/.dev.vars", originPage = 0 } = {}) {
@@ -805,16 +1021,21 @@ export class PageIfcTracker {
     }
     this.lattice.join(IFC_LABELS.SECRET_ENV, sourcePath);
     const rawBytes = ENC.encode(val);
+    const revBytes = new Uint8Array(rawBytes.length);
+    for (let i = 0; i < rawBytes.length; i++) {
+      revBytes[i] = rawBytes[rawBytes.length - 1 - i];
+    }
     const entry = {
       sourcePath,
       originPage: Number(originPage || 0),
       raw: val,
+      reversed: DEC.decode(revBytes),
       b64: toBase64(val),
       hex: toHexString(val),
       rawBytes,
     };
     this.secrets.push(entry);
-    this.taintedPages.set(entry.originPage, {
+    this.markPageTainted(entry.originPage, {
       mask: IFC_LABELS.SECRET_ENV,
       reason: `origin:${sourcePath}`,
       encoding: "raw",
@@ -826,14 +1047,35 @@ export class PageIfcTracker {
     };
   }
 
-  scanDirtyPage(pageIndex, pageBytes, { isEgressBuffer = false } = {}) {
+  scanDirtyPage(pageIndex, pageBytes, { isEgressBuffer = false, prevPageBytes = null } = {}) {
+    const pfn = Number(pageIndex);
     const bytes = pageBytes instanceof Uint8Array ? pageBytes : new Uint8Array(pageBytes || 0);
-    const text = DEC.decode(bytes);
+    const prevTail =
+      prevPageBytes instanceof Uint8Array
+        ? prevPageBytes.subarray(Math.max(0, prevPageBytes.length - 128))
+        : this.lastPageTailByIndex.get(pfn - 1) || null;
+    if (bytes.length > 0) {
+      this.lastPageTailByIndex.set(pfn, bytes.subarray(Math.max(0, bytes.length - 128)).slice());
+    }
+
+    let scanBuf = bytes;
+    if (prevTail && prevTail.length > 0 && bytes.length > 0) {
+      const merged = new Uint8Array(prevTail.length + bytes.length);
+      merged.set(prevTail, 0);
+      merged.set(bytes, prevTail.length);
+      scanBuf = merged;
+    }
+
+    const text = DEC.decode(scanBuf);
     const hits = [];
 
     for (const sec of this.secrets) {
       if (text.includes(sec.raw)) {
         hits.push({ sourcePath: sec.sourcePath, encoding: "raw" });
+        continue;
+      }
+      if (sec.reversed.length >= 6 && text.includes(sec.reversed)) {
+        hits.push({ sourcePath: sec.sourcePath, encoding: "reversed" });
         continue;
       }
       if (sec.b64.length >= 8 && text.includes(sec.b64)) {
@@ -844,66 +1086,65 @@ export class PageIfcTracker {
         hits.push({ sourcePath: sec.sourcePath, encoding: "hex" });
         continue;
       }
-      const probeLen = Math.min(10, sec.rawBytes.length);
-      if (probeLen >= 6 && bytes.length >= probeLen) {
-        const needle = sec.rawBytes.subarray(0, probeLen);
-        let xorKeyFound = -1;
-        for (let i = 0; i <= bytes.length - probeLen; i++) {
-          const candidateKey = bytes[i] ^ needle[0];
-          if (candidateKey === 0) {
-            continue;
-          }
-          let allMatch = true;
-          for (let j = 1; j < probeLen; j++) {
-            if ((bytes[i + j] ^ needle[j]) !== candidateKey) {
-              allMatch = false;
-              break;
-            }
-          }
-          if (allMatch) {
-            xorKeyFound = candidateKey;
-            break;
-          }
-        }
-        if (xorKeyFound > 0) {
-          hits.push({ sourcePath: sec.sourcePath, encoding: `xor:0x${xorKeyFound.toString(16).padStart(2, "0")}` });
-        }
+      const probeLen = Math.min(12, sec.rawBytes.length);
+      const needle = sec.rawBytes.subarray(0, probeLen);
+      const xor1 = detectRepeatingXor(scanBuf, needle, 1);
+      if (xor1) {
+        hits.push({ sourcePath: sec.sourcePath, encoding: xor1 });
+        continue;
+      }
+      const xor2 = detectRepeatingXor(scanBuf, needle, 2);
+      if (xor2) {
+        hits.push({ sourcePath: sec.sourcePath, encoding: xor2 });
+        continue;
+      }
+      const xor4 = detectRepeatingXor(scanBuf, needle, 4);
+      if (xor4) {
+        hits.push({ sourcePath: sec.sourcePath, encoding: xor4 });
+        continue;
+      }
+      const caesar = detectCaesarShift(scanBuf, needle);
+      if (caesar) {
+        hits.push({ sourcePath: sec.sourcePath, encoding: caesar });
       }
     }
 
     if (hits.length > 0) {
-      this.taintedPages.set(Number(pageIndex), {
+      this.markPageTainted(pfn, {
         mask: IFC_LABELS.SECRET_ENV,
         reason: hits.map((h) => `${h.encoding}:${h.sourcePath}`).join(","),
         encoding: hits[0].encoding,
       });
     }
 
-    const pageTainted = this.taintedPages.has(Number(pageIndex));
+    const pageTainted = this.isPageTainted(pfn);
     let egressAllowed = true;
     if (isEgressBuffer && pageTainted) {
       egressAllowed = false;
       this.blockedEgressEvents.push({
-        pageIndex: Number(pageIndex),
+        pageIndex: pfn,
         hits,
         blockedAt: Date.now(),
       });
     }
 
     return {
-      pageIndex: Number(pageIndex),
+      pageIndex: pfn,
       tainted: pageTainted,
       hits,
       egressAllowed,
       taintedPageCount: this.taintedPages.size,
+      bitsetBytes: this.taintBitset.byteLength,
     };
   }
 
   checkEgressPage(pageIndex) {
-    const info = this.taintedPages.get(Number(pageIndex)) || null;
+    const pfn = Number(pageIndex);
+    const tainted = this.isPageTainted(pfn);
+    const info = this.taintedPages.get(pfn) || (tainted ? { mask: IFC_LABELS.SECRET_ENV, reason: "bitset_tainted" } : null);
     return {
-      allowed: info === null,
-      pageIndex: Number(pageIndex),
+      allowed: !tainted,
+      pageIndex: pfn,
       taint: info,
     };
   }
@@ -998,6 +1239,7 @@ export async function evaluateRamXrayDecision({
   pageIfcResult = null,
   shadowOutcome = null,
   bitproofModel = null,
+  previouslyFrozen = false,
 } = {}) {
   const t0 = performance.now();
   const safeBox = sanitizeBoxName(boxName).replaceAll("..", "-");
@@ -1007,13 +1249,14 @@ export async function evaluateRamXrayDecision({
     context: {
       hiddenProcessDetected: crossView.hiddenProcesses.length > 0,
       taintMigrated: Boolean(pageIfcResult?.tainted),
-      xorSecretDetected: Boolean(pageIfcResult?.hits?.some((h) => String(h.encoding).startsWith("xor:"))),
+      xorSecretDetected: Boolean(pageIfcResult?.hits?.some((h) => String(h.encoding).startsWith("xor"))),
       b64SecretDetected: Boolean(pageIfcResult?.hits?.some((h) => h.encoding === "base64")),
     },
   });
 
   const hardTrigger =
     !crossView.consistent ||
+    !bitproof.ok ||
     bitproof.decision === "block" ||
     pageIfcResult?.egressAllowed === false ||
     Number(anomalyScore) >= RAM_XRAY_FREEZE_HIGH;
@@ -1026,7 +1269,13 @@ export async function evaluateRamXrayDecision({
   let receiptSigned = false;
   let rewoundToGeneration = null;
 
-  if (hardTrigger) {
+  if (previouslyFrozen && !hardTrigger) {
+    vmState = "Frozen";
+    action = "frozen_awaiting_rewind";
+    forensicHash = await sha256Hex(dirtyPageBytes);
+    receiptSigned = true;
+    rewoundToGeneration = Number(cleanGeneration);
+  } else if (hardTrigger) {
     vmState = "Frozen";
     action = "freeze_and_snapshot";
     forensicHash = await sha256Hex(dirtyPageBytes);

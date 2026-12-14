@@ -84,15 +84,15 @@
       "spec": "specs/ram-xray-bitproof-freeze.spec.mjs",
       "specSha256": "b980f893d4b619f5deaaeb0358b4cb561193fb86b91d66b74e4043b50e85be8e",
       "ownerFiles": {
-        "src/ram-xray.mjs": "c7a26321557c7941f2e9a6a75b078eb3d3e8481b31cbefad3e5d4fd93346aa28"
+        "src/ram-xray.mjs": "9de24034acf743fc11036b6a960dbb1d9756348c1bf9783c0fd6b3381a27a670"
       }
     },
     "preview-claims-lazy-sdk": {
       "spec": "specs/preview-claims-lazy-sdk.spec.mjs",
       "specSha256": "81ba9d4bdb272b2b8f218385cb5a7d6398c7f55581e38bc5efa0b4389632781c",
       "ownerFiles": {
-        "src/lazy-sdk-pager.mjs": "7d38accca48ad98221406ea1df22390c2612896ea400090a7dc0f74b5be7cf3f",
-        "src/preview-claims.mjs": "298cacc6c915f0bf9cdfbd8b1e573437ad9737b4b0aad8bfc5df95b27a15c6d4"
+        "src/lazy-sdk-pager.mjs": "49c61793069a7ddaffdbc7f3a701869d4431b9947d600c69c18d4c6772a52b3b",
+        "src/preview-claims.mjs": "1fcdf49e4c909ab31098120fb29d6f6ac6d51628777af222b1792fdd7f3e9597"
       }
     }
   }

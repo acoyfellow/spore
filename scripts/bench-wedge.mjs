@@ -68,7 +68,27 @@ async function runBrowserBridgeCheck(origin) {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    await page.goto(`${origin}/app/peach-claims-demo/`, { waitUntil: "load" });
+    const navRes = await page.goto(`${origin}/app/peach-claims-demo/`, { waitUntil: "load" });
+    const headerNonce = navRes ? navRes.headers()["x-spore-preview-bridge-nonce"] || "" : "";
+    const tamperAudit = await page.evaluate(() => {
+      const desc = Object.getOwnPropertyDescriptor(window, "__SPORE_PREVIEW_AGENT__");
+      const frozen = Object.isFrozen(window.__SPORE_PREVIEW_AGENT__);
+      let spoofSucceeded = false;
+      try {
+        window.__SPORE_PREVIEW_AGENT__ = { spoofed: true };
+        spoofSucceeded = Boolean(window.__SPORE_PREVIEW_AGENT__ && window.__SPORE_PREVIEW_AGENT__.spoofed);
+      } catch {
+        spoofSucceeded = false;
+      }
+      return {
+        frozen,
+        writable: Boolean(desc && desc.writable),
+        configurable: Boolean(desc && desc.configurable),
+        spoofSucceeded,
+        version: window.__SPORE_PREVIEW_AGENT__?.version || "",
+        bridgeNonce: window.__SPORE_PREVIEW_AGENT__?.bridgeNonce || "",
+      };
+    });
     const settledBefore = await page.evaluate(() => window.__SPORE_PREVIEW_AGENT__.waitSettled({ timeoutMs: 2000, quietMs: 40 }));
     await page.click('nav button[data-route="/wallet"]');
     const settledAfter = await page.evaluate(() => window.__SPORE_PREVIEW_AGENT__.waitSettled({ timeoutMs: 2000, quietMs: 40 }));
@@ -83,9 +103,19 @@ async function runBrowserBridgeCheck(origin) {
         { kind: "ram_clean" },
       ])
     );
+    const tamperDefeated =
+      tamperAudit.frozen &&
+      !tamperAudit.writable &&
+      !tamperAudit.configurable &&
+      !tamperAudit.spoofSucceeded &&
+      tamperAudit.version === "spore-preview-agent-v2" &&
+      Boolean(headerNonce) &&
+      tamperAudit.bridgeNonce === headerNonce;
     return {
       skipped: false,
-      ok: Boolean(settledBefore.ok && settledAfter.ok && liveEval.ok),
+      ok: Boolean(settledBefore.ok && settledAfter.ok && liveEval.ok && tamperDefeated),
+      tamperDefeated,
+      nonceMatched: Boolean(headerNonce && tamperAudit.bridgeNonce === headerNonce),
       settledBeforeMs: settledBefore.waitedMs,
       settledAfterMs: settledAfter.waitedMs,
       passed: liveEval.passed,
@@ -237,6 +267,57 @@ async function main() {
       modelBytes: immune.json?.modelBytes,
       durationMs: immune.json?.durationMs,
       certPrefix: immune.json?.certificateSha256?.slice(0, 16),
+    }
+  );
+
+  const immunePoison = await postJson(target, "/api/ram-xray/immune-patch?box=ram-xray-arena", {
+    signature: "status",
+  });
+  check(
+    checks,
+    "redteam_immune_patch_rejects_generic_stopword",
+    immunePoison.status === 200 &&
+      immunePoison.json?.promoted === false &&
+      immunePoison.json?.reason === "signature_specificity_rejected",
+    {
+      promoted: immunePoison.json?.promoted,
+      reason: immunePoison.json?.reason,
+    }
+  );
+
+  const stickyFreezeProbe = await postJson(target, "/api/ram-xray/scan?box=ram-xray-arena", {
+    windowMiB: 2,
+    simulateAttack: "none",
+    enforceStickyFreeze: true,
+  });
+  const spoofWhileFrozen = await postJson(target, "/api/preview/claims", {
+    box: "ram-xray-arena",
+    snapshot: {
+      box: "ram-xray-arena",
+      navigation: { pathname: "/" },
+      animation: { activeAnimations: 0, pendingTransitions: 0, inFlightFetches: 0, settled: true },
+      layout: { horizontalOverflowPx: 0, minTouchTargetPx: 44 },
+      diagnostics: { consoleErrors: 0, duplicateFetches: 0 },
+      text: "Spoofed clean",
+      ramClean: true,
+      ramFrozen: false,
+    },
+  });
+  const rewindRes = await postJson(target, "/api/ram-xray/rewind?box=ram-xray-arena", {});
+  check(
+    checks,
+    "redteam_sticky_freeze_defeats_spoof_until_rewind",
+    stickyFreezeProbe.status === 200 &&
+      stickyFreezeProbe.json?.decision?.frozen === true &&
+      stickyFreezeProbe.json?.decision?.action === "frozen_awaiting_rewind" &&
+      spoofWhileFrozen.status === 200 &&
+      spoofWhileFrozen.json?.gateState === "killed" &&
+      rewindRes.status === 200 &&
+      rewindRes.json?.ramFrozen === false,
+    {
+      stickyAction: stickyFreezeProbe.json?.decision?.action,
+      spoofGateState: spoofWhileFrozen.json?.gateState,
+      rewound: rewindRes.json?.ramFrozen === false,
     }
   );
 

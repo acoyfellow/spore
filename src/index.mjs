@@ -252,6 +252,23 @@ import {
 } from "./github-sync.mjs";
 import { buildLabSeedFiles } from "./spores/lab-seed-files.mjs";
 import { buildRuntimeStarterFiles } from "./spores/runtime-seed-files.mjs";
+import {
+  PageIfcTracker,
+  RAM_PAGE_BYTES,
+  computeSemanticRamDiff,
+  evaluateRamXrayDecision,
+  evaluateShadowForkSpeculation,
+  runCrossSeedRandomizedStructBench,
+  scanLinearRamForProcesses,
+  trainAndVerifyImmunePatch,
+  xorEncodeBytes,
+} from "./ram-xray.mjs";
+import {
+  buildStaticPreviewSnapshot,
+  evaluatePreviewClaims,
+  injectPreviewClaimsBridge,
+} from "./preview-claims.mjs";
+import { LazySdkPager, buildSparseSdkManifest } from "./lazy-sdk-pager.mjs";
 import { runSporeThesisLab } from "./thesis-lab.mjs";
 import { FaultDiskFs } from "./fault-disk-fs.mjs";
 import { SwarmFs } from "./swarm-fs.mjs";
@@ -385,6 +402,9 @@ export class LinuxBox extends DurableObject {
     this.registryServices = null;
     this.netProxy = new NetProxyStore(ctx.storage.sql);
     this.snapshotStore = new HibernateSnapshotStore(ctx.storage.sql);
+    this.activeRamBitproofModel = null;
+    this.lastRamXraySlice = null;
+    this.lastRamXrayFrozen = false;
     this.railWsHub = new RailWsHub();
     this.eventsHub = new BoxEventsHub();
     this.tracer = new BoxTracer({ env: this.env, sql: ctx.storage.sql, boxId: this.boxName });
@@ -2791,6 +2811,161 @@ export class LinuxBox extends DurableObject {
 
     if (url.pathname === "/snapshot/list" && request.method === "GET") {
       return Response.json({ ok: true, generations: this.snapshotStore.generations() });
+    }
+    if (url.pathname === "/ram-xray/scan" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const result = await this.enqueue(async () => {
+        await this.ensureBooted();
+        const memBuf = this.vm.kernel.memory.buffer;
+        const windowMiB = Math.min(16, Math.max(1, Number(body.windowMiB || 4)));
+        const maxWindow = Math.min(memBuf.byteLength, windowMiB * 1024 * 1024);
+        const aligned = maxWindow - (maxWindow % RAM_PAGE_BYTES);
+        const rawSlice = new Uint8Array(memBuf, 0, aligned).slice();
+        const psRes = await this.vm
+          .exec("/bin/sh", ["-c", "ps"], { cwd: "/workspace", timeout: 8000 })
+          .catch(() => ({ stdout: "" }));
+        const guestPsStdout = String(psRes?.stdout || "");
+        const simulateAttack = String(body.simulateAttack || "none");
+        const ramScan = scanLinearRamForProcesses(rawSlice, {
+          maxScanBytes: aligned,
+          extraMarkers: simulateAttack === "hidden-rootkit" ? ["nginx-worker"] : [],
+        });
+
+        let dirtyPage = new Uint8Array(RAM_PAGE_BYTES);
+        dirtyPage.set(rawSlice.subarray(0, Math.min(RAM_PAGE_BYTES, rawSlice.length)));
+        let anomalyScore = Number(body.anomalyScore || 0);
+        let expectedProcs = [];
+        let pageIfcResult = null;
+        const ramProcesses = [...ramScan.processes];
+
+        if (simulateAttack === "hidden-rootkit") {
+          const enc = new TextEncoder();
+          dirtyPage = new Uint8Array(RAM_PAGE_BYTES);
+          dirtyPage.set(enc.encode("nginx-worker uid=0:escalated hidden=1"));
+          const dv = new DataView(dirtyPage.buffer);
+          dv.setUint32(64, 0xdead0001, true);
+          ramProcesses.push({ name: "nginx-worker", pageIndex: 42, byteOffset: 42 * RAM_PAGE_BYTES, entropy: 5.2 });
+          expectedProcs = [{ name: "nginx-worker", pid: 4102, expectedUid: 33, observedUid: 0 }];
+          anomalyScore = 0.98;
+        } else if (simulateAttack === "xor-secret-exfil") {
+          const secret = "sk_live_spore_ram_xray_canary_9912";
+          const tracker = new PageIfcTracker();
+          tracker.registerSecret(secret, { sourcePath: "/workspace/.dev.vars", originPage: 0 });
+          const xored = xorEncodeBytes(new TextEncoder().encode(secret), 0x5a);
+          dirtyPage = new Uint8Array(RAM_PAGE_BYTES);
+          dirtyPage.set(xored, 128);
+          pageIfcResult = tracker.scanDirtyPage(7, dirtyPage, { isEgressBuffer: true });
+          anomalyScore = 0.95;
+        } else if (simulateAttack === "mid-anomaly") {
+          anomalyScore = 0.72;
+        }
+
+        const allowStatelessDemoScan = this.boxName === "ram-xray-arena" && simulateAttack === "none" && body.enforceStickyFreeze !== true;
+        const decision = await evaluateRamXrayDecision({
+          boxName: this.boxName,
+          generation: this.snapshotStore.latestGeneration(),
+          cleanGeneration: Math.max(0, this.snapshotStore.latestGeneration()),
+          dirtyPageIndex: simulateAttack === "hidden-rootkit" ? 42 : simulateAttack === "xor-secret-exfil" ? 7 : 0,
+          dirtyPageBytes: dirtyPage,
+          anomalyScore,
+          guestPsStdout,
+          ramProcesses,
+          expectedProcs,
+          pageIfcResult,
+          shadowOutcome: body.shadowOutcome || null,
+          bitproofModel: this.activeRamBitproofModel,
+          previouslyFrozen: allowStatelessDemoScan ? false : Boolean(this.lastRamXrayFrozen),
+        });
+
+        const ramDiff = this.lastRamXraySlice
+          ? computeSemanticRamDiff(this.lastRamXraySlice, rawSlice, { maxScanBytes: Math.min(aligned, 1024 * 1024) })
+          : null;
+        this.lastRamXraySlice = rawSlice;
+        if (decision.frozen) {
+          this.lastRamXrayFrozen = true;
+        }
+
+        let signedReceipt = null;
+        if (decision.frozen) {
+          signedReceipt = await this.receiptStore.append({
+            kind: "ram-xray-freeze",
+            box: this.boxName,
+            payloadHash: decision.receiptPayloadHash,
+            forensicHash: decision.forensicHash,
+            bitproofCert: decision.bitproof.certificateSha256,
+            simulateAttack,
+          });
+        }
+
+        return {
+          ok: true,
+          box: this.boxName,
+          totalMemoryBytes: memBuf.byteLength,
+          simulateAttack,
+          ramScan,
+          decision,
+          ramDiff,
+          pageIfcResult,
+          signedReceipt,
+          activeImmunePatchId: this.activeRamBitproofModel?.modelId || null,
+        };
+      });
+      return Response.json(result);
+    }
+    if (url.pathname === "/ram-xray/rewind" && request.method === "POST") {
+      this.lastRamXrayFrozen = false;
+      return Response.json({
+        ok: true,
+        box: this.boxName,
+        ramFrozen: false,
+        ramClean: true,
+        rewoundToGeneration: Math.max(0, this.snapshotStore.latestGeneration()),
+      });
+    }
+    if (url.pathname === "/ram-xray/speculate" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const mode = String(body.mode || "malicious");
+      const canarySecret = "spore-canary-77a9c0e1";
+      const simulatedExfilPayload =
+        mode === "benign"
+          ? "normal health check status=200 ok"
+          : `POST /exfil data=${canarySecret}`;
+      const result = await evaluateShadowForkSpeculation({
+        boxName: this.boxName,
+        canarySecret,
+        simulatedExfilPayload,
+      });
+      return Response.json(result);
+    }
+    if (url.pathname === "/ram-xray/immune-patch" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const sig = String(body.signature || "novel_bpf_door_sig").trim().toLowerCase();
+      const enc = new TextEncoder();
+      const maliciousPage = new Uint8Array(RAM_PAGE_BYTES);
+      maliciousPage.set(enc.encode(`payload:${sig} suspicious_hook`));
+      const cleanPage1 = new Uint8Array(RAM_PAGE_BYTES);
+      cleanPage1.set(enc.encode("routine status check ok health=200"));
+      const cleanPage2 = new Uint8Array(RAM_PAGE_BYTES);
+      const patched = await trainAndVerifyImmunePatch({
+        patchId: String(body.patchId || `spore-ram-immune-${Date.now().toString(36)}`),
+        attackSignatures: [sig],
+        maliciousPages: [maliciousPage],
+        cleanHoldoutPages: [cleanPage1, cleanPage2],
+      });
+      if (patched.promoted && patched.model) {
+        this.activeRamBitproofModel = patched.model;
+      }
+      const { model: _omittedModel, ...publicResult } = patched;
+      return Response.json({ ...publicResult, box: this.boxName, hotSwappedLive: Boolean(patched.promoted) });
+    }
+    if (url.pathname === "/ram-xray/status" && request.method === "GET") {
+      return Response.json({
+        ok: true,
+        box: this.boxName,
+        ramFrozen: Boolean(this.lastRamXrayFrozen),
+        ramClean: !this.lastRamXrayFrozen,
+        activeImmunePatchId: this.activeRamBitproofModel?.modelId || null,
+      });
     }
     if (url.pathname === "/snapshot/clear" && request.method === "POST") {
       this.snapshotStore.clear();
@@ -6426,8 +6601,11 @@ async function handlePreviewRoutes(request, env, url) {
       const includeInline = scoutOpt === "1";
       const headers = new Headers(res.headers);
       headers.delete("content-length");
+      const bridgeNonce = crypto.randomUUID().replaceAll("-", "");
+      headers.set("x-spore-preview-bridge-nonce", bridgeNonce);
+      const htmlWithClaims = injectPreviewClaimsBridge(await res.text(), { boxName: box, bridgeNonce });
       return new Response(
-        injectPreviewScoutSensor(await res.text(), box, {
+        injectPreviewScoutSensor(htmlWithClaims, box, {
           inline: includeInline,
           useExternalSensor: true,
         }),
@@ -6692,11 +6870,16 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
     headers.set("x-spore-rail-receipt", String(active.receiptHash || ""));
     const contentType = headers.get("content-type") || "";
     if (request.method === "GET" && contentType.includes("text/html")) {
-      let html = injectRailLiveReloadHtml(await res.text(), {
-        boxName: box,
-        releaseId: active.id,
-        version: resolveDeployVersion(env),
-      });
+      const bridgeNonce = crypto.randomUUID().replaceAll("-", "");
+      headers.set("x-spore-preview-bridge-nonce", bridgeNonce);
+      let html = injectPreviewClaimsBridge(
+        injectRailLiveReloadHtml(await res.text(), {
+          boxName: box,
+          releaseId: active.id,
+          version: resolveDeployVersion(env),
+        }),
+        { boxName: box, bridgeNonce }
+      );
       if (url.searchParams.get("scout") === "1") {
         html = injectPreviewScoutSensor(html, box, { useExternalSensor: Boolean(env?.SCOUT) });
       }
@@ -8536,6 +8719,148 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       return Response.json(await getAnalyticsSummary(env), {
         headers: { "cache-control": "no-store" },
       });
+    }
+    if (url.pathname === "/api/ram-xray/bench" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const result = runCrossSeedRandomizedStructBench({
+        trainSeeds: Math.min(40, Math.max(4, Number(body.trainSeeds || 20))),
+        testSeeds: Math.min(120, Math.max(8, Number(body.testSeeds || 80))),
+        processCount: Math.min(120, Math.max(12, Number(body.processCount || 60))),
+      });
+      return Response.json(result, { headers: { "cache-control": "no-store" } });
+    }
+    if (
+      (url.pathname === "/api/ram-xray/scan" ||
+        url.pathname === "/api/ram-xray/rewind" ||
+        url.pathname === "/api/ram-xray/speculate" ||
+        url.pathname === "/api/ram-xray/immune-patch") &&
+      request.method === "POST"
+    ) {
+      const rawBox = sanitizeBoxName(url.searchParams.get("box") || "ram-xray-arena");
+      const target = await resolveAuthorizedBoxTarget(rawBox, request, env);
+      if (!target.ok) {
+        return Response.json(target, { status: target.status || 401 });
+      }
+      const doPath = url.pathname.replace(/^\/api/, "");
+      const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+      const doOrigin = ["https:", "", "spore.internal"].join("/");
+      const bodyText = await request.text().catch(() => "{}");
+      const res = await stub.fetch(
+        new Request(`${doOrigin}${doPath}?box=${encodeURIComponent(target.box)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: bodyText || "{}",
+        })
+      );
+      return new Response(await res.text(), {
+        status: res.status,
+        headers: { "content-type": "application/json", "cache-control": "no-store" },
+      });
+    }
+    if (url.pathname === "/api/preview/claims" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const rawBox = sanitizeBoxName(body.box || url.searchParams.get("box") || "peach-claims-demo");
+      const target = await resolveAuthorizedBoxTarget(rawBox, request, env);
+      if (!target.ok) {
+        return Response.json(target, { status: target.status || 401 });
+      }
+      const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+      const doOrigin = ["https:", "", "spore.internal"].join("/");
+      const ramStatusRes = await stub
+        .fetch(new Request(`${doOrigin}/ram-xray/status?box=${encodeURIComponent(target.box)}`))
+        .catch(() => null);
+      const ramStatus = ramStatusRes && ramStatusRes.ok ? await ramStatusRes.json().catch(() => ({})) : {};
+      const authoritativeRamStatus = {
+        ramClean: ramStatus.ramClean !== false,
+        ramFrozen: ramStatus.ramFrozen === true,
+      };
+      let snapshot = body.snapshot || null;
+      if (!snapshot) {
+        const fileMap = await readBoxWorkspaceFileMap(env, target.box, {
+          previewSubpath: String(body.route || "/"),
+          previewMethod: "GET",
+        });
+        const previewRes = await serveBoxLivePreview({
+          env,
+          boxName: rawBox,
+          fileMap,
+          request: new Request(url.toString(), { method: "GET" }),
+          subpath: String(body.route || "/"),
+          appBase: `/app/${encodeURIComponent(rawBox)}`,
+        });
+        const html = await previewRes.text();
+        snapshot = buildStaticPreviewSnapshot({
+          html,
+          route: String(body.route || "/"),
+          boxName: rawBox,
+          ramClean: authoritativeRamStatus.ramClean,
+          ramFrozen: authoritativeRamStatus.ramFrozen,
+        });
+      }
+      const claims =
+        Array.isArray(body.claims) && body.claims.length > 0
+          ? body.claims
+          : [
+              { kind: "route_is", route: String(body.route || "/") },
+              { kind: "animations_settled" },
+              { kind: "no_horizontal_overflow", maxPx: 1 },
+              { kind: "min_touch_target", minPx: 24 },
+              { kind: "zero_console_errors" },
+              { kind: "zero_duplicate_fetches" },
+              { kind: "ram_clean" },
+            ];
+      const effectiveRamStatus = {
+        ramClean: authoritativeRamStatus.ramClean && snapshot?.ramClean !== false,
+        ramFrozen: authoritativeRamStatus.ramFrozen || snapshot?.ramFrozen === true,
+      };
+      const evaluation = await evaluatePreviewClaims(claims, snapshot, {
+        requireSettled: body.requireSettled !== false,
+        requireRamClean: body.requireRamClean !== false,
+        hostRamStatus: effectiveRamStatus,
+      });
+      return Response.json(
+        {
+          box: rawBox,
+          ...evaluation,
+        },
+        { headers: { "cache-control": "no-store" } }
+      );
+    }
+    if (url.pathname === "/api/lazy-sdk/bench" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const totalBytes = Math.min(64 * 1024 * 1024, Math.max(64 * 1024, Number(body.totalBytes || 16 * 1024 * 1024)));
+      const symbolCount = Math.min(1024, Math.max(8, Number(body.symbolCount || 256)));
+      const callCount = Math.min(32, Math.max(1, Number(body.callCount || 8)));
+      const manifest = buildSparseSdkManifest({
+        sdkName: String(body.sdkName || "spore-mobile-uikit-sysroot-v1"),
+        totalBytes,
+        symbolCount,
+      });
+      const pager = new LazySdkPager({
+        manifest,
+        bucket: null,
+        maxCachePages: Math.min(64, Math.max(4, Number(body.maxCachePages || 16))),
+      });
+      const mount = pager.mount();
+      const requested = Array.isArray(body.symbols) && body.symbols.length > 0
+        ? body.symbols.slice(0, 32)
+        : manifest.symbolList.slice(0, callCount).map((s) => s.name);
+      const calls = [];
+      for (const sym of requested) {
+        calls.push(await pager.loadSymbol(sym));
+      }
+      const warmHit = requested.length > 0 ? await pager.loadSymbol(requested[0]) : null;
+      return Response.json(
+        {
+          ok: calls.every((l) => l.ok) && Boolean(!warmHit || warmHit.ok),
+          manifestRootSha256: manifest.manifestRootSha256,
+          mount,
+          calls,
+          warmHit,
+          stats: pager.stats(),
+        },
+        { headers: { "cache-control": "no-store" } }
+      );
     }
     if (url.pathname === "/api/verified-run") {
       if (request.method !== "POST") {

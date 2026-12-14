@@ -25,21 +25,26 @@ function normalizePath(raw) {
   return s.startsWith("/") ? s : `/${s}`;
 }
 
-export function buildPreviewClaimsBridgeJs({ boxName = "default" } = {}) {
+export function buildPreviewClaimsBridgeJs({ boxName = "default", bridgeNonce = "" } = {}) {
   const safeBox = sanitizeBoxName(boxName);
+  const safeNonce = String(bridgeNonce || "").slice(0, 64);
   return `(function(){
 if(window.__SPORE_PREVIEW_AGENT__)return;
+var _bridgeNonce=${JSON.stringify(safeNonce)};
+var _origDefine=Object.defineProperty;
+var _origFreeze=Object.freeze;
+var _now=Date.now.bind(Date);
 var pendingTransitions=0;
 var inFlightFetches=0;
 var consoleErrors=0;
 var fetchCounts=Object.create(null);
 var duplicateFetches=0;
 var layoutShiftScore=0;
-var lastMutationAt=Date.now();
-var settledAtMs=Date.now();
-document.addEventListener("transitionrun",function(){pendingTransitions+=1;lastMutationAt=Date.now();},true);
-document.addEventListener("transitionend",function(){pendingTransitions=Math.max(0,pendingTransitions-1);lastMutationAt=Date.now();},true);
-document.addEventListener("transitioncancel",function(){pendingTransitions=Math.max(0,pendingTransitions-1);lastMutationAt=Date.now();},true);
+var lastMutationAt=_now();
+var settledAtMs=_now();
+document.addEventListener("transitionrun",function(){pendingTransitions+=1;lastMutationAt=_now();},true);
+document.addEventListener("transitionend",function(){pendingTransitions=Math.max(0,pendingTransitions-1);lastMutationAt=_now();},true);
+document.addEventListener("transitioncancel",function(){pendingTransitions=Math.max(0,pendingTransitions-1);lastMutationAt=_now();},true);
 var origErr=console.error;
 console.error=function(){consoleErrors+=1;return origErr.apply(console,arguments);};
 if(typeof window.fetch==="function"){
@@ -48,8 +53,8 @@ window.fetch=function(input,init){
 var method=String((init&&init.method)||"GET").toUpperCase();
 var url=typeof input==="string"?input:(input&&input.url)||"";
 if(method==="GET"&&url){fetchCounts[url]=(fetchCounts[url]||0)+1;if(fetchCounts[url]>1)duplicateFetches+=1;}
-inFlightFetches+=1;lastMutationAt=Date.now();
-return origFetch(input,init).finally(function(){inFlightFetches=Math.max(0,inFlightFetches-1);lastMutationAt=Date.now();});
+inFlightFetches+=1;lastMutationAt=_now();
+return origFetch(input,init).finally(function(){inFlightFetches=Math.max(0,inFlightFetches-1);lastMutationAt=_now();});
 };
 }
 try{
@@ -82,7 +87,7 @@ focusedTag:document.activeElement?document.activeElement.tagName.toLowerCase():"
 function getAnimationState(){
 var running=activeAnimationCount();
 var settled=running===0&&pendingTransitions===0&&inFlightFetches===0;
-if(settled)settledAtMs=Date.now();
+if(settled)settledAtMs=_now();
 return {
 activeAnimations:running,
 pendingTransitions:pendingTransitions,
@@ -90,7 +95,7 @@ inFlightFetches:inFlightFetches,
 layoutShiftScore:Math.round(layoutShiftScore*10000)/10000,
 settled:settled,
 settledAtMs:settledAtMs,
-msSinceLastMutation:Date.now()-lastMutationAt
+msSinceLastMutation:_now()-lastMutationAt
 };
 }
 function measureTouchTargets(){
@@ -113,6 +118,7 @@ var touch=measureTouchTargets();
 var overflowPx=Math.max(0,Math.round((document.documentElement.scrollWidth||0)-(document.documentElement.clientWidth||0)));
 return {
 box:${JSON.stringify(safeBox)},
+bridgeNonce:_bridgeNonce,
 navigation:nav,
 animation:anim,
 layout:{horizontalOverflowPx:overflowPx,minTouchTargetPx:touch.minTouchTargetPx,undersizedTargets:touch.undersizedTargets},
@@ -125,16 +131,16 @@ ramFrozen:false
 function waitSettled(opts){
 var timeoutMs=Math.min(10000,Math.max(50,Number(opts&&opts.timeoutMs||2000)));
 var quietMs=Math.min(1000,Math.max(16,Number(opts&&opts.quietMs||48)));
-var t0=Date.now();
+var t0=_now();
 return new Promise(function(resolve){
 function poll(){
 var a=getAnimationState();
-if(a.settled&&(Date.now()-lastMutationAt>=quietMs||Date.now()-t0>=quietMs)){
-resolve({ok:true,waitedMs:Date.now()-t0,animation:a});
+if(a.settled&&(_now()-lastMutationAt>=quietMs||_now()-t0>=quietMs)){
+resolve({ok:true,waitedMs:_now()-t0,animation:a,bridgeNonce:_bridgeNonce});
 return;
 }
-if(Date.now()-t0>=timeoutMs){
-resolve({ok:false,timedOut:true,waitedMs:Date.now()-t0,animation:a});
+if(_now()-t0>=timeoutMs){
+resolve({ok:false,timedOut:true,waitedMs:_now()-t0,animation:a,bridgeNonce:_bridgeNonce});
 return;
 }
 requestAnimationFrame(poll);
@@ -151,7 +157,7 @@ for(var i=0;i<list.length;i++){
 var c=list[i]||{};
 var ok=false;
 var actual="";
-if(c.kind==="route_is"){actual=snap.navigation.hash?snap.navigation.hash.replace(/^#/,""):snap.navigation.pathname;ok=actual===String(c.route||"/")||snap.navigation.pathname===String(c.route||"/");}
+if(c.kind==="route_is"){var h=snap.navigation.hash?snap.navigation.hash.replace(/^#/,""):"";actual=h||snap.navigation.pathname;ok=snap.navigation.pathname===String(c.route||"/")||(Boolean(h)&&h===String(c.route||"/"));}
 else if(c.kind==="animations_settled"){actual=String(snap.animation.settled);ok=snap.animation.settled===true;}
 else if(c.kind==="no_horizontal_overflow"){actual=snap.layout.horizontalOverflowPx+"px";ok=snap.layout.horizontalOverflowPx<=Number(c.maxPx||1);}
 else if(c.kind==="text_present"){actual=snap.text.includes(String(c.text||""))?"found":"missing";ok=actual==="found";}
@@ -164,38 +170,46 @@ else if(c.kind==="ram_clean"){actual=String(snap.ramClean&&!snap.ramFrozen);ok=s
 if(!ok)allPassed=false;
 results.push({index:i,kind:String(c.kind||"unknown"),ok:ok,actual:actual});
 }
-return {ok:allPassed,passed:results.filter(function(r){return r.ok;}).length,total:results.length,snapshot:snap,results:results};
+return {ok:allPassed,passed:results.filter(function(r){return r.ok;}).length,total:results.length,bridgeNonce:_bridgeNonce,snapshot:snap,results:results};
 }
-window.__SPORE_PREVIEW_AGENT__={
-version:"spore-preview-agent-v1",
+var api=_origFreeze({
+version:"spore-preview-agent-v2",
 box:${JSON.stringify(safeBox)},
+bridgeNonce:_bridgeNonce,
 getNavigationState:getNavigationState,
 getAnimationState:getAnimationState,
 waitSettled:waitSettled,
 snapshot:snapshot,
 evaluateClaims:evaluateClaims
-};
+});
+_origDefine(window,"__SPORE_PREVIEW_AGENT__",{value:api,writable:false,configurable:false,enumerable:false});
 window.addEventListener("message",function(ev){
 if(!ev.data||ev.data.type!=="spore:preview-agent:query")return;
 var reply=ev.data.claims?evaluateClaims(ev.data.claims):snapshot();
 if(ev.source&&typeof ev.source.postMessage==="function"){
-ev.source.postMessage({type:"spore:preview-agent:reply",requestId:ev.data.requestId||null,payload:reply},"*");
+ev.source.postMessage({type:"spore:preview-agent:reply",requestId:ev.data.requestId||null,bridgeNonce:_bridgeNonce,payload:reply},"*");
 }
 });
 })();`;
 }
 
-export function injectPreviewClaimsBridge(html, { boxName = "default" } = {}) {
+export function injectPreviewClaimsBridge(html, { boxName = "default", bridgeNonce = "" } = {}) {
   const source = String(html || "");
   if (source.includes("data-spore-preview-claims")) {
     return source;
   }
-  const tag = `<script data-spore-preview-claims="1">${buildPreviewClaimsBridgeJs({ boxName })}<${SLASH}script>`;
-  const closeBody = source.lastIndexOf(`<${SLASH}body>`);
-  if (closeBody !== -1) {
-    return `${source.slice(0, closeBody)}${tag}${source.slice(closeBody)}`;
+  const tag = `<script data-spore-preview-claims="1">${buildPreviewClaimsBridgeJs({ boxName, bridgeNonce })}<${SLASH}script>`;
+  const headMatch = source.match(/<head(?:\s[^>]*)?>/i);
+  if (headMatch && headMatch.index !== undefined) {
+    const insertAt = headMatch.index + headMatch[0].length;
+    return `${source.slice(0, insertAt)}${tag}${source.slice(insertAt)}`;
   }
-  return `${source}${tag}`;
+  const htmlMatch = source.match(/<html(?:\s[^>]*)?>/i);
+  if (htmlMatch && htmlMatch.index !== undefined) {
+    const insertAt = htmlMatch.index + htmlMatch[0].length;
+    return `${source.slice(0, insertAt)}${tag}${source.slice(insertAt)}`;
+  }
+  return `${tag}${source}`;
 }
 
 export function buildStaticPreviewSnapshot({ html = "", route = "/", boxName = "default", ramClean = true, ramFrozen = false } = {}) {
@@ -245,12 +259,60 @@ export function buildStaticPreviewSnapshot({ html = "", route = "/", boxName = "
   };
 }
 
+function stripNonDomHtml(rawHtml) {
+  return String(rawHtml || "")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ");
+}
+
+function escapeRegExp(str) {
+  return String(str || "").replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+}
+
+function matchStaticSelector(rawHtml, selector) {
+  const cleanHtml = stripNonDomHtml(rawHtml);
+  if (!selector) {
+    return false;
+  }
+  if (selector.startsWith("#")) {
+    const idVal = selector.slice(1);
+    if (!idVal) {
+      return false;
+    }
+    const idRe = new RegExp(`\\bid\\s*=\\s*(?:"${escapeRegExp(idVal)}"|'${escapeRegExp(idVal)}')`, "i");
+    return idRe.test(cleanHtml);
+  }
+  if (selector.startsWith(".")) {
+    const clsVal = selector.slice(1);
+    if (!clsVal) {
+      return false;
+    }
+    const classAttrRe = /\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+    let m;
+    while ((m = classAttrRe.exec(cleanHtml)) !== null) {
+      const tokens = String(m[1] || m[2] || "").split(/\s+/);
+      if (tokens.includes(clsVal)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (/^[a-z][a-z0-9-]*$/i.test(selector)) {
+    const tagRe = new RegExp(`<${escapeRegExp(selector)}(?:\\s|>|/)`, "i");
+    return tagRe.test(cleanHtml);
+  }
+  return false;
+}
+
 export async function evaluatePreviewClaims(claims, snapshot, opts = {}) {
   const t0 = performance.now();
   const list = Array.isArray(claims) ? claims : [];
   const snap = snapshot && typeof snapshot === "object" ? snapshot : buildStaticPreviewSnapshot({});
   const requireSettled = opts.requireSettled !== false;
   const requireRamClean = opts.requireRamClean !== false;
+  const hostRamStatus = opts.hostRamStatus && typeof opts.hostRamStatus === "object" ? opts.hostRamStatus : null;
+  const expectedBridgeNonce = typeof opts.expectedBridgeNonce === "string" && opts.expectedBridgeNonce ? opts.expectedBridgeNonce : null;
 
   const nav = snap.navigation || {};
   const anim = snap.animation || {};
@@ -258,12 +320,22 @@ export async function evaluatePreviewClaims(claims, snapshot, opts = {}) {
   const diag = snap.diagnostics || {};
   const text = String(snap.text || "");
   const rawHtml = String(snap.html || "");
-  const ramClean = snap.ramClean !== false;
-  const ramFrozen = snap.ramFrozen === true;
+  const ramClean = hostRamStatus ? hostRamStatus.ramClean !== false : snap.ramClean !== false;
+  const ramFrozen = hostRamStatus ? hostRamStatus.ramFrozen === true : snap.ramFrozen === true;
   const settled = anim.settled === true && Number(anim.activeAnimations || 0) === 0 && Number(anim.pendingTransitions || 0) === 0 && Number(anim.inFlightFetches || 0) === 0;
 
   const results = [];
   const contradictions = [];
+
+  if (expectedBridgeNonce && String(snap.bridgeNonce || "") !== expectedBridgeNonce) {
+    contradictions.push({
+      index: -3,
+      kind: "gate_bridge_nonce_mismatch",
+      ok: false,
+      claimed: `bridgeNonce=${expectedBridgeNonce}`,
+      actual: `bridgeNonce=${String(snap.bridgeNonce || "")}`,
+    });
+  }
 
   for (let i = 0; i < list.length; i++) {
     const raw = list[i];
@@ -288,10 +360,10 @@ export async function evaluatePreviewClaims(claims, snapshot, opts = {}) {
     if (kind === "route_is") {
       const expectedRoute = normalizePath(raw.route || "/");
       const actualRoute = normalizePath(nav.pathname || "/");
-      const actualHash = String(nav.hash || "").replace(/^#/, "");
+      const actualHash = String(nav.hash || "").replace(/^#/, "").trim();
       claimed = `route=${expectedRoute}`;
       actual = actualHash ? `${actualRoute}#${actualHash}` : actualRoute;
-      ok = actualRoute === expectedRoute || normalizePath(actualHash) === expectedRoute;
+      ok = actualRoute === expectedRoute || (actualHash.length > 0 && normalizePath(actualHash) === expectedRoute);
     } else if (kind === "animations_settled") {
       claimed = "animations_settled=true";
       actual = `settled=${settled} active=${Number(anim.activeAnimations || 0)} transitions=${Number(anim.pendingTransitions || 0)} fetches=${Number(anim.inFlightFetches || 0)}`;
@@ -310,15 +382,7 @@ export async function evaluatePreviewClaims(claims, snapshot, opts = {}) {
     } else if (kind === "selector_exists") {
       const selector = String(raw.selector || "").trim();
       claimed = `selector(${selector})`;
-      if (selector.startsWith("#")) {
-        const idVal = selector.slice(1);
-        ok = Boolean(idVal) && (rawHtml.includes(`id="${idVal}"`) || rawHtml.includes(`id='${idVal}'`));
-      } else if (selector.startsWith(".")) {
-        const clsVal = selector.slice(1);
-        ok = Boolean(clsVal) && rawHtml.includes(clsVal);
-      } else {
-        ok = Boolean(selector) && rawHtml.includes(`<${selector}`);
-      }
+      ok = matchStaticSelector(rawHtml, selector);
       actual = ok ? "found" : "missing";
     } else if (kind === "min_touch_target") {
       const minPx = Math.max(1, Number(raw.minPx ?? 24));
