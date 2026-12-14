@@ -2,6 +2,12 @@ import { MARIO_FREEZE_DSL, MARIO_POLICY_DSL, buildMarioVmCSource } from "./mario
 import { buildKitchenSinkSeedFiles } from "./kitchen-sink-seed.mjs";
 import { buildBloodSeedFiles } from "./blood-seed-files.mjs";
 import { buildGhostSeedFiles } from "./ghost-seed-files.mjs";
+import {
+  buildAmnesiaSeedFiles,
+  buildCrucibleAppSeedFiles,
+  buildDamSeedFiles,
+  buildPipeSeedFiles,
+} from "./crucible-spores.mjs";
 import { SPLAT_PRESETS } from "./splat.mjs";
 import { PHYSICS_SIM_C } from "./universes.mjs";
 import canonicalDescriptions from "../../shared/spore-descriptions.json" with { type: "json" };
@@ -618,6 +624,18 @@ export function buildLabSeedFiles(boxName) {
   }
   if (cleanName === "ghost") {
     return buildGhostSeedFiles();
+  }
+  if (cleanName === "dam") {
+    return buildDamSeedFiles();
+  }
+  if (cleanName === "pipe") {
+    return buildPipeSeedFiles();
+  }
+  if (cleanName === "amnesia") {
+    return buildAmnesiaSeedFiles();
+  }
+  if (cleanName === "crucible") {
+    return buildCrucibleAppSeedFiles();
   }
   const labId = normalizeLabId(boxName);
   if (!labId) {return null;}

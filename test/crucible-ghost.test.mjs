@@ -139,4 +139,113 @@ describe("Spore Crucible engine & GHOST (#1 arXiv:2612.16915v1)", () => {
     assert.match(files["pager.c"], /ghost_contains/);
     assert.match(files["run.sh"], /\/opt\/bin\/tcc/);
   });
+
+  it("seeds DAM, PIPE, AMNESIA, and the CRUCIBLE showcase app via buildLabSeedFiles", () => {
+    const dam = buildLabSeedFiles("dam");
+    const pipe = buildLabSeedFiles("pipe");
+    const amnesia = buildLabSeedFiles("amnesia");
+    const crucible = buildLabSeedFiles("crucible");
+    assert.equal(Object.keys(dam).length, 8);
+    assert.equal(Object.keys(pipe).length, 8);
+    assert.equal(Object.keys(amnesia).length, 8);
+    assert.equal(Object.keys(crucible).length, 4);
+    assert.equal(JSON.parse(dam["crucible.json"]).source.id, "2612.16987v1");
+    assert.equal(JSON.parse(pipe["crucible.json"]).source.id, "2612.17260v1");
+    assert.equal(JSON.parse(amnesia["crucible.json"]).source.id, "2612.17046v1");
+    assert.deepEqual(JSON.parse(crucible["crucible.json"]).spores, ["ghost", "dam", "pipe", "amnesia"]);
+    assert.match(crucible["index.html"], /<main>/);
+    assert.match(crucible["index.html"], /meta name="description"/);
+  });
+
+  it("handles DAM, PIPE, and AMNESIA live runner routes and fails closed without SPORE binding", async () => {
+    for (const slug of ["dam", "pipe", "amnesia"]) {
+      const noEnvRes = await handleCrucibleRequest(
+        new Request(`https://spore.example/api/crucible/${slug}/run`, { method: "POST", body: "{}" }),
+        {}
+      );
+      assert.equal(noEnvRes.status, 500);
+      const noEnvBody = await noEnvRes.json();
+      assert.equal(noEnvBody.ok, false);
+    }
+
+    const fakeSpore = {
+      idFromName: (name) => name,
+      get: (name) => ({
+        fetch: async (req) => {
+          const url = new URL(req.url);
+          if (url.pathname === "/files") {
+            return Response.json({ ok: true, files: [{ path: "/main.c" }, { path: "/crucible.json" }] });
+          }
+          const { cmd } = await req.json();
+          if (cmd.includes("tcc")) {
+            return Response.json({ exitCode: 0, stdout: "", stderr: "" });
+          }
+          if (name === "dam") {
+            const isTreat = cmd.includes("radix-coalesced");
+            return Response.json({
+              exitCode: 0,
+              stdout: JSON.stringify({
+                policy: isTreat ? "radix-coalesced" : "individual-reads",
+                backingRequests: isTreat ? 44 : 512,
+                readByteAmplification: isTreat ? 0.72 : 1.0,
+                outputHash: "abc123",
+              }),
+            });
+          }
+          if (name === "pipe") {
+            const isTreat = cmd.includes("stage-local-async");
+            return Response.json({
+              exitCode: 0,
+              stdout: JSON.stringify({
+                policy: isTreat ? "stage-local-async" : "global-barrier",
+                examplesPer1kTicks: isTreat ? 1777.78 : 941.18,
+                heldOutAccuracyPct: 92.97,
+              }),
+            });
+          }
+          const isTreat = cmd.includes("dual-base-rank");
+          return Response.json({
+            exitCode: 0,
+            stdout: JSON.stringify({
+              policy: isTreat ? "dual-base-rank" : "random-reselect",
+              medianInteractions: isTreat ? 424 : 1889,
+              postMutations: 0,
+              trials: 31,
+              uniqueLeadersVerified: 31,
+            }),
+          });
+        },
+      }),
+    };
+
+    const damRes = await handleCrucibleRequest(
+      new Request("https://spore.example/api/crucible/dam/run", { method: "POST", body: "{}" }),
+      { SPORE: fakeSpore }
+    );
+    const damJson = await damRes.json();
+    assert.equal(damRes.status, 200);
+    assert.equal(damJson.verdict, "pass");
+    assert.equal(damJson.hashMatch, true);
+    assert.ok(damJson.requestReductionX >= 4.0);
+
+    const pipeRes = await handleCrucibleRequest(
+      new Request("https://spore.example/api/crucible/pipe/run", { method: "POST", body: "{}" }),
+      { SPORE: fakeSpore }
+    );
+    const pipeJson = await pipeRes.json();
+    assert.equal(pipeRes.status, 200);
+    assert.equal(pipeJson.verdict, "pass");
+    assert.ok(pipeJson.throughputSpeedupX >= 1.5);
+    assert.equal(pipeJson.accuracyDeltaPct, 0);
+
+    const amnesiaRes = await handleCrucibleRequest(
+      new Request("https://spore.example/api/crucible/amnesia/run", { method: "POST", body: "{}" }),
+      { SPORE: fakeSpore }
+    );
+    const amnesiaJson = await amnesiaRes.json();
+    assert.equal(amnesiaRes.status, 200);
+    assert.equal(amnesiaJson.verdict, "pass");
+    assert.ok(amnesiaJson.reductionPct >= 50);
+    assert.equal(amnesiaJson.stableOk, true);
+  });
 });

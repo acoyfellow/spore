@@ -1038,7 +1038,11 @@ export class LinuxBox extends DurableObject {
       (!this.boxName.startsWith("lab-") &&
         this.boxName !== "starter-vite" &&
         this.boxName !== "blood" &&
-        this.boxName !== "ghost")
+        this.boxName !== "ghost" &&
+        this.boxName !== "dam" &&
+        this.boxName !== "pipe" &&
+        this.boxName !== "amnesia" &&
+        this.boxName !== "crucible")
     ) {return;}
     const existing = this.workspaceStore.listFiles();
     const seedMap = buildLabSeedFiles(this.boxName);
@@ -1091,10 +1095,23 @@ export class LinuxBox extends DurableObject {
         needsGhostShowcaseBackfill = true;
       }
     }
+    let needsCrucibleShowcaseBackfill = false;
+    if (
+      (this.boxName === "crucible" || this.boxName === "dam" || this.boxName === "pipe" || this.boxName === "amnesia") &&
+      typeof seedMap["crucible.json"] === "string"
+    ) {
+      for (const relPath of Object.keys(seedMap)) {
+        if (!existingPaths.has(relPath.replace(/^\/+/, ""))) {
+          needsCrucibleShowcaseBackfill = true;
+          break;
+        }
+      }
+    }
     const needsLabPreviewBackfill =
       needsPolyglotBloodBackfill ||
       needsBloodShowcaseBackfill ||
       needsGhostShowcaseBackfill ||
+      needsCrucibleShowcaseBackfill ||
       (!hasPreviewEntry &&
         typeof seedMap["index.html"] === "string" &&
         (existingPaths.has("spore.json") || !existingPaths.has("README.md"))) ||
@@ -1118,6 +1135,7 @@ export class LinuxBox extends DurableObject {
           forcePolyglotRefresh ||
           forceBloodRefresh ||
           forceGhostRefresh ||
+          needsCrucibleShowcaseBackfill ||
           (typeof seedMap["worker.mjs"] === "string" && (clean === "README.md" || clean === "spore.json"))
         ) {
           this.workspaceStore.putFile(`/${clean}`, enc.encode(text));

@@ -405,6 +405,7 @@ const INDEX_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="description" content="Spore Crucible #1 GHOST (arXiv:2612.16915v1 NOAH): 64 MiB Linux 7.3 Durable Object paging a 256 MiB /mnt/ai/pages backing store — Control LRU vs NOAH Ghost Admission." />
 <title>GHOST — Spore Crucible (arXiv:2612.16915v1)</title>
 <style>
   :root {

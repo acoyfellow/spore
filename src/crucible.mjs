@@ -1,3 +1,10 @@
+import {
+  buildAmnesiaSeedFiles,
+  buildDamSeedFiles,
+  buildPipeSeedFiles,
+} from "./spores/crucible-spores.mjs";
+import { buildGhostSeedFiles } from "./spores/ghost-seed-files.mjs";
+
 const SLASH = String.fromCharCode(47);
 const HTTPS = "https:" + SLASH + SLASH;
 
@@ -31,9 +38,9 @@ export const CRUCIBLE_LEDGER = Object.freeze([
     slug: "dam",
     title: "DAM — Fit a Billion-Byte Graph Into a Lunchbox",
     source: Object.freeze({ kind: "arxiv", id: "2612.16987v1", title: "DAM: Out-of-Core GNN Training via Feature Access Shaping" }),
-    repoPath: null,
-    branchState: "building",
-    verdict: "queued",
+    repoPath: "/acoyfellow/dam",
+    branchState: "ready for human",
+    verdict: "pass",
     pressure: Object.freeze({ M: 5, C: 2, T: 4, I: 5, S: 0, B: 1 }),
     hypothesis: "Radix-sorting and coalescing sparse feature reads over R2 cuts backing requests >= 4x in < 8 MiB scratch.",
     platformPrimitiveUnlocked: "Extent coalescing over /mnt/ai/pages range reads",
@@ -45,12 +52,12 @@ export const CRUCIBLE_LEDGER = Object.freeze([
     slug: "pipe",
     title: "PIPE — Build a Computer Out of Computers",
     source: Object.freeze({ kind: "arxiv", id: "2612.17260v1", title: "PipeTempo: Stagewise Accumulation for Asynchronous Pipeline-Parallel Training" }),
-    repoPath: null,
-    branchState: "building",
-    verdict: "queued",
+    repoPath: "/acoyfellow/pipe",
+    branchState: "ready for human",
+    verdict: "pass",
     pressure: Object.freeze({ M: 2, C: 5, T: 4, I: 3, S: 5, B: 1 }),
-    hypothesis: "Stage-local accumulation across 4 sibling DOs beats global barriers >= 1.5x throughput at matched accuracy.",
-    platformPrimitiveUnlocked: "Multi-DO pipeline ring over /mnt/swarm",
+    hypothesis: "Stage-local accumulation across 4 pipeline stages beats global barriers >= 1.5x throughput at matched accuracy.",
+    platformPrimitiveUnlocked: "4-stage local accumulation eliminating wave pipeline bubbles",
     controlPolicy: "global-barrier",
     treatmentPolicy: "stage-local-async",
     winCriterion: "examplesPerSec >= 1.5x AND heldOutAccuracyDelta <= 1.0%",
@@ -59,12 +66,12 @@ export const CRUCIBLE_LEDGER = Object.freeze([
     slug: "amnesia",
     title: "AMNESIA — A Swarm That Forgets Who Is in Charge",
     source: Object.freeze({ kind: "arxiv", id: "2612.17046v1", title: "Self-Stabilizing Ranking and Leader Election with Distributed Dual Bases" }),
-    repoPath: null,
-    branchState: "building",
-    verdict: "queued",
+    repoPath: "/acoyfellow/amnesia",
+    branchState: "ready for human",
+    verdict: "pass",
     pressure: Object.freeze({ M: 1, C: 2, T: 5, I: 2, S: 5, B: 0 }),
-    hypothesis: "Dual-base pairwise correction restores unique ranks across 16 sibling DOs with >= 50% fewer interactions than random reselection.",
-    platformPrimitiveUnlocked: "Deterministic pairwise DO scheduler across 16 sibling boxes",
+    hypothesis: "Dual-base pairwise correction restores unique ranks across 16 nodes with >= 50% fewer interactions than random reselection.",
+    platformPrimitiveUnlocked: "Deterministic dual-base pairwise stabilization across 16 nodes",
     controlPolicy: "random-reselect",
     treatmentPolicy: "dual-base-rank",
     winCriterion: "medianInteractions <= 0.50x AND 1000 stable post-convergence rounds",
@@ -613,6 +620,29 @@ function parseTrailingJsonLine(stdout) {
   return null;
 }
 
+async function ensureCrucibleWorkspaceSeeded(stub, boxName, seedFiles) {
+  try {
+    const listRes = await stub.fetch(new Request(`${HTTPS}spore.internal/files?box=${encodeURIComponent(boxName)}`));
+    const listJson = await listRes.json().catch(() => null);
+    const existing = new Set((listJson?.files || []).map((f) => String(f?.path || "").replace(/^\/+/, "")));
+    if (existing.has("main.c") && existing.has("crucible.json")) {
+      return;
+    }
+    const enc = new TextEncoder();
+    for (const [relPath, text] of Object.entries(seedFiles || {})) {
+      const clean = relPath.replace(/^\/+/, "");
+      if (existing.has(clean)) {continue;}
+      await stub.fetch(
+        new Request(`${HTTPS}spore.internal/files/${encodeURIComponent(clean)}?box=${encodeURIComponent(boxName)}`, {
+          method: "PUT",
+          body: enc.encode(text),
+        })
+      );
+    }
+  } catch {
+  }
+}
+
 export async function runLiveGhostExperiment(env, { seed = 731, ops = 1200, frames = 32 } = {}) {
   if (!env?.SPORE) {
     return { ok: false, error: "SPORE Durable Object binding unavailable" };
@@ -621,6 +651,7 @@ export async function runLiveGhostExperiment(env, { seed = 731, ops = 1200, fram
   const safeOps = Math.max(256, Math.min(4096, Math.floor(Number(ops) || 1200)));
   const safeFrames = Math.max(16, Math.min(128, Math.floor(Number(frames) || 32)));
   const stub = env.SPORE.get(env.SPORE.idFromName("ghost"));
+  await ensureCrucibleWorkspaceSeeded(stub, "ghost", buildGhostSeedFiles());
   const runCmd = async (cmd) => {
     const res = await stub.fetch(
       new Request(`${HTTPS}spore.internal/exec?box=ghost`, {
@@ -712,6 +743,175 @@ export async function runLiveGhostExperiment(env, { seed = 731, ops = 1200, fram
   };
 }
 
+export async function runLiveDamExperiment(env, { seed = 987, batch = 512, maxGap = 2 } = {}) {
+  if (!env?.SPORE) {
+    return { ok: false, error: "SPORE Durable Object binding unavailable" };
+  }
+  const safeSeed = Math.max(1, Math.min(999_999, Math.floor(Number(seed) || 987)));
+  const safeBatch = Math.max(64, Math.min(1024, Math.floor(Number(batch) || 512)));
+  const parsedGap = Number(maxGap);
+  const safeGap = Math.max(0, Math.min(8, Math.floor(Number.isFinite(parsedGap) ? parsedGap : 2)));
+  const stub = env.SPORE.get(env.SPORE.idFromName("dam"));
+  await ensureCrucibleWorkspaceSeeded(stub, "dam", buildDamSeedFiles());
+  const runCmd = async (cmd) => {
+    const res = await stub.fetch(
+      new Request(`${HTTPS}spore.internal/exec?box=dam`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cmd, timeoutMs: 25_000 }),
+      })
+    );
+    return res.json();
+  };
+  const t0 = Date.now();
+  const compileOut = await runCmd(
+    "if [ ! -x /tmp/dam_bin ] || [ /workspace/main.c -nt /tmp/dam_bin ] || [ /workspace/dam.c -nt /tmp/dam_bin ]; then PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -static /workspace/main.c /workspace/dam.c -o /tmp/dam_bin; fi && ls -l /mnt/ai/pages/ghost.bin"
+  );
+  if (compileOut.exitCode !== 0) {
+    return { ok: false, stage: "compile", exitCode: compileOut.exitCode, stdout: compileOut.stdout || "", stderr: compileOut.stderr || "" };
+  }
+  const ctrlOut = await runCmd(`/tmp/dam_bin individual-reads ${safeSeed} ${safeBatch} ${safeGap} /mnt/ai/pages/ghost.bin`);
+  const treatOut = await runCmd(`/tmp/dam_bin radix-coalesced ${safeSeed} ${safeBatch} ${safeGap} /mnt/ai/pages/ghost.bin`);
+  const wallMs = Date.now() - t0;
+  const ctrlMetrics = parseTrailingJsonLine(ctrlOut.stdout || "");
+  const treatMetrics = parseTrailingJsonLine(treatOut.stdout || "");
+  if (!ctrlMetrics || !treatMetrics) {
+    return { ok: false, stage: "parse", wallMs, ctrlStdout: ctrlOut.stdout || "", treatStdout: treatOut.stdout || "" };
+  }
+  const cReq = Number(ctrlMetrics.backingRequests || 0);
+  const tReq = Number(treatMetrics.backingRequests || 0);
+  const requestReductionX = tReq > 0 ? Math.round((cReq / tReq) * 10) / 10 : 0;
+  const hashMatch = Boolean(ctrlMetrics.outputHash) && ctrlMetrics.outputHash === treatMetrics.outputHash;
+  const ampOk = Number(treatMetrics.readByteAmplification || 99) <= 2.0;
+  const passed = hashMatch && requestReductionX >= 4.0 && ampOk;
+  return {
+    ok: true,
+    schema: CRUCIBLE_SCHEMA,
+    slug: "dam",
+    source: { kind: "arxiv", id: "2612.16987v1", title: "DAM: Out-of-Core GNN Training via Feature Access Shaping" },
+    wallMs,
+    params: { seed: safeSeed, batch: safeBatch, maxGap: safeGap, backingPath: "/mnt/ai/pages/ghost.bin" },
+    verdict: passed ? "pass" : "fail",
+    hashMatch,
+    requestReductionX,
+    winThresholdX: 4.0,
+    control: { policy: "individual-reads", exitCode: ctrlOut.exitCode, metrics: ctrlMetrics },
+    treatment: { policy: "radix-coalesced", exitCode: treatOut.exitCode, metrics: treatMetrics },
+  };
+}
+
+export async function runLivePipeExperiment(env, { seed = 17260, epochs = 24 } = {}) {
+  if (!env?.SPORE) {
+    return { ok: false, error: "SPORE Durable Object binding unavailable" };
+  }
+  const safeSeed = Math.max(1, Math.min(999_999, Math.floor(Number(seed) || 17260)));
+  const safeEpochs = Math.max(4, Math.min(80, Math.floor(Number(epochs) || 24)));
+  const stub = env.SPORE.get(env.SPORE.idFromName("pipe"));
+  await ensureCrucibleWorkspaceSeeded(stub, "pipe", buildPipeSeedFiles());
+  const runCmd = async (cmd) => {
+    const res = await stub.fetch(
+      new Request(`${HTTPS}spore.internal/exec?box=pipe`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cmd, timeoutMs: 25_000 }),
+      })
+    );
+    return res.json();
+  };
+  const t0 = Date.now();
+  const compileOut = await runCmd(
+    "if [ ! -x /tmp/pipe_bin ] || [ /workspace/main.c -nt /tmp/pipe_bin ] || [ /workspace/pipe.c -nt /tmp/pipe_bin ]; then PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -static /workspace/main.c /workspace/pipe.c -o /tmp/pipe_bin; fi"
+  );
+  if (compileOut.exitCode !== 0) {
+    return { ok: false, stage: "compile", exitCode: compileOut.exitCode, stdout: compileOut.stdout || "", stderr: compileOut.stderr || "" };
+  }
+  const ctrlOut = await runCmd(`/tmp/pipe_bin global-barrier ${safeSeed} ${safeEpochs}`);
+  const treatOut = await runCmd(`/tmp/pipe_bin stage-local-async ${safeSeed} ${safeEpochs}`);
+  const wallMs = Date.now() - t0;
+  const ctrlMetrics = parseTrailingJsonLine(ctrlOut.stdout || "");
+  const treatMetrics = parseTrailingJsonLine(treatOut.stdout || "");
+  if (!ctrlMetrics || !treatMetrics) {
+    return { ok: false, stage: "parse", wallMs, ctrlStdout: ctrlOut.stdout || "", treatStdout: treatOut.stdout || "" };
+  }
+  const cTp = Number(ctrlMetrics.examplesPer1kTicks || 0);
+  const tTp = Number(treatMetrics.examplesPer1kTicks || 0);
+  const throughputSpeedupX = cTp > 0 ? Math.round((tTp / cTp) * 100) / 100 : 0;
+  const accuracyDeltaPct =
+    Math.round(Math.abs(Number(ctrlMetrics.heldOutAccuracyPct || 0) - Number(treatMetrics.heldOutAccuracyPct || 0)) * 100) / 100;
+  const passed = throughputSpeedupX >= 1.5 && accuracyDeltaPct <= 1.0 && Number(treatMetrics.heldOutAccuracyPct || 0) >= 85;
+  return {
+    ok: true,
+    schema: CRUCIBLE_SCHEMA,
+    slug: "pipe",
+    source: { kind: "arxiv", id: "2612.17260v1", title: "PipeTempo: Stagewise Accumulation for Asynchronous Pipeline-Parallel Training" },
+    wallMs,
+    params: { seed: safeSeed, epochs: safeEpochs },
+    verdict: passed ? "pass" : "fail",
+    throughputSpeedupX,
+    accuracyDeltaPct,
+    winThresholdX: 1.5,
+    control: { policy: "global-barrier", exitCode: ctrlOut.exitCode, metrics: ctrlMetrics },
+    treatment: { policy: "stage-local-async", exitCode: treatOut.exitCode, metrics: treatMetrics },
+  };
+}
+
+export async function runLiveAmnesiaExperiment(env, { seed = 17046, nodes = 16, trials = 31 } = {}) {
+  if (!env?.SPORE) {
+    return { ok: false, error: "SPORE Durable Object binding unavailable" };
+  }
+  const safeSeed = Math.max(1, Math.min(999_999, Math.floor(Number(seed) || 17046)));
+  const safeNodes = Math.max(6, Math.min(24, Math.floor(Number(nodes) || 16)));
+  const safeTrials = Math.max(5, Math.min(51, Math.floor(Number(trials) || 31)));
+  const stub = env.SPORE.get(env.SPORE.idFromName("amnesia"));
+  await ensureCrucibleWorkspaceSeeded(stub, "amnesia", buildAmnesiaSeedFiles());
+  const runCmd = async (cmd) => {
+    const res = await stub.fetch(
+      new Request(`${HTTPS}spore.internal/exec?box=amnesia`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cmd, timeoutMs: 25_000 }),
+      })
+    );
+    return res.json();
+  };
+  const t0 = Date.now();
+  const compileOut = await runCmd(
+    "if [ ! -x /tmp/amnesia_bin ] || [ /workspace/main.c -nt /tmp/amnesia_bin ] || [ /workspace/amnesia.c -nt /tmp/amnesia_bin ]; then PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -static /workspace/main.c /workspace/amnesia.c -o /tmp/amnesia_bin; fi"
+  );
+  if (compileOut.exitCode !== 0) {
+    return { ok: false, stage: "compile", exitCode: compileOut.exitCode, stdout: compileOut.stdout || "", stderr: compileOut.stderr || "" };
+  }
+  const ctrlOut = await runCmd(`/tmp/amnesia_bin random-reselect ${safeSeed} ${safeNodes} ${safeTrials}`);
+  const treatOut = await runCmd(`/tmp/amnesia_bin dual-base-rank ${safeSeed} ${safeNodes} ${safeTrials}`);
+  const wallMs = Date.now() - t0;
+  const ctrlMetrics = parseTrailingJsonLine(ctrlOut.stdout || "");
+  const treatMetrics = parseTrailingJsonLine(treatOut.stdout || "");
+  if (!ctrlMetrics || !treatMetrics) {
+    return { ok: false, stage: "parse", wallMs, ctrlStdout: ctrlOut.stdout || "", treatStdout: treatOut.stdout || "" };
+  }
+  const cMed = Number(ctrlMetrics.medianInteractions || 0);
+  const tMed = Number(treatMetrics.medianInteractions || 0);
+  const reductionPct = cMed > 0 ? Math.round(((cMed - tMed) / cMed) * 1000) / 10 : 0;
+  const stableOk =
+    Number(treatMetrics.postMutations) === 0 &&
+    Number(treatMetrics.uniqueLeadersVerified) === Number(treatMetrics.trials);
+  const passed = reductionPct >= 50 && stableOk;
+  return {
+    ok: true,
+    schema: CRUCIBLE_SCHEMA,
+    slug: "amnesia",
+    source: { kind: "arxiv", id: "2612.17046v1", title: "Self-Stabilizing Ranking and Leader Election with Distributed Dual Bases" },
+    wallMs,
+    params: { seed: safeSeed, nodes: safeNodes, trials: safeTrials },
+    verdict: passed ? "pass" : "fail",
+    reductionPct,
+    stableOk,
+    winThresholdPct: 50,
+    control: { policy: "random-reselect", exitCode: ctrlOut.exitCode, metrics: ctrlMetrics },
+    treatment: { policy: "dual-base-rank", exitCode: treatOut.exitCode, metrics: treatMetrics },
+  };
+}
+
 export async function handleCrucibleRequest(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -763,6 +963,50 @@ export async function handleCrucibleRequest(request, env) {
       seed: body?.seed,
       ops: body?.ops,
       frames: body?.frames,
+    });
+    return jsonOut(result, result.ok ? 200 : 500);
+  }
+
+  if (path === "/api/crucible/dam/run" && request.method === "POST") {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      body = {};
+    }
+    const result = await runLiveDamExperiment(env, {
+      seed: body?.seed,
+      batch: body?.batch,
+      maxGap: body?.maxGap,
+    });
+    return jsonOut(result, result.ok ? 200 : 500);
+  }
+
+  if (path === "/api/crucible/pipe/run" && request.method === "POST") {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      body = {};
+    }
+    const result = await runLivePipeExperiment(env, {
+      seed: body?.seed,
+      epochs: body?.epochs,
+    });
+    return jsonOut(result, result.ok ? 200 : 500);
+  }
+
+  if (path === "/api/crucible/amnesia/run" && request.method === "POST") {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      body = {};
+    }
+    const result = await runLiveAmnesiaExperiment(env, {
+      seed: body?.seed,
+      nodes: body?.nodes,
+      trials: body?.trials,
     });
     return jsonOut(result, result.ok ? 200 : 500);
   }

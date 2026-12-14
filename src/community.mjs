@@ -84,6 +84,16 @@ export const SHOWCASE_PUBLIC_BOXES = [
     tags: ["blood", "aarch64", "glibc", "bench"],
   },
   {
+    name: "crucible",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Spore Crucible — interactive showcase and live arXiv + Internet Archive hypothesis engine launching 4 real C99 paper-spores inside Linux 7.3 Durable Objects.",
+    tags: ["crucible", "arxiv", "showcase", "linux"],
+  },
+  {
     name: "ghost",
     ownerEmail: ACOYFELLOW_EMAIL,
     ownerHandle: "acoyfellow",
@@ -92,6 +102,36 @@ export const SHOWCASE_PUBLIC_BOXES = [
     description:
       "Spore Crucible #1 (arXiv:2612.16915v1 NOAH): 64 MiB Linux 7.3 DO paging a 256 MiB /mnt/ai/pages backing store — Control LRU vs NOAH Ghost Admission.",
     tags: ["crucible", "arxiv", "c99", "pager"],
+  },
+  {
+    name: "dam",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Spore Crucible #2 (arXiv:2612.16987v1 DAM): radix-sorted extent coalescing over 256 MiB /mnt/ai/pages cutting random storage requests >= 4x.",
+    tags: ["crucible", "arxiv", "c99", "gnn"],
+  },
+  {
+    name: "pipe",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Spore Crucible #3 (arXiv:2612.17260v1 PipeTempo): 4-stage local async accumulation cutting pipeline bubble stalls >= 1.5x at matched accuracy.",
+    tags: ["crucible", "arxiv", "c99", "pipeline"],
+  },
+  {
+    name: "amnesia",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Spore Crucible #4 (arXiv:2612.17046v1 Dual Bases): 16-node self-stabilizing leader election recovering from total memory wipe with <= 0.5x interactions.",
+    tags: ["crucible", "arxiv", "c99", "consensus"],
   },
   {
     name: "starter-vite",
