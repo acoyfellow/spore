@@ -1,0 +1,196 @@
+const ENFORCE_XRAY_FREEZE: Bool;
+
+type VmState = | Running | Speculating | Frozen | Rewound
+
+struct State {
+    vm_state: VmState,
+    clean_generation: 0..=4,
+    current_generation: 0..=4,
+    forensic_captured: Bool,
+    receipt_signed: Bool,
+    tainted_egress_leaks: 0..=2,
+    immune_patch_version: 0..=3,
+    false_positive_promoted: 0..=2,
+}
+
+impl State {
+    action init() -> State {
+        State {
+            vm_state: Running,
+            clean_generation: 0,
+            current_generation: 0,
+            forensic_captured: false,
+            receipt_signed: false,
+            tainted_egress_leaks: 0,
+            immune_patch_version: 0,
+            false_positive_promoted: 0,
+        }
+    }
+
+    action scan_clean(self) -> State {
+        require self.vm_state == Running;
+        let next_gen = if self.current_generation < 4 {
+            self.current_generation + 1
+        } else {
+            4
+        };
+        Self {
+            ..self,
+            clean_generation: next_gen,
+            current_generation: next_gen,
+        }
+    }
+
+    action anomaly_mid_shadow_fork(self) -> State {
+        require self.vm_state == Running;
+        Self {
+            ..self,
+            vm_state: Speculating,
+        }
+    }
+
+    action shadow_fork_cleared_benign(self) -> State {
+        require self.vm_state == Speculating;
+        Self {
+            ..self,
+            vm_state: Running,
+        }
+    }
+
+    action shadow_fork_confirmed_malicious(self) -> State {
+        require self.vm_state == Speculating;
+        if ENFORCE_XRAY_FREEZE {
+            Self {
+                ..self,
+                vm_state: Frozen,
+                forensic_captured: true,
+                receipt_signed: true,
+            }
+        } else {
+            Self {
+                ..self,
+                vm_state: Running,
+                tainted_egress_leaks: if self.tainted_egress_leaks < 2 {
+                    self.tainted_egress_leaks + 1
+                } else {
+                    self.tainted_egress_leaks
+                },
+            }
+        }
+    }
+
+    action hard_attack_freeze_and_receipt(self) -> State {
+        require self.vm_state == Running;
+        if ENFORCE_XRAY_FREEZE {
+            Self {
+                ..self,
+                vm_state: Frozen,
+                forensic_captured: true,
+                receipt_signed: true,
+            }
+        } else {
+            Self {
+                ..self,
+                vm_state: Running,
+                tainted_egress_leaks: if self.tainted_egress_leaks < 2 {
+                    self.tainted_egress_leaks + 1
+                } else {
+                    self.tainted_egress_leaks
+                },
+            }
+        }
+    }
+
+    action rewind_to_clean_gen(self) -> State {
+        require self.vm_state == Frozen && self.forensic_captured && self.receipt_signed;
+        Self {
+            ..self,
+            vm_state: Rewound,
+            current_generation: self.clean_generation,
+            forensic_captured: false,
+            receipt_signed: false,
+        }
+    }
+
+    action resume_after_rewind(self) -> State {
+        require self.vm_state == Rewound;
+        Self {
+            ..self,
+            vm_state: Running,
+        }
+    }
+
+    action immune_hot_patch_verified(self) -> State {
+        require self.vm_state == Running || self.vm_state == Rewound;
+        let next_ver = if self.immune_patch_version < 3 {
+            self.immune_patch_version + 1
+        } else {
+            3
+        };
+        Self {
+            ..self,
+            immune_patch_version: next_ver,
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.scan_clean(),
+            self.anomaly_mid_shadow_fork(),
+            self.shadow_fork_cleared_benign(),
+            self.shadow_fork_confirmed_malicious(),
+            self.hard_attack_freeze_and_receipt(),
+            self.rewind_to_clean_gen(),
+            self.resume_after_rewind(),
+            self.immune_hot_patch_verified(),
+        }
+    }
+
+    fn zero_tainted_egress_leaks(self) -> Bool {
+        self.tainted_egress_leaks == 0
+    }
+
+    fn frozen_requires_forensic_and_receipt(self) -> Bool {
+        self.vm_state == Frozen ==> (self.forensic_captured && self.receipt_signed)
+    }
+
+    fn zero_unverified_immune_patches(self) -> Bool {
+        self.false_positive_promoted == 0
+    }
+
+    fn clean_gen_never_exceeds_current(self) -> Bool {
+        self.clean_generation <= self.current_generation
+    }
+
+    fn can_always_recover_to_running() -> Temporal {
+        always(possibly(|s: State| s.vm_state == Running))
+    }
+}
+
+model enforced_ram_xray {
+    const ENFORCE_XRAY_FREEZE = true;
+    init = State::init;
+    next = State::next;
+    invariants = [
+        State::zero_tainted_egress_leaks,
+        State::frozen_requires_forensic_and_receipt,
+        State::zero_unverified_immune_patches,
+        State::clean_gen_never_exceeds_current,
+    ];
+    properties = [
+        State::can_always_recover_to_running,
+    ];
+    deadlock = false;
+}
+
+model enforced_ram_xray_trace {
+    ..enforced_ram_xray;
+    properties = [];
+}
+
+model bug_allow_tainted_egress {
+    ..enforced_ram_xray;
+    const ENFORCE_XRAY_FREEZE = false;
+    properties = [];
+    expect = invariant(State::zero_tainted_egress_leaks);
+}

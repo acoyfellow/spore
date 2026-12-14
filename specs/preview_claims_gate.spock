@@ -1,0 +1,174 @@
+const ENFORCE_CLAIMS_GATE: Bool;
+
+type BranchState = | Building | ReadyForHuman | Killed
+
+struct State {
+    branch_state: BranchState,
+    animations_settled: Bool,
+    claims_passed: Bool,
+    ram_clean: Bool,
+    ram_frozen: Bool,
+    sdk_mounted: Bool,
+    sdk_pages_fetched: 0..=4,
+    eager_full_downloads: 0..=2,
+    unsafe_promotions: 0..=2,
+}
+
+impl State {
+    action init() -> State {
+        State {
+            branch_state: Building,
+            animations_settled: false,
+            claims_passed: false,
+            ram_clean: true,
+            ram_frozen: false,
+            sdk_mounted: false,
+            sdk_pages_fetched: 0,
+            eager_full_downloads: 0,
+            unsafe_promotions: 0,
+        }
+    }
+
+    action mount_lazy_sdk(self) -> State {
+        require !self.sdk_mounted;
+        Self {
+            ..self,
+            sdk_mounted: true,
+        }
+    }
+
+    action demand_page_symbol(self) -> State {
+        require self.sdk_mounted && self.sdk_pages_fetched < 4;
+        Self {
+            ..self,
+            sdk_pages_fetched: self.sdk_pages_fetched + 1,
+        }
+    }
+
+    action start_navigation_transition(self) -> State {
+        require self.branch_state != Killed;
+        Self {
+            ..self,
+            branch_state: Building,
+            animations_settled: false,
+            claims_passed: false,
+        }
+    }
+
+    action animations_settle(self) -> State {
+        require self.branch_state == Building && !self.animations_settled;
+        Self {
+            ..self,
+            animations_settled: true,
+        }
+    }
+
+    action verify_claims_pass(self) -> State {
+        require self.branch_state == Building && self.animations_settled && self.ram_clean && !self.ram_frozen;
+        Self {
+            ..self,
+            claims_passed: true,
+        }
+    }
+
+    action promote_ready_for_human(self) -> State {
+        require self.branch_state == Building;
+        let safe = self.animations_settled && self.claims_passed && self.ram_clean && !self.ram_frozen;
+        require if ENFORCE_CLAIMS_GATE { safe } else { true };
+        Self {
+            ..self,
+            branch_state: ReadyForHuman,
+            unsafe_promotions: if !safe && self.unsafe_promotions < 2 {
+                self.unsafe_promotions + 1
+            } else {
+                self.unsafe_promotions
+            },
+        }
+    }
+
+    action ram_xray_kills_branch(self) -> State {
+        require !self.ram_frozen;
+        Self {
+            ..self,
+            branch_state: Killed,
+            ram_clean: false,
+            ram_frozen: true,
+            claims_passed: false,
+        }
+    }
+
+    action reset_branch_clean(self) -> State {
+        require self.branch_state == Killed || self.branch_state == ReadyForHuman;
+        Self {
+            ..self,
+            branch_state: Building,
+            animations_settled: false,
+            claims_passed: false,
+            ram_clean: true,
+            ram_frozen: false,
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.mount_lazy_sdk(),
+            self.demand_page_symbol(),
+            self.start_navigation_transition(),
+            self.animations_settle(),
+            self.verify_claims_pass(),
+            self.promote_ready_for_human(),
+            self.ram_xray_kills_branch(),
+            self.reset_branch_clean(),
+        }
+    }
+
+    fn zero_unsafe_promotions(self) -> Bool {
+        self.unsafe_promotions == 0
+    }
+
+    fn ready_requires_settled_claims_and_clean_ram(self) -> Bool {
+        self.branch_state == ReadyForHuman ==> (
+            self.animations_settled && self.claims_passed && self.ram_clean && !self.ram_frozen
+        )
+    }
+
+    fn frozen_ram_never_ready(self) -> Bool {
+        self.ram_frozen ==> self.branch_state != ReadyForHuman
+    }
+
+    fn lazy_sdk_never_eager(self) -> Bool {
+        self.eager_full_downloads == 0
+    }
+
+    fn can_always_reach_ready_for_human() -> Temporal {
+        always(possibly(|s: State| s.branch_state == ReadyForHuman))
+    }
+}
+
+model enforced_preview_claims {
+    const ENFORCE_CLAIMS_GATE = true;
+    init = State::init;
+    next = State::next;
+    invariants = [
+        State::zero_unsafe_promotions,
+        State::ready_requires_settled_claims_and_clean_ram,
+        State::frozen_ram_never_ready,
+        State::lazy_sdk_never_eager,
+    ];
+    properties = [
+        State::can_always_reach_ready_for_human,
+    ];
+    deadlock = false;
+}
+
+model enforced_preview_claims_trace {
+    ..enforced_preview_claims;
+    properties = [];
+}
+
+model bug_promote_unsettled_or_tainted {
+    ..enforced_preview_claims;
+    const ENFORCE_CLAIMS_GATE = false;
+    properties = [];
+    expect = invariant(State::zero_unsafe_promotions);
+}

@@ -1055,7 +1055,9 @@ export class LinuxBox extends DurableObject {
         this.boxName !== "dam" &&
         this.boxName !== "pipe" &&
         this.boxName !== "amnesia" &&
-        this.boxName !== "crucible")
+        this.boxName !== "crucible" &&
+        this.boxName !== "ram-xray-arena" &&
+        this.boxName !== "peach-claims-demo")
     ) {return;}
     const existing = this.workspaceStore.listFiles();
     const seedMap = buildLabSeedFiles(this.boxName);
@@ -1162,7 +1164,15 @@ export class LinuxBox extends DurableObject {
       const currentHtml = this.workspaceStore.readFile("/index.html");
       if (currentHtml) {
         const decoded = new TextDecoder().decode(currentHtml);
-        if (decoded.includes("JSON.stringify({ command: cmd })")) {
+        const needsCrucibleThemeUpgrade =
+          (this.boxName === "crucible" ||
+            this.boxName === "ghost" ||
+            this.boxName === "dam" ||
+            this.boxName === "pipe" ||
+            this.boxName === "amnesia") &&
+          seedMap["index.html"].includes("orbital-daylight-v1") &&
+          !decoded.includes("orbital-daylight-v1");
+        if (decoded.includes("JSON.stringify({ command: cmd })") || needsCrucibleThemeUpgrade) {
           const beforeMap = this.workspaceStore.captureMap();
           this.workspaceStore.putFile("/index.html", enc.encode(seedMap["index.html"]));
           this.workspaceStore.commitStep("seed_preview", `refresh preview ${this.boxName}`, "ALLOW", beforeMap);

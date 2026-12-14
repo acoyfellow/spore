@@ -134,6 +134,26 @@ export const SHOWCASE_PUBLIC_BOXES = [
     tags: ["crucible", "arxiv", "c99", "consensus"],
   },
   {
+    name: "ram-xray-arena",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Blind outside-the-guest neural RAM introspection over live Linux 7.3 Durable Object memory: <=8 KB Bitproof freeze, <=43 KB 100-seed Int8 scanner, Page-IFC, Shadow-Fork speculation & Immune Hot-Patch.",
+    tags: ["ram-xray", "bitproof", "security", "linux"],
+  },
+  {
+    name: "peach-claims-demo",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Agent-native live preview protocol with Navigation State, Animation Settling Awareness, falsifiable UI Claims gating branch promotion, and 4 KB function-level Lazy SDK paging.",
+    tags: ["preview-claims", "lazy-sdk", "agents", "mobile"],
+  },
+  {
     name: "starter-vite",
     ownerEmail: SPORE_EMAIL,
     ownerHandle: "spore",

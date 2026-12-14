@@ -60,7 +60,7 @@
         "site/src/spores/stage-community.ts": "de3c9ef20d05d7df30445f53d533ba023dd5c96892378fbbaa982885761be8e4",
         "site/src/spores/stage-profile.ts": "62914594a2b4f88eefc0869443adc1386de677e7c113400199d898254e5f4940",
         "site/src/spores/stage-repo.ts": "f84d8deb41d3c9704379b56f85c17462e36e63874ee2bebf216490d7667655ff",
-        "src/community.mjs": "88ca2047f4b3d3faf84d4fb1fd777bab9a38b7e08149499ca6c748da699eea24"
+        "src/community.mjs": "ba4f8b002bab5a7f9567e47db55670e87944e37e078f7de8ed239054f4b71d6c"
       }
     },
     "cell-onboarding-admin": {
@@ -78,6 +78,21 @@
       "ownerFiles": {
         "src/player-card.mjs": "321169501ac7599f3dfb61fbd5d5bcac437a368541956eb055ba7fa2477857b5",
         "src/source-import.mjs": "a12e1b38e70969ea56ee4dd3dc3148973c82ed2d5939ab89bc7206164dbf47d5"
+      }
+    },
+    "ram-xray-bitproof-freeze": {
+      "spec": "specs/ram-xray-bitproof-freeze.spec.mjs",
+      "specSha256": "b980f893d4b619f5deaaeb0358b4cb561193fb86b91d66b74e4043b50e85be8e",
+      "ownerFiles": {
+        "src/ram-xray.mjs": "c7a26321557c7941f2e9a6a75b078eb3d3e8481b31cbefad3e5d4fd93346aa28"
+      }
+    },
+    "preview-claims-lazy-sdk": {
+      "spec": "specs/preview-claims-lazy-sdk.spec.mjs",
+      "specSha256": "81ba9d4bdb272b2b8f218385cb5a7d6398c7f55581e38bc5efa0b4389632781c",
+      "ownerFiles": {
+        "src/lazy-sdk-pager.mjs": "7d38accca48ad98221406ea1df22390c2612896ea400090a7dc0f74b5be7cf3f",
+        "src/preview-claims.mjs": "298cacc6c915f0bf9cdfbd8b1e573437ad9737b4b0aad8bfc5df95b27a15c6d4"
       }
     }
   }

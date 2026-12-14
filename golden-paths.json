@@ -270,6 +270,57 @@
       "unitTests": [
         "test/source-import.test.mjs"
       ]
+    },
+    {
+      "id": "ram-xray-bitproof-freeze",
+      "name": "Blind RAM X-Ray, Bitproof Memory Freeze, Page-IFC, Shadow-Fork & Immune Hot-Patch",
+      "entryPoints": [
+        "POST /api/ram-xray/scan",
+        "POST /api/ram-xray/speculate",
+        "POST /api/ram-xray/immune-patch",
+        "POST /api/ram-xray/bench",
+        "evaluateRamXrayDecision",
+        "PageIfcTracker"
+      ],
+      "stateChanged": [
+        "memory:ram_xray_freeze",
+        "memory:active_bitproof_model",
+        "sqlite:receipt_chain"
+      ],
+      "ownerFiles": [
+        "src/ram-xray.mjs"
+      ],
+      "spec": "specs/ram-xray-bitproof-freeze.spec.mjs",
+      "e2eTest": "test/golden-e2e/ram-xray-bitproof-freeze.e2e.test.mjs",
+      "unitTests": [
+        "test/ram-xray.test.mjs",
+        "test/spock-ram-xray.test.mjs"
+      ]
+    },
+    {
+      "id": "preview-claims-lazy-sdk",
+      "name": "Agent Preview Claims, Navigation/Animation Settling Gate & 4KB Lazy SDK Paging",
+      "entryPoints": [
+        "POST /api/preview/claims",
+        "POST /api/lazy-sdk/bench",
+        "evaluatePreviewClaims",
+        "injectPreviewClaimsBridge",
+        "LazySdkPager"
+      ],
+      "stateChanged": [
+        "memory:preview_claims_gate",
+        "memory:lazy_sdk_lru_cache"
+      ],
+      "ownerFiles": [
+        "src/preview-claims.mjs",
+        "src/lazy-sdk-pager.mjs"
+      ],
+      "spec": "specs/preview-claims-lazy-sdk.spec.mjs",
+      "e2eTest": "test/golden-e2e/preview-claims-lazy-sdk.e2e.test.mjs",
+      "unitTests": [
+        "test/preview-claims-lazy-sdk.test.mjs",
+        "test/spock-preview-claims.test.mjs"
+      ]
     }
   ]
 }
