@@ -177,8 +177,10 @@ import {
   canReadBox,
   getParentBoxNameFromRecord,
   handleRegistrySocialRoute,
+  isAnonymousRecord,
   isBuiltinPublicBox,
   isCowBranchRecord,
+  nextAlarmTime,
   matchRegistrySocialRoute,
   RegistryServices,
   serializeBoxForCaller,
@@ -1159,10 +1161,64 @@ export class LinuxBox extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  async isRegistryInstance() {
+    if (this.ctx?.id?.name === "__spore_registry__") {return true;}
+    try {
+      return Boolean(await this.ctx.storage.get("spore:registry-instance"));
+    } catch {
+      return false;
+    }
+  }
+
+  async scheduleAnonExpiryAlarm() {
+    if (!(await this.isRegistryInstance())) {return null;}
+    if (!this.boxRegistry) {
+      this.boxRegistry = new BoxRegistryStore(this.ctx?.storage?.sql || null);
+    }
+    const nextExpiry = this.boxRegistry.nextAnonymousExpiry();
+    if (!nextExpiry) {return null;}
+    const existing = await this.ctx.storage.getAlarm().catch(() => null);
+    const when = nextAlarmTime(existing, Math.max(nextExpiry, Date.now() + 1000));
+    if (when) {await this.ctx.storage.setAlarm(when);}
+    return when;
+  }
+
+  async sweepExpiredAnonymousBoxes() {
+    if (!this.boxRegistry) {
+      this.boxRegistry = new BoxRegistryStore(this.ctx?.storage?.sql || null);
+    }
+    const expired = this.boxRegistry.listExpiredAnonymousBoxes();
+    const wiped = [];
+    const failed = [];
+    for (const rec of expired) {
+      try {
+        const stub = this.env.SPORE.get(this.env.SPORE.idFromName(rec.doName));
+        const res = await stub.fetch(
+          new Request(`https://spore.internal/reset?box=${encodeURIComponent(rec.doName)}&wipe=1`, { method: "POST" })
+        );
+        if (!res.ok) {throw new Error(`wipe status ${res.status}`);}
+        if (this.boxRegistry.deleteAnonymousBoxRecord(rec.id)) {wiped.push(rec.doName);}
+      } catch {
+        failed.push(rec.doName);
+      }
+    }
+    if (failed.length) {
+      const existing = await this.ctx.storage.getAlarm().catch(() => null);
+      const retry = nextAlarmTime(existing, Date.now() + 300000);
+      if (retry) {await this.ctx.storage.setAlarm(retry);}
+    } else {
+      await this.scheduleAnonExpiryAlarm();
+    }
+    return { wiped, failed };
+  }
+
   async alarm() {
     try {
       await this.amberBridge.alarm();
     } catch {}
+    if (await this.isRegistryInstance()) {
+      await this.sweepExpiredAnonymousBoxes();
+    }
   }
 
   async handlePtyWebSocket(request, url) {
@@ -2738,6 +2794,7 @@ export class LinuxBox extends DurableObject {
       if (!this.boxRegistry) {
         this.boxRegistry = new BoxRegistryStore(this.ctx?.storage?.sql || null);
       }
+      await this.ctx.storage.put("spore:registry-instance", 1).catch(() => {});
       const action = url.pathname.slice("/_registry/".length);
       const body = await request.json().catch(() => ({}));
       const identity = body.identity || { authenticated: false, user: null };
@@ -2760,13 +2817,24 @@ export class LinuxBox extends DurableObject {
         const res = this.boxRegistry.ensureAnonymousBox({
           name: body.name,
           maxAnonBoxes: body.maxAnonBoxes,
+          ttlMs: Number(this.env?.SPORE_ANON_TTL_MS) > 0 ? Number(this.env.SPORE_ANON_TTL_MS) : undefined,
         });
+        await this.scheduleAnonExpiryAlarm().catch(() => {});
         return Response.json(res, { status: res.status || (res.ok ? 200 : 400) });
       }
 
+      if (action === "touch-anon") {
+        const res = this.boxRegistry.touchAnonymousBox(body.name, {
+          bytes: body.bytes,
+          ttlMs: Number(this.env?.SPORE_ANON_TTL_MS) > 0 ? Number(this.env.SPORE_ANON_TTL_MS) : undefined,
+        });
+        await this.scheduleAnonExpiryAlarm().catch(() => {});
+        return Response.json(res);
+      }
+
       if (action === "prune-anon") {
-        const res = this.boxRegistry.pruneExpiredAnonymousBoxes();
-        return Response.json({ ok: true, ...res });
+        const res = await this.sweepExpiredAnonymousBoxes();
+        return Response.json({ ok: true, pruned: res.wiped, failed: res.failed });
       }
 
       if (action === "create") {
@@ -3786,6 +3854,9 @@ async function resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage 
           code: manageCheck?.code || "FORBIDDEN_NOT_OWNER",
           error: manageCheck?.error || "Only the box owner can perform this action.",
         };
+      }
+      if (isAnonymousRecord(reg.data.record) && env?.SPORE) {
+        await callBoxRegistry(env, "touch-anon", { name: reg.data.record.name }).catch(() => null);
       }
       return { ok: true, box: reg.data.record.doName, record: reg.data.record, identity };
     }
@@ -6171,6 +6242,19 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       });
     }
     if (url.pathname === "/mcp") {
+      const boxParam = url.searchParams.get("box") || "";
+      if (boxParam && env?.SPORE) {
+        const target = await resolveAuthorizedBoxTarget(boxParam, request, env);
+        if (!target.ok) {
+          return Response.json(
+            { ok: false, code: target.code, error: target.error },
+            { status: target.status || 403, headers: { "cache-control": "no-store" } }
+          );
+        }
+        const nextUrl = new URL(url);
+        nextUrl.searchParams.set("box", target.box);
+        return handleMcpRequest(request, env, nextUrl);
+      }
       return handleMcpRequest(request, env, url);
     }
     if (url.pathname === "/fonts/ObelMono-VF.woff2") {

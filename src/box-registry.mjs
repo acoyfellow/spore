@@ -113,7 +113,21 @@ function rowToRecord(row) {
     sharedWith: parseJsonArray(row.shared_with),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
+    anon: String(row.owner_email) === ANON_OWNER_EMAIL,
+    firstSeenAt: row.first_seen_at === null || row.first_seen_at === undefined ? null : Number(row.first_seen_at),
+    lastSeenAt: row.last_seen_at === null || row.last_seen_at === undefined ? null : Number(row.last_seen_at),
+    expiresAt: row.expires_at === null || row.expires_at === undefined ? null : Number(row.expires_at),
+    bytes: Number(row.bytes || 0),
   };
+}
+
+export function isAnonymousRecord(record) {
+  return Boolean(record) && record.ownerEmail === ANON_OWNER_EMAIL;
+}
+
+export function nextAlarmTime(existingAlarmMs, nextExpiryMs) {
+  const candidates = [existingAlarmMs, nextExpiryMs].filter((v) => Number.isFinite(v) && v > 0);
+  return candidates.length ? Math.min(...candidates) : null;
 }
 
 export function isBoxOwner(record, identity) {
@@ -227,6 +241,11 @@ export function serializeBoxForCaller(record, identity) {
     canManage: manageCheck.allow,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
+    anon: isAnonymousRecord(record),
+    firstSeenAt: record.firstSeenAt ?? null,
+    lastSeenAt: record.lastSeenAt ?? null,
+    expiresAt: record.expiresAt ?? null,
+    bytes: Number(record.bytes || 0),
   };
 }
 
@@ -253,6 +272,19 @@ export class BoxRegistryStore {
         CREATE INDEX IF NOT EXISTS idx_box_registry_owner_email ON box_registry(owner_email);
         CREATE INDEX IF NOT EXISTS idx_box_registry_name ON box_registry(name);
       `);
+      for (const col of ["first_seen_at INTEGER", "last_seen_at INTEGER", "expires_at INTEGER", "bytes INTEGER NOT NULL DEFAULT 0"]) {
+        try {
+          this.sql.exec(`ALTER TABLE box_registry ADD COLUMN ${col}`);
+        } catch {}
+      }
+      this.sql.exec(
+        "UPDATE box_registry SET first_seen_at = COALESCE(first_seen_at, CAST(strftime('%s', created_at) AS INTEGER) * 1000), last_seen_at = COALESCE(last_seen_at, CAST(strftime('%s', updated_at) AS INTEGER) * 1000)"
+      );
+      this.sql.exec(
+        "UPDATE box_registry SET expires_at = last_seen_at + ? WHERE owner_email = ? AND expires_at IS NULL",
+        ANON_BOX_TTL_MS,
+        ANON_OWNER_EMAIL
+      );
     }
   }
 
@@ -413,12 +445,17 @@ export class BoxRegistryStore {
       sharedWith: cleanShared,
       createdAt: now,
       updatedAt: now,
+      anon: false,
+      firstSeenAt: Date.parse(now),
+      lastSeenAt: Date.parse(now),
+      expiresAt: null,
+      bytes: 0,
     };
 
     if (this.sql) {
       this.sql.exec(
-        `INSERT INTO box_registry (id, name, do_name, owner_sub, owner_email, image, visibility, is_lab, lab_tags, shared_with, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO box_registry (id, name, do_name, owner_sub, owner_email, image, visibility, is_lab, lab_tags, shared_with, created_at, updated_at, first_seen_at, last_seen_at, expires_at, bytes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         record.id,
         record.name,
         record.doName,
@@ -430,7 +467,11 @@ export class BoxRegistryStore {
         JSON.stringify(record.labTags),
         JSON.stringify(record.sharedWith),
         record.createdAt,
-        record.updatedAt
+        record.updatedAt,
+        record.firstSeenAt,
+        record.lastSeenAt,
+        record.expiresAt,
+        record.bytes
       );
     } else {
       this.mem.set(record.id, record);
@@ -514,8 +555,8 @@ export class BoxRegistryStore {
     const anonBoxes = this.listAnonymousBoxes();
     const pruned = [];
     for (const rec of anonBoxes) {
-      const updatedMs = Date.parse(rec.updatedAt || rec.createdAt || "") || 0;
-      if (nowMs - updatedMs >= ttlMs) {
+      const expiresMs = rec.expiresAt ?? ((Date.parse(rec.updatedAt || rec.createdAt || "") || 0) + ttlMs);
+      if (nowMs >= expiresMs) {
         if (this.sql) {
           this.sql.exec("DELETE FROM box_registry WHERE id = ?", rec.id);
         } else {
@@ -525,6 +566,59 @@ export class BoxRegistryStore {
       }
     }
     return { pruned };
+  }
+
+  touchAnonymousBox(name, { nowMs = Date.now(), bytes, ttlMs = ANON_BOX_TTL_MS, minTouchIntervalMs = 3600000 } = {}) {
+    const cleanName = String(name || "").trim().toLowerCase();
+    if (!cleanName || isBuiltinPublicBox(cleanName)) {return { ok: true, touched: false, record: null };}
+    const existing = this.findPublicOrByIdOrName(cleanName);
+    if (!existing || !isAnonymousRecord(existing)) {return { ok: true, touched: false, record: existing || null };}
+    const bytesChanged = bytes !== undefined && Number(bytes) !== Number(existing.bytes || 0);
+    if (!bytesChanged && existing.lastSeenAt && nowMs - existing.lastSeenAt < minTouchIntervalMs) {
+      return { ok: true, touched: false, record: existing };
+    }
+    const updated = {
+      ...existing,
+      updatedAt: new Date(nowMs).toISOString(),
+      firstSeenAt: existing.firstSeenAt ?? Date.parse(existing.createdAt) ?? nowMs,
+      lastSeenAt: nowMs,
+      expiresAt: nowMs + ttlMs,
+      bytes: bytes === undefined ? Number(existing.bytes || 0) : Math.max(0, Number(bytes) || 0),
+      labTags: ["anonymous", "ttl:7d", `expires:${new Date(nowMs + ttlMs).toISOString()}`],
+    };
+    if (this.sql) {
+      this.sql.exec(
+        "UPDATE box_registry SET lab_tags = ?, updated_at = ?, first_seen_at = ?, last_seen_at = ?, expires_at = ?, bytes = ? WHERE id = ?",
+        JSON.stringify(updated.labTags), updated.updatedAt, updated.firstSeenAt, updated.lastSeenAt, updated.expiresAt, updated.bytes, updated.id
+      );
+    } else {
+      this.mem.set(updated.id, updated);
+    }
+    return { ok: true, touched: true, record: updated };
+  }
+
+  nextAnonymousExpiry() {
+    const expiries = this.listAnonymousBoxes().map((r) => r.expiresAt).filter((v) => Number.isFinite(v));
+    return expiries.length ? Math.min(...expiries) : null;
+  }
+
+  listExpiredAnonymousBoxes(nowMs = Date.now()) {
+    return this.listAnonymousBoxes().filter((r) => {
+      if (isBuiltinPublicBox(r.name) || r.doName !== r.name) {return false;}
+      const expiresMs = r.expiresAt ?? ((Date.parse(r.updatedAt || r.createdAt || "") || 0) + ANON_BOX_TTL_MS);
+      return nowMs >= expiresMs;
+    });
+  }
+
+  deleteAnonymousBoxRecord(id) {
+    const existing = this.getById(id);
+    if (!existing || !isAnonymousRecord(existing)) {return false;}
+    if (this.sql) {
+      this.sql.exec("DELETE FROM box_registry WHERE id = ?", id);
+    } else {
+      this.mem.delete(id);
+    }
+    return true;
   }
 
   ensureAnonymousBox({ name, maxAnonBoxes = DEFAULT_MAX_ANON_BOXES, nowMs = Date.now(), ttlMs = ANON_BOX_TTL_MS } = {}) {
@@ -556,12 +650,21 @@ export class BoxRegistryStore {
         ...existing,
         labTags: ["anonymous", "ttl:7d", `expires:${expiresIso}`],
         updatedAt: nowIso,
+        anon: true,
+        firstSeenAt: existing.firstSeenAt ?? Date.parse(existing.createdAt) ?? nowMs,
+        lastSeenAt: nowMs,
+        expiresAt: nowMs + ttlMs,
+        bytes: Number(existing.bytes || 0),
       };
       if (this.sql) {
         this.sql.exec(
-          "UPDATE box_registry SET lab_tags = ?, updated_at = ? WHERE id = ?",
+          "UPDATE box_registry SET lab_tags = ?, updated_at = ?, first_seen_at = ?, last_seen_at = ?, expires_at = ?, bytes = ? WHERE id = ?",
           JSON.stringify(updated.labTags),
           updated.updatedAt,
+          updated.firstSeenAt,
+          updated.lastSeenAt,
+          updated.expiresAt,
+          updated.bytes,
           updated.id
         );
       } else {
@@ -595,11 +698,16 @@ export class BoxRegistryStore {
       sharedWith: [],
       createdAt: nowIso,
       updatedAt: nowIso,
+      anon: true,
+      firstSeenAt: nowMs,
+      lastSeenAt: nowMs,
+      expiresAt: nowMs + ttlMs,
+      bytes: 0,
     };
     if (this.sql) {
       this.sql.exec(
-        `INSERT INTO box_registry (id, name, do_name, owner_sub, owner_email, image, visibility, is_lab, lab_tags, shared_with, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO box_registry (id, name, do_name, owner_sub, owner_email, image, visibility, is_lab, lab_tags, shared_with, created_at, updated_at, first_seen_at, last_seen_at, expires_at, bytes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         record.id,
         record.name,
         record.doName,
@@ -611,7 +719,11 @@ export class BoxRegistryStore {
         JSON.stringify(record.labTags),
         "[]",
         record.createdAt,
-        record.updatedAt
+        record.updatedAt,
+        record.firstSeenAt,
+        record.lastSeenAt,
+        record.expiresAt,
+        record.bytes
       );
     } else {
       this.mem.set(record.id, record);
@@ -661,6 +773,11 @@ export function serializePublicBox(record) {
     branchCount: Number(record.branchCount || 0),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
+    anon: isAnonymousRecord(record),
+    firstSeenAt: record.firstSeenAt ?? null,
+    lastSeenAt: record.lastSeenAt ?? null,
+    expiresAt: record.expiresAt ?? null,
+    bytes: Number(record.bytes || 0),
   };
 }
 

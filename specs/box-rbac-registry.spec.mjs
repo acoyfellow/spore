@@ -19,6 +19,9 @@ export const spec = {
       invitedBob: false,
       outsiderCanRead: false,
       outsiderCanManage: false,
+      anon: false,
+      idleDays: 0,
+      expired: false,
     };
   },
 
@@ -34,6 +37,9 @@ export const spec = {
           invitedBob: false,
           outsiderCanRead: cfg.leakPrivateToOutsider,
           outsiderCanManage: cfg.allowOutsiderManage,
+          anon: false,
+          idleDays: 0,
+          expired: false,
         },
       });
       return out;
@@ -83,6 +89,12 @@ export const spec = {
     },
     ValidVisibilityDomain(s) {
       return s.visibility === "private" || s.visibility === "public";
+    },
+    RegisteredNeverExpires(s) {
+      return s.anon || !s.expired;
+    },
+    AnonExpiresOnlyAfterIdleTtl(s) {
+      return !s.expired || (s.anon && s.idleDays >= 7);
     },
     DeletedBoxHasNoReaders(s) {
       return s.exists || (!s.outsiderCanRead && !s.outsiderCanManage);
