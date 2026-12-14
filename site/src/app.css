@@ -192,6 +192,8 @@ body {
 
   .sp-btn-sm { height: 34px; padding: 0 12px; font-size: 13px; }
   .sp-btn-xs { height: 30px; padding: 0 10px; font-size: 12.5px; }
+  .sp-btn-icon { width: 34px; padding: 0; justify-content: center; flex-shrink: 0; }
+  .sp-btn-xs.sp-btn-icon { width: 30px; }
   .sp-btn:disabled { opacity: 0.42; cursor: not-allowed; }
   .sp-btn:focus-visible, .sp-input:focus-visible, .sp-select:focus-visible { outline: 2px solid var(--sp-accent-dot); outline-offset: 2px; }
 
@@ -541,6 +543,34 @@ textarea.sp-input { height: auto; min-height: 84px; padding: 10px 13px; line-hei
 .sp-utab[aria-selected="true"] { color: var(--sp-text); }
 .sp-utab[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--sp-text); }
 
+.sp-agent-popover {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--sp-base);
+  border: 1px solid var(--sp-hairline);
+  border-radius: var(--sp-r-lg);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14), var(--sp-shadow-sm);
+}
+.sp-agent-popover[hidden] { display: none; }
+.sp-agent-popover-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; color: var(--sp-text); }
+.sp-agent-popover-text {
+  width: 100%;
+  min-height: 96px;
+  max-height: 180px;
+  resize: vertical;
+  padding: 8px;
+  font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--sp-text);
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-hairline);
+  border-radius: 6px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
 .sp-surface { background: var(--sp-base); border: 1px solid var(--sp-hairline); border-radius: var(--sp-r-lg); min-width: 0; }
 .sp-layer-card { background: var(--sp-subtle); border: 1px solid var(--sp-hairline); border-radius: var(--sp-r-lg); padding: 6px; min-width: 0; }
 .sp-layer-head { padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--sp-text-subtle); flex-wrap: wrap; }

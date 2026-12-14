@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
+import { fetchJsonDeduped, invalidateDedupedGet } from "../app/fetch-dedupe";
 
 interface BranchItem {
   readonly kind: string;
@@ -219,14 +220,16 @@ export const BranchesModalMount = Mount.make(
           }
         };
 
-        const loadBranches = async () => {
+        const loadBranches = async (force = false) => {
           try {
-            const res = await fetch(`/api/boxes/${encodeURIComponent(boxName)}/branches`, {
+            const branchUrl = `/api/boxes/${encodeURIComponent(boxName)}/branches`;
+            if (force) {invalidateDedupedGet(branchUrl);}
+            const res = await fetchJsonDeduped<BranchesPayload>(branchUrl, {
               credentials: "same-origin",
               cache: "no-store",
             });
             if (!res.ok) {return;}
-            const data = (await res.json()) as BranchesPayload;
+            const data = res.data;
             if (!data || !data.ok) {return;}
             payload = data;
             if (countEl) {

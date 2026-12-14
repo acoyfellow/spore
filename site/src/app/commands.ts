@@ -1,5 +1,6 @@
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Mount } from "effect/ui";
+import { fetchJsonDeduped, invalidateDedupedGet } from "./fetch-dedupe";
 import {
   adjustSporeFontSize,
   announceSporeNotice,
@@ -562,8 +563,10 @@ export const LoadAuthAndBoxesCmd = Command.make("LoadAuthAndBoxesCmd", {}, () =>
 export const LoadBoxMetaCmd = Command.make("LoadBoxMetaCmd", { args: { box: Schema.String } }, ({ box }) =>
   Effect.promise(async () => {
     try {
-      const res = await fetch(`/api/boxes/${encodeURIComponent(box)}`, { credentials: "same-origin" });
-      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      const res = await fetchJsonDeduped<Record<string, unknown>>(`/api/boxes/${encodeURIComponent(box)}`, {
+        credentials: "same-origin",
+      });
+      const data = res.data || {};
       if (res.status === 401 || res.status === 403) {
         return AppMessage.BoxMetaLoaded({
           payload: {
@@ -618,6 +621,7 @@ export const UpdateBoxVisibilityCmd = Command.make(
   ({ box, visibility }) =>
     Effect.promise(async () => {
       try {
+        invalidateDedupedGet(`/api/boxes/${encodeURIComponent(box)}`);
         const res = await fetch(`/api/boxes/${encodeURIComponent(box)}`, {
           method: "PATCH",
           credentials: "same-origin",
@@ -641,6 +645,7 @@ export const LogoutCmd = Command.make("LogoutCmd", {}, () =>
 
 export const DestroyBoxApiCmd = Command.make("DestroyBoxApiCmd", { args: { box: Schema.String } }, ({ box }) =>
   Effect.promise(async () => {
+    invalidateDedupedGet(`/api/boxes/${encodeURIComponent(box)}`);
     const delRes = await fetch(`/api/boxes/${encodeURIComponent(box)}`, {
       method: "DELETE",
       credentials: "same-origin",

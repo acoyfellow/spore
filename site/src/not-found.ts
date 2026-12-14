@@ -34,6 +34,6 @@ export function renderNotFound<M>(h: Html.H<M>, page: NotFoundDetails | undefine
       ),
       input && !target ? h.p.class("text-xs text-[var(--sp-text-muted)]").children("Include the Git host, owner and repository name.") : h.span.class("hidden")
     ),
-    h.a.attr("href", "/explore").class("inline-block text-sm underline").children("Explore Spores")
+    h.a.attr("href", "/explore").class("inline-flex min-h-6 items-center py-0.5 text-sm underline").children("Explore Spores")
   );
 }

@@ -241,7 +241,7 @@ function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
             .attr("type", "button")
             .id("btn-copy-agent-instruction-home")
             .key("copy-agent-home-out")
-            .class("sp-btn sp-btn-ghost inline-flex items-center gap-1.5 font-mono text-xs")
+            .class("sp-btn sp-btn-ghost sp-btn-icon")
             .onMount(
               CopyAgentInstructionMount({
                 boxName: "demo",
@@ -249,7 +249,7 @@ function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
                 label: "Copy Agent Instruction",
               })
             )
-            .children("Copy Agent Instruction"),
+            .children(""),
           h.a
             .attr("href", "/explore")
             .id("btn-home-explore")
@@ -430,19 +430,19 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
     .class("lg:col-span-4 flex flex-col gap-4 lg:sticky lg:top-20 self-start")
     .children(
       h.div.class("sp-surface p-4 flex flex-col gap-3.5").children(
-        h.div.class("flex items-center justify-between gap-2").children(
-          h.div.class("flex items-center gap-2 min-w-0").children(
-            h.h1.class("m-0 text-sm font-semibold tracking-tight text-[var(--sp-text)]").children("Your spores"),
+        h.div.class("flex flex-wrap items-center justify-between gap-x-2 gap-y-2").children(
+          h.div.class("flex items-center gap-2 min-w-0 shrink-0").children(
+            h.h1.class("m-0 text-sm font-semibold tracking-tight whitespace-nowrap text-[var(--sp-text)]").children("Your spores"),
             h.span.class("px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums bg-[var(--sp-subtle)] text-[var(--sp-text-muted)]").children(
               String(p.boxes.length)
             )
           ),
-          h.div.class("flex items-center gap-1.5 shrink-0").children(
+          h.div.class("flex flex-wrap items-center justify-end gap-1.5 ml-auto min-w-0").children(
             h.button
               .attr("type", "button")
               .id("btn-copy-agent-instruction-home")
               .key("copy-agent-home-in")
-              .class("sp-btn sp-btn-ghost sp-btn-xs inline-flex items-center gap-1 font-mono")
+              .class("sp-btn sp-btn-ghost sp-btn-xs sp-btn-icon")
               .onMount(
                 CopyAgentInstructionMount({
                   boxName: p.boxes[0]?.name || "demo",
@@ -450,11 +450,11 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
                   label: "Copy Agent Instruction",
                 })
               )
-              .children("Copy Agent Instruction"),
+              .children(""),
             h.button
               .attr("type", "button")
               .id("btn-dash-new-box")
-              .class("sp-btn sp-btn-primary sp-btn-xs inline-flex items-center gap-1")
+              .class("sp-btn sp-btn-primary sp-btn-xs inline-flex items-center gap-1 whitespace-nowrap shrink-0")
               .on("click", p.onNewBox())
               .children(plusIcon(h, "w-3 h-3"), h.span.children("New"))
           )

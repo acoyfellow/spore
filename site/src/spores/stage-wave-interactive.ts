@@ -1,4 +1,5 @@
 import type { Html } from "effect/ui/html";
+import { fetchTextDeduped, invalidateDedupedGet } from "../app/fetch-dedupe";
 import { renderCellStage, INITIAL_CELL_STATE } from './stage-cell';
 import type { CellLabState } from './stage-cell';
 import { renderWorkflowsStage, INITIAL_WORKFLOW_STATE } from './stage-workflows';
@@ -808,8 +809,8 @@ export async function runWaveActionAsync(
         let fileContent: string | null = null;
         if (selectedPath) {
           const encoded = selectedPath.split("/").map((seg) => encodeURIComponent(seg)).join("/");
-          const res = await fetch(`/api/files/${encoded}${q}`).catch(() => null);
-          fileContent = res && res.ok ? await res.text() : null;
+          const res = await fetchTextDeduped(`/api/files/${encoded}${q}`);
+          fileContent = res.ok ? res.text : null;
         }
         const out = {
           ok: true,
@@ -845,6 +846,7 @@ export async function runWaveActionAsync(
       const path = (st.repo.selectedPath || "").replace(/^\/+/, "");
       if (!path) {return { ok: false, error: "No file selected" };}
       const encPath = path.split("/").map(encodeURIComponent).join("/");
+      invalidateDedupedGet(`/api/files/${encPath}`);
       const res = await fetch(`/api/files/${encPath}?box=${encodeURIComponent(box)}`, {
         method: "PUT",
         body: st.repo.draftContent,

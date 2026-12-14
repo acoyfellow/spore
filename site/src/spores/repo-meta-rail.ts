@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
+import { fetchJsonDeduped, invalidateDedupedGet } from "../app/fetch-dedupe";
 
 interface BoxMetaPayload {
   ok?: boolean;
@@ -73,45 +74,174 @@ export const CopyAgentInstructionMount = Mount.make(
   (host: HTMLElement, args: { readonly boxName: string; readonly repoSlug: string; readonly label: string }) =>
     Effect.acquireRelease(
       Effect.sync(() => {
-        let disposed = false;
-        let copied = false;
-        let timer: number | null = null;
-
-        const render = () => {
-          if (disposed) {return;}
-          host.textContent = "";
-          const icon = makeSvgIcon(COPY_PATH, { className: "w-3.5 h-3.5 shrink-0" });
-          const text = document.createElement("span");
-          text.textContent = copied ? "Copied Agent Instruction ✓" : args.label || "Copy Agent Instruction";
-          host.append(icon, text);
-        };
-
-        const onClick = () => {
-          const origin = typeof window !== "undefined" ? window.location.origin : "";
-          const instruction = buildAgentInstructionText({
-            origin,
+        const label = args.label || "Copy Agent Instruction";
+        const popoverId = `${host.id || "agent-instruction"}-popover`;
+        const instructionText = () =>
+          buildAgentInstructionText({
+            origin: typeof window !== "undefined" ? window.location.origin : "",
             boxName: args.boxName,
             repoSlug: args.repoSlug,
           });
+
+        host.textContent = "";
+        host.classList.add("sp-agent-trigger");
+        host.setAttribute("aria-label", label);
+        host.setAttribute("aria-haspopup", "dialog");
+        host.setAttribute("aria-expanded", "false");
+        host.setAttribute("aria-controls", popoverId);
+        host.append(makeSvgIcon(COPY_PATH, { className: "w-3.5 h-3.5 shrink-0" }));
+
+        const popover = document.createElement("div");
+        popover.id = popoverId;
+        popover.className = "sp-agent-popover";
+        popover.setAttribute("role", "dialog");
+        popover.setAttribute("aria-label", label);
+        popover.hidden = true;
+
+        const header = document.createElement("div");
+        header.className = "sp-agent-popover-head";
+        const title = document.createElement("span");
+        title.textContent = "Agent instruction";
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "sp-btn sp-btn-primary sp-btn-xs inline-flex items-center gap-1";
+        header.append(title, copyBtn);
+
+        const preview = document.createElement("textarea");
+        preview.className = "sp-agent-popover-text";
+        preview.readOnly = true;
+        preview.spellcheck = false;
+        preview.rows = 5;
+        preview.setAttribute("aria-label", "Agent instruction preview");
+
+        popover.append(header, preview);
+        document.body.append(popover);
+
+        let open = false;
+        let copied = false;
+        let hideTimer: number | null = null;
+        let copiedTimer: number | null = null;
+
+        const renderCopyButton = () => {
+          copyBtn.textContent = "";
+          copyBtn.append(
+            makeSvgIcon(copied ? CHECK_PATH : COPY_PATH, { className: "w-3 h-3 shrink-0" }),
+            document.createTextNode(copied ? "Copied" : "Copy")
+          );
+        };
+
+        const place = () => {
+          const margin = 8;
+          const rect = host.getBoundingClientRect();
+          const viewportWidth = document.documentElement.clientWidth;
+          const viewportHeight = window.innerHeight;
+          const width = Math.min(360, viewportWidth - margin * 2);
+          popover.style.width = `${width}px`;
+          const left = Math.min(Math.max(margin, rect.right - width), viewportWidth - width - margin);
+          const height = popover.offsetHeight;
+          const below = rect.bottom + 6;
+          const top = below + height > viewportHeight - margin && rect.top - 6 - height >= margin ? rect.top - 6 - height : below;
+          popover.style.left = `${left}px`;
+          popover.style.top = `${top}px`;
+        };
+
+        const cancelHide = () => {
+          if (hideTimer !== null) {
+            window.clearTimeout(hideTimer);
+            hideTimer = null;
+          }
+        };
+
+        const show = () => {
+          cancelHide();
+          if (open) {return;}
+          open = true;
+          preview.value = instructionText();
+          popover.hidden = false;
+          host.setAttribute("aria-expanded", "true");
+          place();
+        };
+
+        const hide = () => {
+          cancelHide();
+          if (!open) {return;}
+          open = false;
+          popover.hidden = true;
+          host.setAttribute("aria-expanded", "false");
+        };
+
+        const scheduleHide = () => {
+          cancelHide();
+          hideTimer = window.setTimeout(hide, 180);
+        };
+
+        const copy = () => {
+          const text = instructionText();
+          preview.value = text;
           if (navigator.clipboard?.writeText) {
-            void navigator.clipboard.writeText(instruction);
+            void navigator.clipboard.writeText(text);
           }
           copied = true;
-          render();
-          if (timer !== null) {window.clearTimeout(timer);}
-          timer = window.setTimeout(() => {
+          renderCopyButton();
+          if (copiedTimer !== null) {window.clearTimeout(copiedTimer);}
+          copiedTimer = window.setTimeout(() => {
             copied = false;
-            render();
+            renderCopyButton();
           }, 2000);
         };
 
-        host.addEventListener("click", onClick);
-        render();
+        const onHostClick = () => {
+          show();
+          copy();
+        };
+        const onKeydown = (ev: KeyboardEvent) => {
+          if (ev.key === "Escape" && open) {
+            hide();
+            host.focus();
+          }
+        };
+        const onFocusOut = (ev: FocusEvent) => {
+          const next = ev.relatedTarget;
+          if (next instanceof Node && (host.contains(next) || popover.contains(next))) {return;}
+          scheduleHide();
+        };
+        const onPointerDownOutside = (ev: PointerEvent) => {
+          const target = ev.target;
+          if (target instanceof Node && (host.contains(target) || popover.contains(target))) {return;}
+          hide();
+        };
+        const onViewportChange = () => {
+          if (open) {place();}
+        };
+
+        renderCopyButton();
+        host.addEventListener("mouseenter", show);
+        host.addEventListener("mouseleave", scheduleHide);
+        host.addEventListener("focus", show);
+        host.addEventListener("focusout", onFocusOut);
+        host.addEventListener("click", onHostClick);
+        popover.addEventListener("mouseenter", cancelHide);
+        popover.addEventListener("mouseleave", scheduleHide);
+        popover.addEventListener("focusout", onFocusOut);
+        copyBtn.addEventListener("click", copy);
+        document.addEventListener("keydown", onKeydown);
+        document.addEventListener("pointerdown", onPointerDownOutside);
+        window.addEventListener("resize", onViewportChange);
+        window.addEventListener("scroll", onViewportChange, true);
 
         return () => {
-          disposed = true;
-          if (timer !== null) {window.clearTimeout(timer);}
-          host.removeEventListener("click", onClick);
+          cancelHide();
+          if (copiedTimer !== null) {window.clearTimeout(copiedTimer);}
+          host.removeEventListener("mouseenter", show);
+          host.removeEventListener("mouseleave", scheduleHide);
+          host.removeEventListener("focus", show);
+          host.removeEventListener("focusout", onFocusOut);
+          host.removeEventListener("click", onHostClick);
+          document.removeEventListener("keydown", onKeydown);
+          document.removeEventListener("pointerdown", onPointerDownOutside);
+          window.removeEventListener("resize", onViewportChange);
+          window.removeEventListener("scroll", onViewportChange, true);
+          popover.remove();
         };
       }),
       (cleanup) => Effect.sync(cleanup)
@@ -189,6 +319,7 @@ export const StarButtonMount = Mount.make(
           starred = !prevStarred;
           stars = Math.max(0, prevStars + (starred ? 1 : -1));
           render();
+          invalidateDedupedGet(`/api/boxes/${encodeURIComponent(boxName)}`);
           void fetch(`/api/boxes/${encodeURIComponent(boxName)}/star`, {
             method: "POST",
             credentials: "same-origin",
@@ -227,8 +358,8 @@ export const StarButtonMount = Mount.make(
         window.addEventListener("spore:box-meta-sync", onSyncEvent);
         render();
 
-        void fetch(`/api/boxes/${encodeURIComponent(boxName)}`, { credentials: "same-origin" })
-          .then((res) => (res.ok ? (res.json() as Promise<BoxMetaPayload>) : null))
+        void fetchJsonDeduped<BoxMetaPayload>(`/api/boxes/${encodeURIComponent(boxName)}`, { credentials: "same-origin" })
+          .then((res) => (res.ok ? res.data : null))
           .then((data) => {
             if (disposed || !data?.box) {return;}
             stars = Number(data.box.stars ?? 0);
@@ -351,13 +482,12 @@ export const LatestCommitBarMount = Mount.make(
 
         renderBar();
 
-        fetch(`/api/boxes/${encodeURIComponent(args.boxName)}/git?limit=20`, { credentials: "same-origin" })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((raw) => {
-            const data = raw as {
-              ok?: boolean;
-              commits?: ReadonlyArray<{ hash?: string; message?: string; author?: { name?: string; timestamp?: number | string } }>;
-            } | null;
+        void fetchJsonDeduped<{
+          ok?: boolean;
+          commits?: ReadonlyArray<{ hash?: string; message?: string; author?: { name?: string; timestamp?: number | string } }>;
+        }>(`/api/boxes/${encodeURIComponent(args.boxName)}/git?limit=20`, { credentials: "same-origin" })
+          .then((r) => (r.ok ? r.data : null))
+          .then((data) => {
             if (disposed || !data?.ok || !Array.isArray(data.commits) || data.commits.length === 0) {return;}
             const head = data.commits[0];
             renderBar({
@@ -566,7 +696,7 @@ export const RepoMetaRailMount = Mount.make(
           appLink.href = `/app/${encodeURIComponent(boxName)}/`;
           appLink.target = "_blank";
           appLink.rel = "noopener noreferrer";
-          appLink.className = "text-[12px] font-mono text-[var(--sp-accent)] hover:underline truncate";
+          appLink.className = "inline-flex items-center min-h-6 text-[12px] font-mono text-[var(--sp-accent)] hover:underline truncate";
           appLink.textContent = `/app/${boxName}/ ↗`;
           liveSec.append(appLink);
 
@@ -654,8 +784,8 @@ export const RepoMetaRailMount = Mount.make(
         window.addEventListener("spore:box-meta-sync", onSync);
         render();
 
-        void fetch(`/api/boxes/${encodeURIComponent(boxName)}`, { credentials: "same-origin" })
-          .then((res) => (res.ok ? (res.json() as Promise<BoxMetaPayload>) : null))
+        void fetchJsonDeduped<BoxMetaPayload>(`/api/boxes/${encodeURIComponent(boxName)}`, { credentials: "same-origin" })
+          .then((res) => (res.ok ? res.data : null))
           .then((data) => {
             if (disposed || !data?.box) {return;}
             state.stars = Number(data.box.stars ?? state.stars);
@@ -670,8 +800,8 @@ export const RepoMetaRailMount = Mount.make(
           })
           .catch(() => undefined);
 
-        void fetch(`/api/boxes/${encodeURIComponent(boxName)}/branches`, { credentials: "same-origin" })
-          .then((res) => (res.ok ? (res.json() as Promise<{ totalBranches?: number }>) : null))
+        void fetchJsonDeduped<{ totalBranches?: number }>(`/api/boxes/${encodeURIComponent(boxName)}/branches`, { credentials: "same-origin" })
+          .then((res) => (res.ok ? res.data : null))
           .then((data) => {
             if (disposed || !data) {return;}
             state.branchCount = Number(data.totalBranches || 0);
@@ -679,8 +809,8 @@ export const RepoMetaRailMount = Mount.make(
           })
           .catch(() => undefined);
 
-        void fetch(`/api/boxes/${encodeURIComponent(boxName)}/git?limit=1`, { credentials: "same-origin" })
-          .then((res) => (res.ok ? (res.json() as Promise<GitStatusPayload>) : null))
+        void fetchJsonDeduped<GitStatusPayload>(`/api/boxes/${encodeURIComponent(boxName)}/git?limit=1`, { credentials: "same-origin" })
+          .then((res) => (res.ok ? res.data : null))
           .then((data) => {
             if (disposed || !data?.ok) {return;}
             state.gitBackend = data.backend || state.gitBackend;

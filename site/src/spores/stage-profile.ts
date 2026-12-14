@@ -195,7 +195,7 @@ export function renderPublicProfileView<M>(
             .children(st.error)
         : h.span.class("hidden").children(""),
       h.div
-        .class("min-h-[54vh] flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-[var(--sp-control)] p-10 text-center text-sm text-[var(--sp-text-subtle)]")
+        .class("min-h-[82vh] flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-[var(--sp-control)] p-10 text-center text-sm text-[var(--sp-text-subtle)]")
         .children(
           h.span.children(st.loading ? `Loading @${shownHandle}…` : `No profile found for @${shownHandle}.`),
           st.loading
@@ -310,6 +310,8 @@ export function renderPublicProfileView<M>(
             .attr("data-profile-avatar-img", "true")
             .attr("src", avatarUrl || undefined)
             .attr("alt", `${profile.displayName || profile.handle} profile photo`)
+            .attr("width", "208")
+            .attr("height", "208")
             .attr("hidden", avatarUrl ? undefined : "true")
             .class("w-full h-full object-cover"),
           h.span

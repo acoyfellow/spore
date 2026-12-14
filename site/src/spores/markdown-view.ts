@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
+import { fetchTextDeduped } from "../app/fetch-dedupe";
 
 const HTTPS_PREFIX = `https:${String.fromCharCode(47, 47)}`;
 const HTTP_PREFIX = `http:${String.fromCharCode(47, 47)}`;
@@ -314,10 +315,10 @@ export const RepoMarkdownMount = Mount.make(
         host.append(loading);
 
         const encodedPath = docPath.split("/").map(encodeURIComponent).join("/");
-        void fetch(`/api/files/${encodedPath}?box=${encodeURIComponent(boxName)}`, {
+        void fetchTextDeduped(`/api/files/${encodedPath}?box=${encodeURIComponent(boxName)}`, {
           credentials: "same-origin",
         })
-          .then((res) => (res.ok ? res.text() : ""))
+          .then((res) => (res.ok ? res.text : ""))
           .then((text) => {
             if (disposed) {return;}
             if (!text.trim()) {

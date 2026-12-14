@@ -1966,7 +1966,7 @@ export function renderSporeShellView<M>(
                       .attr("rel", "noreferrer")
                       .attr("title", `Open /app/${meta.boxName}/ in new tab`)
                       .attr("aria-label", `Open /app/${meta.boxName}/ in new tab`)
-                      .class("hidden lg:inline-flex items-center px-1.5 text-xs font-mono text-[var(--sp-text-muted)] hover:text-[var(--sp-accent)] transition-colors")
+                      .class("hidden lg:inline-flex items-center justify-center min-w-6 min-h-6 px-1.5 text-xs font-mono text-[var(--sp-text-muted)] hover:text-[var(--sp-accent)] transition-colors")
                       .children("↗")
                   : h.span.class("hidden").children("")
               ),
