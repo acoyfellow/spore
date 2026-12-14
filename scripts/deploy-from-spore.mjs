@@ -1,0 +1,143 @@
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SLASH = String.fromCharCode(47);
+const HTTPS = `https:${SLASH}${SLASH}`;
+export const CANONICAL_SPORE_REPO_URL = `${HTTPS}spore.customer0.dev/acoyfellow/spore.git`;
+export const CANONICAL_SPORE_ACCOUNT_ID = "29db7c74093386544fed8046ef083a4b";
+export const CANONICAL_SPORE_ORIGIN = `${HTTPS}spore.customer0.dev`;
+
+export function validateSporeDeployRepoUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || "").trim());
+  } catch {
+    return { ok: false, error: "SPORE_REPO_URL must be a valid HTTPS URL on spore.customer0.dev." };
+  }
+  if (parsed.protocol !== "https:") {
+    return { ok: false, error: "SPORE_REPO_URL must use https:." };
+  }
+  if (parsed.hostname.toLowerCase() !== "spore.customer0.dev") {
+    return {
+      ok: false,
+      error: `Refusing to deploy from non-Spore host "${parsed.hostname}". Prod deploys must clone from spore.customer0.dev.`,
+    };
+  }
+  if (!parsed.pathname.endsWith(".git") || parsed.pathname.includes("..")) {
+    return { ok: false, error: "SPORE_REPO_URL must point to a canonical .git repository on spore.customer0.dev." };
+  }
+  return { ok: true, url: parsed.toString() };
+}
+
+function run(cmd, args, opts = {}) {
+  const res = spawnSync(cmd, args, {
+    stdio: "inherit",
+    ...opts,
+  });
+  if (res.status !== 0) {
+    throw new Error(`Command failed (${res.status}): ${cmd} ${args.join(" ")}`);
+  }
+}
+
+function runCapture(cmd, args, opts = {}) {
+  const res = spawnSync(cmd, args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    ...opts,
+  });
+  if (res.status !== 0) {
+    throw new Error(`Command failed (${res.status}): ${cmd} ${args.join(" ")}\n${res.stderr || res.stdout}`);
+  }
+  return String(res.stdout || "").trim();
+}
+
+async function verifyProdHealth(origin, checks = 3) {
+  const results = [];
+  for (let i = 0; i < checks; i += 1) {
+    const healthRes = await fetch(`${origin}/health`, { headers: { "cache-control": "no-cache" } });
+    const healthBody = await healthRes.json().catch(() => null);
+    if (!healthRes.ok || !healthBody?.ok) {
+      throw new Error(`Prod /health check ${i + 1}/${checks} failed (HTTP ${healthRes.status})`);
+    }
+    const sporesRes = await fetch(`${origin}/api/spores`, { headers: { "cache-control": "no-cache" } });
+    if (!sporesRes.ok) {
+      throw new Error(`Prod /api/spores check ${i + 1}/${checks} failed (HTTP ${sporesRes.status})`);
+    }
+    results.push({ attempt: i + 1, versionId: healthBody.versionId || null });
+  }
+  return results;
+}
+
+async function main() {
+  const repoUrl = process.env.SPORE_REPO_URL || CANONICAL_SPORE_REPO_URL;
+  const ref = String(process.env.SPORE_REF || "main").trim();
+  const dryRun = process.env.DRY_RUN === "1" || process.argv.includes("--dry-run");
+  const skipVerify = process.env.SKIP_VERIFY === "1";
+  const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || CANONICAL_SPORE_ACCOUNT_ID).trim();
+
+  const check = validateSporeDeployRepoUrl(repoUrl);
+  if (!check.ok) {
+    throw new Error(check.error);
+  }
+  if (!ref || /[\s~^:?*[\\]/.test(ref)) {
+    throw new Error(`Invalid SPORE_REF: ${ref}`);
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "spore-deploy-"));
+  const env = {
+    ...process.env,
+    CLOUDFLARE_ACCOUNT_ID: accountId,
+  };
+
+  try {
+    console.log(`[deploy-from-spore] cloning ${check.url} (ref=${ref}) into ${tmpDir}`);
+    run("git", ["clone", "--depth", "1", "--branch", ref, check.url, tmpDir], { env });
+    const commitSha = runCapture("git", ["rev-parse", "HEAD"], { cwd: tmpDir, env });
+    console.log(`[deploy-from-spore] checked out Spore commit ${commitSha}`);
+
+    run("npm", ["ci"], { cwd: tmpDir, env });
+    run("npm", ["--prefix", "site", "ci"], { cwd: tmpDir, env });
+    if (!skipVerify) {
+      run("npm", ["run", "verify"], { cwd: tmpDir, env });
+      run("npm", ["run", "test:workerd"], { cwd: tmpDir, env });
+    } else {
+      run("npm", ["run", "build"], { cwd: tmpDir, env });
+    }
+
+    if (dryRun) {
+      run("npx", ["wrangler", "deploy", "--dry-run"], { cwd: tmpDir, env });
+      console.log(`[deploy-from-spore] DRY_RUN passed for Spore ${ref}@${commitSha}`);
+      return;
+    }
+
+    run("npx", ["wrangler", "deploy"], { cwd: tmpDir, env });
+    const verified = await verifyProdHealth(CANONICAL_SPORE_ORIGIN, 3);
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          source: check.url,
+          ref,
+          commitSha,
+          accountId,
+          verified,
+        },
+        null,
+        2
+      )
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+const isEntrypoint = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isEntrypoint) {
+  main().catch((err) => {
+    console.error(`[deploy-from-spore] FAILED: ${String(err?.message || err)}`);
+    process.exit(1);
+  });
+}

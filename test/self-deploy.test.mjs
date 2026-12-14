@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   buildSelfDeployFormData,
   executeSelfDeploy,
@@ -10,6 +12,7 @@ import {
   SELF_DEPLOY_VENDOR_PREFIX,
   validateSelfDeployWorkspace,
 } from "../src/self-deploy.mjs";
+import { CANONICAL_SPORE_REPO_URL, validateSporeDeployRepoUrl } from "../scripts/deploy-from-spore.mjs";
 
 const SLASH = String.fromCharCode(47);
 
@@ -201,5 +204,25 @@ describe("self-deploy", () => {
     assert.equal(calls[1].url, "https://99887766-spore.customer0.workers.dev/health");
     const deployPayload = JSON.parse(calls[2].body);
     assert.deepEqual(deployPayload.versions, [{ version_id: "99887766-1111-2222-3333-444444444444", percentage: 100 }]);
+  });
+
+  it("forbids GitHub Actions prod deploys and enforces Spore-only deploy source", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "..");
+    const workflowsDir = path.join(repoRoot, ".github", "workflows");
+    assert.equal(fs.existsSync(path.join(workflowsDir, "deploy.yml")), false);
+    for (const file of fs.readdirSync(workflowsDir)) {
+      if (!file.endsWith(".yml") && !file.endsWith(".yaml")) {continue;}
+      const body = fs.readFileSync(path.join(workflowsDir, file), "utf8");
+      for (const line of body.split("\n")) {
+        if (/\bwrangler\s+deploy\b/.test(line)) {
+          assert.match(line, /--dry-run/, `${file} must never run live wrangler deploy`);
+        }
+      }
+    }
+    const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+    assert.equal(pkg.scripts.deploy, "node scripts/deploy-from-spore.mjs");
+    assert.equal(validateSporeDeployRepoUrl(CANONICAL_SPORE_REPO_URL).ok, true);
+    assert.equal(validateSporeDeployRepoUrl(`https:${SLASH}${SLASH}github.com/acoyfellow/spore.git`).ok, false);
+    assert.equal(validateSporeDeployRepoUrl(`http:${SLASH}${SLASH}spore.customer0.dev/acoyfellow/spore.git`).ok, false);
   });
 });
