@@ -1,10 +1,10 @@
-async function execBox(env, box, cmd, timeoutMs = 25_000) {
+async function execBox(env, box, cmd, timeoutMs = 25_000, extraBody = null) {
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
   const res = await stub.fetch(
     new Request(`https://spore.internal/exec?box=${encodeURIComponent(box)}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ cmd, timeoutMs }),
+      body: JSON.stringify({ cmd, timeoutMs, ...(extraBody || {}) }),
     })
   );
   const text = await res.text();
@@ -26,6 +26,28 @@ async function warmBinsBox(env, box, names) {
       })
     )
     .catch(() => {});
+}
+
+async function execBatchBox(env, box, commands, timeoutMs = 25_000, extraBody = null) {
+  const stub = env.SPORE.get(env.SPORE.idFromName(box));
+  const res = await stub.fetch(
+    new Request(`https://spore.internal/exec-batch?box=${encodeURIComponent(box)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ commands, timeoutMs, ...(extraBody || {}) }),
+    })
+  );
+  if (!res.ok) {return null;}
+  const text = await res.text();
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed?.ok === true && Array.isArray(parsed.results) && parsed.results.length === commands.length) {
+      return parsed.results;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export const POLYGLOT_LANGUAGES = [
@@ -162,15 +184,6 @@ export const POLYGLOT_FIELD_NOTE = [
 ];
 
 const POLYGLOT_PIPE_BINS = ["micropython", "lua", "hello-rs", "hello-go"];
-const WARMED_BIN_KEYS = new Set();
-
-async function warmBinsBoxOnce(env, box, bins) {
-  if (!bins?.length) {return;}
-  const key = `${box}:${bins.join(",")}`;
-  if (WARMED_BIN_KEYS.has(key)) {return;}
-  await warmBinsBox(env, box, bins);
-  WARMED_BIN_KEYS.add(key);
-}
 
 const LANG_WARM_BINS = {
   lua: ["lua"],
@@ -423,22 +436,45 @@ export async function runBloodSuiteBenchmark({ env, box = null, tool = "all" }) 
   const targetBox = box || "polyglot-blood-bench";
   try {
     const warmBins = [...new Set([...BLOOD_TOOL_IDS, "rg"])];
-    await warmBinsBoxOnce(env, targetBox, warmBins);
-    const setupRes = await execBox(env, targetBox, BLOOD_BENCH_SETUP_CMD, 25_000);
-    if ((setupRes?.exitCode ?? -1) !== 0) {
+    const batchCommands = [
+      { cmd: BLOOD_BENCH_SETUP_CMD, shadow: false, timeoutMs: 25_000 },
+      ...selected.flatMap((item) => [
+        { cmd: item.bloodCmd, shadow: true, timeoutMs: 20_000 },
+        { cmd: item.baseCmd, shadow: true, timeoutMs: 20_000 },
+      ]),
+    ];
+    let batchResults = await execBatchBox(env, targetBox, batchCommands, 25_000, { warmBins });
+    if (!batchResults) {
+      const setupRes = await execBox(env, targetBox, BLOOD_BENCH_SETUP_CMD, 25_000, { warmBins });
+      if ((setupRes?.exitCode ?? -1) !== 0) {
+        return {
+          ok: false,
+          tool: cleanTool,
+          error: `Corpus setup failed: ${String(setupRes?.stderr || setupRes?.stdout || "unknown error").slice(0, 200)}`,
+          results: [],
+          wallMs: Date.now() - startedAt,
+        };
+      }
+      batchResults = [setupRes];
+      for (const item of selected) {
+        batchResults.push(await execBox(env, targetBox, item.bloodCmd, 20_000));
+        batchResults.push(await execBox(env, targetBox, item.baseCmd, 20_000));
+      }
+    } else if ((batchResults[0]?.exitCode ?? -1) !== 0) {
       return {
         ok: false,
         tool: cleanTool,
-        error: `Corpus setup failed: ${String(setupRes?.stderr || setupRes?.stdout || "unknown error").slice(0, 200)}`,
+        error: `Corpus setup failed: ${String(batchResults[0]?.stderr || batchResults[0]?.stdout || "unknown error").slice(0, 200)}`,
         results: [],
         wallMs: Date.now() - startedAt,
       };
     }
 
     const results = [];
-    for (const item of selected) {
-      const bloodRes = await execBox(env, targetBox, item.bloodCmd, 20_000);
-      const baseRes = await execBox(env, targetBox, item.baseCmd, 20_000);
+    for (let idx = 0; idx < selected.length; idx += 1) {
+      const item = selected[idx];
+      const bloodRes = batchResults[1 + idx * 2];
+      const baseRes = batchResults[2 + idx * 2];
       const bloodOut = String(bloodRes?.stdout || "").trim();
       const baseOut = String(baseRes?.stdout || "").trim();
       const bloodOk = (bloodRes?.exitCode ?? -1) === 0;
@@ -574,8 +610,7 @@ export async function runPolyglotPing({ env, box = null, langId = "sh" }) {
   }
   if (cleanId === "pipe") {
     const pipeBox = box || "polyglot-pipe";
-    await warmBinsBoxOnce(env, pipeBox, POLYGLOT_PIPE_BINS);
-    const pipeRes = await execBox(env, pipeBox, POLYGLOT_PIPE_CMD, 25_000);
+    const pipeRes = await execBox(env, pipeBox, POLYGLOT_PIPE_CMD, 25_000, { warmBins: POLYGLOT_PIPE_BINS });
     const pipeK = pipeRes?.kernel || {};
     return {
       ok: (pipeRes?.exitCode ?? -1) === 0,
@@ -597,8 +632,7 @@ export async function runPolyglotPing({ env, box = null, langId = "sh" }) {
   const lang = POLYGLOT_LANGUAGES.find((l) => l.id === cleanId) || POLYGLOT_LANGUAGES[0];
   const targetBox = box || `polyglot-lang-${lang.id}`;
   const bins = LANG_WARM_BINS[lang.id];
-  if (bins?.length) {await warmBinsBoxOnce(env, targetBox, bins);}
-  const res = await execBox(env, targetBox, lang.cmd, 20_000);
+  const res = await execBox(env, targetBox, lang.cmd, 20_000, bins?.length ? { warmBins: bins } : null);
   const k = res?.kernel || {};
   return {
     ok: (res?.exitCode ?? -1) === 0,

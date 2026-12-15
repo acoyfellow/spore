@@ -46,13 +46,24 @@ export function forkWorkspaceEffect(env, sourceBox, targets) {
         targets.map(async (item) => {
           const targetBox = sanitizeBoxName(item.box);
           const targetStub = env.SPORE.get(env.SPORE.idFromName(targetBox));
+          const hasCmd = typeof item.cmd === "string" && item.cmd.trim().length > 0;
           const imported = await callStubJson(targetStub, "/_import", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ bundle, source: sourceBox }),
+            body: JSON.stringify({
+              bundle,
+              source: sourceBox,
+              ...(hasCmd
+                ? {
+                    cmd: item.cmd,
+                    shadow: Boolean(item.shadow),
+                    timeoutMs: item.timeoutMs,
+                  }
+                : {}),
+            }),
           });
-          let execResult = null;
-          if (typeof item.cmd === "string" && item.cmd.trim()) {
+          let execResult = imported.body && typeof imported.body === "object" && imported.body.exec ? imported.body.exec : null;
+          if (hasCmd && !execResult) {
             const ran = await callStubJson(targetStub, "/exec", {
               method: "POST",
               headers: { "content-type": "application/json" },

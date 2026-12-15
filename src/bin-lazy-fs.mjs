@@ -180,16 +180,55 @@ export class BinLazyFs {
 const recentManifests = new WeakMap();
 const manifestTtlMs = 60_000;
 let releaseManifest;
+let sharedR2Manifest = null;
+const SHARED_BIN_CACHE_MAX_BYTES = 24 * 1024 * 1024;
+const SHARED_BIN_CACHE = new Map();
+let sharedBinCacheBytes = 0;
 
-export function createManifestLoader(bucket, load = loadManifestEntries, now = Date.now) {
+function readSharedBinCache(key) {
+  const hit = SHARED_BIN_CACHE.get(key);
+  if (!hit) {return null;}
+  SHARED_BIN_CACHE.delete(key);
+  SHARED_BIN_CACHE.set(key, hit);
+  return hit;
+}
+
+function writeSharedBinCache(key, bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > SHARED_BIN_CACHE_MAX_BYTES) {
+    return;
+  }
+  const existing = SHARED_BIN_CACHE.get(key);
+  if (existing) {
+    sharedBinCacheBytes -= existing.byteLength;
+    SHARED_BIN_CACHE.delete(key);
+  }
+  while (sharedBinCacheBytes + bytes.byteLength > SHARED_BIN_CACHE_MAX_BYTES && SHARED_BIN_CACHE.size > 0) {
+    const oldestKey = SHARED_BIN_CACHE.keys().next().value;
+    const oldest = SHARED_BIN_CACHE.get(oldestKey);
+    SHARED_BIN_CACHE.delete(oldestKey);
+    sharedBinCacheBytes -= oldest ? oldest.byteLength : 0;
+  }
+  SHARED_BIN_CACHE.set(key, bytes);
+  sharedBinCacheBytes += bytes.byteLength;
+}
+
+export function createManifestLoader(bucket, load = loadManifestEntries, now = Date.now, options = {}) {
   let pending;
+  const useSharedCache = Boolean(options?.sharedCache);
   return () => {
+    if (useSharedCache && sharedR2Manifest && sharedR2Manifest.expiresAt > now()) {
+      return Promise.resolve(sharedR2Manifest.value);
+    }
     const cached = bucket && recentManifests.get(bucket);
     if (cached && cached.expiresAt > now()) {return Promise.resolve(cached.value);}
     if (!pending) {
       pending = load({ bucket }).then((value) => {
         if (bucket && value.source === "r2") {
-          recentManifests.set(bucket, { value, expiresAt: now() + manifestTtlMs });
+          const entry = { value, expiresAt: now() + manifestTtlMs };
+          recentManifests.set(bucket, entry);
+          if (useSharedCache) {
+            sharedR2Manifest = entry;
+          }
         }
         return value;
       }).finally(() => {pending = null;});
@@ -238,15 +277,22 @@ export function createSporeBinsFs({
   releaseBaseUrl = DEFAULT_SPORE_RELEASE_BASE,
   entries = DEFAULT_BIN_NAMES.map((name) => ({ name, size: 0 })),
   fetchImpl = fetch,
+  sharedCache = false,
 } = {}) {
   return new BinLazyFs({
     entries,
     fetchBinary: async (name, meta) => {
       const key = meta?.key || name;
+      if (sharedCache) {
+        const hit = readSharedBinCache(key);
+        if (hit) {return hit;}
+      }
       if (bucket && typeof bucket.get === "function") {
         const obj = await bucket.get(key);
         if (obj) {
-          return new Uint8Array(await obj.arrayBuffer());
+          const bytes = new Uint8Array(await obj.arrayBuffer());
+          if (sharedCache) {writeSharedBinCache(key, bytes);}
+          return bytes;
         }
       }
       if (releaseBaseUrl && typeof fetchImpl === "function") {
@@ -255,7 +301,9 @@ export function createSporeBinsFs({
           headers: { "user-agent": "spore-bin-lazy-fs/1.0" },
         });
         if (!res.ok) {throw fsErr("ENOENT", `bin fetch failed (${res.status}): ${key}`);}
-        return new Uint8Array(await res.arrayBuffer());
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        if (sharedCache) {writeSharedBinCache(key, bytes);}
+        return bytes;
       }
       throw fsErr("ENOENT", `bin unavailable: ${key}`);
     },
@@ -267,12 +315,14 @@ export function createGlibcLazyFs({
   releaseBaseUrl = DEFAULT_SPORE_RELEASE_BASE,
   entries = DEFAULT_GLIBC_LIB_NAMES.map((name) => ({ name, key: name, size: 0 })),
   fetchImpl = fetch,
+  sharedCache = false,
 } = {}) {
   const inner = createSporeBinsFs({
     bucket,
     releaseBaseUrl,
     entries: entries.filter((e) => e && GLIBC_LIB_SET.has(String(e.name || "").replace(/^\/+/, ""))),
     fetchImpl,
+    sharedCache,
   });
 
   function mapLibPath(rawPath) {

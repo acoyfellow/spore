@@ -125,6 +125,7 @@ import { runDualVerifyLab } from "./spores/dual-verify.mjs";
 import { runApkPathLab } from "./spores/apk-path.mjs";
 import { runCfFsLab } from "./spores/cffs.mjs";
 import { runMarioVmLab } from "./spores/mario-vm.mjs";
+import { runVekletLab } from "./veklet.mjs";
 import { buildBoxPreviewManifest, serveBoxLivePreview } from "./box-preview.mjs";
 import { RailReleaseStore, runRailReleasePipeline } from "./rail-gate.mjs";
 import { buildPlan9BrowserFiles, runCdpBrowserAction } from "./browser-engine.mjs";
@@ -302,7 +303,7 @@ import {
   renderSporeEmbedTerminalHtml,
   selectPreviewEntries,
 } from "./player-card.mjs";
-import { createGoldenBootSnapshotCache, createHeadOidCache } from "./boot-snapshot.mjs";
+import { createGoldenBootSnapshotCache, createHeadOidCache, GOLDEN_BOOT_R2_KEY } from "./boot-snapshot.mjs";
 import { runLibcfBatchedWorkload, runLibcfGainsBenchmark } from "./libcf-bridge.mjs";
 import { LibcfFs } from "./libcf-fs.mjs";
 import { LlmFs, LlmRateLimiter } from "./llm-fs.mjs";
@@ -395,9 +396,9 @@ export class LinuxBox extends DurableObject {
     this.vm = null;
     this.repoFs = null;
     this.repoMount = null;
-    this.binsFs = createSporeBinsFs({ bucket: env?.SPORE_BINS || null });
-    this.glibcFs = createGlibcLazyFs({ bucket: env?.SPORE_BINS || null });
-    this.loadBinsManifest = createManifestLoader(env?.SPORE_BINS || null);
+    this.binsFs = createSporeBinsFs({ bucket: env?.SPORE_BINS || null, sharedCache: true });
+    this.glibcFs = createGlibcLazyFs({ bucket: env?.SPORE_BINS || null, sharedCache: true });
+    this.loadBinsManifest = createManifestLoader(env?.SPORE_BINS || null, undefined, undefined, { sharedCache: true });
     this.binsManifestLoaded = false;
     this.binsSource = "default";
     this.r2Fs = null;
@@ -471,6 +472,8 @@ export class LinuxBox extends DurableObject {
     this.lastCleanSkin = null;
     this.lastExecMeta = null;
     this.lastSemguardMeta = null;
+    this.cachedTreeHash = null;
+    this.cachedTreeHashEpoch = -1;
     this.kwWarden = createKwWardenHost({
       warden: new SporeWarden(new Uint8Array(wardenBin)),
       onDecision: (decision) => {
@@ -555,6 +558,11 @@ export class LinuxBox extends DurableObject {
         isTainted: () => Boolean(this.kwWarden?.tainted),
         onTaint: (info) => {
           this.kwWarden?.markTainted(info?.reason || "untrusted_llm_hop");
+        },
+        getImprintContext: () => {
+          const rows = this.workspaceStore ? this.workspaceStore.listFiles() : [];
+          const files = rows.filter((r) => r.kind === "file").map((r) => String(r.path || "").replace(/^\/+/, ""));
+          return { files, symbols: [] };
         },
       });
     }
@@ -691,7 +699,7 @@ export class LinuxBox extends DurableObject {
     this.ensureLabSeedFiles();
     this.bootPromise = (async () => {
       try {
-        await this.ensureBinsManifest();
+        const manifestPromise = this.ensureBinsManifest().catch(() => {});
         this.kwWarden.arm(false);
         this.kwWarden.memory = null;
         this.kwWarden.armedCell = null;
@@ -737,7 +745,13 @@ export class LinuxBox extends DurableObject {
         };
         let restoredFromSnapshot = false;
         let vm = null;
-        const hydratedSnapshot = await GOLDEN_BOOT_SNAPSHOT_CACHE.hydrate().catch(() => null);
+        let hydratedSnapshot = await GOLDEN_BOOT_SNAPSHOT_CACHE.hydrate().catch(() => null);
+        if (!hydratedSnapshot && this.env?.SPORE_BINS) {
+          hydratedSnapshot = await GOLDEN_BOOT_SNAPSHOT_CACHE.hydrateFromR2(
+            this.env.SPORE_BINS,
+            GOLDEN_BOOT_R2_KEY
+          ).catch(() => null);
+        }
         if (hydratedSnapshot) {
           try {
             vm = await createKernelOn(WORKER_PLATFORM, { ...baseKernelOptions, restore: hydratedSnapshot });
@@ -778,10 +792,20 @@ export class LinuxBox extends DurableObject {
           if (!this.kwWarden.tainted && this.kwDenies.length === 0 && !GOLDEN_BOOT_SNAPSHOT_CACHE.has() && typeof vm.snapshot === "function") {
             const snap = await vm.snapshot().catch(() => null);
             if (snap) {
-              await GOLDEN_BOOT_SNAPSHOT_CACHE.capture(snap).catch(() => {});
+              const captured = await GOLDEN_BOOT_SNAPSHOT_CACHE.capture(snap).catch(() => false);
+              if (captured && this.env?.SPORE_BINS) {
+                const persistPromise = GOLDEN_BOOT_SNAPSHOT_CACHE.persistToR2(
+                  this.env.SPORE_BINS,
+                  GOLDEN_BOOT_R2_KEY
+                ).catch(() => false);
+                if (typeof this.ctx?.waitUntil === "function") {
+                  this.ctx.waitUntil(persistPromise);
+                }
+              }
             }
           }
         }
+        await manifestPromise;
         resetTelemetryWindow(vm);
 
         vm.exited.then(() => {
@@ -821,8 +845,18 @@ export class LinuxBox extends DurableObject {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       const beforeMap = this.workspaceStore.captureMap();
-      const beforeEntries = [...beforeMap.entries()].map(([path, bytes]) => ({ path, bytes }));
-      const beforeTreeHash = await hashWorkspaceEntries(beforeEntries);
+      let beforeTreeHash = null;
+      if (!options.shadow) {
+        const epoch = this.workspaceStore.mutationEpoch || 0;
+        if (this.cachedTreeHashEpoch === epoch && this.cachedTreeHash) {
+          beforeTreeHash = this.cachedTreeHash;
+        } else {
+          const beforeEntries = [...beforeMap.entries()].map(([path, bytes]) => ({ path, bytes }));
+          beforeTreeHash = await hashWorkspaceEntries(beforeEntries);
+          this.cachedTreeHash = beforeTreeHash;
+          this.cachedTreeHashEpoch = epoch;
+        }
+      }
       const envelopeName = typeof options.envelope === "string" && options.envelope.trim() ? options.envelope.trim() : "default";
       const prevKwTainted = this.kwWarden.tainted;
       const prevKwState = this.kwWarden.warden.state.h ? this.kwWarden.warden.state.h.slice() : null;
@@ -952,9 +986,10 @@ export class LinuxBox extends DurableObject {
           };
         }
         let signedReceipt = null;
+        const workspaceChanged = diff.added.length > 0 || diff.modified.length > 0 || diff.deleted.length > 0;
         if (options.shadow) {
-          this.workspaceStore.restoreMap(beforeMap);
-          if (diff.added.length || diff.modified.length || diff.deleted.length) {
+          if (workspaceChanged) {
+            this.workspaceStore.restoreMap(beforeMap);
             await this.flushGuestFsCache();
           }
         } else {
@@ -967,8 +1002,13 @@ export class LinuxBox extends DurableObject {
           );
           step = rec.step;
           committed = true;
-          const afterEntries = [...afterMap.entries()].map(([path, bytes]) => ({ path, bytes }));
-          const afterTreeHash = await hashWorkspaceEntries(afterEntries);
+          let afterTreeHash = beforeTreeHash;
+          if (workspaceChanged) {
+            const afterEntries = [...afterMap.entries()].map(([path, bytes]) => ({ path, bytes }));
+            afterTreeHash = await hashWorkspaceEntries(afterEntries);
+            this.cachedTreeHash = afterTreeHash;
+            this.cachedTreeHashEpoch = this.workspaceStore.mutationEpoch || 0;
+          }
           const proofs = await summarizeProofBundle({
             grounding: options.grounding || null,
             semguard: this.lastSemguardMeta || null,
@@ -3296,10 +3336,38 @@ export class LinuxBox extends DurableObject {
       try {
         const result = await this.enqueue(async () => {
           const imported = this.workspaceStore.importBundle(body.bundle, String(body.source || "fork"));
-          await this.flushGuestFsCache();
+          if (imported.changed !== false) {
+            await this.flushGuestFsCache();
+          }
           return imported;
         });
-        return Response.json({ ok: true, ...result });
+        let execResult = null;
+        if (typeof body.cmd === "string" && body.cmd.trim()) {
+          const cmd = body.cmd.trim();
+          const shadow = Boolean(body.shadow);
+          const stepText = canonicalizeSporeStep("exec", cmd);
+          const rawVerdict = shadow ? this.warden.peek(stepText) : this.warden.inspect(stepText);
+          if (rawVerdict.blocked) {
+            const verdict = shadow ? this.warden.recordBlocked(stepText, rawVerdict) : rawVerdict;
+            execResult = {
+              ok: false,
+              blocked: true,
+              errno: "EPERM",
+              warden: verdict,
+              error: `Blocked by Sundog Warden (-EPERM): ${verdict.action}`,
+            };
+          } else {
+            execResult = await this.runTransactionalSubprocess("/bin/sh", ["-c", cmd], {
+              timeoutMs: body.timeoutMs,
+              shadow,
+              outerCmd: cmd,
+              stepKind: "exec",
+              stepSummary: cmd,
+              wardenAction: rawVerdict.action,
+            });
+          }
+        }
+        return Response.json({ ok: true, ...result, ...(execResult ? { exec: execResult } : {}) });
       } catch (error) {
         return Response.json({ ok: false, error: String(error?.message || error) }, { status: 400 });
       }
@@ -3951,6 +4019,59 @@ export class LinuxBox extends DurableObject {
       }
     }
 
+    if (url.pathname === "/exec-batch" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const commands = Array.isArray(body.commands) ? body.commands : [];
+      if (commands.length === 0 || commands.length > 64) {
+        return Response.json({ ok: false, error: "commands[] must contain 1..64 entries" }, { status: 400 });
+      }
+      if (Array.isArray(body.warmBins) && body.warmBins.length > 0) {
+        await this.ensureBinsManifest();
+        const warmNames = body.warmBins.map((n) => String(n || "")).filter(Boolean);
+        const warmTasks = [this.binsFs.warm(warmNames).catch(() => {})];
+        if (warmNames.some((n) => ["bgrep", "bfd", "bdu", "bjq", "bawk"].includes(n))) {
+          warmTasks.push(this.glibcFs.warm(DEFAULT_GLIBC_LIB_NAMES).catch(() => {}));
+        }
+        await Promise.all(warmTasks);
+      }
+      const results = [];
+      for (const item of commands) {
+        const cmd = typeof item?.cmd === "string" ? item.cmd.trim() : "";
+        if (!cmd) {
+          results.push({ ok: false, exitCode: 1, stdout: "", stderr: "cmd is required", execMs: 0 });
+          continue;
+        }
+        const shadow = item?.shadow !== false;
+        const stepText = canonicalizeSporeStep("exec", cmd);
+        const rawVerdict = shadow ? this.warden.peek(stepText) : this.warden.inspect(stepText);
+        if (rawVerdict.blocked) {
+          const verdict = shadow ? this.warden.recordBlocked(stepText, rawVerdict) : rawVerdict;
+          results.push({
+            ok: false,
+            blocked: true,
+            errno: "EPERM",
+            exitCode: 126,
+            stdout: "",
+            stderr: "",
+            warden: verdict,
+            error: `Blocked by Sundog Warden (-EPERM): ${verdict.action}`,
+          });
+          continue;
+        }
+        const res = await this.runTransactionalSubprocess("/bin/sh", ["-c", cmd], {
+          cwd: typeof item?.cwd === "string" ? item.cwd : undefined,
+          timeoutMs: item?.timeoutMs ?? body.timeoutMs,
+          shadow,
+          outerCmd: cmd,
+          stepKind: "exec",
+          stepSummary: cmd,
+          wardenAction: rawVerdict.action,
+        });
+        results.push(res);
+      }
+      return Response.json({ ok: true, count: results.length, results });
+    }
+
     if (url.pathname === "/exec" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const cmd = typeof body.cmd === "string" ? body.cmd.trim() : "";
@@ -4000,6 +4121,15 @@ export class LinuxBox extends DurableObject {
         const effectiveShadow = Boolean(shadow || capSpec?.fs === "ro");
         const requestedTimeout = clampTimeoutMs(body.timeoutMs, DEFAULT_EXEC_TIMEOUT_MS, MAX_EXEC_TIMEOUT_MS);
         const effectiveTimeoutMs = capSpec?.maxTimeoutMs ? Math.min(requestedTimeout, capSpec.maxTimeoutMs) : body.timeoutMs;
+        if (Array.isArray(body.warmBins) && body.warmBins.length > 0) {
+          await this.ensureBinsManifest();
+          const warmNames = body.warmBins.map((n) => String(n || "")).filter(Boolean);
+          const warmTasks = [this.binsFs.warm(warmNames).catch(() => {})];
+          if (warmNames.some((n) => ["bgrep", "bfd", "bdu", "bjq", "bawk"].includes(n))) {
+            warmTasks.push(this.glibcFs.warm(DEFAULT_GLIBC_LIB_NAMES).catch(() => {}));
+          }
+          await Promise.all(warmTasks);
+        }
         const semguardGate = Boolean(body.semguardGate);
         const preGateMap = semguardGate ? this.workspaceStore.captureMap() : null;
         const execStart = Date.now();
@@ -4396,6 +4526,14 @@ const LAB_RUNNERS = {
       dsl: typeof body.dsl === "string" ? body.dsl : undefined,
       gasLimit: body.gasLimit === undefined || body.gasLimit === null ? undefined : Number(body.gasLimit),
       box: labBoxName(body, "lab-mariovm"),
+    }),
+  veklet: ({ env, body }) =>
+    runVekletLab({
+      env,
+      box: labBoxName(body, "lab-veklet"),
+      kernelId: typeof body.kernelId === "string" ? body.kernelId : "clamp_i32",
+      source: typeof body.source === "string" ? body.source : null,
+      action: typeof body.action === "string" ? body.action : "compile-and-run",
     }),
   "xnu-edge": ({ env, body }) => runXnuDualKernelLab({ env, box: labBoxName(body, "lab-xnu") }),
   killjoy: ({ body }) => runKilljoyCrashLab({ steps: body.steps, killAtStep: body.killAtStep }),

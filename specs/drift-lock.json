@@ -21,7 +21,7 @@
       "ownerFiles": {
         "src/mcp.mjs": "902a0b63e21a12134eec419fc800462093813f00d30d51dd5661fb7cf83ea0ac",
         "src/shell.mjs": "933fd124b844f05be5faaa9a572a407543eb0942ec1b20c6fae5bd134f911aa7",
-        "src/workspace-store.mjs": "db6bdd1bb166bc01e6040af9956101a6ec52bba4c0ff347022795f2520c0cb44"
+        "src/workspace-store.mjs": "b4912f9a9057dcfc6dfef8344596293859030eac9ee55f43152e1bfae24ba28f"
       }
     },
     "git-smart-http": {

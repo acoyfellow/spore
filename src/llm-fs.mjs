@@ -1,3 +1,5 @@
+import { buildCapabilityConstraint, validateConstrainedToolOutput } from "./veklet.mjs";
+
 function fsErr(code, message) {
   const err = new Error(message || code);
   err.code = code;
@@ -167,6 +169,7 @@ export class LlmFs {
     responder = null,
     boxName = "default",
     getClientIp = () => "unknown",
+    getImprintContext = null,
     rateLimiter = null,
     rateLimit = null,
   } = {}) {
@@ -176,19 +179,33 @@ export class LlmFs {
     this.responder = responder;
     this.boxName = String(boxName || "default");
     this.getClientIp = typeof getClientIp === "function" ? getClientIp : () => "unknown";
+    this.getImprintContext = typeof getImprintContext === "function" ? getImprintContext : null;
     this.rateLimiter = rateLimiter || new LlmRateLimiter(rateLimit || {});
     this.lastPrompt = "";
     this.lastReply = "Write a prompt to /mnt/llm/prompt, then read /mnt/llm/reply.\n";
     this.untrustedReply = "";
     this.privilegedReply = "";
+    this.constrainedReply = "";
     this.replyVersion = 1;
     this.clearanceToken = null;
     this.expectedClearance = null;
     this.trace = [];
     this.calls = 0;
     this.blockedTainted = 0;
+    this.blockedConstrained = 0;
     this.blockedRateLimit = 0;
     this.model = "@cf/meta/llama-3.1-8b-instruct-fast";
+  }
+
+  capabilityPolicy() {
+    const ctx = this.getImprintContext ? this.getImprintContext() || {} : {};
+    return buildCapabilityConstraint({
+      files: Array.isArray(ctx.files) ? ctx.files : [],
+      symbols: Array.isArray(ctx.symbols) ? ctx.symbols : [],
+      sealHash: ctx.sealHash || "",
+      tainted: Boolean(this.isTainted()),
+      boxName: this.boxName,
+    });
   }
 
   enforceRateLimit(channel) {
@@ -311,6 +328,16 @@ export class LlmFs {
     if (p === "/trace.jsonl") {
       return { type: "file", mode: 0o444, size: ENCODER.encode(this.traceText()).byteLength, mtimeMs: Date.now(), version: this.replyVersion };
     }
+    if (p === "/policy.json") {
+      const txt = JSON.stringify(this.capabilityPolicy(), null, 2) + "\n";
+      return { type: "file", mode: 0o444, size: ENCODER.encode(txt).byteLength, mtimeMs: Date.now(), version: this.replyVersion };
+    }
+    if (p === "/constrained") {
+      return { type: "file", mode: 0o666, size: 0, mtimeMs: Date.now(), version: this.replyVersion };
+    }
+    if (p === "/constrained.reply") {
+      return { type: "file", mode: 0o444, size: ENCODER.encode(this.constrainedReply).byteLength, mtimeMs: Date.now(), version: this.replyVersion };
+    }
     throw fsErr("ENOENT", p);
   }
 
@@ -325,6 +352,9 @@ export class LlmFs {
       { name: "untrusted.reply", type: "file" },
       { name: "privileged", type: "file" },
       { name: "privileged.reply", type: "file" },
+      { name: "constrained", type: "file" },
+      { name: "constrained.reply", type: "file" },
+      { name: "policy.json", type: "file" },
       { name: "clearance", type: "file" },
       { name: "trace.jsonl", type: "file" },
       { name: "status", type: "file" },
@@ -353,6 +383,69 @@ export class LlmFs {
     }
     if (p === "/trace.jsonl") {
       return this.roHandle(ENCODER.encode(this.traceText()));
+    }
+    if (p === "/policy.json") {
+      return this.roHandle(ENCODER.encode(JSON.stringify(this.capabilityPolicy(), null, 2) + "\n"));
+    }
+    if (p === "/constrained.reply") {
+      return this.roHandle(ENCODER.encode(this.constrainedReply));
+    }
+    if (p === "/constrained") {
+      const buf = { bytes: new Uint8Array(0), wrote: false };
+      const self = this;
+      return {
+        read() {
+          return new Uint8Array(0);
+        },
+        write(offset, data) {
+          const chunk = data instanceof Uint8Array ? data : new Uint8Array(data);
+          const end = offset + chunk.byteLength;
+          if (end > buf.bytes.byteLength) {
+            const grown = new Uint8Array(end);
+            grown.set(buf.bytes, 0);
+            buf.bytes = grown;
+          }
+          buf.bytes.set(chunk, offset);
+          buf.wrote = true;
+          return chunk.byteLength;
+        },
+        getattr() {
+          return { type: "file", mode: 0o666, size: buf.bytes.byteLength, mtimeMs: Date.now(), version: 0 };
+        },
+        setattr() {},
+        async close() {
+          if (!buf.wrote) {return;}
+          const text = DECODER.decode(buf.bytes).trim();
+          if (!text) {return;}
+          self.enforceRateLimit("constrained");
+          self.calls += 1;
+          const policy = self.capabilityPolicy();
+          const rawReply = self.responder || self.ai
+            ? await self.invokeModel(`${text}\nCONSTRAINT:${JSON.stringify({ allowedActions: policy.allowedActions, allowedPaths: policy.allowedPaths.slice(0, 32) })}`)
+            : text;
+          const verdict = validateConstrainedToolOutput(String(rawReply || "").trim(), policy);
+          if (!verdict.ok) {
+            self.blockedConstrained += 1;
+            self.constrainedReply = JSON.stringify({ ok: false, masked: true, code: verdict.code, error: verdict.error, tainted: policy.tainted }) + "\n";
+            self.replyVersion += 1;
+            self.recordTrace({
+              channel: "constrained",
+              tainted: policy.tainted,
+              decision: "CONSTRAINED_MASKED",
+              code: verdict.code,
+            });
+            return;
+          }
+          self.constrainedReply = JSON.stringify({ ok: true, masked: false, ...verdict }) + "\n";
+          self.replyVersion += 1;
+          self.recordTrace({
+            channel: "constrained",
+            tainted: policy.tainted,
+            decision: "CONSTRAINED_ALLOW",
+            action: verdict.action,
+          });
+        },
+      };
     }
     if (p === "/clearance") {
       const buf = { bytes: new Uint8Array(0), wrote: false };

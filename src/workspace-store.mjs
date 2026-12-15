@@ -153,6 +153,8 @@ export class WorkspaceStore {
   }
 
   restoreMap(map) {
+    this._exportBundleCache = null;
+    this.mutationEpoch = (this.mutationEpoch || 0) + 1;
     this.suspendSync = true;
     try {
       for (const name of this.fs.list("/")) {
@@ -289,6 +291,15 @@ export class WorkspaceStore {
   }
 
   exportBundle() {
+    const step = this.currentStep();
+    const epoch = this.mutationEpoch || 0;
+    if (
+      this._exportBundleCache &&
+      this._exportBundleCache.step === step &&
+      this._exportBundleCache.epoch === epoch
+    ) {
+      return this._exportBundleCache.bundle;
+    }
     const map = this.captureMap();
     const entries = [...map.values()].map((entry) => ({
       path: entry.path,
@@ -297,7 +308,9 @@ export class WorkspaceStore {
       dataBase64: entry.kind === "file" && entry.data ? encodeBase64(entry.data) : null,
       target: entry.target,
     }));
-    return { step: this.currentStep(), entries };
+    const bundle = { step, entries };
+    this._exportBundleCache = { step, epoch, bundle };
+    return bundle;
   }
 
   importBundle(bundle, sourceLabel = "fork") {
@@ -314,15 +327,32 @@ export class WorkspaceStore {
         target: item.target === null || item.target === undefined ? null : String(item.target),
       });
     }
+    const currentMap = this.captureMap();
+    const diff = this.diffMaps(currentMap, map);
+    const unchanged =
+      this.currentStep() > 0 &&
+      diff.added.length === 0 &&
+      diff.modified.length === 0 &&
+      diff.deleted.length === 0;
+    if (unchanged) {
+      return {
+        step: this.currentStep(),
+        diff,
+        changed: false,
+        ...this.stats(),
+      };
+    }
     const before = new Map();
     this.sql.exec("DELETE FROM workspace_snapshots");
     this.sql.exec("DELETE FROM workspace_steps");
     this.restoreMap(map);
     const committed = this.commitStep("fork", `forked from ${sourceLabel}`, "ALLOW", before);
-    return { ...committed, ...this.stats() };
+    return { ...committed, changed: true, ...this.stats() };
   }
 
   syncEntryFromFs(rawPath) {
+    this._exportBundleCache = null;
+    this.mutationEpoch = (this.mutationEpoch || 0) + 1;
     const path = normalizeWorkspacePath(rawPath);
     if (path === "/") {return;}
     const attr = this.fs.stat(path);
@@ -379,6 +409,8 @@ export class WorkspaceStore {
   }
 
   deleteTreeFromSql(path) {
+    this._exportBundleCache = null;
+    this.mutationEpoch = (this.mutationEpoch || 0) + 1;
     this.sql.exec(
       "DELETE FROM workspace_entries WHERE path = ? OR path LIKE ?",
       path,
@@ -437,6 +469,8 @@ export class WorkspaceStore {
   }
 
   clearAll() {
+    this._exportBundleCache = null;
+    this.mutationEpoch = (this.mutationEpoch || 0) + 1;
     this.suspendSync = true;
     try {
       for (const name of this.fs.list("/")) {

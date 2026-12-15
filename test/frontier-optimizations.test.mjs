@@ -3,8 +3,11 @@ import test from "node:test";
 import {
   createGoldenBootSnapshotCache,
   createHeadOidCache,
+  GOLDEN_BOOT_R2_KEY,
   gunzipSnapshotMemory,
   gzipSnapshotMemory,
+  packSparseBootMemory,
+  unpackSparseBootMemory,
 } from "../src/boot-snapshot.mjs";
 import { buildNamesOnlyWorkspaceMap, selectPreviewEntries } from "../src/player-card.mjs";
 import { BoundedR2PageStore } from "../src/ai-vfs.mjs";
@@ -126,3 +129,48 @@ test("BoundedR2PageStore strict mode fails closed on unbound, missing, or failin
   assert.equal(okStore.stats().physicalR2Reads, 1);
   assert.equal(okStore.stats().syntheticPageReads, 0);
 });
+
+test("packSparseBootMemory and R2 boot0.snap round-trip byte-exact while skipping zero pages", async () => {
+  const mem = new Uint8Array(1024 * 1024);
+  mem[0] = 0x7f;
+  mem[4095] = 0xaa;
+  mem[512 * 1024 + 17] = 0x55;
+  const packed = packSparseBootMemory(mem);
+  assert.equal(packed.nonZeroPages, 2);
+  assert.ok(packed.packed.byteLength < 10_000);
+  const unpacked = unpackSparseBootMemory(packed.packed);
+  assert.deepEqual(unpacked, mem);
+
+  const r2 = new Map();
+  const bucket = {
+    async put(key, bytes) {
+      r2.set(key, bytes instanceof Uint8Array ? bytes.slice() : new Uint8Array(bytes));
+    },
+    async get(key) {
+      const hit = r2.get(key);
+      if (!hit) {return null;}
+      return { arrayBuffer: async () => hit.buffer.slice(hit.byteOffset, hit.byteOffset + hit.byteLength) };
+    },
+  };
+
+  const writer = createGoldenBootSnapshotCache();
+  assert.equal(await writer.capture({ version: 2, cpu: { pc: 99 }, memory: mem }), true);
+  assert.equal(await writer.persistToR2(bucket, GOLDEN_BOOT_R2_KEY), true);
+  assert.ok(r2.has(GOLDEN_BOOT_R2_KEY));
+
+  const reader = createGoldenBootSnapshotCache();
+  const restored = await reader.hydrateFromR2(bucket, GOLDEN_BOOT_R2_KEY);
+  assert.equal(restored.version, 2);
+  assert.equal(restored.cpu.pc, 99);
+  assert.deepEqual(restored.memory, mem);
+  assert.equal(reader.stats().r2Hits, 1);
+  assert.equal(reader.stats().nonZeroPages, 2);
+
+  const oversized = new Uint8Array(12);
+  const dv = new DataView(oversized.buffer);
+  dv.setUint32(0, 0x31304253, true);
+  dv.setUint32(4, 512 * 1024 * 1024, true);
+  dv.setUint32(8, 0, true);
+  assert.throws(() => unpackSparseBootMemory(oversized), /totalBytes exceeds cap/);
+});
+
