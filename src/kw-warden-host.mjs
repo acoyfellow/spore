@@ -424,6 +424,63 @@ export class KwWardenHost {
     return this;
   }
 
+  runSelfTest() {
+    const prevTainted = this.tainted;
+    const prevReason = this.lastTaintReason;
+    const prevMetrics = { ...this.metrics };
+    const prevArmed = this.armed;
+    const prevOnDecision = this.onDecision;
+    const prevStateH = this.warden?.state?.h ? this.warden.state.h.slice() : null;
+    const prevPageIfc = this.pageIfc;
+    const prevBitboardMask = this.bitboard?.mask ?? 0;
+    const prevBitboardHistory = Array.isArray(this.bitboard?.history) ? this.bitboard.history.slice() : null;
+    try {
+      this.onDecision = null;
+      this.pageIfc = new PageIfcTracker();
+      this.tainted = false;
+      this.lastTaintReason = null;
+      this.arm(true);
+      const openDecision = this.decide(KW_WARDEN_OP_OPENAT, "/workspace/.env", { guestPfn: 7 });
+      const taintedOnSecret = Boolean(this.tainted);
+      const connectDecision = this.decide(KW_WARDEN_OP_CONNECT, "1.1.1.1:443", { guestPfn: 7 });
+      const blockedConnect = connectDecision?.allow === false;
+      const pageEgress = this.checkGuestPageEgress(7);
+      const pageIfcBlocked = pageEgress?.allowed === false;
+      const ok = openDecision?.allow === true && taintedOnSecret && blockedConnect && pageIfcBlocked;
+      return {
+        ok,
+        taintedOnSecret,
+        blockedConnect,
+        pageIfcEnabled: pageIfcBlocked,
+        reason: ok ? null : "kw_warden self-test failed to block tainted egress",
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        taintedOnSecret: false,
+        blockedConnect: false,
+        pageIfcEnabled: false,
+        reason: String(error?.message || error),
+      };
+    } finally {
+      this.tainted = prevTainted;
+      this.lastTaintReason = prevReason;
+      this.metrics = prevMetrics;
+      this.onDecision = prevOnDecision;
+      this.pageIfc = prevPageIfc;
+      if (this.bitboard) {
+        this.bitboard.mask = prevBitboardMask;
+        if (prevBitboardHistory && Array.isArray(this.bitboard.history)) {
+          this.bitboard.history = prevBitboardHistory;
+        }
+      }
+      if (prevStateH && this.warden?.state?.h) {
+        this.warden.state.h.set(prevStateH);
+      }
+      this.arm(prevArmed);
+    }
+  }
+
   decide(op, subject, meta = {}) {
     const guestPfn = Number.isInteger(meta.guestPfn) && meta.guestPfn >= 0 ? meta.guestPfn : 0;
     if (op === KW_WARDEN_OP_OPENAT) {

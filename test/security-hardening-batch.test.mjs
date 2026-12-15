@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { BUILTIN_PUBLIC_BOX_ALLOWLIST, isBuiltinPublicBox } from "../src/box-registry.mjs";
+import { computeKernelSnapshotKey, createGoldenBootSnapshotCache } from "../src/boot-snapshot.mjs";
+import { runCdpBrowserAction } from "../src/browser-engine.mjs";
 import {
   KW_WARDEN_OP_CONNECT,
   KW_WARDEN_OP_EXECVE,
@@ -181,4 +183,125 @@ test("SPORE_RUNTIMES reports unmeasured bootMs until real boot telemetry is reco
   assert.equal(listRuntimes()[0].bootMs, 41);
   assert.equal(listRuntimes()[0].bootMeasured, true);
   resetRuntimeBootTelemetry();
+});
+
+test("KwWardenHost.runSelfTest proves synchronous taint block without leaking probe state and fails closed on bypass", () => {
+  const host = createKwWardenHost({ warden: new SporeWarden(new Uint8Array(WARDEN_PACK)) });
+  const res = host.runSelfTest();
+  assert.equal(res.ok, true);
+  assert.equal(res.taintedOnSecret, true);
+  assert.equal(res.blockedConnect, true);
+  assert.equal(res.pageIfcEnabled, true);
+  assert.equal(host.tainted, false);
+  assert.equal(host.metrics.taints, 0);
+  assert.equal(host.metrics.denies, 0);
+
+  const broken = createKwWardenHost({ warden: new SporeWarden(new Uint8Array(WARDEN_PACK)) });
+  broken.decide = () => ({ allow: true, reason: "bypassed" });
+  const brokenRes = broken.runSelfTest();
+  assert.equal(brokenRes.ok, false);
+});
+
+test("boot0.snap R2 hydration binds to kernelSha256 and fails closed on digest mismatch or payload tamper", async () => {
+  const kernelA = "a".repeat(64);
+  const kernelB = "b".repeat(64);
+  const keyA = computeKernelSnapshotKey(kernelA);
+  const keyB = computeKernelSnapshotKey(kernelB);
+  assert.notEqual(keyA, keyB);
+
+  const r2 = new Map();
+  const bucket = {
+    async put(key, bytes) {
+      r2.set(key, bytes instanceof Uint8Array ? bytes.slice() : new Uint8Array(bytes));
+    },
+    async get(key) {
+      const hit = r2.get(key);
+      if (!hit) {return null;}
+      return { arrayBuffer: async () => hit.buffer.slice(hit.byteOffset, hit.byteOffset + hit.byteLength) };
+    },
+  };
+
+  const mem = new Uint8Array(16 * 1024);
+  mem[0] = 0x55;
+  const writer = createGoldenBootSnapshotCache();
+  assert.equal(await writer.capture({ version: 1, memory: mem }), true);
+  assert.equal(await writer.persistToR2(bucket, keyA, { kernelSha256: kernelA }), true);
+
+  const wrongKernelReader = createGoldenBootSnapshotCache();
+  assert.equal(await wrongKernelReader.hydrateFromR2(bucket, keyA, { expectedKernelSha256: kernelB }), null);
+
+  const okReader = createGoldenBootSnapshotCache();
+  const hydrated = await okReader.hydrateFromR2(bucket, keyA, { expectedKernelSha256: kernelA });
+  assert.ok(hydrated);
+  assert.deepEqual(hydrated.memory, mem);
+
+  const tampered = r2.get(keyA).slice();
+  tampered[tampered.byteLength - 1] ^= 0xff;
+  r2.set(keyA, tampered);
+  const tamperedReader = createGoldenBootSnapshotCache();
+  assert.equal(await tamperedReader.hydrateFromR2(bucket, keyA, { expectedKernelSha256: kernelA }), null);
+});
+
+test("runCdpBrowserAction rejects unsafe post-navigation redirect targets and clears browser state", async () => {
+  const sentMethods = [];
+  const fakeWs = {
+    listeners: new Map(),
+    accept() {},
+    addEventListener(type, fn) {
+      const list = this.listeners.get(type) || [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    },
+    emit(type, evt) {
+      for (const fn of this.listeners.get(type) || []) {fn(evt);}
+    },
+    send(raw) {
+      const msg = JSON.parse(raw);
+      sentMethods.push(msg.method);
+      queueMicrotask(() => {
+        if (msg.method === "Target.createTarget") {
+          this.emit("message", { data: JSON.stringify({ id: msg.id, result: { targetId: "t-hardening" } }) });
+          return;
+        }
+        if (msg.method === "Target.attachToTarget") {
+          this.emit("message", { data: JSON.stringify({ id: msg.id, result: { sessionId: "s-hardening" } }) });
+          return;
+        }
+        if (msg.method === "Page.navigate") {
+          this.emit("message", { data: JSON.stringify({ id: msg.id, result: {} }) });
+          this.emit("message", { data: JSON.stringify({ method: "Page.loadEventFired", params: {} }) });
+          return;
+        }
+        if (msg.method === "Runtime.evaluate" && msg.params?.expression === "location.href") {
+          this.emit("message", {
+            data: JSON.stringify({ id: msg.id, result: { result: { value: "http://169.254.169.254/latest/meta-data/" } } }),
+          });
+          return;
+        }
+        this.emit("message", { data: JSON.stringify({ id: msg.id, result: {} }) });
+      });
+    },
+    close() {},
+  };
+  const fakeBrowser = {
+    async fetch(url) {
+      const u = String(url);
+      if (u.endsWith("/v1/acquire")) {
+        return new Response(JSON.stringify({ sessionId: "sess-hardening" }), { status: 200 });
+      }
+      if (u.includes("/v1/connectDevtools")) {
+        return { status: 101, webSocket: fakeWs };
+      }
+      return new Response("ok", { status: 200 });
+    },
+  };
+
+  const out = await runCdpBrowserAction({
+    env: { BROWSER: fakeBrowser },
+    action: "goto",
+    url: "https://example.com/",
+  });
+  assert.equal(out.ok, false);
+  assert.match(String(out.error || ""), /unsafe browser navigation/i);
+  assert.ok(sentMethods.filter((m) => m === "Network.clearBrowserCookies").length >= 2);
 });

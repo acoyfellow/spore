@@ -23,6 +23,20 @@ const SPARSE_PAGE_BYTES = 4096;
 const MAX_SPARSE_BOOT_BYTES = 256 * 1024 * 1024;
 export const GOLDEN_BOOT_R2_KEY = "snapshots/boot0-v1-64m.snap";
 
+export function computeKernelSnapshotKey(kernelSha256) {
+  const clean = String(kernelSha256 || "").trim().toLowerCase().replace(/[^a-f0-9]/g, "");
+  if (clean.length < 12) {return GOLDEN_BOOT_R2_KEY;}
+  return `snapshots/boot0-v2-${clean.slice(0, 16)}.snap`;
+}
+
+async function sha256HexBytes(bytes) {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const copy = new Uint8Array(view.byteLength);
+  copy.set(view);
+  const digest = await crypto.subtle.digest("SHA-256", copy);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export function packSparseBootMemory(memoryBytes) {
   const bytes = memoryBytes instanceof Uint8Array ? memoryBytes : new Uint8Array(memoryBytes);
   const totalBytes = bytes.byteLength;
@@ -198,15 +212,19 @@ export function createGoldenBootSnapshotCache() {
       })();
       return capturing;
     },
-    async persistToR2(bucket, key = GOLDEN_BOOT_R2_KEY) {
+    async persistToR2(bucket, key = GOLDEN_BOOT_R2_KEY, options = {}) {
       if (!entry || !bucket || typeof bucket.put !== "function") {return false;}
       try {
+        const payloadSha256 = await sha256HexBytes(entry.gz);
+        const kernelSha256 = typeof options?.kernelSha256 === "string" ? options.kernelSha256.trim() : "";
         const envelope = encodeEnvelopeBytes(
           {
             meta: entry.meta,
             rawBytes: entry.rawBytes,
             sparseBytes: entry.sparseBytes,
             nonZeroPages: entry.nonZeroPages,
+            kernelSha256,
+            payloadSha256,
           },
           entry.gz
         );
@@ -219,9 +237,15 @@ export function createGoldenBootSnapshotCache() {
         return false;
       }
     },
-    async hydrateFromR2(bucket, key = GOLDEN_BOOT_R2_KEY) {
+    async hydrateFromR2(bucket, key = GOLDEN_BOOT_R2_KEY, options = {}) {
+      const expectedKernelSha256 =
+        typeof options?.expectedKernelSha256 === "string" ? options.expectedKernelSha256.trim() : "";
       if (entry !== null) {
-        return this.hydrate();
+        if (expectedKernelSha256 && entry.kernelSha256 && entry.kernelSha256 !== expectedKernelSha256) {
+          entry = null;
+        } else {
+          return this.hydrate();
+        }
       }
       if (!bucket || typeof bucket.get !== "function") {return null;}
       if (!hydratingR2) {
@@ -232,10 +256,24 @@ export function createGoldenBootSnapshotCache() {
             const raw = new Uint8Array(await obj.arrayBuffer());
             const decoded = decodeEnvelopeBytes(raw);
             if (!decoded?.meta?.meta || !decoded.gz?.byteLength) {return false;}
+            const storedKernelSha = String(decoded.meta.kernelSha256 || "").trim();
+            if (expectedKernelSha256 && storedKernelSha !== expectedKernelSha256) {
+              return false;
+            }
+            const storedPayloadSha = String(decoded.meta.payloadSha256 || "").trim();
+            if (storedPayloadSha) {
+              const actualPayloadSha = await sha256HexBytes(decoded.gz);
+              if (actualPayloadSha !== storedPayloadSha) {
+                return false;
+              }
+            } else if (expectedKernelSha256) {
+              return false;
+            }
             entry = {
               meta: decoded.meta.meta,
               gz: decoded.gz,
               sparse: true,
+              kernelSha256: storedKernelSha,
               rawBytes: Number(decoded.meta.rawBytes || 0),
               sparseBytes: Number(decoded.meta.sparseBytes || 0),
               nonZeroPages: Number(decoded.meta.nonZeroPages || 0),

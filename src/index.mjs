@@ -303,7 +303,11 @@ import {
   renderSporeEmbedTerminalHtml,
   selectPreviewEntries,
 } from "./player-card.mjs";
-import { createGoldenBootSnapshotCache, createHeadOidCache, GOLDEN_BOOT_R2_KEY } from "./boot-snapshot.mjs";
+import {
+  computeKernelSnapshotKey,
+  createGoldenBootSnapshotCache,
+  createHeadOidCache,
+} from "./boot-snapshot.mjs";
 import { runLibcfBatchedWorkload, runLibcfGainsBenchmark } from "./libcf-bridge.mjs";
 import { LibcfFs } from "./libcf-fs.mjs";
 import { LlmFs, LlmRateLimiter } from "./llm-fs.mjs";
@@ -388,6 +392,30 @@ function createToolsFs() {
 }
 
 const GOLDEN_BOOT_SNAPSHOT_CACHE = createGoldenBootSnapshotCache();
+let cachedKernelBuildSha256Promise = null;
+
+function getKernelBuildSha256() {
+  if (!cachedKernelBuildSha256Promise) {
+    cachedKernelBuildSha256Promise = (async () => {
+      const exportsSig =
+        kernelMod && typeof WebAssembly?.Module?.exports === "function"
+          ? WebAssembly.Module.exports(kernelMod).map((e) => `${e.name}:${e.kind}`)
+          : [];
+      const importsSig =
+        kernelMod && typeof WebAssembly?.Module?.imports === "function"
+          ? WebAssembly.Module.imports(kernelMod).map((i) => `${i.module}.${i.name}:${i.kind}`)
+          : [];
+      const metaBytes = new TextEncoder().encode(JSON.stringify({ exportsSig, importsSig }));
+      const wardenBytes = new Uint8Array(wardenBin);
+      const combined = new Uint8Array(metaBytes.byteLength + wardenBytes.byteLength);
+      combined.set(metaBytes, 0);
+      combined.set(wardenBytes, metaBytes.byteLength);
+      const digest = await crypto.subtle.digest("SHA-256", combined);
+      return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    })();
+  }
+  return cachedKernelBuildSha256Promise;
+}
 const GIT_ENGINE_OID_CACHE = createHeadOidCache({ maxEntries: 64 });
 
 export class LinuxBox extends DurableObject {
@@ -474,6 +502,9 @@ export class LinuxBox extends DurableObject {
     this.lastSemguardMeta = null;
     this.cachedTreeHash = null;
     this.cachedTreeHashEpoch = -1;
+    this.kwWardenSelfTest = null;
+    this.bootedWorkerVersion = null;
+    this.kernelSha256 = "";
     this.kwWarden = createKwWardenHost({
       warden: new SporeWarden(new Uint8Array(wardenBin)),
       onDecision: (decision) => {
@@ -745,11 +776,15 @@ export class LinuxBox extends DurableObject {
         };
         let restoredFromSnapshot = false;
         let vm = null;
+        const kernelSha256 = await getKernelBuildSha256();
+        this.kernelSha256 = kernelSha256;
+        const snapshotR2Key = computeKernelSnapshotKey(kernelSha256);
         let hydratedSnapshot = await GOLDEN_BOOT_SNAPSHOT_CACHE.hydrate().catch(() => null);
         if (!hydratedSnapshot && this.env?.SPORE_BINS) {
           hydratedSnapshot = await GOLDEN_BOOT_SNAPSHOT_CACHE.hydrateFromR2(
             this.env.SPORE_BINS,
-            GOLDEN_BOOT_R2_KEY
+            snapshotR2Key,
+            { expectedKernelSha256: kernelSha256 }
           ).catch(() => null);
         }
         if (hydratedSnapshot) {
@@ -796,7 +831,8 @@ export class LinuxBox extends DurableObject {
               if (captured && this.env?.SPORE_BINS) {
                 const persistPromise = GOLDEN_BOOT_SNAPSHOT_CACHE.persistToR2(
                   this.env.SPORE_BINS,
-                  GOLDEN_BOOT_R2_KEY
+                  snapshotR2Key,
+                  { kernelSha256 }
                 ).catch(() => false);
                 if (typeof this.ctx?.waitUntil === "function") {
                   this.ctx.waitUntil(persistPromise);
@@ -805,6 +841,14 @@ export class LinuxBox extends DurableObject {
             }
           }
         }
+        const selfTest = this.kwWarden.runSelfTest();
+        this.kwWardenSelfTest = selfTest;
+        if (!selfTest.ok) {
+          await this.resetVm();
+          throw new Error(`kw_warden boot self-test failed: ${selfTest.reason || "unknown"}`);
+        }
+        this.kwWarden.arm(true);
+        this.bootedWorkerVersion = resolveDeployVersion(this.env);
         await manifestPromise;
         resetTelemetryWindow(vm);
 
@@ -878,8 +922,8 @@ export class LinuxBox extends DurableObject {
           signal: controller.signal,
           timeout: timeoutMs,
         });
-        this.kwWarden.arm(false);
         const kwDenies = this.kwDenies.slice();
+        const taintedDuringRun = !prevKwTainted && Boolean(this.kwWarden.tainted);
         if (options.shadow) {
           this.kwWarden.tainted = prevKwTainted;
           if (prevKwState && this.kwWarden.warden.state.h) {
@@ -902,13 +946,18 @@ export class LinuxBox extends DurableObject {
         const diff = this.workspaceStore.diffMaps(beforeMap, afterMap);
         let step = this.workspaceStore.currentStep();
         let committed = false;
+        const securityPosture = {
+          kwWardenArmed: Boolean(this.kwWarden?.armed),
+          kwWardenSelfTestOk: Boolean(this.kwWardenSelfTest?.ok),
+          pageIfcEnabled: Boolean(this.kwWarden?.pageIfc),
+          kernelSha256: this.kernelSha256 || "",
+          workerVersionId: this.bootedWorkerVersion || resolveDeployVersion(this.env),
+        };
         const envelopeBlocked = activeEnvelope.mode === "enforced" && !envelopeCheck.allowed;
         const kwBlocked = kwDenies.length > 0;
         if (kwBlocked || kernelAudit.blocked || envelopeBlocked) {
           this.workspaceStore.restoreMap(beforeMap);
-          if (diff.added.length || diff.modified.length || diff.deleted.length) {
-            await this.flushGuestFsCache();
-          }
+          await this.resetVm();
           const blockSource = kwBlocked
             ? "kw_warden"
             : envelopeBlocked && !kernelAudit.blocked
@@ -920,6 +969,7 @@ export class LinuxBox extends DurableObject {
             blockSource,
             errno: "EPERM",
             rolledBack: true,
+            ramReset: true,
             exitCode: res.exitCode ?? 0,
             signal: res.signal ?? null,
             stdout: "",
@@ -936,6 +986,7 @@ export class LinuxBox extends DurableObject {
             kernelAudit,
             kwWardenDenies: kwDenies,
             envelope: envelopeCheck,
+            security: securityPosture,
             warden: kernelAudit.verdict,
             error: kwBlocked
               ? `Blocked synchronously in-kernel by kw_warden (-EPERM): ${kwDenies.map((d) => `${d.op}:${d.reason}`).join(", ")}`
@@ -990,7 +1041,9 @@ export class LinuxBox extends DurableObject {
         if (options.shadow) {
           if (workspaceChanged) {
             this.workspaceStore.restoreMap(beforeMap);
-            await this.flushGuestFsCache();
+          }
+          if (workspaceChanged || taintedDuringRun || options.isolateRam) {
+            await this.resetVm();
           }
         } else {
           const rec = this.workspaceStore.commitStep(
@@ -1042,6 +1095,7 @@ export class LinuxBox extends DurableObject {
           kernelAudit,
           kwWardenDenies: kwDenies,
           envelope: envelopeCheck,
+          security: securityPosture,
           ...(audit ? { audit } : {}),
           receipt: signedReceipt
             ? {
@@ -1052,7 +1106,6 @@ export class LinuxBox extends DurableObject {
             : null,
         };
       } catch (err) {
-        this.kwWarden.arm(false);
         const timedOut =
           controller.signal.aborted ||
           err?.name === "AbortError" ||
@@ -1074,7 +1127,6 @@ export class LinuxBox extends DurableObject {
         }
         throw err;
       } finally {
-        this.kwWarden.arm(false);
         clearTimeout(timer);
       }
     });
@@ -1748,7 +1800,6 @@ export class LinuxBox extends DurableObject {
       }
       room.closed = true;
       this.sharedPtyRooms.delete(session);
-      if (this.activePtySockets.size === 0) {this.kwWarden.arm(false);}
       if (room.reader) {
         try {
           void room.reader.cancel();
@@ -1908,7 +1959,6 @@ export class LinuxBox extends DurableObject {
           room.sockets.clear();
           room.closed = true;
           this.sharedPtyRooms.delete(session);
-          if (this.activePtySockets.size === 0) {this.kwWarden.arm(false);}
         }
       })();
     }
@@ -1930,6 +1980,10 @@ export class LinuxBox extends DurableObject {
 
   async fetch(request) {
     const url = new URL(request.url);
+    const currentVersion = resolveDeployVersion(this.env);
+    if (this.vm && this.bootedWorkerVersion && this.bootedWorkerVersion !== currentVersion) {
+      await this.resetVm();
+    }
     const headerBox = request.headers.get("x-spore-box");
     this.activeClientIp = extractClientIp(request);
     this.getR2Fs(url.searchParams.get("box") || headerBox);
@@ -5765,15 +5819,24 @@ async function handleGitRoutes(request, env, url, ctx = null) {
   }
   if (url.pathname === "/health" && request.method === "GET") {
     const versionId = String(env?.CF_VERSION_METADATA?.id || "dev");
+    const kernelSha256 = await getKernelBuildSha256();
+    const probeWarden = createKwWardenHost({ warden: new SporeWarden(new Uint8Array(wardenBin)) });
+    const selfTest = probeWarden.runSelfTest();
     return Response.json(
       {
-        ok: true,
+        ok: Boolean(selfTest.ok),
         service: "spore",
         versionId,
         tag: String(env?.CF_VERSION_METADATA?.tag || ""),
         timestamp: String(env?.CF_VERSION_METADATA?.timestamp || ""),
+        kernelSha256,
+        kwWardenSelfTestOk: Boolean(selfTest.ok),
+        pageIfcEnabled: Boolean(selfTest.pageIfcEnabled),
+        ssrEnabled: true,
+        zeroContainers: true,
       },
       {
+        status: selfTest.ok ? 200 : 503,
         headers: {
           "cache-control": "no-store",
           "x-spore-version": versionId,

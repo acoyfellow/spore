@@ -473,77 +473,97 @@ function flattenAxTree(tree) {
     .map((node) => ({ role: String(node.role?.value ?? ""), name: String(node.name?.value ?? "") }));
 }
 
+async function clearBrowserSessionState(cdp) {
+  try {
+    await cdp.send("Network.clearBrowserCookies");
+  } catch {}
+  try {
+    await cdp.send("Network.clearBrowserCache");
+  } catch {}
+}
+
 async function driveCdp(cdp, request, settleMs = 0) {
-  const { action, url, selector, text, expression, viewport, fidelity } = request;
+  const { action, url, selector, text, expression, viewport, fidelity, allowHttp } = request;
   await cdp.send("Page.enable");
   await cdp.send("Runtime.enable");
+  await clearBrowserSessionState(cdp);
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: viewport.width,
     height: viewport.height,
     deviceScaleFactor: 1,
     mobile: false,
   });
-  if (url) {
-    const loadPromise = typeof cdp.waitForEvent === "function" ? cdp.waitForEvent("Page.loadEventFired", 5000) : null;
-    await cdp.send("Page.navigate", { url });
-    if (loadPromise) {await loadPromise;}
-    const waitMs = Math.max(0, Math.min(12000, Number(settleMs) || 0));
-    if (waitMs > 0) {
-      await new Promise((resolve) => {
-        setTimeout(resolve, waitMs);
-      });
+  try {
+    if (url) {
+      const loadPromise = typeof cdp.waitForEvent === "function" ? cdp.waitForEvent("Page.loadEventFired", 5000) : null;
+      await cdp.send("Page.navigate", { url });
+      if (loadPromise) {await loadPromise;}
+      const waitMs = Math.max(0, Math.min(12000, Number(settleMs) || 0));
+      if (waitMs > 0) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, waitMs);
+        });
+      }
     }
-  }
-  if (action === "click") {await clickNode(cdp, selector);}
-  if (action === "type") {await typeIntoNode(cdp, selector, text);}
-  const evalValue = action === "eval" ? await evaluateValue(cdp, expression) : undefined;
-  const title = String((await evaluateValue(cdp, "document.title")) ?? "");
-  const pageText = String(
-    (await evaluateValue(cdp, "document.body ? document.body.innerText : ''")) ?? "",
-  );
-  const pageUrl = String((await evaluateValue(cdp, "location.href")) ?? url ?? "");
-  const refs = await collectCdpSemanticRefs(cdp);
-  const clippedText = pageText.slice(0, MAX_TEXT_OUT);
-  const snapshot = {
-    title,
-    text: clippedText,
-    url: pageUrl,
-    fidelity,
-    refs,
-    refCount: refs.length,
-    snapshotText: formatBrowserSnapshotText({
-      url: pageUrl,
+    if (action === "click") {await clickNode(cdp, selector);}
+    if (action === "type") {await typeIntoNode(cdp, selector, text);}
+    const pageUrl = String((await evaluateValue(cdp, "location.href")) ?? url ?? "");
+    if (pageUrl && pageUrl !== "about:blank") {
+      const postNavCheck = validateBrowserUrl(pageUrl, { allowHttp: allowHttp === true });
+      if (!postNavCheck.ok) {
+        throw new Error(`Blocked unsafe browser navigation target: ${postNavCheck.error}`);
+      }
+    }
+    const evalValue = action === "eval" ? await evaluateValue(cdp, expression) : undefined;
+    const title = String((await evaluateValue(cdp, "document.title")) ?? "");
+    const pageText = String(
+      (await evaluateValue(cdp, "document.body ? document.body.innerText : ''")) ?? "",
+    );
+    const refs = await collectCdpSemanticRefs(cdp);
+    const clippedText = pageText.slice(0, MAX_TEXT_OUT);
+    const snapshot = {
       title,
+      text: clippedText,
+      url: pageUrl,
       fidelity,
       refs,
-      text: clippedText,
-    }),
-    screenshotBase64: null,
-    a11y: [],
-    evalValue,
-  };
-  if (action === "screenshot" || fidelity === "visual") {
-    const shot = await cdp.send("Page.captureScreenshot", { format: "png" });
-    snapshot.screenshotBase64 = String(shot.data || "");
+      refCount: refs.length,
+      snapshotText: formatBrowserSnapshotText({
+        url: pageUrl,
+        title,
+        fidelity,
+        refs,
+        text: clippedText,
+      }),
+      screenshotBase64: null,
+      a11y: [],
+      evalValue,
+    };
+    if (action === "screenshot" || fidelity === "visual") {
+      const shot = await cdp.send("Page.captureScreenshot", { format: "png" });
+      snapshot.screenshotBase64 = String(shot.data || "");
+    }
+    if (action === "a11y") {
+      snapshot.a11y = flattenAxTree(await cdp.send("Accessibility.getFullAXTree"));
+    }
+    snapshot.nextSnapshot = {
+      url: snapshot.url,
+      title: snapshot.title,
+      fidelity: snapshot.fidelity,
+      refCount: snapshot.refCount,
+      refs: snapshot.refs,
+      snapshotText: snapshot.snapshotText,
+      hasScreenshot: Boolean(snapshot.screenshotBase64),
+    };
+    return snapshot;
+  } finally {
+    await clearBrowserSessionState(cdp);
   }
-  if (action === "a11y") {
-    snapshot.a11y = flattenAxTree(await cdp.send("Accessibility.getFullAXTree"));
-  }
-  snapshot.nextSnapshot = {
-    url: snapshot.url,
-    title: snapshot.title,
-    fidelity: snapshot.fidelity,
-    refCount: snapshot.refCount,
-    refs: snapshot.refs,
-    snapshotText: snapshot.snapshotText,
-    hasScreenshot: Boolean(snapshot.screenshotBase64),
-  };
-  return snapshot;
 }
 
 async function runFallback(request) {
   if (!request.url) {throw new Error("Fallback engine requires url.");}
-  const response = await fetch(request.url, { redirect: "manual", headers: { Accept: "text/html" } });
+  const response = await fetch(request.url, { credentials: "omit", redirect: "manual", headers: { Accept: "text/html" } });
   const html = await response.text();
   let finalUrl = request.url;
   let finalHtml = html;
@@ -553,8 +573,8 @@ async function runFallback(request) {
     const found = refs.find((r) => r.ref === request.ref);
     if (!found) {throw new Error(`Semantic ref ${request.ref} matched nothing`);}
     targetMatched = found;
-    if (found.href && validateBrowserUrl(found.href, { allowHttp: true }).ok) {
-      const nextRes = await fetch(found.href, { redirect: "manual", headers: { Accept: "text/html" } });
+    if (found.href && validateBrowserUrl(found.href, { allowHttp: request.allowHttp === true }).ok) {
+      const nextRes = await fetch(found.href, { credentials: "omit", redirect: "manual", headers: { Accept: "text/html" } });
       finalUrl = found.href;
       finalHtml = await nextRes.text();
       refs = extractSemanticRefsFromHtml(finalHtml, finalUrl);
