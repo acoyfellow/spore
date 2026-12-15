@@ -1,4 +1,3 @@
-import { mount } from 'cloudterm';
 import type { Terminal } from 'cloudterm';
 
 export type TermEvent =
@@ -28,6 +27,7 @@ function defaultTermFontSize(): number {
 }
 
 export function syncCloudtermTheme(): void {
+  if (typeof document === "undefined") {return;}
   const isDark = document.documentElement.classList.contains("dark");
   const bg = isDark ? "#070b08" : "#f5f7f3";
   const fg = isDark ? "#dcfce7" : "#0e1711";
@@ -950,17 +950,21 @@ export function attachSporeTerminal(
   const mountWithFont = (nextSize: number, initialSnapshot: string | null, isFirstMount: boolean) => {
     fontSize = Math.max(9, Math.min(18, Math.round(nextSize)));
     host.innerHTML = "";
-    void mount(host, {
-      onData: handleData,
-      onResize: (cols: number, rows: number) => {
-        termCols = cols;
-        termRows = rows;
-        sendPtyResize(cols, rows);
-      },
-      theme: currentCloudtermTheme(fontSize),
-      maxScrollback: 2000,
-      predictionMode: "off",
-    }).then((mounted) => {
+    void import("cloudterm")
+      .then(({ mount }) =>
+        mount(host, {
+          onData: handleData,
+          onResize: (cols: number, rows: number) => {
+            termCols = cols;
+            termRows = rows;
+            sendPtyResize(cols, rows);
+          },
+          theme: currentCloudtermTheme(fontSize),
+          maxScrollback: 2000,
+          predictionMode: "off",
+        })
+      )
+      .then((mounted) => {
       syncCloudtermTheme();
       if (destroyed) {
         mounted.destroy();

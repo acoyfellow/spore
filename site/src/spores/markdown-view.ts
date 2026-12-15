@@ -1,5 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
+import { Markdown, MarkdownParser } from "effect/ui/html";
+import type { Html } from "effect/ui/html";
 import { fetchTextDeduped } from "../app/fetch-dedupe";
 
 const HTTPS_PREFIX = `https:${String.fromCharCode(47, 47)}`;
@@ -295,6 +297,88 @@ export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string
       i += 1;
     }
   }
+}
+
+function resolveMarkdownImageUrl(url: string, boxName?: string): string {
+  const clean = String(url || "").trim();
+  if (!clean) {return "";}
+  if (/^(https?:|data:image\/|\/)/i.test(clean)) {return clean;}
+  if (!boxName) {return clean;}
+  const rel = clean.replace(/^\.\/+/, "").replace(/^\/+/, "");
+  if (!rel || rel.includes("..")) {return clean;}
+  return `/app/${encodeURIComponent(boxName)}/${rel}`;
+}
+
+export function renderEffectMarkdown<M>(h: Html.H<M>, rawMarkdown: string, boxName?: string) {
+  const doc = MarkdownParser.parseMarkdown(String(rawMarkdown || ""));
+  return Markdown.view(h, doc, {
+    views: {
+      Image: (h2, image) =>
+        h2.img
+          .attrs({
+            src: resolveMarkdownImageUrl(image.url, boxName),
+            alt: image.alt || "Image",
+            loading: "lazy",
+          })
+          .class("max-w-full h-auto rounded-lg border border-[var(--sp-hairline)] my-1"),
+      Heading: (h2, heading, content) => {
+        const cls =
+          heading.level <= 1
+            ? "text-[18px] font-semibold tracking-tight text-[var(--sp-text)] pb-1.5 border-b border-[var(--sp-hairline)] mt-2 first:mt-0"
+            : heading.level === 2
+              ? "text-[15px] font-semibold tracking-tight text-[var(--sp-text)] mt-3 first:mt-0"
+              : "text-[13.5px] font-semibold text-[var(--sp-text)] mt-2.5 first:mt-0";
+        return (heading.level <= 1 ? h2.h2 : heading.level === 2 ? h2.h3 : h2.h4).class(cls).children(content);
+      },
+      Paragraph: (h2, _p, content) =>
+        h2.p.class("m-0 text-[13.5px] leading-relaxed text-[var(--sp-text-subtle)]").children(content),
+      InlineCode: (h2, code) =>
+        h2.code
+          .class("px-1.5 py-0.5 rounded bg-[var(--sp-surface)] border border-[var(--sp-hairline)] font-mono text-[12px] text-[var(--sp-text)]")
+          .children(code.value),
+      CodeBlock: (h2, block) =>
+        h2.pre
+          .class("m-0 p-3.5 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)] overflow-x-auto text-[12px] font-mono leading-relaxed text-[var(--sp-text)]")
+          .children(h2.code.children(block.value)),
+      Link: (h2, link, content) =>
+        h2.a
+          .attrs({
+            href: link.url,
+            rel: "noopener noreferrer",
+            ...(link.url.startsWith("http") ? { target: "_blank" } : {}),
+          })
+          .class("text-[var(--sp-accent)] hover:underline underline-offset-2")
+          .children(content),
+      List: (h2, list, items) =>
+        (list.isOrdered ? h2.ol : h2.ul)
+          .class(
+            list.isOrdered
+              ? "m-0 pl-5 list-decimal flex flex-col gap-1 text-[13.5px] leading-relaxed text-[var(--sp-text-subtle)]"
+              : "m-0 pl-5 list-disc flex flex-col gap-1 text-[13.5px] leading-relaxed text-[var(--sp-text-subtle)]"
+          )
+          .children(...items),
+      Blockquote: (h2, _bq, blocks) =>
+        h2.blockquote
+          .class("m-0 pl-3.5 border-l-2 border-[var(--sp-accent-border)] text-[13px] text-[var(--sp-text-muted)] flex flex-col gap-1.5")
+          .children(...blocks),
+      ThematicBreak: (h2) => h2.hr.class("border-0 border-t border-[var(--sp-hairline)] my-2"),
+      Table: (h2, _t, headerRow, bodyRows) =>
+        h2.div
+          .class("w-full overflow-x-auto rounded-lg border border-[var(--sp-hairline)]")
+          .children(
+            h2.table.class("w-full border-collapse text-left text-[12.5px]").children(
+              h2.thead.class("bg-[var(--sp-surface)] border-b border-[var(--sp-hairline)]").children(headerRow),
+              h2.tbody.class("divide-y divide-[var(--sp-hairline)]").children(...bodyRows)
+            )
+          ),
+      TableCell: (h2, _cell, content, alignment, isHeader) => {
+        const alignCls = alignment === "Right" ? " text-right" : alignment === "Center" ? " text-center" : "";
+        return isHeader
+          ? h2.th.class(`px-3 py-2 font-semibold text-[var(--sp-text)] whitespace-nowrap${alignCls}`).children(content)
+          : h2.td.class(`px-3 py-2 text-[var(--sp-text-subtle)]${alignCls}`).children(content);
+      },
+    },
+  }).class("p-5 sm:p-6 flex flex-col gap-3");
 }
 
 export const RepoMarkdownMount = Mount.make(

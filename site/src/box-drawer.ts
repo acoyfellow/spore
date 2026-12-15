@@ -143,7 +143,8 @@ function fmtBytes(bytes: number): string {
 }
 
 export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
-  const cloneUrl = p.gitCloneUrl ?? `${location.origin}/git/${encodeURIComponent(p.box)}.git`;
+  const safeOrigin = typeof location !== "undefined" ? location.origin : "";
+  const cloneUrl = p.gitCloneUrl ?? `${safeOrigin}/git/${encodeURIComponent(p.box)}.git`;
   const cloneCommand = `git clone ${cloneUrl}`;
   const traceEntries = p.traces ?? [];
 
@@ -195,7 +196,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
     },
   ];
 
-  const wsOrigin = location.origin.replace(/^http/, "ws");
+  const wsOrigin = safeOrigin.replace(/^http/, "ws");
 
   return h.div
     .class("fixed inset-0 z-40 flex justify-end")
@@ -924,7 +925,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                               p.boxMeta.visibility === "public"
                                 ? h.div
                                     .class("p-2 text-[11px] font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] truncate")
-                                    .children(`${location.origin}/box/${encodeURIComponent(p.boxMeta.id || p.box)}`)
+                                    .children(`${safeOrigin}/box/${encodeURIComponent(p.boxMeta.id || p.box)}`)
                                 : h.span.class("hidden").children(""),
                               p.canManage
                                 ? h.div.class("pt-3 border-t border-[#dce3d8] dark:border-[#1e3024] flex flex-col gap-2.5").children(
@@ -1037,7 +1038,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                           h.pre
                             .class("p-2.5 text-[11px] font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] overflow-x-auto")
                             .children(
-                              `${cloneCommand}\nnpx github:acoyfellow/spore ssh ${p.box} --url ${location.origin}\nwebsocat "${wsOrigin}/ws?box=${encodeURIComponent(p.box)}&format=raw"\n${location.origin}/mcp?box=${encodeURIComponent(p.box)}`
+                              `${cloneCommand}\nnpx github:acoyfellow/spore ssh ${p.box} --url ${safeOrigin}\nwebsocat "${wsOrigin}/ws?box=${encodeURIComponent(p.box)}&format=raw"\n${safeOrigin}/mcp?box=${encodeURIComponent(p.box)}`
                             )
                         ),
 

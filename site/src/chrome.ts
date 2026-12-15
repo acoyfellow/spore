@@ -317,7 +317,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                               .class("text-xs text-[var(--sp-text-subtle)] leading-relaxed m-0")
                               .children("Save private Linux boxes to your account and toggle public sharing whenever you want."),
                             h.a
-                              .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(location.pathname + location.search)}`)
+                              .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(typeof location !== "undefined" ? location.pathname + location.search : "/")}`)
                               .id("btn-dropdown-cf-oauth")
                               .class("sp-btn sp-btn-primary w-full no-underline")
                               .children("Continue with Cloudflare →"),
@@ -451,7 +451,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                     .children(h.path.attrs({ d: "M8 3.25v9.5M3.25 8h9.5" }))
                 )
             : h.a
-                .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(location.pathname + location.search)}`)
+                .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(typeof location !== "undefined" ? location.pathname + location.search : "/")}`)
                 .id("btn-header-signin")
                 .class("sp-btn sp-btn-primary sp-btn-sm no-underline")
                 .children("Sign in")

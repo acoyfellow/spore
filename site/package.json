@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
+    "postbuild": "vite build --config vite.ssr.config.ts",
+    "build:ssr": "vite build --config vite.ssr.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

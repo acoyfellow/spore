@@ -256,6 +256,7 @@ import {
   decodeReceivePackBytes,
   dispatchTrunkSync,
 } from "./trunk-sync.mjs";
+import { renderSporeSsr } from "../vendor/site-ssr.mjs";
 import { buildLabSeedFiles } from "./spores/lab-seed-files.mjs";
 import { buildRuntimeStarterFiles } from "./spores/runtime-seed-files.mjs";
 import {
@@ -4169,7 +4170,10 @@ async function serveNotFound(request, env, url, options = {}) {
       robots: "noindex, nofollow",
     });
     if (spa.ok && spa.headers.get("content-type")?.includes("text/html")) {
-      return new Response(spa.body, { status: details.status, headers });
+      const mergedHeaders = { ...headers };
+      const ssrHeader = spa.headers.get("x-spore-ssr");
+      if (ssrHeader) {mergedHeaders["x-spore-ssr"] = ssrHeader;}
+      return new Response(spa.body, { status: details.status, headers: mergedHeaders });
     }
   }
   const fallback = renderNotFoundPage({ ...options, origin: url.origin, pathname: url.pathname, renderHeadMetaFn: renderHeadMeta });
@@ -4810,7 +4814,160 @@ async function resolveAuthorizedBoxTarget(
   return { ok: true, box: fallback, record: null, identity };
 }
 
-async function buildServerBootPayload(request, env, url) {
+function readThemeCookie(request) {
+  const cookieHeader = String(request?.headers?.get("cookie") || "");
+  const m = cookieHeader.match(/(?:^|;\s*)spore_theme=(dark|light)(?:;|$)/);
+  return m ? m[1] : "light";
+}
+
+async function preloadSsrRouteData(request, env, url, identity, extraBoot = null) {
+  if (!env?.SPORE || extraBoot?.notFound) {return {};}
+  const cleanPath = url.pathname.replace(/\/+$/, "") || "/";
+  const viewerEmail = identity?.authenticated ? String(identity?.user?.email || "") : "";
+  const extra = {};
+
+  if (cleanPath === "/" || cleanPath === "/explore" || cleanPath === "/labs") {
+    try {
+      const params = new URLSearchParams({ q: "", sort: "trending", viewer: viewerEmail, origin: url.origin });
+      const reg = await callBoxRegistryRoute(env, "GET", `/feed?${params.toString()}`);
+      if (reg.ok && Array.isArray(reg.data?.items)) {
+        extra.community = reg.data;
+      }
+    } catch {}
+    return extra;
+  }
+
+  const profileMatch = cleanPath.match(/^\/u\/([^/]+)$/);
+  const canonicalProfile = !profileMatch ? parseCanonicalProfileRoute(url.pathname) : null;
+  const profileHandle = profileMatch
+    ? sanitizeHandle(decodeURIComponent(profileMatch[1]))
+    : canonicalProfile
+      ? canonicalProfile.handle
+      : "";
+  if (profileHandle) {
+    try {
+      const probe = await callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(profileHandle)}`);
+      const rawProfile = probe.data?.profile || null;
+      if (rawProfile) {
+        const handleLower = String(rawProfile.handle || "").toLowerCase();
+        const adminGate = checkAdminAccess({ request, identity, env });
+        const isOwnProfile = Boolean(
+          (viewerEmail && rawProfile.email && viewerEmail.toLowerCase() === String(rawProfile.email).toLowerCase()) ||
+            ((handleLower === "spore" || handleLower === "acoyfellow") && adminGate.allow)
+        );
+        const extraEmails =
+          handleLower === "acoyfellow" && String(rawProfile.email || "").toLowerCase() !== "acoyfellow@customer0.dev"
+            ? "acoyfellow@customer0.dev"
+            : "";
+        const params = new URLSearchParams({
+          handle: rawProfile.handle,
+          includeBoxes: "1",
+          includePrivate: isOwnProfile ? "1" : "0",
+          ...(extraEmails ? { extraEmails } : {}),
+          viewer: viewerEmail,
+          origin: url.origin,
+        });
+        const full = await callBoxRegistryRoute(env, "GET", `/profile?${params.toString()}`);
+        const fullProfile = full.data?.profile || rawProfile;
+        extra.profile = {
+          ok: true,
+          found: true,
+          profile: fullProfile,
+          boxes: Array.isArray(full.data?.boxes) ? full.data.boxes : [],
+          starredBoxes: Array.isArray(full.data?.starredBoxes) ? full.data.starredBoxes : [],
+        };
+      }
+    } catch {}
+    return extra;
+  }
+
+  let repoBox = "";
+  let requestedFile = url.searchParams.get("file") ? String(url.searchParams.get("file")).replace(/^\/+/, "") : "";
+  const repoLegacy = cleanPath.match(/^\/repo\/([^/]+)$/);
+  const ownerRepo = !repoLegacy ? cleanPath.match(/^\/([a-z0-9-]+)\/([^/]+)(?:\/(?:blob|tree)\/[^/]+\/(.+))?$/i) : null;
+  if (repoLegacy) {
+    repoBox = splitBoxRef(decodeURIComponent(repoLegacy[1]));
+  } else if (ownerRepo && !RESERVED_OWNERS.has(ownerRepo[1].toLowerCase())) {
+    const owner = ownerRepo[1].toLowerCase();
+    const rawSlug = splitBoxRef(decodeURIComponent(ownerRepo[2]));
+    repoBox = isBuiltinPublicBox(rawSlug)
+      ? rawSlug
+      : (owner === "spore" || owner === "acoyfellow") && isBuiltinPublicBox(`lab-${rawSlug}`)
+        ? `lab-${rawSlug}`
+        : rawSlug;
+    if (ownerRepo[3] && !requestedFile) {
+      requestedFile = ownerRepo[3]
+        .split("/")
+        .map((seg) => {
+          try {return decodeURIComponent(seg);}
+          catch {return seg;}
+        })
+        .join("/")
+        .replace(/^\/+/, "");
+    }
+  } else if (extraBoot?.externalPreview?.boxName) {
+    repoBox = String(extraBoot.externalPreview.boxName);
+  }
+
+  if (repoBox) {
+    try {
+      const target = await resolveAuthorizedBoxTarget(repoBox, request, env);
+      if (target.ok && target.box) {
+        const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+        const internalOrigin = ["https:", "", "spore.internal"].join(String.fromCharCode(47));
+        const filesRes = await stub.fetch(
+          new Request(`${internalOrigin}/files?box=${encodeURIComponent(target.box)}`)
+        );
+        if (filesRes.ok) {
+          const filesJson = await filesRes.json().catch(() => null);
+          const files = Array.isArray(filesJson?.files) ? filesJson.files : [];
+          const regularFiles = files.filter((f) => f && f.kind !== "dir" && typeof f.path === "string" && f.path.trim().length > 0);
+          const preferred =
+            regularFiles.find((f) => /^\/?readme(\.md|\.txt)?$/i.test(f.path)) ||
+            regularFiles.find((f) => /^\/?triage(\.md)?$/i.test(f.path)) ||
+            regularFiles.find((f) => !f.path.includes(".spore/")) ||
+            regularFiles[0] ||
+            null;
+          const selectedPath = preferred ? preferred.path.replace(/^\/+/, "") : null;
+          let fileContent = null;
+          const readOne = async (relPath) => {
+            const clean = String(relPath || "").replace(/^\/+/, "");
+            if (!clean) {return null;}
+            const enc = clean.split("/").map(encodeURIComponent).join("/");
+            const r = await stub.fetch(
+              new Request(`${internalOrigin}/files/${enc}?box=${encodeURIComponent(target.box)}`)
+            );
+            if (!r.ok) {return null;}
+            const txt = await r.text();
+            return txt.length <= 128 * 1024 ? txt : null;
+          };
+          if (selectedPath) {
+            fileContent = await readOne(selectedPath);
+          }
+          extra.repo = {
+            ok: true,
+            box: repoBox,
+            files,
+            selectedPath,
+            fileContent,
+            steps: [],
+            currentStep: 0,
+          };
+          if (requestedFile) {
+            const openContent = requestedFile === selectedPath ? fileContent : await readOne(requestedFile);
+            if (openContent !== null) {
+              extra.repoOpen = { ok: true, path: requestedFile, content: openContent };
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return extra;
+}
+
+async function buildServerBootPayload(request, env, url, extraBoot = null) {
   const identity = await resolveIdentity(request, env);
   let resolvedUser = identity.authenticated ? identity.user : null;
   if (resolvedUser?.email && env?.SPORE) {
@@ -4863,7 +5020,8 @@ async function buildServerBootPayload(request, env, url) {
       } catch {}
     }
   }
-  return { auth, boxes, boxMeta, boxAccessError };
+  const routeData = await preloadSsrRouteData(request, env, url, identity, extraBoot);
+  return { auth, boxes, boxMeta, boxAccessError, ...routeData };
 }
 
 async function serveHydratedSpaHtml(request, env, url, extraBoot = null, seoOpts = null) {
@@ -4874,14 +5032,37 @@ async function serveHydratedSpaHtml(request, env, url, extraBoot = null, seoOpts
   if (!contentType.includes("text/html")) {return spaRes;}
   const rawHtml = await spaRes.text();
   const html = seoOpts ? applyDynamicSeoToHtml(rawHtml, url.origin, seoOpts) : rawHtml;
-  const basePayload = await buildServerBootPayload(request, env, url);
+  const basePayload = await buildServerBootPayload(request, env, url, extraBoot);
   const payload = extraBoot && typeof extraBoot === "object" ? { ...basePayload, ...extraBoot } : basePayload;
-  const shell = payload.notFound
-    ? html.replace("</body>", () => `<noscript>${renderNotFoundContent(payload.notFound)}</noscript></body>`)
-    : html;
+  const theme = readThemeCookie(request);
+  let ssr = { ok: false, html: "", serializedState: "", failures: 0 };
+  try {
+    ssr = await renderSporeSsr({
+      pathname: url.pathname,
+      search: url.search,
+      theme,
+      bootPayload: payload,
+    });
+  } catch {
+    ssr = { ok: false, html: "", serializedState: "", failures: 1 };
+  }
+  let shell = html;
+  if (theme === "dark") {
+    shell = shell.replace('<html lang="en">', '<html lang="en" class="dark">');
+  }
+  if (ssr.ok && ssr.html && ssr.failures === 0 && shell.includes('<div id="root"></div>')) {
+    shell = shell.replace(
+      '<div id="root"></div>',
+      () => `<div id="root">${ssr.html}</div><script id="spore-ssr-state" type="application/json">${ssr.serializedState}</script>`
+    );
+  }
+  if (payload.notFound) {
+    shell = shell.replace("</body>", () => `<noscript>${renderNotFoundContent(payload.notFound)}</noscript></body>`);
+  }
   const hydrated = injectBootPayloadIntoHtml(shell, payload);
   const headers = new Headers(spaRes.headers);
   headers.set("content-type", "text/html; charset=utf-8");
+  headers.set("x-spore-ssr", ssr.ok && ssr.failures === 0 ? "hit" : "miss");
   headers.set(
     "cache-control",
     payload.auth?.authenticated

@@ -10,6 +10,7 @@ export const SELF_DEPLOY_VENDOR_PREFIX = "self-deploy/v1/";
 export const SELF_DEPLOY_VENDOR_ASSETS = Object.freeze([
   { modulePath: "vendor/effect.mjs", key: "vendor/effect.mjs", mime: "application/javascript+module" },
   { modulePath: "vendor/effect-http-api.mjs", key: "vendor/effect-http-api.mjs", mime: "application/javascript+module" },
+  { modulePath: "vendor/site-ssr.mjs", key: "vendor/site-ssr.mjs", mime: "application/javascript+module" },
   { modulePath: "vendor/web.mjs", key: "vendor/web.mjs", mime: "application/javascript+module" },
   { modulePath: "vendor/amber/amber.mjs", key: "vendor/amber/amber.mjs", mime: "application/javascript+module" },
   { modulePath: "vendor/unkernel.wasm", key: "vendor/unkernel.wasm", mime: "application/wasm" },

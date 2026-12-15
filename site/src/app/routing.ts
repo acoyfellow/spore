@@ -16,12 +16,14 @@ export const applyThemeDom = (theme: Theme) => {
   syncCloudtermTheme();
   try {
     localStorage.setItem("spore-theme", theme);
+    document.cookie = `spore_theme=${theme}; Path=/; Max-Age=31536000; SameSite=Lax`;
   } catch {}
 };
 
 export const parseRoute = (
   pathname: string,
-  search: string
+  search: string,
+  bootPayload?: { readonly notFound?: { readonly pathname?: string } } | null
 ): {
   page: PageKind;
   docSlug: DocSlug;
@@ -31,7 +33,8 @@ export const parseRoute = (
   owner: string | null;
   filePath: string | null;
 } => {
-  if (readServerBootPayload()?.notFound?.pathname === pathname) {
+  const activeBoot = bootPayload !== undefined ? bootPayload : readServerBootPayload();
+  if (activeBoot?.notFound?.pathname === pathname) {
     return { page: "notFound", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
   const params = new URLSearchParams(search);

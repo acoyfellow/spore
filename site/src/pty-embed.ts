@@ -1,4 +1,3 @@
-import { mount } from 'cloudterm';
 import type { Terminal } from 'cloudterm';
 import { syncCloudtermTheme } from "./term";
 
@@ -143,23 +142,27 @@ export function attachEmbeddedPty(
 
   host.innerHTML = "";
   const fontSize = typeof window !== "undefined" && window.innerWidth < 640 ? 10 : 12;
-  void mount(host, {
-    onData: (bytes: Uint8Array) => {
-      if (destroyed) {return;}
-      sendInput(decoder.decode(bytes));
-    },
-    onResize: (c: number, r: number) => {
-      cols = c;
-      rows = r;
-      sendResize(c, r);
-    },
-    theme: {
-      fontFamily: '"Obel Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
-      fontSize,
-    },
-    maxScrollback: 1000,
-    predictionMode: "off",
-  }).then((mounted) => {
+  void import("cloudterm")
+    .then(({ mount }) =>
+      mount(host, {
+        onData: (bytes: Uint8Array) => {
+          if (destroyed) {return;}
+          sendInput(decoder.decode(bytes));
+        },
+        onResize: (c: number, r: number) => {
+          cols = c;
+          rows = r;
+          sendResize(c, r);
+        },
+        theme: {
+          fontFamily: '"Obel Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+          fontSize,
+        },
+        maxScrollback: 1000,
+        predictionMode: "off",
+      })
+    )
+    .then((mounted) => {
     syncCloudtermTheme();
     if (destroyed) {
       mounted.destroy();

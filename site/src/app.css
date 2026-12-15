@@ -171,6 +171,25 @@ body {
   padding-bottom: max(0.75rem, calc(var(--sp-safe-bottom) + var(--sp-pwa-bottom-extra) + 0.5rem));
 }
 
+@layer base {
+  a,
+  a[href],
+  button,
+  [role="button"],
+  summary,
+  label[for],
+  input[type="button"],
+  input[type="submit"],
+  input[type="reset"] {
+    cursor: pointer;
+  }
+  button:disabled,
+  input:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
 @layer components {
   .sp-btn {
     display: inline-flex;

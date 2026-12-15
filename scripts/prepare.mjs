@@ -169,7 +169,18 @@ async function ensureAmberBundle() {
   ]);
 }
 
+function ensureSiteSsrStub() {
+  const target = join(dst, "site-ssr.mjs");
+  if (!existsSync(target)) {
+    writeFileSync(
+      target,
+      'export async function renderSporeSsr() { return { ok: false, html: "", serializedState: "", failures: 0 }; }\n',
+    );
+  }
+}
+
 mkdirSync(binDst, { recursive: true });
+ensureSiteSsrStub();
 
 await Promise.all([
   downloadVerified(KERNEL_ASSET.url, KERNEL_ASSET.sha256, join(dst, "unkernel.wasm"), "ivarvong/unkernel.wasm"),

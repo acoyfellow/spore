@@ -7,7 +7,7 @@ import { animatedSporeMark } from "../chrome";
 import type { SavedBox } from "../chrome";
 import { ArtifactsGitPanelMount } from "./artifacts-git-ui";
 import { GitHubSyncMount, TrunkMirrorMount } from "./github-sync-ui";
-import { RepoMarkdownMount } from "./markdown-view";
+import { RepoMarkdownMount, renderEffectMarkdown } from "./markdown-view";
 import { LatestCommitBarMount, RepoMetaRailMount, StarButtonMount } from "./repo-meta-rail";
 import { ConnectPopoverMount, WatchPopoverMount } from "./connect-and-claim";
 import { attachEmbeddedPty } from "../pty-embed";
@@ -1251,11 +1251,18 @@ export function renderSporeShellView<M>(
                       .on("click", opts.onShellAction("select-file", readmeEntry.path))
                       .children("Edit")
                   ),
-                  h.div
-                    .key(`md-body-${meta.boxName}-${readmeEntry.path}`)
-                    .class("p-5 sm:p-6 flex flex-col gap-3")
-                    .onMount(RepoMarkdownMount({ boxName: meta.boxName, docPath: readmeEntry.path }))
-                    .children("")
+                  (() => {
+                    const cleanSelected = String(repo.selectedPath || "").replace(/^\/+/, "");
+                    const cleanReadme = String(readmeEntry.path || "").replace(/^\/+/, "");
+                    if (cleanSelected === cleanReadme && typeof repo.fileContent === "string") {
+                      return renderEffectMarkdown(h, repo.fileContent, meta.boxName);
+                    }
+                    return h.div
+                      .key(`md-body-${meta.boxName}-${readmeEntry.path}`)
+                      .class("p-5 sm:p-6 flex flex-col gap-3")
+                      .onMount(RepoMarkdownMount({ boxName: meta.boxName, docPath: readmeEntry.path }))
+                      .children("");
+                  })()
                 )
             : h.span.class("hidden").children("")
           ),

@@ -214,9 +214,14 @@ export interface ServerBootPayload {
   readonly boxAccessError?: { readonly status: number; readonly error: string } | null;
   readonly autoImport?: GitHubAutoImportBoot | null;
   readonly externalPreview?: ExternalPreviewBoot | null;
+  readonly community?: Record<string, unknown> | null;
+  readonly profile?: Record<string, unknown> | null;
+  readonly repo?: Record<string, unknown> | null;
+  readonly repoOpen?: { readonly ok: boolean; readonly path: string; readonly content: string } | null;
 }
 
 export const readServerBootPayload = (): ServerBootPayload | null => {
+  if (typeof document === "undefined") {return null;}
   try {
     const el = document.getElementById("spore-boot");
     if (!el || !el.textContent) {return null;}

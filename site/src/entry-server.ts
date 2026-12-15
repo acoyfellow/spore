@@ -1,0 +1,36 @@
+import { Effect } from "effect";
+import { HtmlServer } from "effect/ui/html";
+import type { ServerBootPayload, Theme } from "./app/state";
+import { SporeApp, buildInitialAppProps } from "./spore-app";
+
+export interface SporeSsrInput {
+  readonly pathname: string;
+  readonly search?: string;
+  readonly theme?: Theme;
+  readonly bootPayload?: ServerBootPayload | null;
+}
+
+export interface SporeSsrOutput {
+  readonly ok: boolean;
+  readonly html: string;
+  readonly serializedState: string;
+  readonly failures: number;
+}
+
+export async function renderSporeSsr(input: SporeSsrInput): Promise<SporeSsrOutput> {
+  const { props } = buildInitialAppProps({
+    pathname: input.pathname || "/",
+    search: input.search || "",
+    theme: input.theme === "dark" ? "dark" : "light",
+    bootPayload: input.bootPayload ?? null,
+  });
+  const rendered = await Effect.runPromise(
+    HtmlServer.renderToHtml(SporeApp, props, { budget: 0 })
+  );
+  return {
+    ok: rendered.html.length > 0,
+    html: rendered.html,
+    serializedState: HtmlServer.serializeState(rendered.state),
+    failures: rendered.failures.length,
+  };
+}
