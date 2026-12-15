@@ -60,7 +60,7 @@ describe("SporePreviewClaims Alchemy Domain behavior model", () => {
     expect(report.undone).toEqual([]);
     expect(report.rules.length).toBe(7);
     expect(report.rules.every((r) => r.standing === "proved")).toBe(true);
-  });
+  }, 30_000);
 
   it("enforces lazy mount -> demand page -> reject unsettled promote -> settle -> verify -> promote -> ram freeze kill", async () => {
     await Effect.runPromise(

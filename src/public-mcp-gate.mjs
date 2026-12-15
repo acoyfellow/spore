@@ -8,6 +8,9 @@ export const PUBLIC_READONLY_MCP_TOOLS = Object.freeze(
     "list_history",
     "git_log",
     "scout_check",
+    "preview_state",
+    "preview_wait_settled",
+    "preview_claim",
     "list_verdicts",
     "crew_whoami",
   ])

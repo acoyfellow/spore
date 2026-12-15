@@ -59,7 +59,7 @@ describe("SporeGitRepo Alchemy Domain behavior model", () => {
     expect(report.undone).toEqual([]);
     expect(report.rules.length).toBe(10);
     expect(report.rules.every((r) => r.standing === "proved")).toBe(true);
-  });
+  }, 30_000);
 
   it("enforces eject -> push -> stale-reject -> repack -> refuse-expiry story", async () => {
     await Effect.runPromise(

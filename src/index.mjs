@@ -268,7 +268,7 @@ import {
   evaluatePreviewClaims,
   injectPreviewClaimsBridge,
 } from "./preview-claims.mjs";
-import { LazySdkPager, buildSparseSdkManifest } from "./lazy-sdk-pager.mjs";
+import { LazySdkPager, MerkleBlockVfs, buildSparseSdkManifest } from "./lazy-sdk-pager.mjs";
 import { runSporeThesisLab } from "./thesis-lab.mjs";
 import { FaultDiskFs } from "./fault-disk-fs.mjs";
 import { SwarmFs } from "./swarm-fs.mjs";
@@ -405,6 +405,7 @@ export class LinuxBox extends DurableObject {
     this.activeRamBitproofModel = null;
     this.lastRamXraySlice = null;
     this.lastRamXrayFrozen = false;
+    this.blkVfs = null;
     this.railWsHub = new RailWsHub();
     this.eventsHub = new BoxEventsHub();
     this.tracer = new BoxTracer({ env: this.env, sql: ctx.storage.sql, boxId: this.boxName });
@@ -568,6 +569,21 @@ export class LinuxBox extends DurableObject {
     return this.aiFs;
   }
 
+  getBlkVfs() {
+    if (!this.blkVfs) {
+      this.blkVfs = new MerkleBlockVfs({
+        manifest: buildSparseSdkManifest({
+          sdkName: "spore-mobile-uikit-sysroot-v1",
+          totalBytes: 16 * 1024 * 1024,
+          symbolCount: 256,
+        }),
+        bucket: null,
+        maxCachePages: 32,
+      });
+    }
+    return this.blkVfs;
+  }
+
   getChatFs() {
     if (!this.chatFs) {
       this.chatFs = new ChatFs({
@@ -701,6 +717,7 @@ export class LinuxBox extends DurableObject {
             "/mnt/libcf": this.getLibcfFs(),
             "/mnt/ai": this.getAiFs(),
             "/mnt/chat": this.getChatFs(),
+            "/mnt/blk": { fs: this.getBlkVfs(), readOnly: true },
           },
           log: () => {},
         };
@@ -2908,6 +2925,24 @@ export class LinuxBox extends DurableObject {
           pageIfcResult,
           signedReceipt,
           activeImmunePatchId: this.activeRamBitproofModel?.modelId || null,
+          kwWardenPageIfc: this.kwWarden?.snapshot?.()?.pageIfc || null,
+        };
+      });
+      return Response.json(result);
+    }
+    if (url.pathname === "/blk/probe" && request.method === "POST") {
+      const result = await this.enqueue(async () => {
+        await this.ensureBooted();
+        const cmd =
+          "head -c 64 /mnt/blk/symbols/UIKit.fn_000.bin && echo '' && cat /mnt/blk/stats.json";
+        const execRes = await this.vm.exec("/bin/sh", ["-c", cmd], { cwd: "/workspace", timeout: 8000 });
+        return {
+          ok: execRes.exitCode === 0,
+          box: this.boxName,
+          exitCode: execRes.exitCode,
+          stdout: String(execRes.stdout || ""),
+          stderr: String(execRes.stderr || ""),
+          stats: this.getBlkVfs().pager.stats(),
         };
       });
       return Response.json(result);
@@ -2965,6 +3000,7 @@ export class LinuxBox extends DurableObject {
         ramFrozen: Boolean(this.lastRamXrayFrozen),
         ramClean: !this.lastRamXrayFrozen,
         activeImmunePatchId: this.activeRamBitproofModel?.modelId || null,
+        kwWardenPageIfc: this.kwWarden?.snapshot?.()?.pageIfc || null,
       });
     }
     if (url.pathname === "/snapshot/clear" && request.method === "POST") {
@@ -8733,7 +8769,8 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       (url.pathname === "/api/ram-xray/scan" ||
         url.pathname === "/api/ram-xray/rewind" ||
         url.pathname === "/api/ram-xray/speculate" ||
-        url.pathname === "/api/ram-xray/immune-patch") &&
+        url.pathname === "/api/ram-xray/immune-patch" ||
+        url.pathname === "/api/blk/probe") &&
       request.method === "POST"
     ) {
       const rawBox = sanitizeBoxName(url.searchParams.get("box") || "ram-xray-arena");

@@ -156,10 +156,79 @@ export class LazySdkPager {
     this.cacheHits = 0;
     this.cacheMisses = 0;
     this.pagesFetched = 0;
+    this.integrityRejections = 0;
     this.mounted = false;
     this.mountMs = 0;
     this.loadedSymbols = new Set();
     this.symbolCalls = 0;
+  }
+
+  async readPage(pageIndex) {
+    if (!this.mounted) {
+      this.mount();
+    }
+    const pfn = Math.floor(Number(pageIndex));
+    if (!Number.isInteger(pfn) || pfn < 0 || pfn >= this.manifest.totalPages) {
+      return {
+        ok: false,
+        pageIndex: pfn,
+        error: `page_out_of_range:${pfn}`,
+      };
+    }
+    const t0 = performance.now();
+    let bytes = this.pageCache.get(pfn) || null;
+    let fromCache = false;
+    let digest;
+    if (bytes) {
+      fromCache = true;
+      this.cacheHits += 1;
+      this.pageCache.delete(pfn);
+      this.pageCache.set(pfn, bytes);
+      digest = await sha256Hex(bytes);
+    } else {
+      this.cacheMisses += 1;
+      const fetched = await this.pageStore.readRange(pfn * LAZY_SDK_PAGE_BYTES, LAZY_SDK_PAGE_BYTES);
+      this.pagesFetched += 1;
+      if (!(fetched instanceof Uint8Array) || fetched.byteLength !== LAZY_SDK_PAGE_BYTES) {
+        this.integrityRejections += 1;
+        return {
+          ok: false,
+          pageIndex: pfn,
+          error: `integrity_length_mismatch: expected ${LAZY_SDK_PAGE_BYTES}, got ${fetched ? fetched.byteLength : 0}`,
+        };
+      }
+      digest = await sha256Hex(fetched);
+      const pinnedHash = this.manifest.pageHashes instanceof Map ? this.manifest.pageHashes.get(pfn) : null;
+      const expectedDigest =
+        pinnedHash ||
+        (await sha256Hex(materializeLazySdkPageBytes(this.manifest.sdkName, pfn, this.manifest.totalPages)));
+      if (digest !== expectedDigest) {
+        this.integrityRejections += 1;
+        return {
+          ok: false,
+          pageIndex: pfn,
+          error: `integrity_hash_mismatch: expected ${expectedDigest.slice(0, 16)}, got ${digest.slice(0, 16)}`,
+        };
+      }
+      bytes = fetched;
+      this.pageCache.set(pfn, bytes);
+      while (this.pageCache.size > this.maxCachePages) {
+        const oldest = this.pageCache.keys().next().value;
+        if (oldest === undefined) {
+          break;
+        }
+        this.pageCache.delete(oldest);
+      }
+    }
+    return {
+      ok: true,
+      pageIndex: pfn,
+      bytes,
+      byteLength: bytes.byteLength,
+      fromCache,
+      sha256: digest,
+      loadMs: Math.round((performance.now() - t0) * 1000) / 1000,
+    };
   }
 
   mount() {
@@ -271,7 +340,186 @@ export class LazySdkPager {
       cacheHits: this.cacheHits,
       cacheMisses: this.cacheMisses,
       cachePages: this.pageCache.size,
+      integrityRejections: this.integrityRejections,
+      manifestRootSha256: this.manifest.manifestRootSha256,
       savingsRatio,
     };
+  }
+}
+
+function vfsErr(code, message) {
+  const err = new Error(message || code);
+  err.code = code;
+  return err;
+}
+
+function normalizeBlkPath(rawPath) {
+  const clean = String(rawPath || "/").replace(/\/+/g, "/").replace(/\/+$/, "");
+  return clean === "" ? "/" : clean.startsWith("/") ? clean : `/${clean}`;
+}
+
+export class MerkleBlockVfs {
+  constructor(options = {}) {
+    this.pager = options.pager instanceof LazySdkPager ? options.pager : new LazySdkPager(options);
+    this.pager.mount();
+    this.version = 1;
+  }
+
+  manifestBytes() {
+    const m = this.pager.manifest;
+    return ENC.encode(
+      `${JSON.stringify(
+        {
+          sdkName: m.sdkName,
+          manifestRootSha256: m.manifestRootSha256,
+          totalBytes: m.totalBytes,
+          pageBytes: m.pageBytes,
+          totalPages: m.totalPages,
+          symbolCount: m.symbolCount,
+          sampleSymbols: m.symbolList.slice(0, 16).map((s) => s.name),
+        },
+        null,
+        2
+      )}\n`
+    );
+  }
+
+  statsBytes() {
+    return ENC.encode(`${JSON.stringify(this.pager.stats(), null, 2)}\n`);
+  }
+
+  getattr(rawPath) {
+    const p = normalizeBlkPath(rawPath);
+    const now = Date.now();
+    if (p === "/" || p === "/symbols") {
+      return { type: "dir", mode: 0o555, size: 0, mtimeMs: now };
+    }
+    if (p === "/manifest.json") {
+      return { type: "file", mode: 0o444, size: this.manifestBytes().byteLength, mtimeMs: now };
+    }
+    if (p === "/stats.json") {
+      return { type: "file", mode: 0o444, size: this.statsBytes().byteLength, mtimeMs: now };
+    }
+    if (p === "/image.bin") {
+      return { type: "file", mode: 0o444, size: this.pager.manifest.totalBytes, mtimeMs: now };
+    }
+    if (p.startsWith("/symbols/") && p.endsWith(".bin")) {
+      const symName = p.slice("/symbols/".length, -".bin".length);
+      const entry = this.pager.manifest.symbols.get(symName);
+      if (entry) {
+        return { type: "file", mode: 0o444, size: entry.length, mtimeMs: now };
+      }
+    }
+    throw vfsErr("ENOENT", p);
+  }
+
+  readdir(rawPath) {
+    const p = normalizeBlkPath(rawPath);
+    if (p === "/") {
+      return [
+        { name: "image.bin", type: "file" },
+        { name: "manifest.json", type: "file" },
+        { name: "stats.json", type: "file" },
+        { name: "symbols", type: "dir" },
+      ];
+    }
+    if (p === "/symbols") {
+      return this.pager.manifest.symbolList.map((s) => ({
+        name: `${s.name}.bin`,
+        type: "file",
+      }));
+    }
+    throw vfsErr("ENOTDIR", p);
+  }
+
+  async open(rawPath) {
+    const p = normalizeBlkPath(rawPath);
+    if (p === "/manifest.json") {
+      const bytes = this.manifestBytes();
+      return {
+        read: (offset, length) => bytes.slice(offset, Math.min(bytes.byteLength, offset + length)),
+        write: () => {
+          throw vfsErr("EACCES", "read-only /mnt/blk");
+        },
+        getattr: () => ({ type: "file", mode: 0o444, size: bytes.byteLength, mtimeMs: Date.now() }),
+        close: () => {},
+      };
+    }
+    if (p === "/stats.json") {
+      const bytes = this.statsBytes();
+      return {
+        read: (offset, length) => bytes.slice(offset, Math.min(bytes.byteLength, offset + length)),
+        write: () => {
+          throw vfsErr("EACCES", "read-only /mnt/blk");
+        },
+        getattr: () => ({ type: "file", mode: 0o444, size: bytes.byteLength, mtimeMs: Date.now() }),
+        close: () => {},
+      };
+    }
+    if (p === "/image.bin") {
+      const pager = this.pager;
+      const totalBytes = pager.manifest.totalBytes;
+      return {
+        async read(offset, length) {
+          const start = Math.max(0, Math.floor(Number(offset || 0)));
+          const want = Math.max(0, Math.min(totalBytes - start, Math.floor(Number(length || 0))));
+          if (want === 0) {
+            return new Uint8Array(0);
+          }
+          const out = new Uint8Array(want);
+          let written = 0;
+          while (written < want) {
+            const abs = start + written;
+            const pfn = Math.floor(abs / LAZY_SDK_PAGE_BYTES);
+            const inPage = abs % LAZY_SDK_PAGE_BYTES;
+            const take = Math.min(want - written, LAZY_SDK_PAGE_BYTES - inPage);
+            const pageRes = await pager.readPage(pfn);
+            if (!pageRes.ok) {
+              throw vfsErr("EIO", pageRes.error || `integrity failure on page ${pfn}`);
+            }
+            out.set(pageRes.bytes.subarray(inPage, inPage + take), written);
+            written += take;
+          }
+          return out;
+        },
+        write: () => {
+          throw vfsErr("EACCES", "read-only /mnt/blk/image.bin");
+        },
+        getattr: () => ({ type: "file", mode: 0o444, size: totalBytes, mtimeMs: Date.now() }),
+        close: () => {},
+      };
+    }
+    if (p.startsWith("/symbols/") && p.endsWith(".bin")) {
+      const symName = p.slice("/symbols/".length, -".bin".length);
+      const entry = this.pager.manifest.symbols.get(symName);
+      if (!entry) {
+        throw vfsErr("ENOENT", p);
+      }
+      const pager = this.pager;
+      return {
+        async read(offset, length) {
+          const start = Math.max(0, Math.floor(Number(offset || 0)));
+          const want = Math.max(0, Math.min(entry.length - start, Math.floor(Number(length || 0))));
+          if (want === 0) {
+            return new Uint8Array(0);
+          }
+          const loaded = await pager.loadSymbol(symName);
+          if (!loaded.ok) {
+            throw vfsErr("EIO", loaded.error || `integrity failure on symbol ${symName}`);
+          }
+          const pageBytes = pager.pageCache.get(entry.pageIndex);
+          if (!pageBytes) {
+            throw vfsErr("EIO", `missing verified page ${entry.pageIndex}`);
+          }
+          return pageBytes.slice(start, start + want);
+        },
+        write: () => {
+          throw vfsErr("EACCES", "read-only /mnt/blk/symbols");
+        },
+        getattr: () => ({ type: "file", mode: 0o444, size: entry.length, mtimeMs: Date.now() }),
+        close: () => {},
+      };
+    }
+    throw vfsErr("ENOENT", p);
   }
 }

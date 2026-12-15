@@ -6,6 +6,8 @@ import {
   EV_OPEN_UNTRUSTED,
   TemporalBitboard,
 } from "./bitboard-gate.mjs";
+import { IFC_LABELS } from "./ifc-lattice.mjs";
+import { PageIfcTracker, RAM_PAGE_BYTES } from "./ram-xray.mjs";
 
 export const KW_WARDEN_OP_OPENAT = 1;
 export const KW_WARDEN_OP_EXECVE = 2;
@@ -181,6 +183,7 @@ export class KwWardenHost {
     this.lastTaintReason = null;
     this.armedCell = null;
     this.bitboard = new TemporalBitboard();
+    this.pageIfc = policy.pageIfc || new PageIfcTracker();
     this.metrics = newMetrics();
     this.kwHostAllow = this.kw_host_allow.bind(this);
   }
@@ -373,14 +376,42 @@ export class KwWardenHost {
     return this.armed;
   }
 
-  markTainted(reason = "untrusted_read") {
+  markTainted(reason = "untrusted_read", guestPfn = 0) {
     if (!this.tainted) {
       this.tainted = true;
       this.metrics.taints += 1;
     }
     this.bitboard.step(EV_OPEN_UNTRUSTED);
+    this.pageIfc.markPageTainted(guestPfn, {
+      mask: IFC_LABELS.SECRET_ENV,
+      reason: String(reason),
+      encoding: "syscall_provenance",
+    });
     this.lastTaintReason = String(reason);
     return this.tainted;
+  }
+
+  markGuestPageTainted(pfnOrPtr, reason = "syscall_open_sensitive", isPtr = false) {
+    const raw = isPtr ? Math.floor(toIndex(pfnOrPtr) / RAM_PAGE_BYTES) : Math.max(0, Math.floor(Number(pfnOrPtr) || 0));
+    this.pageIfc.markPageTainted(raw, {
+      mask: IFC_LABELS.SECRET_ENV,
+      reason: String(reason),
+      encoding: "syscall_provenance",
+    });
+    return {
+      pfn: raw,
+      taintedPageCount: this.pageIfc.taintedPages.size,
+      bitsetBytes: this.pageIfc.taintBitset.byteLength,
+    };
+  }
+
+  propagateGuestPageTaint(fromPfn, toPfn, reason = "guest_copy") {
+    return this.pageIfc.propagateTaint(fromPfn, toPfn, reason);
+  }
+
+  checkGuestPageEgress(pfnOrPtr, isPtr = false) {
+    const pfn = isPtr ? Math.floor(toIndex(pfnOrPtr) / RAM_PAGE_BYTES) : Math.max(0, Math.floor(Number(pfnOrPtr) || 0));
+    return this.pageIfc.checkEgressPage(pfn);
   }
 
   reset() {
@@ -388,11 +419,13 @@ export class KwWardenHost {
     this.lastTaintReason = null;
     this.metrics = newMetrics();
     this.bitboard.reset();
+    this.pageIfc = new PageIfcTracker();
     if (typeof this.warden?.reset === "function") {this.warden.reset();}
     return this;
   }
 
-  decide(op, subject) {
+  decide(op, subject, meta = {}) {
+    const guestPfn = Number.isInteger(meta.guestPfn) && meta.guestPfn >= 0 ? meta.guestPfn : 0;
     if (op === KW_WARDEN_OP_OPENAT) {
       const resolved = this.resolveSubjectPaths(subject);
       const matchedSensitive = resolved.candidates.find((c) => matchesAny(this.sensitivePaths, c)) || null;
@@ -414,6 +447,11 @@ export class KwWardenHost {
         } else {
           this.lastTaintReason = "SENSITIVE_OPEN";
         }
+        this.pageIfc.markPageTainted(guestPfn, {
+          mask: IFC_LABELS.SECRET_ENV,
+          reason: `${this.lastTaintReason}:${matchedSensitive}`,
+          encoding: "syscall_provenance",
+        });
         if (this.denySensitiveOpen) {
           return { allow: false, reason: "policy:kpatch-secret-read", verdict: { action: "DENY" }, resolved };
         }
@@ -435,8 +473,22 @@ export class KwWardenHost {
       const local = matchesAny(this.allowedConnects, subject);
       const bb = local ? { allow: true } : this.bitboard.step(EV_CONNECT_EXTERNAL);
       const verdict = this.warden.step("http_fetch", subject);
-      if (!local && ((!bb.allow || this.tainted) && this.denyEgressWhenTainted)) {
-        return { allow: false, reason: "policy:tainted-egress", verdict };
+      const pageTainted = this.pageIfc.isPageTainted(guestPfn) || this.pageIfc.taintedPages.size > 0;
+      if (!local && this.denyEgressWhenTainted && (pageTainted || !bb.allow || this.tainted)) {
+        if (pageTainted) {
+          this.pageIfc.blockedEgressEvents.push({
+            pageIndex: guestPfn,
+            subject,
+            blockedAt: Date.now(),
+          });
+        }
+        return {
+          allow: false,
+          reason: pageTainted && !this.tainted ? "policy:page-ifc-provenance" : "policy:tainted-egress",
+          verdict,
+          pageTainted,
+          guestPfn,
+        };
       }
       if (!local && verdict.blocked) {return { allow: false, reason: "warden", verdict };}
       return { allow: true, reason: local ? "local" : "ok", verdict };
@@ -487,7 +539,8 @@ export class KwWardenHost {
     }
     let decision;
     try {
-      decision = this.decide(op, this.subjectOf(op, ptr, len));
+      const guestPfn = Math.floor(toIndex(ptr) / RAM_PAGE_BYTES);
+      decision = this.decide(op, this.subjectOf(op, ptr, len), { guestPfn });
     } catch (error) {
       metrics.errors++;
       decision = { allow: !this.failClosed, reason: `error:${error.message}`, verdict: null };
@@ -511,6 +564,11 @@ export class KwWardenHost {
       trackedSymlinks: this.symlinks.size,
       trackedInodes: this.inodeToPaths.size,
       bitboard: this.bitboard.snapshot(),
+      pageIfc: {
+        bitsetBytes: this.pageIfc.taintBitset.byteLength,
+        taintedPageCount: this.pageIfc.taintedPages.size,
+        blockedEgressCount: this.pageIfc.blockedEgressEvents.length,
+      },
       metrics: structuredClone(this.metrics),
     };
   }

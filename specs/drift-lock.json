@@ -19,7 +19,7 @@
       "spec": "specs/workspace-core-loop.spec.mjs",
       "specSha256": "18d8c522d2cdaa1ac6153d189de1d26e2d135d716c3c2c4e250753e528a6b2ee",
       "ownerFiles": {
-        "src/mcp.mjs": "b28d441c0757b8d128d3513e75264ffe5f2fabfc9330f27a77d7b263ca248e45",
+        "src/mcp.mjs": "902a0b63e21a12134eec419fc800462093813f00d30d51dd5661fb7cf83ea0ac",
         "src/shell.mjs": "933fd124b844f05be5faaa9a572a407543eb0942ec1b20c6fae5bd134f911aa7",
         "src/workspace-store.mjs": "db6bdd1bb166bc01e6040af9956101a6ec52bba4c0ff347022795f2520c0cb44"
       }
@@ -37,7 +37,7 @@
       "ownerFiles": {
         "src/bitproof-model.mjs": "c977a285829320b61a71718ee7e30f41726b02a05e900977676a90af114b68fa",
         "src/ifc-lattice.mjs": "f7299cdb4675911aefd991cbd1284052ec5e817567d7a036890b50cd8c281125",
-        "src/kw-warden-host.mjs": "5ca9b41416a52ed30fd5f3120a1f6441603b8f67a9946120a6a5d0e4bdec9207",
+        "src/kw-warden-host.mjs": "637aad90cbd74852b9f2a1d87f67fd78cf561e7ddcc0af415312e2cc1c0b47bb",
         "src/net-proxy.mjs": "ac671891a3aa0adc4283f4a847f82bfc1463eed6a3c79d9e78f223bd37afba70",
         "src/receipt-chain.mjs": "176475077772697e96c05d65b4e9b970d49fa07df154a069647ec6ab031597b0",
         "src/verified-run.mjs": "da91a266dbcc93fbf22e0536871d02e892c04969cbcff5374f59811b2879041b"
@@ -91,7 +91,7 @@
       "spec": "specs/preview-claims-lazy-sdk.spec.mjs",
       "specSha256": "81ba9d4bdb272b2b8f218385cb5a7d6398c7f55581e38bc5efa0b4389632781c",
       "ownerFiles": {
-        "src/lazy-sdk-pager.mjs": "49c61793069a7ddaffdbc7f3a701869d4431b9947d600c69c18d4c6772a52b3b",
+        "src/lazy-sdk-pager.mjs": "7908511e28501798f033fe92847090e43d46fc74c54b01840fdf1cd426bc1ae8",
         "src/preview-claims.mjs": "1fcdf49e4c909ab31098120fb29d6f6ac6d51628777af222b1792fdd7f3e9597"
       }
     }

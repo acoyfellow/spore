@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MemoryFs } from "../vendor/web.mjs";
 import { renderBenchHtml } from "../src/bench-page.mjs";
-import { handleMcpRequest, MCP_TOOLS } from "../src/mcp.mjs";
+import { handleMcpRequest, MCP_TOOLS, PREVIEW_MCP_TOOLS } from "../src/mcp.mjs";
 import { WorkspaceStore } from "../src/workspace-store.mjs";
 
 function createRichFakeSql() {
@@ -240,7 +240,7 @@ test("handleMcpRequest serves initialize, tools/list, and tools/call cleanly", a
     url,
   );
   const listBody = await listRes.json();
-  assert.equal(listBody.result.tools.length, 29);
+  assert.equal(listBody.result.tools.length, MCP_TOOLS.length + PREVIEW_MCP_TOOLS.length);
 
   const callRes = await handleMcpRequest(
     new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "exec", arguments: { cmd: "echo hi", shadow: true } } }) }),

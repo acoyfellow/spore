@@ -363,6 +363,59 @@ async function main() {
     }
   );
 
+  const mcpClaim = await postJson(target, "/mcp?box=peach-claims-demo", {
+    jsonrpc: "2.0",
+    id: 91,
+    method: "tools/call",
+    params: {
+      name: "preview_claim",
+      arguments: {
+        route: "/",
+        claims: [
+          { kind: "route_is", route: "/" },
+          { kind: "animations_settled" },
+          { kind: "no_horizontal_overflow", maxPx: 1 },
+          { kind: "min_touch_target", minPx: 24 },
+          { kind: "ram_clean" },
+        ],
+      },
+    },
+  });
+  const mcpClaimData = mcpClaim.json?.result?.structuredContent || null;
+  check(
+    checks,
+    "live_mcp_preview_claims_out_of_realm",
+    mcpClaim.status === 200 &&
+      mcpClaimData?.ok === true &&
+      mcpClaimData?.gateState === "ready_for_human" &&
+      mcpClaimData?.evaluationRealm === "host-out-of-realm",
+    {
+      ms: mcpClaim.ms,
+      gateState: mcpClaimData?.gateState,
+      evaluationRealm: mcpClaimData?.evaluationRealm,
+      passed: mcpClaimData?.passed,
+      total: mcpClaimData?.total,
+    }
+  );
+
+  const blkProbe = await postJson(target, "/api/blk/probe?box=ram-xray-arena", {});
+  check(
+    checks,
+    "live_linux73_mnt_blk_merkle_pread",
+    blkProbe.status === 200 &&
+      blkProbe.json?.ok === true &&
+      blkProbe.json?.exitCode === 0 &&
+      String(blkProbe.json?.stdout || "").includes("SPORE-LAZY-SDK:spore-mobile-uikit-sysroot-v1:page=0") &&
+      Number(blkProbe.json?.stats?.bytesFetched || 0) >= 4096 &&
+      Number(blkProbe.json?.stats?.savingsRatio || 0) >= 0.99,
+    {
+      ms: blkProbe.ms,
+      exitCode: blkProbe.json?.exitCode,
+      bytesFetched: blkProbe.json?.stats?.bytesFetched,
+      savingsRatio: blkProbe.json?.stats?.savingsRatio,
+    }
+  );
+
   const lazySdk = await postJson(target, "/api/lazy-sdk/bench", {
     totalBytes: 16 * 1024 * 1024,
     symbolCount: 256,

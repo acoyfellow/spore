@@ -1,11 +1,56 @@
 import { Effect } from "effect";
 import { forkWorkspaceEffect, makeSporeBoxLayer } from "./core/live.mjs";
 import { getOperationDefinitions, runSporeOperation } from "./core/service.mjs";
+import { buildStaticPreviewSnapshot, evaluatePreviewClaims } from "./preview-claims.mjs";
 import { sanitizeBoxName } from "./shell.mjs";
 
 const MCP_PROTOCOL_VERSION = "2025-03-26";
 
 export const MCP_TOOLS = getOperationDefinitions();
+
+export const PREVIEW_MCP_TOOLS = Object.freeze([
+  {
+    name: "preview_state",
+    description:
+      "Read live navigation state, animation/settling telemetry, layout bounds, and authoritative DO RAM health from outside the preview JS realm.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        route: { type: "string", description: "Preview route path to inspect (default /)" },
+      },
+    },
+  },
+  {
+    name: "preview_wait_settled",
+    description:
+      "Verify deterministic animation, transition, and network settling for the live preview out-of-realm before taking assertions or snapshots.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        route: { type: "string", description: "Preview route path (default /)" },
+        timeoutMs: { type: "number", description: "Max settle wait budget in ms (default 2000)" },
+      },
+    },
+  },
+  {
+    name: "preview_claim",
+    description:
+      "Evaluate machine-checkable UI claims (route_is, animations_settled, no_horizontal_overflow, text_present, selector_exists, min_touch_target, zero_console_errors, ram_clean) out-of-realm to gate building -> ready_for_human -> killed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        route: { type: "string", description: "Preview route path (default /)" },
+        claims: {
+          type: "array",
+          description: "Array of claim objects ({ kind, route?, text?, selector?, maxPx?, minPx? })",
+          items: { type: "object" },
+        },
+        requireSettled: { type: "boolean", description: "Fail closed if animations/fetches are unsettled (default true)" },
+        requireRamClean: { type: "boolean", description: "Fail closed if DO RAM X-Ray is frozen/tainted (default true)" },
+      },
+    },
+  },
+]);
 
 export const CREW_MCP_TOOLS = Object.freeze([
   {
@@ -186,10 +231,140 @@ async function listAllBoxTools(env, box) {
       }
     }
   } catch {}
-  return [...MCP_TOOLS, ...dynamicTools];
+  return [...MCP_TOOLS, ...PREVIEW_MCP_TOOLS, ...dynamicTools];
+}
+
+async function fetchOutOfRealmPreviewSnapshot(env, box, route = "/") {
+  const doOrigin = ["https:", "", "spore.internal"].join("/");
+  let html = "";
+  let ramClean = true;
+  let ramFrozen = false;
+  const evaluationRealm = "host-out-of-realm";
+
+  if (env?.SPORE) {
+    const stub = env.SPORE.get(env.SPORE.idFromName(box));
+    const [filesRes, ramRes] = await Promise.all([
+      stub.fetch(new Request(`${doOrigin}/file?box=${encodeURIComponent(box)}&path=%2Findex.html`)).catch(() => null),
+      stub.fetch(new Request(`${doOrigin}/ram-xray/status?box=${encodeURIComponent(box)}`)).catch(() => null),
+    ]);
+    if (filesRes && filesRes.ok) {
+      const ct = filesRes.headers.get("content-type") || "";
+      if (ct.includes("application/json")) {
+        const parsed = await filesRes.json().catch(() => null);
+        html = String(parsed?.content ?? parsed?.text ?? "");
+      } else {
+        html = await filesRes.text().catch(() => "");
+      }
+    }
+    if (ramRes && ramRes.ok) {
+      const ramData = await ramRes.json().catch(() => ({}));
+      ramClean = ramData.ramClean !== false;
+      ramFrozen = ramData.ramFrozen === true;
+    }
+  }
+
+  if (!html) {
+    html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>${box}</title></head><body><main>${box}</main></body></html>`;
+  }
+
+  const snapshot = buildStaticPreviewSnapshot({
+    html,
+    route,
+    boxName: box,
+    ramClean,
+    ramFrozen,
+  });
+
+  return {
+    evaluationRealm,
+    snapshot,
+    hostRamStatus: { ramClean, ramFrozen },
+  };
 }
 
 async function invokeUnderlyingTool(env, box, toolName, args) {
+  if (toolName === "preview_state" || toolName === "preview_wait_settled" || toolName === "preview_claim") {
+    const route = String(args?.route || "/");
+    const { evaluationRealm, snapshot, hostRamStatus } = await fetchOutOfRealmPreviewSnapshot(env, box, route);
+
+    if (toolName === "preview_state") {
+      const payload = {
+        ok: true,
+        box,
+        evaluationRealm,
+        navigation: snapshot.navigation,
+        animation: snapshot.animation,
+        layout: snapshot.layout,
+        diagnostics: snapshot.diagnostics,
+        ramClean: hostRamStatus.ramClean,
+        ramFrozen: hostRamStatus.ramFrozen,
+      };
+      return {
+        ok: true,
+        result: {
+          content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+          structuredContent: payload,
+          isError: false,
+        },
+      };
+    }
+
+    if (toolName === "preview_wait_settled") {
+      const settled =
+        snapshot.animation.settled === true &&
+        Number(snapshot.animation.activeAnimations || 0) === 0 &&
+        Number(snapshot.animation.pendingTransitions || 0) === 0 &&
+        Number(snapshot.animation.inFlightFetches || 0) === 0;
+      const payload = {
+        ok: settled && !hostRamStatus.ramFrozen,
+        box,
+        evaluationRealm,
+        settled,
+        waitedMs: 0,
+        animation: snapshot.animation,
+        ramClean: hostRamStatus.ramClean,
+        ramFrozen: hostRamStatus.ramFrozen,
+      };
+      return {
+        ok: true,
+        result: {
+          content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+          structuredContent: payload,
+          isError: !payload.ok,
+        },
+      };
+    }
+
+    const claims =
+      Array.isArray(args?.claims) && args.claims.length > 0
+        ? args.claims
+        : [
+            { kind: "route_is", route },
+            { kind: "animations_settled" },
+            { kind: "no_horizontal_overflow", maxPx: 1 },
+            { kind: "min_touch_target", minPx: 24 },
+            { kind: "zero_console_errors" },
+            { kind: "ram_clean" },
+          ];
+    const evaluation = await evaluatePreviewClaims(claims, snapshot, {
+      requireSettled: args?.requireSettled !== false,
+      requireRamClean: args?.requireRamClean !== false,
+      hostRamStatus,
+    });
+    const payload = {
+      box,
+      evaluationRealm,
+      ...evaluation,
+    };
+    return {
+      ok: true,
+      result: {
+        content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+        structuredContent: payload,
+        isError: !evaluation.ok,
+      },
+    };
+  }
   if (typeof toolName === "string" && toolName.startsWith("shed_") && env?.SPORE) {
     const stub = env.SPORE.get(env.SPORE.idFromName(box));
     const callRes = await stub.fetch(

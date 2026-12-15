@@ -4,7 +4,7 @@ import { Effect, Layer } from "effect";
 import { buildDoorsDiscovery, buildOpenApiSpec } from "../src/core/openapi.mjs";
 import { getOperationDefinitions, runSporeOperation, SPORE_OPERATIONS, SporeBox } from "../src/core/service.mjs";
 import { parseWsFrame } from "../src/doors/ws-ssh.mjs";
-import { handleMcpRequest, MCP_TOOLS } from "../src/mcp.mjs";
+import { handleMcpRequest, MCP_TOOLS, PREVIEW_MCP_TOOLS } from "../src/mcp.mjs";
 
 describe("Effect v4 SporeBox core & front doors", () => {
   it("exposes all 29 operations with generated JSON schemas in MCP and OpenAPI", () => {
@@ -162,7 +162,7 @@ describe("Effect v4 SporeBox core & front doors", () => {
       url
     );
     const listJson = await listRes.json();
-    assert.equal(listJson.result.tools.length, 29);
+    assert.equal(listJson.result.tools.length, MCP_TOOLS.length + PREVIEW_MCP_TOOLS.length);
 
     const sgRes = await handleMcpRequest(
       new Request(url, {

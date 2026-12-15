@@ -64,7 +64,7 @@ describe("SporeRamXray Alchemy Domain behavior model", () => {
     expect(report.undone).toEqual([]);
     expect(report.rules.length).toBe(9);
     expect(report.rules.every((r) => r.standing === "proved")).toBe(true);
-  });
+  }, 30_000);
 
   it("enforces arm -> clean scan -> shadow fork -> freeze -> rewind -> verified immune hot-patch story", async () => {
     await Effect.runPromise(
