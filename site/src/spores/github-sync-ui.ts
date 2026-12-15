@@ -215,4 +215,240 @@ export const GitHubSyncMount = Mount.make(
     ).pipe(Effect.as(Component.noop))
 );
 
+interface TrunkMirrorPayload {
+  ok?: boolean;
+  skipped?: boolean;
+  reason?: string;
+  error?: string;
+  delivery?: { ok?: boolean; httpStatus?: number; detail?: string };
+  config?: {
+    configured?: boolean;
+    enabled?: boolean;
+    targetRepo?: string;
+    workflow?: string;
+    branch?: string;
+    hasToken?: boolean;
+  };
+  deliveries?: Array<{
+    ok?: boolean;
+    httpStatus?: number;
+    trigger?: string;
+    commitOid?: string;
+    detail?: string;
+    createdAt?: string;
+  }>;
+  workflowYaml?: string;
+}
+
+export const TrunkMirrorMount = Mount.make(
+  "TrunkMirrorMount",
+  { args: { boxName: Schema.String } },
+  (node: HTMLElement, args) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const boxName = String(args.boxName || node.getAttribute("data-box") || "default");
+        const statusEl = node.querySelector<HTMLElement>("[data-trunk-mirror-status]");
+        const outEl = node.querySelector<HTMLElement>("[data-trunk-mirror-output]");
+        const repoInput = node.querySelector<HTMLInputElement>("[data-trunk-mirror-repo]");
+        const workflowInput = node.querySelector<HTMLInputElement>("[data-trunk-mirror-workflow]");
+        const branchInput = node.querySelector<HTMLInputElement>("[data-trunk-mirror-branch]");
+        const tokenInput = node.querySelector<HTMLInputElement>("[data-trunk-mirror-token]");
+        const saveBtn = node.querySelector<HTMLButtonElement>("[data-trunk-mirror-save]");
+        const triggerBtn = node.querySelector<HTMLButtonElement>("[data-trunk-mirror-trigger]");
+        const copyYamlBtn = node.querySelector<HTMLButtonElement>("[data-trunk-mirror-yaml]");
+        const removeBtn = node.querySelector<HTMLButtonElement>("[data-trunk-mirror-remove]");
+        let alive = true;
+        let latestYaml = "";
+
+        const apiBase = `/api/boxes/${encodeURIComponent(boxName)}/trunk-sync`;
+
+        const renderState = (data: TrunkMirrorPayload) => {
+          if (typeof data.workflowYaml === "string" && data.workflowYaml) {
+            latestYaml = data.workflowYaml;
+          }
+          const cfg = data.config;
+          if (cfg?.targetRepo && repoInput && !repoInput.value) {repoInput.value = cfg.targetRepo;}
+          if (cfg?.workflow && workflowInput) {workflowInput.value = cfg.workflow;}
+          if (cfg?.branch && branchInput) {branchInput.value = cfg.branch;}
+          if (!cfg?.configured || !cfg.enabled) {
+            setText(
+              statusEl,
+              "Not configured. On every push to main, Spore can trigger a GitHub Actions workflow that pulls main directly from Spore."
+            );
+          } else {
+            const last = Array.isArray(data.deliveries) ? data.deliveries[0] : null;
+            const lastSummary = last
+              ? ` · Last: ${last.ok ? "OK" : "FAIL"} (${String(last.httpStatus || 0)} · ${String(last.trigger || "push")}${last.commitOid ? ` · ${last.commitOid.slice(0, 7)}` : ""})`
+              : "";
+            setText(
+              statusEl,
+              `Active · ${String(cfg.targetRepo || "")} (${String(cfg.workflow || "sync-from-spore.yml")}@${String(cfg.branch || "main")})${cfg.hasToken ? " · token saved" : ""}${lastSummary}`
+            );
+          }
+        };
+
+        const refresh = async () => {
+          try {
+            const res = await fetch(apiBase, { cache: "no-store" });
+            if (res.status === 401 || res.status === 403) {
+              if (alive) {setText(statusEl, "Sign in as the repo owner to configure automatic GitHub trunk mirroring.");}
+              return;
+            }
+            const data = (await res.json().catch(() => null)) as TrunkMirrorPayload | null;
+            if (!alive || !data) {return;}
+            renderState(data);
+          } catch {
+            if (alive) {setText(statusEl, "Could not load trunk mirror settings.");}
+          }
+        };
+
+        const onSave = () => {
+          void (async () => {
+            if (saveBtn) {saveBtn.disabled = true;}
+            setText(outEl, "Saving trunk mirror settings…");
+            try {
+              const res = await fetch(apiBase, {
+                method: "PUT",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  enabled: true,
+                  kind: "github-workflow",
+                  targetRepo: repoInput?.value.trim() || "",
+                  workflow: workflowInput?.value.trim() || "sync-from-spore.yml",
+                  branch: branchInput?.value.trim() || "main",
+                  token: tokenInput?.value.trim() || "",
+                }),
+              });
+              const data = (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as {
+                ok?: boolean;
+                error?: string;
+                config?: {
+                  configured?: boolean;
+                  enabled?: boolean;
+                  targetRepo?: string;
+                  workflow?: string;
+                  branch?: string;
+                  hasToken?: boolean;
+                };
+                deliveries?: Array<{
+                  ok?: boolean;
+                  httpStatus?: number;
+                  trigger?: string;
+                  commitOid?: string;
+                  detail?: string;
+                  createdAt?: string;
+                }>;
+                workflowYaml?: string;
+              };
+              if (!res.ok || !data.ok) {
+                setText(outEl, String(data.error || `Save failed (HTTP ${res.status})`));
+                return;
+              }
+              if (tokenInput) {tokenInput.value = "";}
+              renderState(data);
+              setText(outEl, "Saved. Pushes to main will now dispatch the GitHub pull workflow.");
+            } catch (err) {
+              setText(outEl, String(err instanceof Error ? err.message : err));
+            } finally {
+              if (saveBtn) {saveBtn.disabled = false;}
+            }
+          })();
+        };
+
+        const onTrigger = () => {
+          void (async () => {
+            if (triggerBtn) {triggerBtn.disabled = true;}
+            setText(outEl, "Dispatching GitHub pull workflow…");
+            try {
+              const res = await fetch(`${apiBase}/trigger`, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({}),
+              });
+              const data = (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as {
+                ok?: boolean;
+                skipped?: boolean;
+                reason?: string;
+                error?: string;
+                delivery?: { ok?: boolean; httpStatus?: number; detail?: string };
+                config?: {
+                  configured?: boolean;
+                  enabled?: boolean;
+                  targetRepo?: string;
+                  workflow?: string;
+                  branch?: string;
+                  hasToken?: boolean;
+                };
+                deliveries?: Array<{
+                  ok?: boolean;
+                  httpStatus?: number;
+                  trigger?: string;
+                  commitOid?: string;
+                  detail?: string;
+                  createdAt?: string;
+                }>;
+              };
+              renderState(data);
+              if (data.skipped) {
+                setText(outEl, String(data.reason || "Mirror is not enabled yet."));
+              } else if (data.ok) {
+                setText(outEl, `DISPATCHED · ${String(data.delivery?.detail || "GitHub Actions triggered")}`);
+              } else {
+                setText(outEl, `FAILED · ${String(data.delivery?.detail || data.error || `HTTP ${res.status}`)}`);
+              }
+            } catch (err) {
+              setText(outEl, String(err instanceof Error ? err.message : err));
+            } finally {
+              if (triggerBtn) {triggerBtn.disabled = false;}
+            }
+          })();
+        };
+
+        const onCopyYaml = () => {
+          void (async () => {
+            if (!latestYaml) {
+              setText(outEl, "Workflow YAML not loaded yet.");
+              return;
+            }
+            try {
+              await navigator.clipboard.writeText(latestYaml);
+              setText(outEl, "Copied .github/workflows/sync-from-spore.yml to clipboard.");
+            } catch {
+              setText(outEl, latestYaml);
+            }
+          })();
+        };
+
+        const onRemove = () => {
+          void (async () => {
+            if (removeBtn) {removeBtn.disabled = true;}
+            try {
+              const res = await fetch(apiBase, { method: "DELETE" });
+              const data = (await res.json().catch(() => null)) as TrunkMirrorPayload | null;
+              if (data) {renderState(data);}
+              setText(outEl, "Trunk mirror disabled and token removed.");
+            } finally {
+              if (removeBtn) {removeBtn.disabled = false;}
+            }
+          })();
+        };
+
+        saveBtn?.addEventListener("click", onSave);
+        triggerBtn?.addEventListener("click", onTrigger);
+        copyYamlBtn?.addEventListener("click", onCopyYaml);
+        removeBtn?.addEventListener("click", onRemove);
+        void refresh();
+
+        return () => {
+          alive = false;
+          saveBtn?.removeEventListener("click", onSave);
+          triggerBtn?.removeEventListener("click", onTrigger);
+          copyYamlBtn?.removeEventListener("click", onCopyYaml);
+          removeBtn?.removeEventListener("click", onRemove);
+        };
+      }),
+      (cleanup) => Effect.sync(() => cleanup())
+    ).pipe(Effect.as(Component.noop))
+);
+
 export const GITHUB_IMPORT_PLACEHOLDER = `https:${SLASHES}github.com/cloudflare/mcp/tree/main/apps/workers-bindings`;

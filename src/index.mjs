@@ -250,6 +250,12 @@ import {
   readOriginMetaFromWorkspace,
   syncWorkspaceToGitHub,
 } from "./github-sync.mjs";
+import {
+  TrunkSyncStore,
+  buildGithubMirrorWorkflowYaml,
+  decodeReceivePackBytes,
+  dispatchTrunkSync,
+} from "./trunk-sync.mjs";
 import { buildLabSeedFiles } from "./spores/lab-seed-files.mjs";
 import { buildRuntimeStarterFiles } from "./spores/runtime-seed-files.mjs";
 import {
@@ -618,6 +624,13 @@ export class LinuxBox extends DurableObject {
     if (!this.registryServices) {this.registryServices = new RegistryServices(this.ctx);}
     if (!this.boxRegistry) {this.boxRegistry = this.registryServices.boxRegistry;}
     return this.registryServices;
+  }
+
+  getTrunkSyncStore() {
+    if (!this.trunkSyncStore) {
+      this.trunkSyncStore = new TrunkSyncStore(this.ctx.storage.sql);
+    }
+    return this.trunkSyncStore;
   }
 
   getMcpFs(boxName = this.boxName) {
@@ -1949,6 +1962,48 @@ export class LinuxBox extends DurableObject {
         version: typeof body.version === "string" ? body.version : resolveDeployVersion(this.env),
       });
       return Response.json({ ok: true, ...stats });
+    }
+    if (url.pathname === "/_trunk-sync" && request.method === "GET") {
+      const store = this.getTrunkSyncStore();
+      return Response.json(
+        { ok: true, config: store.getPublicConfig(), deliveries: store.listDeliveries(10) },
+        { headers: { "cache-control": "no-store" } }
+      );
+    }
+    if (url.pathname === "/_trunk-sync" && request.method === "PUT") {
+      const body = await request.json().catch(() => ({}));
+      const store = this.getTrunkSyncStore();
+      const saved = store.saveConfig(body, { denyHostsEnv: this.env?.SPORE_WEBHOOK_DENY_HOSTS || "" });
+      return Response.json(
+        { ...saved, deliveries: store.listDeliveries(10) },
+        { status: saved.ok ? 200 : saved.status || 400, headers: { "cache-control": "no-store" } }
+      );
+    }
+    if (url.pathname === "/_trunk-sync" && request.method === "DELETE") {
+      const store = this.getTrunkSyncStore();
+      const deleted = store.deleteConfig();
+      return Response.json(
+        { ...deleted, deliveries: store.listDeliveries(10) },
+        { headers: { "cache-control": "no-store" } }
+      );
+    }
+    if (url.pathname === "/_trunk-sync/dispatch" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const store = this.getTrunkSyncStore();
+      const result = await dispatchTrunkSync({
+        store,
+        boxName: typeof body.boxName === "string" && body.boxName ? body.boxName : this.boxName,
+        ownerHandle: typeof body.ownerHandle === "string" && body.ownerHandle ? body.ownerHandle : "acoyfellow",
+        sporeOrigin: typeof body.sporeOrigin === "string" ? body.sporeOrigin : "",
+        trigger: typeof body.trigger === "string" ? body.trigger : "manual",
+        refUpdates: Array.isArray(body.refUpdates) ? body.refUpdates : null,
+        commitOid: typeof body.commitOid === "string" ? body.commitOid : "",
+        denyHostsEnv: this.env?.SPORE_WEBHOOK_DENY_HOSTS || "",
+      });
+      return Response.json(
+        { ...result, config: store.getPublicConfig(), deliveries: store.listDeliveries(10) },
+        { status: result.ok ? 200 : result.status || 502, headers: { "cache-control": "no-store" } }
+      );
     }
     if (
       url.pathname === "/mcp" &&
@@ -5201,9 +5256,119 @@ async function handleNimbusAndDo86Routes(request, env, url) {
   return null;
 }
 
-async function handleGitRoutes(request, env, url) {
+function scheduleTrunkSyncDispatch(env, ctx, payload) {
+  if (!env?.SPORE || !payload?.resolvedBox) {return;}
+  if (!Array.isArray(payload.refUpdates) || payload.refUpdates.length === 0) {return;}
+  const task = (async () => {
+    try {
+      const stub = env.SPORE.get(env.SPORE.idFromName(payload.resolvedBox));
+      const doUrl = `${["https:", "", "spore.internal"].join(String.fromCharCode(47))}/_trunk-sync/dispatch?box=${encodeURIComponent(payload.resolvedBox)}`;
+      await stub.fetch(
+        new Request(doUrl, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            boxName: payload.displayBox || payload.resolvedBox,
+            ownerHandle: payload.ownerHandle || "acoyfellow",
+            sporeOrigin: payload.sporeOrigin || "",
+            trigger: "git-push",
+            refUpdates: payload.refUpdates,
+          }),
+        })
+      );
+    } catch {
+    }
+  })();
+  if (ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(task);
+  }
+}
+
+async function handleGitRoutes(request, env, url, ctx = null) {
   const nimbusOrDo86 = await handleNimbusAndDo86Routes(request, env, url);
   if (nimbusOrDo86) {return nimbusOrDo86;}
+  const trunkSyncMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/trunk-sync(\/trigger)?$/);
+  if (trunkSyncMatch) {
+    const rawBox = splitBoxRef(decodeURIComponent(trunkSyncMatch[1]));
+    const isTrigger = Boolean(trunkSyncMatch[2]);
+    if (!rawBox) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env, {
+      requireManage: true,
+      action: "trunk_sync_manage",
+    });
+    if (!target.ok) {
+      return Response.json(target, { status: target.status || 401, headers: { "cache-control": "no-store" } });
+    }
+    const ownerHandle =
+      target.showcaseOwner ||
+      deriveDefaultHandle(target.record?.ownerEmail || target.identity?.email || "") ||
+      "acoyfellow";
+    const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+    const internalBase = ["https:", "", "spore.internal"].join(String.fromCharCode(47));
+    if (isTrigger && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const res = await stub.fetch(
+        new Request(`${internalBase}/_trunk-sync/dispatch?box=${encodeURIComponent(target.box)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            boxName: rawBox,
+            ownerHandle,
+            sporeOrigin: url.origin,
+            trigger: "manual",
+            commitOid: typeof body.commitOid === "string" ? body.commitOid : "",
+          }),
+        })
+      );
+      const data = await res.json().catch(() => ({ ok: false, error: "Trunk sync failed." }));
+      return Response.json(data, { status: res.status, headers: { "cache-control": "no-store" } });
+    }
+    if (!isTrigger && request.method === "GET") {
+      const res = await stub.fetch(new Request(`${internalBase}/_trunk-sync?box=${encodeURIComponent(target.box)}`));
+      const data = await res.json().catch(() => ({ ok: false }));
+      const branch = data?.config?.branch || "main";
+      const workflowYaml = buildGithubMirrorWorkflowYaml({
+        owner: ownerHandle,
+        repo: rawBox,
+        sporeOrigin: url.origin,
+        branch,
+      });
+      return Response.json(
+        { ...data, box: rawBox, ownerHandle, workflowYaml },
+        { status: res.status, headers: { "cache-control": "no-store" } }
+      );
+    }
+    if (!isTrigger && request.method === "PUT") {
+      const body = await request.json().catch(() => ({}));
+      const res = await stub.fetch(
+        new Request(`${internalBase}/_trunk-sync?box=${encodeURIComponent(target.box)}`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      );
+      const data = await res.json().catch(() => ({ ok: false, error: "Save failed." }));
+      const branch = data?.config?.branch || "main";
+      const workflowYaml = buildGithubMirrorWorkflowYaml({
+        owner: ownerHandle,
+        repo: rawBox,
+        sporeOrigin: url.origin,
+        branch,
+      });
+      return Response.json(
+        { ...data, box: rawBox, ownerHandle, workflowYaml },
+        { status: res.status, headers: { "cache-control": "no-store" } }
+      );
+    }
+    if (!isTrigger && request.method === "DELETE") {
+      const res = await stub.fetch(
+        new Request(`${internalBase}/_trunk-sync?box=${encodeURIComponent(target.box)}`, { method: "DELETE" })
+      );
+      const data = await res.json().catch(() => ({ ok: false }));
+      return Response.json({ ...data, box: rawBox }, { status: res.status, headers: { "cache-control": "no-store" } });
+    }
+    return Response.json({ ok: false, error: "Method not allowed" }, { status: 405 });
+  }
   if (url.pathname === "/api/git-engine/health" && request.method === "GET") {
     const health = await getGitEngineHealth(env);
     return Response.json(health, {
@@ -5721,24 +5886,33 @@ async function handleGitRoutes(request, env, url) {
       error: "Sign in or provide a Git access token to push.",
     });
   }
+  const isReceivePost = action === "git-receive-pack" && request.method === "POST";
+  const bufferedReceiveBody = isReceivePost ? new Uint8Array(await request.arrayBuffer()) : null;
+  const decodedReceiveBody = bufferedReceiveBody
+    ? await decodeReceivePackBytes(bufferedReceiveBody, request.headers.get("content-encoding") || "")
+    : null;
+  const receiveRefUpdates = decodedReceiveBody ? readReceivePackRefUpdates(decodedReceiveBody) : [];
+  if (bufferedReceiveBody) {
+    request = new Request(request, { method: "POST", body: bufferedReceiveBody });
+  }
   const isCrewPush = isWrite && target.identity?.authMode === "crew-passport";
   if (isCrewPush) {
     const crewBranchBox = isCowBranchRecord(target.record);
-    const isReceivePost = action === "git-receive-pack" && request.method === "POST";
-    const bufferedBody = isReceivePost ? new Uint8Array(await request.arrayBuffer()) : null;
     const crewPush = evaluateCrewGitPush({
-      refUpdates: bufferedBody ? readReceivePackRefUpdates(bufferedBody) : [],
+      refUpdates: receiveRefUpdates,
       isBranchBox: crewBranchBox,
       requireRefs: isReceivePost,
     });
     if (!crewPush.allow) {
       return gitAuthErrorResponse({ status: crewPush.status, code: crewPush.code, error: crewPush.error });
     }
-    if (bufferedBody) {
-      request = new Request(request, { method: "POST", body: bufferedBody });
-    }
   }
   const resolvedBox = target.box;
+  const pushOwnerHandle =
+    ownerRepoGitMatch?.[1]?.toLowerCase() ||
+    target.showcaseOwner ||
+    deriveDefaultHandle(target.record?.ownerEmail || target.identity?.email || "") ||
+    "acoyfellow";
   if (hasGitEngine(env)) {
     const engineProxy = await proxyGitEngineSmartHttp({
       env,
@@ -5749,7 +5923,19 @@ async function handleGitRoutes(request, env, url) {
       isWrite,
     });
     if (engineProxy.ok && engineProxy.response) {
+      if (isReceivePost && engineProxy.response.status >= 200 && engineProxy.response.status < 300) {
+        scheduleTrunkSyncDispatch(env, ctx, {
+          resolvedBox,
+          displayBox: box,
+          ownerHandle: pushOwnerHandle,
+          sporeOrigin: url.origin,
+          refUpdates: receiveRefUpdates,
+        });
+      }
       return engineProxy.response;
+    }
+    if (bufferedReceiveBody) {
+      request = new Request(request, { method: "POST", body: bufferedReceiveBody });
     }
   }
   if (isArtifactsBound(env)) {
@@ -5783,6 +5969,15 @@ async function handleGitRoutes(request, env, url) {
       },
     });
     if (proxied.ok && proxied.response) {
+      if (isReceivePost && proxied.response.status >= 200 && proxied.response.status < 300) {
+        scheduleTrunkSyncDispatch(env, ctx, {
+          resolvedBox,
+          displayBox: box,
+          ownerHandle: pushOwnerHandle,
+          sporeOrigin: url.origin,
+          refUpdates: receiveRefUpdates,
+        });
+      }
       return proxied.response;
     }
   }
@@ -5795,7 +5990,7 @@ async function handleGitRoutes(request, env, url) {
     return handleGitUploadPack({ request, url, box: resolvedBox, fileMap, requestBody: reqBody });
   }
   if (action === "git-receive-pack" && request.method === "POST") {
-    const body = new Uint8Array(await request.arrayBuffer());
+    const body = bufferedReceiveBody || new Uint8Array(await request.arrayBuffer());
     const res = await handleGitReceivePack({ request, url, box: resolvedBox, existingFileMap: fileMap, bodyBytes: body });
     if (res.ok && res.pushedFiles) {
       const stub = env.SPORE.get(env.SPORE.idFromName(resolvedBox));
@@ -5816,6 +6011,13 @@ async function handleGitRoutes(request, env, url) {
         fileMap: mergedMap,
       });
       await persistImprintSeal(env, resolvedBox, seal).catch(() => null);
+      scheduleTrunkSyncDispatch(env, ctx, {
+        resolvedBox,
+        displayBox: box,
+        ownerHandle: pushOwnerHandle,
+        sporeOrigin: url.origin,
+        refUpdates: receiveRefUpdates,
+      });
     }
     return new Response(res.responseBytes, {
       status: 200,
@@ -7388,7 +7590,7 @@ async function handleControlPlaneRoutes(request, env, url, ctx = null) {
   return (
     (await handleRailAndOsRoutes(request, env, url, ctx)) ||
     (await handlePreviewRoutes(request, env, url)) ||
-    (await handleGitRoutes(request, env, url)) ||
+    (await handleGitRoutes(request, env, url, ctx)) ||
     (await handleCellRoutes(request, env, url)) ||
     (await handleCellForwarding(request, env, url)) ||
     (await handleCommunityRoutes(request, env, url))

@@ -6,7 +6,7 @@ import type * as Html from "effect/ui/html/Html";
 import { animatedSporeMark } from "../chrome";
 import type { SavedBox } from "../chrome";
 import { ArtifactsGitPanelMount } from "./artifacts-git-ui";
-import { GitHubSyncMount } from "./github-sync-ui";
+import { GitHubSyncMount, TrunkMirrorMount } from "./github-sync-ui";
 import { RepoMarkdownMount } from "./markdown-view";
 import { LatestCommitBarMount, RepoMetaRailMount, StarButtonMount } from "./repo-meta-rail";
 import { ConnectPopoverMount, WatchPopoverMount } from "./connect-and-claim";
@@ -1684,6 +1684,80 @@ export function renderSporeShellView<M>(
         copyRow("http-exec", "HTTP Exec API", `curl -sS -X POST "${origin}/api/exec?box=${encodeURIComponent(meta.boxName)}" -H "content-type: application/json" -d '{"cmd":"ls -la /workspace"}'`),
         copyRow("live-url", "Live Rail Preview", liveUrl),
         copyRow("ws-events", "Durable Object Live Events WebSocket", `${origin.replace(/^http/, "ws")}/ws/events?box=${encodeURIComponent(meta.boxName)}`),
+        h.div
+          .key(`trunk-mirror-${meta.boxName}`)
+          .attr("data-box", meta.boxName)
+          .class("mt-2 p-3 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-2")
+          .onMount(TrunkMirrorMount({ boxName: meta.boxName }))
+          .children(
+            h.div.class("flex items-center justify-between gap-2").children(
+              h.span.class("text-xs font-semibold text-[var(--sp-text)]").children("Mirror Trunk to GitHub (Webhook)"),
+              h.span.class("text-[10px] font-mono text-[var(--sp-text-muted)]").children("workflow_dispatch · no OAuth")
+            ),
+            h.p
+              .attr("data-trunk-mirror-status", "1")
+              .class("m-0 text-[11px] font-mono text-[var(--sp-text-subtle)]")
+              .children("Checking trunk mirror…"),
+            h.div.class("grid grid-cols-1 sm:grid-cols-3 gap-2").children(
+              h.input
+                .attrs({
+                  type: "text",
+                  "data-trunk-mirror-repo": "1",
+                  "aria-label": "GitHub repository (owner/repo)",
+                  placeholder: `acoyfellow/${meta.boxName}`,
+                })
+                .class("sp-input font-mono text-xs"),
+              h.input
+                .attrs({
+                  type: "text",
+                  "data-trunk-mirror-workflow": "1",
+                  "aria-label": "GitHub workflow filename",
+                  placeholder: "sync-from-spore.yml",
+                  value: "sync-from-spore.yml",
+                })
+                .class("sp-input font-mono text-xs"),
+              h.input
+                .attrs({
+                  type: "text",
+                  "data-trunk-mirror-branch": "1",
+                  "aria-label": "Trunk branch to mirror",
+                  placeholder: "main",
+                  value: "main",
+                })
+                .class("sp-input font-mono text-xs")
+            ),
+            h.input
+              .attrs({
+                type: "password",
+                autocomplete: "off",
+                "data-trunk-mirror-token": "1",
+                "aria-label": "Fine-grained GitHub PAT with Actions write only",
+                placeholder: "Fine-grained GitHub PAT (Actions: Read & write only)",
+              })
+              .class("sp-input font-mono text-xs"),
+            h.div.class("flex flex-wrap items-center gap-2").children(
+              h.button
+                .attrs({ type: "button", "data-trunk-mirror-yaml": "1" })
+                .class("sp-btn sp-btn-secondary sp-btn-xs min-h-7")
+                .children("Copy Workflow YAML"),
+              h.button
+                .attrs({ type: "button", "data-trunk-mirror-remove": "1" })
+                .class("sp-btn sp-btn-ghost sp-btn-xs min-h-7")
+                .children("Disable"),
+              h.button
+                .attrs({ type: "button", "data-trunk-mirror-trigger": "1" })
+                .class("sp-btn sp-btn-secondary sp-btn-xs min-h-7 ml-auto")
+                .children("Trigger Sync Now"),
+              h.button
+                .attrs({ type: "button", "data-trunk-mirror-save": "1" })
+                .class("sp-btn sp-btn-primary sp-btn-xs min-h-7")
+                .children("Save Mirror")
+            ),
+            h.pre
+              .attr("data-trunk-mirror-output", "1")
+              .class("m-0 p-2 rounded-lg bg-[var(--sp-canvas)] border border-[var(--sp-hairline)] text-[11px] font-mono text-[var(--sp-text-subtle)] whitespace-pre-wrap empty:hidden")
+              .children("")
+          ),
         h.div
           .key(`gh-sync-${meta.boxName}`)
           .attr("data-box", meta.boxName)
