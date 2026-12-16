@@ -346,9 +346,11 @@ export const SporeApp = Html.component({
         $.props.initialLab ? resolveLabBoxName($.props.initialLab) : $.props.initialBox || ""
       ),
       repoOwner: $.props.initialOwner,
+      gitPage: boot?.gitPage ?? null,
       homeFeedTab: "official",
       homeBoxFilter: "",
     });
+    if (boot?.gitPage) {return base;}
     if ($.props.initialPage === "box" && $.props.initialBox) {
       if (hydratedAuth) {
         return initialBoxAccessError ? base : base.run(LoadBoxStatusCmd.make({ box: $.props.initialBox }));
@@ -2865,6 +2867,27 @@ export const SporeApp = Html.component({
     }),
   view: (h, model) => {
     const typed = model as AppModel;
+    const snapshot = typed.gitPage as ServerBootPayload["gitPage"];
+    if (snapshot && typed.page === "repo") {
+      const { owner, name, ref, filePath } = snapshot.route;
+      return h.main.class("max-w-6xl mx-auto p-5 min-w-0").children(
+        h.nav.class("flex flex-wrap gap-4 text-sm mb-5").children(
+          h.a.attr("href", `/${owner}/${name}`).children(`${owner}/${name}`),
+          h.span.children(`Read only · ${ref}`),
+          h.a.attr("href", snapshot.permanent).children(`Permalink · ${snapshot.oid.slice(0, 8)}`),
+          ...(snapshot.download ? [h.a.attr("href", snapshot.download).children("Download")] : [])
+        ),
+        h.h1.class("text-lg font-mono break-all mb-3").children(filePath || "/"),
+        ...(filePath ? [h.a.attr("href", snapshot.parent).children("↑ Parent directory")] : []),
+        snapshot.entries
+          ? h.ul.class("mt-4 font-mono").children(...snapshot.entries.map((entry) =>
+            h.li.key(entry.name).children(h.a.class("block py-2 break-all").attr("href", entry.href)
+              .children(entry.name + (entry.view === "tree" ? "/" : "")))))
+          : snapshot.content === null
+            ? h.p.children(`Binary or large file · ${snapshot.size} bytes. Use Download for the original.`)
+            : h.pre.class("mt-4 p-4 overflow-auto text-sm").children(snapshot.content)
+      );
+    }
     const sharedNav = {
       auth: typed.auth,
       boxes: typed.boxes,

@@ -62,3 +62,15 @@ test('same-name repos are scoped to the requested profile, never a global lookup
   assert.equal(findProfileRepo(registry, {handle:'other',email:'none'}, 'demo'),null);
   assert.equal(findProfileRepo(registry, {handle:'acoyfellow',email:'none'}, 'demo'),'acoyfellow@customer0.dev');
 });
+
+test('snapshot text keeps empty files, excludes binary, malformed and oversized content, and pins downloads', async () => {
+  const { gitPage } = await import('../../src/spores/git-view.mjs');
+  const route = { owner:'leo',name:'demo',ref:'feature/docs',view:'blob',filePath:'docs/a #.md' };
+  const page = bytes => gitPage(route, { oid:old,bytes });
+  assert.equal(page(new Uint8Array()).content,'');
+  assert.equal(page(new Uint8Array(131072).fill(65)).content.length,131072);
+  for (const bytes of [Uint8Array.of(0),Uint8Array.of(255),new Uint8Array(131073).fill(65)]) {
+    assert.equal(page(bytes).content,null);
+    assert.equal(page(bytes).download,`/leo/demo/raw/${old}/docs/a%20%23.md`);
+  }
+});

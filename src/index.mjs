@@ -104,11 +104,10 @@ import {
   parseFileRoute,
   parseCanonicalOwnerRepoRoute,
   parseCanonicalProfileRoute,
-  parseCanonicalRepoBlobRoute,
   RESERVED_OWNERS,
 } from "./spores/canonical-route.mjs";
 import { findProfileRepo, profileServiceAccount } from "./spores/route-owner.mjs";
-import { readGitView } from "./spores/git-view.mjs";
+import { gitPage, readGitView } from "./spores/git-view.mjs";
 import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
 import { buildTraceAnalyticsReport, runTraceToolsShowcase } from "./trace-tools.mjs";
 import { evalInV8Loader, runV8SidecarLab } from "./v8-sidecar.mjs";
@@ -5027,7 +5026,7 @@ function readThemeCookie(request) {
 }
 
 async function preloadSsrRouteData(request, env, url, identity, extraBoot = null) {
-  if (!env?.SPORE || extraBoot?.notFound) {return {};}
+  if (!env?.SPORE || extraBoot?.notFound || extraBoot?.gitPage) {return {};}
   const cleanPath = url.pathname.replace(/\/+$/, "") || "/";
   const viewerEmail = identity?.authenticated ? String(identity?.user?.email || "") : "";
   const extra = {};
@@ -5085,9 +5084,8 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
   }
 
   let repoBox = "";
-  const blob = parseCanonicalRepoBlobRoute(cleanPath);
-  const requestedFile = blob?.filePath ?? (extraBoot?.externalPreview ? url.searchParams.get("file") : null);
-  const ownerRepo = blob ?? parseCanonicalOwnerRepoRoute(cleanPath);
+  const requestedFile = extraBoot?.externalPreview ? url.searchParams.get("file") : null;
+  const ownerRepo = parseCanonicalOwnerRepoRoute(cleanPath);
   if (ownerRepo) {
     const { owner, name: rawSlug } = ownerRepo;
     repoBox = isBuiltinPublicBox(rawSlug)
@@ -8841,12 +8839,22 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       }
     }
     const fileRoute = request.method === "GET" ? parseFileRoute(url.pathname) : null;
-    if (fileRoute?.view === "raw") {
+    if (fileRoute && ["raw", "blob", "tree"].includes(fileRoute.view)) {
       const target = await resolveAuthorizedBoxTarget(fileRoute.name, request, env, {
         routeOwner: fileRoute.owner, action: "git_read",
       });
-      if (!target.ok || !target.record) {return new Response("Not found", { status: 404 });}
-      const result = await readGitView(env, target.box, fileRoute).catch(() => ({ status: 503 }));
+      const result = target.ok && target.record
+        ? await readGitView(env, target.box, fileRoute).catch(() => ({ status: 503 }))
+        : { status: 404 };
+      if (fileRoute.view !== "raw") {
+        const { owner, name, filePath, ref } = fileRoute;
+        if (result.status === 404) {return serveNotFound(request, env, url, { owner, repo: name });}
+        if (result.status !== 200) {return new Response("Git unavailable", { status: 503 });}
+        return serveHydratedSpaHtml(request, env, url, { gitPage: gitPage(fileRoute, result) }, {
+          title: `${filePath || name} @ ${ref} · ${owner}/${name}`,
+          path: buildFileRoute(fileRoute),
+        });
+      }
       return new Response(result.bytes ?? null, {
         status: result.status,
         headers: {
@@ -8857,12 +8865,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         },
       });
     }
-    const canonicalRepoBlob =
-      request.method === "GET" && env.ASSETS ? parseCanonicalRepoBlobRoute(url.pathname) : null;
-    const canonicalOwnerRepo =
-      request.method === "GET" && env.ASSETS
-        ? parseCanonicalOwnerRepoRoute(url.pathname) || canonicalRepoBlob
-        : null;
+    const canonicalOwnerRepo = request.method === "GET" && env.ASSETS ? parseCanonicalOwnerRepoRoute(url.pathname) : null;
     if (canonicalOwnerRepo) {
       const { owner, name: repoName, isLab } = canonicalOwnerRepo;
       const isNativeSystemOwner = owner === "spore" || owner === "acoyfellow";
@@ -8902,17 +8905,15 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         }
         return serveNotFound(request, env, url, { owner, repo: repoName });
       }
-      const cover = !canonicalRepoBlob && isNativeSystemOwner
+      const cover = isNativeSystemOwner
         ? repoCoverSeo(url.origin, SHOWCASE_PUBLIC_BOXES.find((item) => item.name === repoName))
         : null;
       const seoOpts = cover || buildSporePlayerSeo({
         origin: url.origin,
         boxName: resolvedBoxName,
-        title: canonicalRepoBlob ? `${canonicalRepoBlob.filePath} · ${owner}/${repoName}` : `${owner}/${repoName}`,
+        title: `${owner}/${repoName}`,
         description: resolvedDesc,
-        path: canonicalRepoBlob
-          ? buildFileRoute({ ...canonicalRepoBlob, view: "blob" })
-          : `/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`,
+        path: `/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`,
         isUnclaimed: false,
       });
       const hydrated = await serveHydratedSpaHtml(request, env, url, null, seoOpts);

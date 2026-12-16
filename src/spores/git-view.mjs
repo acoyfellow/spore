@@ -52,3 +52,22 @@ export async function readGitView(env, authorizedBox, route) {
   if (!Object.hasOwn(files, route.filePath)) {return missing;}
   return { status: 200, oid, bytes: files[route.filePath] };
 }
+
+function preview(bytes) {
+  if (bytes.length > 131072 || bytes.includes(0)) {return null;}
+  try {return new TextDecoder('utf-8', { fatal: true }).decode(bytes);}
+  catch {return null;}
+}
+
+export function gitPage(route, result) {
+  const parentPath = route.filePath.split('/').slice(0, -1).join('/');
+  return {
+    route, oid: result.oid,
+    entries: result.entries ?? null,
+    content: result.bytes ? preview(result.bytes) : null,
+    size: result.bytes?.length ?? 0,
+    parent: buildFileRoute({ ...route, view: 'tree', filePath: parentPath }),
+    permanent: buildFileRoute({ ...route, ref: result.oid }),
+    download: result.bytes ? buildFileRoute({ ...route, view: 'raw', ref: result.oid }) : null,
+  };
+}

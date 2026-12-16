@@ -51,7 +51,30 @@ if (rootEl && !breakoutIfNestedInSameOriginIframe()) {
     theme: readInitialTheme(),
     bootPayload,
   });
-  syncDocumentTitle(initialRoute.page, initialRoute.docSlug, initialRoute.box, initialRoute.lab);
+  if (bootPayload?.gitPage) {
+    const { owner, name, ref, filePath } = bootPayload.gitPage.route;
+    document.title = `${filePath || name} @ ${ref} · ${owner}/${name} · Spore`;
+    const highlightLines = () => {
+      const match = /^#L([1-9]\d*)(?:-L([1-9]\d*))?$/.exec(location.hash);
+      const text = rootEl.querySelector("pre")?.firstChild;
+      if (!match || !(text instanceof Text)) {return;}
+      const lines = text.data.split("\n");
+      const start = Number(match[1]);
+      const end = Number(match[2] ?? match[1]);
+      if (end < start || end > lines.length) {return;}
+      const range = document.createRange();
+      range.setStart(text, start === 1 ? 0 : lines.slice(0, start - 1).join("\n").length + 1);
+      range.setEnd(text, lines.slice(0, end).join("\n").length);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      window.scrollBy(0, range.getBoundingClientRect().top - window.innerHeight / 3);
+    };
+    window.addEventListener("hashchange", highlightLines);
+    requestAnimationFrame(highlightLines);
+  } else {
+    syncDocumentTitle(initialRoute.page, initialRoute.docSlug, initialRoute.box, initialRoute.lab);
+  }
   startProdHotReloadWatcher({
     onNewVersion: ({ from, to }) => {
       saveReloadState({ path: location.pathname + location.search, from, to, ts: Date.now() });

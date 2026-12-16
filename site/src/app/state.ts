@@ -1,3 +1,4 @@
+import type { FileRoute } from "../../../src/spores/canonical-route.mjs";
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import type { AdminState } from '../admin';
@@ -207,6 +208,16 @@ export interface NotFoundDetails {
 }
 
 export interface ServerBootPayload {
+  readonly gitPage?: {
+    readonly route: FileRoute;
+    readonly oid: string;
+    readonly entries: ReadonlyArray<{ name: string; view: string; href: string }> | null;
+    readonly content: string | null;
+    readonly size: number;
+    readonly parent: string;
+    readonly permanent: string;
+    readonly download: string | null;
+  };
   readonly notFound?: NotFoundDetails;
   readonly auth?: AuthState;
   readonly boxes?: ReadonlyArray<SavedBox>;
@@ -313,6 +324,7 @@ export const AppModel = Schema.Struct({
   demo: Schema.Unknown,
   sketch: Schema.Unknown,
   shell: Schema.Unknown,
+  gitPage: Schema.Unknown,
   repoOwner: Schema.NullOr(Schema.String),
   homeFeedTab: Schema.Literals(["community", "starred", "official"]),
   homeBoxFilter: Schema.String,
