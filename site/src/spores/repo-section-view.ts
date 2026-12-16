@@ -1,6 +1,6 @@
 import type { Html } from "effect/ui/html";
 import type { RepoSectionRoute } from "../../../shared/canonical-route.mjs";
-import { repoPath, repoSectionPath } from "../../../shared/canonical-route.mjs";
+import { buildFileRoute, repoPath, repoSectionPath } from "../../../shared/canonical-route.mjs";
 
 export interface RepoSectionBootData {
   readonly route: RepoSectionRoute;
@@ -10,6 +10,10 @@ export interface RepoSectionBootData {
   readonly kind: string;
   readonly commits?: ReadonlyArray<{ readonly sha: string; readonly shortSha: string; readonly author: string; readonly message: string; readonly parents: ReadonlyArray<string> }>;
   readonly commit?: { readonly sha: string; readonly shortSha: string; readonly author: string; readonly message: string; readonly changed: ReadonlyArray<{ readonly path: string; readonly status: string; readonly size: number }> };
+  readonly changed?: ReadonlyArray<{path:string;status:string;size:number}>;
+  readonly comparisonError?: string;
+  readonly mergeBase?: string;
+  readonly overlap?: ReadonlyArray<string>;
   readonly baseOid?: string | null;
   readonly headOid?: string | null;
   readonly items?: ReadonlyArray<Record<string, unknown>>;
@@ -31,7 +35,7 @@ export function renderRepoSectionView<M>(
   const navLinks: ReadonlyArray<{ label: string; href: string; active: boolean }> = [
     { label: "Workspace", href: `${base}/files`, active: false },
     { label: "Commits", href: `${base}/commits`, active: route.kind === "commits" || route.kind === "commit" },
-    { label: "Compare", href: `${base}/compare/main...HEAD`, active: route.kind === "compare" },
+    { label: "Compare", href: `${base}/compare`, active: route.kind === "compare" },
     { label: "Pulls", href: `${base}/pulls`, active: route.kind === "pulls" || route.kind === "pull_new" || route.kind === "pull" },
     { label: "Issues", href: `${base}/issues`, active: route.kind === "issues" || route.kind === "issue" },
     { label: "Releases", href: `${base}/releases`, active: route.kind === "releases" || route.kind === "release" },
@@ -103,22 +107,37 @@ export function renderRepoSectionView<M>(
       );
     }
 
+    const comparison = (tab:string) => {
+      if (data.comparisonError) {return h.p.children(data.comparisonError);}
+      const changed = data.changed ?? [], commits = data.commits ?? [];
+      return h.section.class("grid gap-3 break-words").children(
+        h.p.class("font-mono text-xs").children(`Base ${data.baseOid?.slice(0,8)} · merge base ${data.mergeBase?.slice(0,8)} · head ${data.headOid?.slice(0,8)}`),
+        ...(tab === "checks" ? [h.h2.children("Git checks"),
+          h.p.children(`Shared ancestor: ${data.mergeBase}`),
+          h.p.children(`Paths edited on both sides: ${data.overlap?.length ?? 0}`),
+          h.ul.children(...(data.overlap ?? []).map(path=>h.li.key(path).children(path))),
+          h.p.children("Path overlap is not a merge conflict test. CI status is not available here.")] : []),
+        ...(tab === "all" || tab === "files" ? [h.h2.children(`Changed files (${changed.length})`),
+          h.ul.children(...changed.map(f=>h.li.key(f.path).children(
+            h.a.class("underline break-all").attr("href",buildFileRoute({owner,name,view:"blob",ref:(f.status === "deleted" ? data.mergeBase : data.headOid)!,filePath:f.path})).children(f.path),
+            h.span.children(` · ${f.status} · ${f.size} B`))))] : []),
+        ...(tab === "all" || tab === "commits" ? [h.h2.children(`Head-only commits (${commits.length})`),
+          h.ul.children(...commits.map(c=>h.li.key(c.sha).children(h.a.class("underline").attr("href",`${base}/commit/${c.sha}`).children(`${c.shortSha} · ${c.message}`))))] : [])
+      );
+    };
     if (route.kind === "compare") {
-      const commits = data.commits ?? [];
-      return h.section.class("flex flex-col gap-4").children(
-        h.h1.class("text-lg font-semibold").children(`Compare ${route.base}...${route.head}`),
-        h.div.class("text-xs font-mono text-[var(--sp-text-muted)]").children(
-          `base: ${data.baseOid ? data.baseOid.slice(0, 8) : "missing"} → head: ${data.headOid ? data.headOid.slice(0, 8) : "missing"}`
-        ),
-        h.p.class("text-sm").children(`${commits.length} recent commit(s) on ${route.head}.`),
-        h.ul.class("divide-y divide-[var(--sp-hairline)] border border-[var(--sp-hairline)] rounded").children(
-          ...commits.map((c) =>
-            h.li.key(c.sha).class("p-2.5 flex items-center justify-between text-xs font-mono").children(
-              h.span.children(c.message || c.shortSha),
-              h.a.attr("href", `${base}/commit/${encodeURIComponent(c.sha)}`).children(c.shortSha)
-            )
-          )
-        )
+      return h.section.class("grid gap-4").children(
+        h.h1.children("Compare revisions"),
+        h.form.class("flex flex-wrap gap-3").on("submit",()=>{
+          const from = (document.getElementById("compare-base") as HTMLInputElement).value.trim();
+          const to = (document.getElementById("compare-head") as HTMLInputElement).value.trim();
+          if (from && to) {location.assign(repoSectionPath({...route,base:from,head:to}));}
+          return noopMsg;
+        },{preventDefault:true}).children(
+          h.input.id("compare-base").attr("aria-label","Base revision").attr("value",route.base),
+          h.input.id("compare-head").attr("aria-label","Head revision").attr("placeholder","Branch, tag or SHA").attr("value",route.head),
+          h.button.attr("type","submit").class("sp-btn sp-btn-primary").children("Compare")),
+        ...(route.head ? [comparison("all")] : [])
       );
     }
 
@@ -132,7 +151,7 @@ export function renderRepoSectionView<M>(
             ? h.a.attr("href", `${base}/pulls/new`).class("sp-btn sp-btn-primary sp-btn-sm no-underline").children("New pull request")
             : h.span.class("text-xs font-mono text-[var(--sp-text-muted)]").children(`${items.length} item(s)`)
         ),
-        h.div.class("p-3 border border-[var(--sp-hairline)] rounded flex flex-col gap-2 bg-[var(--sp-recessed)]").children(
+        route.kind === "pulls" ? h.span.children("") : h.div.class("p-3 border border-[var(--sp-hairline)] rounded flex flex-col gap-2 bg-[var(--sp-recessed)]").children(
           h.input.id("collab-title").attr("type", "text").attr("placeholder", `New ${singular} title…`).class("px-2.5 py-1.5 text-sm rounded border border-[var(--sp-hairline)] bg-[var(--sp-bg)]"),
           h.textarea.id("collab-body").attr("placeholder", "Description…").class("px-2.5 py-1.5 text-sm rounded border border-[var(--sp-hairline)] bg-[var(--sp-bg)] min-h-[64px]"),
           h.button.attr("type", "button").class("sp-btn sp-btn-primary sp-btn-sm self-start")
@@ -167,13 +186,13 @@ export function renderRepoSectionView<M>(
     if (route.kind === "pull_new") {
       return h.section.class("flex flex-col gap-3 max-w-xl").children(
         h.h1.class("text-lg font-semibold").children("New pull request"),
-        h.input.id("pr-base").attr("type", "text").attr("value", "main").attr("placeholder", "Base branch").class("px-2.5 py-1.5 text-sm font-mono rounded border border-[var(--sp-hairline)]"),
+        h.input.id("pr-base").attr("type", "text").attr("value", "HEAD").attr("placeholder", "Base branch").class("px-2.5 py-1.5 text-sm font-mono rounded border border-[var(--sp-hairline)]"),
         h.input.id("pr-head").attr("type", "text").attr("placeholder", "Head branch").class("px-2.5 py-1.5 text-sm font-mono rounded border border-[var(--sp-hairline)]"),
         h.input.id("pr-title").attr("type", "text").attr("placeholder", "Title").class("px-2.5 py-1.5 text-sm rounded border border-[var(--sp-hairline)]"),
         h.textarea.id("pr-body").attr("placeholder", "Description").class("px-2.5 py-1.5 text-sm rounded border border-[var(--sp-hairline)] min-h-[100px]"),
         h.button.attr("type", "button").class("sp-btn sp-btn-primary sp-btn-sm self-start")
           .on("click", () => {
-            const baseRef = (document.getElementById("pr-base") as HTMLInputElement | null)?.value?.trim() || "main";
+            const baseRef = (document.getElementById("pr-base") as HTMLInputElement | null)?.value?.trim() || "HEAD";
             const headRef = (document.getElementById("pr-head") as HTMLInputElement | null)?.value?.trim() || "";
             const title = (document.getElementById("pr-title") as HTMLInputElement | null)?.value?.trim() || "";
             const body = (document.getElementById("pr-body") as HTMLTextAreaElement | null)?.value || "";
@@ -211,7 +230,7 @@ export function renderRepoSectionView<M>(
             )
           ),
         ] : []),
-        h.p.class("text-sm whitespace-pre-wrap").children(String(it.body || "No description."))
+        route.kind === "pull" && route.tab !== "overview" ? comparison(route.tab) : h.p.class("text-sm whitespace-pre-wrap").children(String(it.body || "No description."))
       );
     }
 

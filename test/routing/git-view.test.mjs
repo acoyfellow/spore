@@ -97,3 +97,41 @@ test('blame on a slash branch agrees with git blame across insert, edit, delete 
   assert.equal(rendered.failures,0);
   for (const hash of expected) {assert.ok(rendered.html.includes(`/leo/demo/commit/${hash}`));}
 });
+
+test('compare and pull tabs agree with native Git across diverged branches',async()=>{
+  const {parseRepoSection} = await import('../../shared/canonical-route.mjs');
+  const {loadRepoSectionData} = await import('../../src/spores/repo-sections.mjs');
+  const {renderSporeSsr} = await import('../../vendor/site-ssr.mjs');
+  git('checkout','-qb','review/base',latest);
+  writeFileSync(join(cwd,'base-only'),'not in head');
+  save('base revision');
+  git('checkout','-qb','review/head',latest);
+  git('rm','-q','img');
+  save('first change');
+  writeFileSync(join(cwd,'extra'),'added');
+  save('second change');
+  const baseRef = 'review/base',headRef = 'review/head';
+  const range = `${baseRef}...${headRef}`;
+  const expected = git('rev-list',`${baseRef}..${headRef}`).split('\n').sort();
+  const paths = git('diff','--name-only',range).split('\n');
+  const fixture = {...env,SPORE:{idFromName:n=>n,get:()=>({fetch:req=>{
+    assert.equal(req.method,'GET');
+    return Promise.resolve(Response.json({items:[{id:1,baseRef,headRef,title:'Review'}]}));
+  }})}};
+  for (const [suffix,marker] of [['compare/review%2Fbase...review%2Fhead','Changed files (3)'],['pulls/1/files','Changed files (3)'],['pulls/1/commits','Head-only commits (2)'],['pulls/1/checks','Paths edited on both sides: 1']]) {
+    const pathname = `/leo/demo/${suffix}`;
+    const route = parseRepoSection(pathname);
+    const {status,data} = await loadRepoSectionData({env:fixture,box:'testbox',route});
+    assert.equal(status,200);
+    assert.equal(data.mergeBase,git('merge-base',baseRef,headRef));
+    assert.deepEqual(data.commits.map(c=>c.sha).sort(),expected);
+    assert.deepEqual(data.changed.map(f=>f.path),paths);
+    assert.deepEqual(data.overlap,['docs/a #.md']);
+    const rendered = await renderSporeSsr({pathname,bootPayload:{repoSection:data}});
+    assert.equal(rendered.failures,0);
+    assert.ok(rendered.html.includes(marker),suffix);
+    if (suffix.endsWith('files')) {assert.ok(rendered.html.includes(`/blob/${latest}/img`));}
+  }
+  const route = parseRepoSection('/leo/demo/compare/absent...HEAD');
+  assert.equal((await loadRepoSectionData({env,box:'testbox',route})).status,404);
+});

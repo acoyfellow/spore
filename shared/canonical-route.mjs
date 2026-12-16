@@ -307,7 +307,7 @@ export function parseRepoSection(pathname, search = "") {
     return { kind: "commit", owner, name, sha: rest[0] };
   }
   if (section === "compare") {
-    if (rest.length === 0) {return { kind: "compare", owner, name, base: "main", head: "HEAD" };}
+    if (rest.length === 0) {return { kind: "compare", owner, name, base: "HEAD", head: "" };}
     const spec = rest.join("/");
     const idx = spec.indexOf("...");
     const [base, head] = idx >= 0 ? [spec.slice(0, idx), spec.slice(idx + 3)] : [spec, "HEAD"];
@@ -350,7 +350,7 @@ export function repoSectionPath(desc) {
   switch (desc.kind) {
     case "commits": return desc.ref && desc.ref !== "HEAD" ? `${base}/commits/${encodeRef(desc.ref)}` : `${base}/commits`;
     case "commit": return `${base}/commit/${encodeURIComponent(desc.sha)}`;
-    case "compare": return `${base}/compare/${encodeRef(desc.base)}...${encodeRef(desc.head)}`;
+    case "compare": return !desc.head ? `${base}/compare` : `${base}/compare/${encodeRef(desc.base)}...${encodeRef(desc.head)}`;
     case "pulls": return `${base}/pulls`;
     case "pull_new": return `${base}/pulls/new`;
     case "pull": return desc.tab && desc.tab !== "overview" ? `${base}/pulls/${encodeURIComponent(desc.id)}/${desc.tab}` : `${base}/pulls/${encodeURIComponent(desc.id)}`;

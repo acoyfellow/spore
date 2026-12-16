@@ -2430,6 +2430,9 @@ export class LinuxBox extends DurableObject {
           return Response.json({ ok: true, id: Number(body.id) });
         }
         const kind = String(body.kind || "issue").trim();
+        if (kind === "pull" && (![body.baseRef,body.headRef].every(ref=>typeof ref === "string" && ref.trim().length && ref.length <= 255) || body.baseRef === body.headRef)) {
+          return Response.json({ok:false,error:"Distinct base and head refs required"},{status:400});
+        }
         const title = String(body.title || "").trim();
         if (!title) {return Response.json({ ok: false, error: "title is required" }, { status: 400 });}
         this.ctx.storage.sql.exec(

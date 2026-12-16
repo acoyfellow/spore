@@ -77,17 +77,7 @@ async function readGitCommitDetail(env, box, sha) {
   const parentFiles = parsed.parents[0] && objects.get(parsed.parents[0])?.type === "commit"
     ? extractFilesFromCommit(objects, parsed.parents[0])
     : {};
-  const changed = [];
-  const allPaths = new Set([...Object.keys(parentFiles), ...Object.keys(files)]);
-  for (const path of [...allPaths].sort()) {
-    const before = parentFiles[path];
-    const after = files[path];
-    if (!before && after) {changed.push({ path, status: "added", size: after.length });}
-    else if (before && !after) {changed.push({ path, status: "deleted", size: before.length });}
-    else if (before && after && (before.length !== after.length || Buffer.compare(Buffer.from(before), Buffer.from(after)) !== 0)) {
-      changed.push({ path, status: "modified", size: after.length });
-    }
-  }
+  const changed = changedFiles(parentFiles,files);
   return {
     sha: sha.toLowerCase(),
     shortSha: sha.slice(0, 7),
@@ -124,14 +114,8 @@ export async function loadRepoSectionData({ env, box, route, loadProofBundle }) 
     return { status: 200, data: { ...base, commit } };
   }
   if (kind === "compare") {
-    const status = await getGitEngineRepoStatus(env, box).catch(() => ({ ok: false }));
-    const baseOid = status?.ok ? resolveRefOid(status, route.base) : null;
-    const headOid = status?.ok ? resolveRefOid(status, route.head) : null;
-    const commits = headOid ? await readGitCommitList(env, box, route.head, 20) : [];
-    return {
-      status: 200,
-      data: { ...base, baseOid, headOid, commits },
-    };
+    if (!route.head) {return {status:200,data:base};}
+    return compareRefs(env,box,base,route.base,route.head);
   }
   if (kind === "pulls" || kind === "pull_new" || kind === "pull") {
     const collab = await readDoJson(env, box, `/collab?box=${encodeURIComponent(box)}&kind=pull`);
@@ -140,6 +124,7 @@ export async function loadRepoSectionData({ env, box, route, loadProofBundle }) 
     if (kind === "pull") {
       const item = items.find((it) => String(it.id) === String(route.id));
       if (!item) {return { status: 404, data: null };}
+      if (route.tab !== 'overview') {return compareRefs(env,box,{...base,item},item.baseRef,item.headRef);}
       return { status: 200, data: { ...base, item } };
     }
     return { status: 200, data: { ...base, items } };
@@ -206,4 +191,81 @@ export async function loadRepoSectionData({ env, box, route, loadProofBundle }) 
   }
 
   return { status: 404, data: null };
+}
+
+function changedFiles(parentFiles,files) {
+  const changed = [];
+  const allPaths = new Set([...Object.keys(parentFiles), ...Object.keys(files)]);
+  for (const path of [...allPaths].sort()) {
+    const before = Object.hasOwn(parentFiles,path) ? parentFiles[path] : null;
+    const after = Object.hasOwn(files,path) ? files[path] : null;
+    if (!before && after) {changed.push({ path, status: "added", size: after.length });}
+    else if (before && !after) {changed.push({ path, status: "deleted", size: before.length });}
+    else if (before && after && (before.length !== after.length || before.some((byte,i)=>byte !== after[i]))) {
+      changed.push({ path, status: "modified", size: after.length });
+    }
+  }
+  return changed;
+}
+
+function bases(left,right) {
+  const common = new Set([...left.keys()].filter(s=>right.has(s)));
+  for (const sha of [...common]) {
+    for (const parent of left.get(sha).parents) {common.delete(parent);}
+  }
+  return [...common].sort((a,b)=>a.localeCompare(b));
+}
+
+function ancestry(objects, tip) {
+  const graph = new Map();
+  const queue = [tip];
+  for (const sha of queue) {
+    if (graph.has(sha)) {continue;}
+    const object = objects.get(sha);
+    if (object?.type !== 'commit' || graph.size >= 20000) {throw new Error('Incomplete or oversized Git history');}
+    const {parents,message,author} = parseCommitObject(object.content);
+    graph.set(sha,{sha,shortSha:sha.slice(0,7),parents,message,author});
+    for (const parent of parents) {queue.push(parent);}
+  }
+  return graph;
+}
+
+async function historyPack(env,box,sha) {
+  const packed = await fetchGitEngineRepoPack(env,box,sha);
+  if (!packed.ok) {return null;}
+  const pack = extractPackFromUploadPackResponse(packed.bytes);
+  if (!pack) {return null;}
+  const objects = await unpackPackfile(pack);
+  if (objects.get(sha)?.type === 'tag') {
+    sha = /^object ([a-f0-9]{40})\n/.exec(new TextDecoder().decode(objects.get(sha).content))?.[1];
+  }
+  if (objects.get(sha)?.type !== 'commit') {return null;}
+  return {objects,sha};
+}
+
+async function compareRefs(env,box,base,baseRef,headRef) {
+  const missing = {status:404,data:null};
+  const unavailable = {status:503,data:null};
+  if (!baseRef || !headRef) {return missing;}
+  try {
+    const status = await getGitEngineRepoStatus(env,box);
+    if (!status.ok) {return status.status === 404 ? missing : unavailable;}
+    const a = resolveRefOid(status,baseRef), b = resolveRefOid(status,headRef);
+    if (!FULL_OID.test(a) || !FULL_OID.test(b)) {return missing;}
+    const leftPack = historyPack(env,box,a);
+    const [left,right] = await Promise.all([leftPack,a === b ? leftPack : historyPack(env,box,b)]);
+    if (!left || !right) {return unavailable;}
+    const baseOid = left.sha, headOid = right.sha;
+    const l = ancestry(left.objects,baseOid), r = ancestry(right.objects,headOid);
+    const common = bases(l,r);
+    if (common.length !== 1) {return {status:200,data:{...base,baseOid,headOid,comparisonError:common.length ? 'Multiple merge bases; select an explicit ancestor.' : 'These refs have no shared history.'}};}
+    const mergeBase = common[0];
+    const commits = [...r.values()].filter(c=>!l.has(c.sha));
+    const original = extractFilesFromCommit(right.objects,mergeBase);
+    const head = extractFilesFromCommit(right.objects,headOid);
+    const changed = changedFiles(original,head);
+    const basePaths = new Set(changedFiles(original,extractFilesFromCommit(left.objects,baseOid)).map(f=>f.path));
+    const overlap = changed.filter(f=>basePaths.has(f.path)).map(f=>f.path);
+    return {status:200,data:{...base,baseOid,headOid,mergeBase,commits,changed,overlap}};
+  } catch {return unavailable;}
 }
