@@ -509,7 +509,7 @@ export const SporeApp = Html.component({
       const initialFile = $.props.initialFile ? String($.props.initialFile).replace(/^\/+/, "") : "";
       const nextShell = initialFile
         ? reduceSporeShellState(base.model.shell as SporeShellState, "select-file", initialFile, initialFile)
-        : $.props.initialWorkspace ? reduceSporeShellState(base.model.shell as SporeShellState, "workspace", $.props.initialWorkspace) : base.model.shell;
+        : $.props.initialWorkspace ? reduceSporeShellState(base.model.shell as SporeShellState, "initial-workspace", $.props.initialWorkspace) : base.model.shell;
       if (hydratedRepo) {
         const needsOpen = Boolean(initialFile && !hydratedRepoOpen);
         const hub = needsOpen ? markWaveBusy(initialWaveHub, "repo.open", initialFile) : initialWaveHub;
@@ -2692,10 +2692,11 @@ export const SporeApp = Html.component({
               ? branchPath($.model.repoOwner, $.model.branchParent, activeBox, view)
               : workspacePath($.model.repoOwner, activeBox, view as Parameters<typeof workspacePath>[2]);
             if (location.pathname !== href) {history.pushState({}, "", href);}
-          } else if (cleanWants) {
-            syncRepoFileUrl($.model.repoOwner, activeBox, cleanWants);
-          } else if (action === "stage-files" || action === "close-file") {
-            syncRepoFileUrl($.model.repoOwner, activeBox, null);
+          } else if (!$.model.branchParent && !(typeof window !== "undefined" && location.pathname.endsWith("/files"))) {
+            // Workspace selections are not immutable Git blobs. Keep the workspace address.
+            if (cleanWants || action === "stage-files" || action === "close-file") {
+              syncRepoFileUrl($.model.repoOwner, activeBox, cleanWants);
+            }
           }
         }
         const cleanSelected = (curHub.repo.selectedPath || "").replace(/^\/+/, "");
@@ -3310,7 +3311,7 @@ export const SporeApp = Html.component({
                   h.span
                     .key(`lab-events-${boxName}`)
                     .class("hidden")
-                    .onMount(SporeEventsMount({ box: boxName }))
+                    .onMount(SporeEventsMount({ box: boxName, owner: "" }))
                     .children(""),
                 onWaveAction: (action: string, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
                 onWaveField: (field: string, value: string) => AppMessage.WaveFieldChanged({ field, value }),
@@ -3426,7 +3427,7 @@ export const SporeApp = Html.component({
                     eventsMount: h.span
                       .key(`events-${activeBox}`)
                       .class("hidden")
-                      .onMount(SporeEventsMount({ box: activeBox }))
+                      .onMount(SporeEventsMount({ box: activeBox, owner: typed.repoOwner || "" }))
                       .children(""),
                     settings: {
                       boxMeta: typed.boxMeta,

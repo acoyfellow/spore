@@ -6824,8 +6824,9 @@ async function handlePreviewRoutes(request, env, url) {
       repoSlug = String(repoTag).slice("repo:".length);
     }
     if (!repoSlug) {
-      const files = await readBoxWorkspaceFileMap(env, parentTarget?.box || target.box, { includeSporeMeta: true }).catch(() => new Map());
-      const rawOrigin = files.get(".spore/github-origin.json");
+      const stub = env.SPORE.get(env.SPORE.idFromName(parentTarget.box));
+      const rawOrigin = await stub.fetch(new Request(`https://spore.internal/files/.spore/github-origin.json?box=${encodeURIComponent(parentTarget.box)}`))
+        .then(res=>res.ok ? res.text() : null).catch(()=>null);
       if (rawOrigin) {
         try {
           const parsed = JSON.parse(typeof rawOrigin === "string" ? rawOrigin : new TextDecoder().decode(rawOrigin));
@@ -9554,7 +9555,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       });
     }
     if (url.pathname === "/ws/pty") {
-      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env);
+      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env,{routeOwner:url.searchParams.get("owner") || ""});
       if (!target.ok) {
         return Response.json(target, { status: target.status || 401 });
       }
@@ -9569,7 +9570,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       return stub.fetch(request);
     }
     if (url.pathname === "/ws/display") {
-      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env);
+      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env,{routeOwner:url.searchParams.get("owner") || ""});
       if (!target.ok) {
         return Response.json(target, { status: target.status || 401 });
       }
@@ -9584,7 +9585,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       return stub.fetch(request);
     }
     if (url.pathname === "/ws/events") {
-      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env);
+      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env,{routeOwner:url.searchParams.get("owner") || ""});
       if (!target.ok) {
         return Response.json(target, { status: target.status || 401 });
       }

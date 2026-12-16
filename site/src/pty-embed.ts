@@ -41,6 +41,7 @@ export function attachEmbeddedPty(
   opts: {
     id: string;
     box: string;
+    owner?: string;
     session?: string | null;
     initialCmd?: string | null;
     restoreSnapshot?: string | null;
@@ -78,6 +79,7 @@ export function attachEmbeddedPty(
       cols: String(cols),
       rows: String(rows),
     });
+    if (opts.owner) {params.set("owner",opts.owner);}
     if (opts.session) {params.set("session", opts.session);}
     const sock = new WebSocket(`${proto}//${location.host}/ws/pty?${params.toString()}`);
     sock.binaryType = "arraybuffer";

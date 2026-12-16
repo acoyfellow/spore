@@ -82,6 +82,7 @@ export interface SporeShellState {
   readonly collapsedDirs: ReadonlyArray<string>;
   readonly wsConnected: boolean;
   readonly previewMounted?: boolean;
+  readonly filesStage?: {readonly kind:"file";readonly path:string} | {readonly kind:"files";readonly dir:string};
   readonly displayRev: number;
   readonly terminal: {
     readonly mounted?: boolean;
@@ -191,11 +192,13 @@ export function reduceSporeShellState(
   arg = "",
   fallbackFile = "README.md"
 ): SporeShellState {
-  if (action === "workspace") {
+  if (action === "workspace" || action === "initial-workspace") {
     const terminal = { ...st.terminal, open: arg === "terminal", mounted: st.terminal.mounted || arg === "terminal" };
+    const filesStage = action === "initial-workspace" ? undefined : st.stage.kind === "file" || st.stage.kind === "files" ? st.stage
+      : st.stage.kind === "split" ? {kind:"file" as const,path:st.stage.path} : st.filesStage;
     const stage: SporeShellStage = arg === "branches" ? { kind: "branches" }
-      : arg === "preview" || (!arg && st.activeBox.startsWith("lab-")) ? { kind: "display" } : { kind: "files", dir: "" };
-    return { ...st, terminal, stage, previewMounted: st.previewMounted || stage.kind === "display" || st.stage.kind === "display", explorerDrawerOpen: false,
+      : arg === "preview" || (!arg && st.activeBox.startsWith("lab-")) ? { kind: "display" } : filesStage ?? { kind: "files", dir: "" };
+    return { ...st, terminal, stage, filesStage, previewMounted: st.previewMounted || stage.kind === "display" || st.stage.kind === "display", explorerDrawerOpen: false,
       overlay: arg === "settings" ? {kind: "modal", section: "general", query: ""} : {kind: "none"} };
   }
   if (action === "stage-display") {
@@ -762,13 +765,13 @@ const SporeShellInteractionMount = Mount.make("SporeShellInteractionMount", { ar
 
 const SporeShellPtyMount = Mount.make(
   "SporeShellPtyMount",
-  { args: { box: Schema.String, tabId: Schema.String } },
+  { args: { box: Schema.String, owner: Schema.String, tabId: Schema.String } },
   (node: HTMLElement, args) =>
     Effect.acquireRelease(
       Effect.sync(() =>
         attachEmbeddedPty(node, {
           id: `shell-pty-${args.box}-${args.tabId}`,
-          box: args.box,
+          box: args.box, owner: args.owner,
           session: `${args.box}-${args.tabId}`,
           initialCmd: null,
           restoreSnapshot: null,
@@ -862,6 +865,8 @@ export function renderSporeShellView<M>(
     repo.files[0]?.path ||
     "README.md";
   const activeFilePath = shell.stage.kind === "file" || shell.stage.kind === "split" ? shell.stage.path || firstFile : repo.selectedPath;
+  const filesPane = shell.stage.kind === "file" || shell.stage.kind === "files" ? shell.stage : shell.filesStage;
+  const workspaceKey = (path:string) => JSON.stringify([meta.ownerHandle,meta.boxName,path]);
   const activeTermTab = shell.terminal.tabs.find((t) => t.id === shell.terminal.activeTabId) || shell.terminal.tabs[0];
   const canManage = Boolean(settings?.boxMeta?.canManage);
   const currentVis = settings?.boxMeta?.visibility || "public";
@@ -1706,7 +1711,7 @@ export function renderSporeShellView<M>(
         copyRow("mcp-url", "MCP Streamable HTTP", mcpUrl),
         copyRow("http-exec", "HTTP Exec API", `curl -sS -X POST "${origin}/api/exec?box=${encodeURIComponent(meta.boxName)}" -H "content-type: application/json" -d '{"cmd":"ls -la /workspace"}'`),
         copyRow("live-url", "Live Rail Preview", liveUrl),
-        copyRow("ws-events", "Durable Object Live Events WebSocket", `${origin.replace(/^http/, "ws")}/ws/events?box=${encodeURIComponent(meta.boxName)}`),
+        copyRow("ws-events", "Durable Object Live Events WebSocket", `${origin.replace(/^http/, "ws")}/ws/events?box=${encodeURIComponent(meta.boxName)}&owner=${encodeURIComponent(meta.ownerHandle)}`),
         h.div
           .key(`trunk-mirror-${meta.boxName}`)
           .attr("data-box", meta.boxName)
@@ -2259,6 +2264,11 @@ export function renderSporeShellView<M>(
             shell.previewMounted || shell.stage.kind === "display"
               ? h.div.key("shell-preview").class(shell.stage.kind === "display" ? "h-full w-full overflow-y-auto" : "hidden").children(opts.displayNode)
               : h.span.class("hidden").children(""),
+            filesPane && shell.stage.kind !== "split"
+              ? h.div.key(workspaceKey(filesPane.kind === "file" ? "file:"+filesPane.path : "dir:"+filesPane.dir))
+                .class(shell.stage.kind === "file" || shell.stage.kind === "files" ? "h-full w-full min-h-0 flex flex-col" : "hidden")
+                .children(filesPane.kind === "file" ? renderCodePane(filesPane.path || firstFile) : renderFilesHomePane(filesPane.dir))
+              : h.span.class("hidden").children(""),
             shell.stage.kind === "branches"
               ? h.section.id("shell-branches-page").attr("aria-label", "Branches")
                 .class("flex flex-col h-full min-h-0 overflow-hidden")
@@ -2344,9 +2354,7 @@ export function renderSporeShellView<M>(
                   h.div.class("py-10 text-center text-xs text-[var(--sp-text-muted)]").children("Loading branches…")
                 )
                 )
-              : shell.stage.kind === "files"
-              ? renderFilesHomePane(shell.stage.dir)
-              : shell.stage.kind === "display"
+              : shell.stage.kind === "files" || shell.stage.kind === "file" || shell.stage.kind === "display"
               ? h.span.class("hidden").children("")
               : shell.stage.kind === "diff"
                 ? h.div
@@ -2354,8 +2362,6 @@ export function renderSporeShellView<M>(
                     .class("h-full w-full overflow-hidden")
                     .onMount(SplitDiffMount({ baseBox: shell.stage.baseBox || meta.boxName, headBox: meta.boxName }))
                     .children("")
-              : shell.stage.kind === "file"
-                ? renderCodePane(shell.stage.path || firstFile)
                 : h.div
                     .attr("data-shell-split", "1")
                     .class("h-full w-full flex flex-col xl:flex-row overflow-hidden")
@@ -2455,9 +2461,9 @@ export function renderSporeShellView<M>(
                   h.div.class("flex-1 min-h-0 relative").children(
                     ...shell.terminal.tabs.map((tab) =>
                       h.div
-                        .key(`pty-${meta.boxName}-${tab.id}`)
+                        .key(workspaceKey("pty:"+tab.id))
                         .class(tab.id === activeTermTab.id ? "absolute inset-0 p-1.5" : "hidden")
-                        .onMount(SporeShellPtyMount({ box: meta.boxName, tabId: tab.id }))
+                        .onMount(SporeShellPtyMount({ box: meta.boxName, owner: meta.ownerHandle, tabId: tab.id }))
                         .children("")
                     )
                   )

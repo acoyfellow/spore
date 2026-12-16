@@ -1671,16 +1671,16 @@ export const SporeTerminal = Mount.makeStream(
 
 export const SporeEventsMount = Mount.makeStream(
   "SporeEventsMount",
-  { args: { box: Schema.String } },
+  { args: { box: Schema.String, owner: Schema.String } },
   (_node: HTMLElement, args) =>
     Stream.callback<AppMessage>((queue) =>
       Effect.acquireRelease(
         Effect.sync(() =>
-          attachSporeEventsSocket(args.box, (ev) => {
+          attachSporeEventsSocket(args.box, args.owner, (ev) => {
             Queue.offerUnsafe(
               queue,
               AppMessage.SporeLiveEventReceived({
-                box: ev.box,
+                box: args.box,
                 eventType: ev.type,
                 path: ev.path ?? "",
                 step: typeof ev.step === "number" ? ev.step : -1,

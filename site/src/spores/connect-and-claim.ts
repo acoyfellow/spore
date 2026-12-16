@@ -84,6 +84,7 @@ export const WatchPopoverMount = Mount.make(
         let subOpen = false;
         let subscribed = false;
         let subBusy = false;
+        let statusLoaded = false;
         let subMessage = "";
         let subEndpoint = "";
         let subEvents: Record<string, boolean> = {
@@ -108,10 +109,13 @@ export const WatchPopoverMount = Mount.make(
         };
 
         const loadSubscriptionStatus = () => {
+          if (subBusy || statusLoaded) {return;}
+          subBusy = true;
           void fetch(`/api/boxes/${encodeURIComponent(args.boxName)}/subscribe`, { credentials: "same-origin" })
             .then((r) => (r.ok ? r.json() : null))
             .then((data: { subscribed?: boolean; subscriptions?: Array<{ endpoint?: string; events?: string[] }> } | null) => {
               if (disposed || !data) {return;}
+              statusLoaded = true;
               subscribed = Boolean(data.subscribed);
               const first = Array.isArray(data.subscriptions) ? data.subscriptions[0] : null;
               if (first?.endpoint) {subEndpoint = first.endpoint;}
@@ -124,9 +128,13 @@ export const WatchPopoverMount = Mount.make(
                   revoked: first.events.includes("revoked"),
                 };
               }
-              render();
             })
-            .catch(() => undefined);
+            .catch(() => undefined)
+            .finally(()=>{
+              subBusy = false;
+              if (!statusLoaded) {subMessage = "Subscription status unavailable. Reopen to retry.";}
+              if (!disposed) {render();}
+            });
         };
 
         const toggleSubscription = async () => {
@@ -247,7 +255,6 @@ export const WatchPopoverMount = Mount.make(
           }
         };
 
-        loadSubscriptionStatus();
 
         const render = () => {
           if (disposed) {return;}
@@ -286,6 +293,7 @@ export const WatchPopoverMount = Mount.make(
             const next = !subOpen;
             if (next) {
               broadcastCloseOtherPopovers("watch");
+              loadSubscriptionStatus();
             }
             subOpen = next;
             render();
@@ -347,7 +355,7 @@ export const WatchPopoverMount = Mount.make(
           const actionBtn = document.createElement("button");
           actionBtn.type = "button";
           actionBtn.id = "btn-repo-subscribe-submit";
-          actionBtn.disabled = subBusy;
+          actionBtn.disabled = subBusy || !statusLoaded;
           actionBtn.className = subscribed ? "sp-btn sp-btn-secondary sp-header-action w-full justify-center" : "sp-btn sp-btn-primary sp-header-action w-full justify-center";
           actionBtn.textContent = subBusy
             ? "Updating…"

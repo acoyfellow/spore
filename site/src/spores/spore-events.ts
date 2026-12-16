@@ -8,7 +8,7 @@ export interface SporeLiveEvent {
 }
 
 export function attachSporeEventsSocket(
-  box: string,
+  box: string, owner: string,
   onEvent: (event: SporeLiveEvent) => void
 ): () => void {
   if (typeof window === "undefined" || !box) {
@@ -34,7 +34,9 @@ export function attachSporeEventsSocket(
   const connect = () => {
     if (closed) {return;}
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${proto}//${window.location.host}/ws/events?box=${encodeURIComponent(box)}`;
+    const params = new URLSearchParams({box});
+    if (owner) {params.set("owner",owner);}
+    const url = `${proto}//${window.location.host}/ws/events?${params}`;
     try {
       ws = new WebSocket(url);
     } catch {
