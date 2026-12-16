@@ -214,7 +214,7 @@ export function buildLlmsTxt(origin) {
     `- POST ${base}/api/js?box=demo       body: {"code":"console.log(17*23)","input":{}}`,
     `- GET  ${base}/api/history?box=demo`,
     `- POST ${base}/api/rewind?box=demo   body: {"step":1}`,
-    `- POST ${base}/api/fork?box=demo     body: {"to":"branch-1","cmd":"ls /workspace"}`,
+    `- POST ${base}/api/fork?box=demo&owner=OWNER     body: {"to":"branch-1","cmd":"ls /workspace"}`,
     `- GET  ${base}/api/files?box=demo`,
     `- PUT  ${base}/api/files/<path>?box=demo`,
     `- GET  ${base}/api/files/<path>?box=demo`,

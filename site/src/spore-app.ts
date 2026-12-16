@@ -2882,6 +2882,7 @@ export const SporeApp = Html.component({
         );
       },
       WaveActionDone: ({ action, arg, payload, owner, activeBox }) => {
+        if (action==="community.fork" && (owner!==$.model.repoOwner || activeBox!==$.model.box || $.model.page!=="repo")) {return $;}
         if (action.startsWith("repo.") && owner && (owner !== $.model.repoOwner || activeBox !== $.model.box)) {return $;}
         const p = (payload || {}) as Record<string, unknown>;
         const hub=$.model.waveHub as WaveHubState;
@@ -2940,7 +2941,7 @@ export const SporeApp = Html.component({
         }
         if (action === "community.fork" && p.ok && typeof p.target === "string") {
           const authUser = ($.model.auth as AuthState).user;
-          const resolvedOwner = explicitOwner(p.ownerHandle) || explicitOwner(authUser?.handle);
+          const resolvedOwner = explicitOwner(p.ownerHandle);
           if (!resolvedOwner) {return $.set({...$.model,waveHub:nextHub}).run(LoadAuthAndBoxesCmd.make({}));}
           const nextRepoHub = markWaveBusy(nextHub, "repo.load", p.target);
           const nextState = $.set({

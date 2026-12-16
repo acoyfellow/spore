@@ -747,14 +747,9 @@ export async function runWaveActionAsync(
     case "community.fork": {
       const [source = "", customTarget = ""] = arg.split("\0");
       const cleanSource = source.trim();
-      const cleanCustom = customTarget
-        .trim()
-        .toLowerCase()
-        .replaceAll(/[^a-z0-9-]+/g, "-")
-        .replace(/^-+|-+$/g, "")
-        .slice(0, 48);
-      const target = cleanCustom || `${cleanSource}-fork-${Math.random().toString(36).slice(2, 6)}`;
-      return jsonPost(`/api/fork?box=${encodeURIComponent(cleanSource)}`, { to: target });
+      if (!owner && !cleanSource.startsWith('ext--')) {return {ok:false,error:'Source owner required'};}
+      const target = customTarget || `${cleanSource.slice(0,36)}-fork-${Math.random().toString(36).slice(2, 6)}`;
+      return jsonPost(`/api/fork${repoQuery(cleanSource)}`, { to: target });
     }
     case "profile.load": {
       const handle = arg || st.profile.handle;

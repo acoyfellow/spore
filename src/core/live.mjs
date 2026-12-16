@@ -37,8 +37,8 @@ export function forkWorkspaceEffect(env, sourceBox, targets) {
   return Effect.tryPromise({
     try: async () => {
       const sourceStub = env.SPORE.get(env.SPORE.idFromName(sourceBox));
-      const exported = await callStubJson(sourceStub, "/_export", { method: "GET" });
-      if (!exported.ok) {
+      const exported = await callStubJson(sourceStub, "/_export", { method: "GET", headers:{"x-spore-box":sourceBox} });
+      if (!exported.ok || !Array.isArray(exported.body?.entries)) {
         throw new Error(`Failed to export source box ${sourceBox}`);
       }
       const bundle = exported.body;
@@ -49,10 +49,11 @@ export function forkWorkspaceEffect(env, sourceBox, targets) {
           const hasCmd = typeof item.cmd === "string" && item.cmd.trim().length > 0;
           const imported = await callStubJson(targetStub, "/_import", {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: { "content-type": "application/json", "x-spore-box":targetBox },
             body: JSON.stringify({
               bundle,
               source: sourceBox,
+              fresh:item.fresh===true,
               ...(hasCmd
                 ? {
                     cmd: item.cmd,
@@ -62,19 +63,11 @@ export function forkWorkspaceEffect(env, sourceBox, targets) {
                 : {}),
             }),
           });
-          let execResult = imported.body && typeof imported.body === "object" && imported.body.exec ? imported.body.exec : null;
-          if (hasCmd && !execResult) {
-            const ran = await callStubJson(targetStub, "/exec", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                cmd: item.cmd,
-                shadow: Boolean(item.shadow),
-                timeoutMs: item.timeoutMs,
-              }),
-            });
-            execResult = ran.body;
+          if (!imported.ok || imported.body?.ok!==true || !Number.isInteger(imported.body.step)) {
+            throw new Error('Workspace import failed');
           }
+          const execResult=imported.body.exec;
+          if (hasCmd && !execResult) {throw new Error('Missing fork command result');}
           return {
             box: targetBox,
             imported: imported.body,

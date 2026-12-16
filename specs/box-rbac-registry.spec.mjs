@@ -1,3 +1,4 @@
+import {forkNames} from "../src/spores/fork.mjs";
 import {socialKey} from "../src/spores/social-key.mjs";
 import {watchTopic} from "../src/spores/route-owner.mjs";
 import {BoxRegistryStore,canReadBox} from "../src/box-registry.mjs";
@@ -82,6 +83,9 @@ export const spec = {
       const box={name:"app",doName:"u-alice--app",ownerEmail:"alice@example.test",visibility:s.visibility,sharedWith:s.invitedBob?["bob@example.test"]:[]};
       const allowed=canReadBox(box,{authenticated:true,user:{email:"bob@example.test"}}).allow;
       return !s.exists || (allowed===(s.invitedBob || s.visibility==="public") && socialKey(box)!==socialKey({...box,doName:"u-bob--app"}));
+    },
+    ForkTargetsMustBeDistinctAndCanonical() {
+      return forkNames([{box:"copy"}])?.[0]==="copy" && !forkNames([{box:"copy"},{box:"copy"}]) && !forkNames([{box:"COPY"}]);
     },
     WatchRequiresCurrentReadAndDistinctOwnerTopic(s) {
       const viewer={authenticated:true,user:{email:"bob@example.test"}};

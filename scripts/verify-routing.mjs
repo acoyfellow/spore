@@ -123,7 +123,7 @@ async function run(label,entry){
   }
 }
 for(const [label,entry] of [['check-routing-hydration'],['check-routing-http','default'],['check-vite-routing','vite'],
-  ['check-branch-routing','branch'],['check-pwa-routing','branch'],['check-profile-intent','branch'],['check-profile-history','branch'],['check-owner-routing','branch'],['check-social-routing','branch'],['check-watch-routing','branch'],['check-workspace-drafts','branch'],['check-private-routing','branch'],
+  ['check-branch-routing','branch'],['check-pwa-routing','branch'],['check-profile-intent','branch'],['check-profile-history','branch'],['check-owner-routing','branch'],['check-social-routing','branch'],['check-fork-routing','branch'],['check-watch-routing','branch'],['check-workspace-drafts','branch'],['check-private-routing','branch'],
   ['check-section-routing','section'],['check-git-routing','git'],['measure-profile-routing','branch']]){
   assertUnchanged();
   await run(label,entry);

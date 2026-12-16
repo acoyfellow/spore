@@ -226,7 +226,7 @@ const REST_ROUTES = [
   ["POST", "/api/snapshot/save?box=NAME", "Save compressed partial page-delta checkpoint to DO SQLite"],
   ["POST", "/api/snapshot/restore?box=NAME", "Verify SHA-256 delta checkpoint integrity (and optionally rewind workspace files)"],
   ["POST", "/api/swarm?box=NAME", "Fan out 1–8 parallel child DOs with divergence diffing"],
-  ["POST", "/api/fork?box=NAME", "Fork workspace into another named DO"],
+  ["POST", "/api/fork?box=NAME&owner=OWNER", "Sign in to copy the workspace to a new private spore"],
   ["GET/POST", "/api/history & /api/rewind", "Inspect or roll back /workspace step snapshots"],
   ["GET", "/api/runtimes", "List all 5 zero-container runtimes (linux-do, darwin-xnu, v8-isolate, mario-vm, circuit-box)"],
   ["GET/POST", "/mnt/oracle/first-divergence", "Pinpoint first circuit or kwtel syscall divergence & verify replay grounding"],
@@ -996,7 +996,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
       codeBlock(h, p, {
         key: "swarm-fork-code",
         label: "POST /api/fork",
-        code: `curl -sS -X POST "${origin}/api/fork?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"to":"demo-experiment"}'`,
+        code: `curl -sS -X POST "${origin}/api/fork?box=demo&owner=OWNER" \\\n  -H "content-type: application/json" \\\n  -d '{"to":"demo-experiment"}'`,
       })
     );
 };

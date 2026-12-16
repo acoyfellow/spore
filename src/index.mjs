@@ -1,3 +1,4 @@
+import {forkNames} from "./spores/fork.mjs";
 import {socialKey} from "./spores/social-key.mjs";
 import {readPolicy,storePolicy} from "./spores/pull-policy.mjs";
 import {checkExecutionGate} from "./spores/exec-gate.mjs";
@@ -3501,7 +3502,10 @@ export class LinuxBox extends DurableObject {
       const body = await request.json().catch(() => ({}));
       try {
         const result = await this.enqueue(async () => {
-          const imported = this.workspaceStore.importBundle(body.bundle, String(body.source || "fork"));
+          if (body.fresh && (this.workspaceStore.currentStep() || this.workspaceStore.listFiles().length)) {
+            throw new Error('Fork destination already contains workspace data');
+          }
+          const imported = this.workspaceStore.importBundle(body.bundle, body.fresh ? 'workspace' : String(body.source || "fork"));
           if (imported.changed !== false) {
             await this.flushGuestFsCache();
           }
@@ -3588,6 +3592,22 @@ export class LinuxBox extends DurableObject {
       const body = await request.json().catch(() => ({}));
       const identity = body.identity || { authenticated: false, user: null };
 
+      if (action === 'reserve-forks') {
+        const names=forkNames(body.targets);
+        if (!names || !identity.authenticated || !identity.user?.email) {return Response.json({error:'Invalid reservation'},{status:400});}
+        const ownerEmail=identity.user.email.toLowerCase();
+        const prefix=await ownerScopeHash(ownerEmail);
+        const {communityStore}=this.getRegistryServices();
+        return this.ctx.storage.transactionSync(()=>{
+          const ownerHandle=communityStore.getProfileByEmail(ownerEmail)?.handle;
+          if (!ownerHandle) {return Response.json({error:'Sign in again to register your profile'},{status:409});}
+          if (names.some(name=>this.boxRegistry.getByDoName(`${prefix}--${name}`) || this.boxRegistry.findForOwnerAndName(ownerEmail,name))) {
+            return Response.json({error:'Choose unused fork names'},{status:409});
+          }
+          const boxes=names.map(cleanName=>this.boxRegistry.insertNew({prefix,ownerEmail,ownerSub:identity.user.sub,cleanName}).record.doName);
+          return Response.json({ownerHandle,boxes},{status:201});
+        });
+      }
       if (action === "visible-branches") {
         const parent = this.boxRegistry.getByDoName(body.parent);
         const boxes = this.boxRegistry.visibleBranches(parent,identity).map(({name,updatedAt})=>({name,updatedAt}));
@@ -3676,14 +3696,24 @@ export class LinuxBox extends DurableObject {
           const stats = communityStore.getBoxSocialStats(key);
           const viewerEmail = identity?.authenticated ? identity?.user?.email || "" : "";
           const starredSet = viewerEmail ? new Set(communityStore.listStarredBoxNames(viewerEmail)) : new Set();
-          const forkSource = communityStore.getForkSource(key);
+          const sourceKey=communityStore.getForkSource(key)?.sourceBox || '';
+          let forkedFrom='';
+          if (sourceKey.startsWith('do:')) {
+            const source=this.boxRegistry.getByDoName(sourceKey.slice(3));
+            if (source && canReadBox(source,identity).allow) {
+              const handle=communityStore.getProfileByEmail(source.ownerEmail)?.handle;
+              if (handle) {forkedFrom=`${handle}/${source.name}`;}
+            }
+          } else if (sourceKey.startsWith('catalog:') && SHOWCASE_PUBLIC_BOXES.some(b=>socialKey(b)===sourceKey)) {
+            forkedFrom=sourceKey.slice(8);
+          }
           serialized = {
             ...serialized,
             ownerHandle: body.routeOwner || communityStore.getProfileByEmail(record.ownerEmail)?.handle || "",
             stars: stats.stars,
             forks: stats.forks,
             starred: starredSet.has(key),
-            forkedFrom: forkSource?.sourceBox || "",
+            forkedFrom,
           };
         }
         return Response.json({
@@ -10523,57 +10553,43 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       });
     }
     if (url.pathname === "/api/fork" && request.method === "POST") {
-      const sourceBox = sanitizeBoxName(url.searchParams.get("box"));
-      const body = await request.json().catch(() => ({}));
-      const targets = Array.isArray(body.targets)
-        ? body.targets
-        : typeof body.to === "string" && body.to.trim()
-          ? [{ box: body.to, cmd: body.cmd, shadow: body.shadow, timeoutMs: body.timeoutMs }]
-          : [];
-      if (!targets.length) {
-        return Response.json({ ok: false, error: "to or targets[] is required" }, { status: 400 });
-      }
-      if (targets.length > 10) {
-        return Response.json({ ok: false, error: "Maximum 10 fork targets per call" }, { status: 400 });
-      }
+      const fail=(status,error)=>Response.json({ok:false,error},{status});
+      const identity=await resolveIdentity(request,env);
+      if (!identity?.authenticated || !identity.user?.email) {return fail(401,'Sign in to fork');}
+      const source=url.searchParams.get('box');
+      const owner=repositoryOwner(url,source);
+      const external=isExternalPreviewBoxName(source) && !url.searchParams.has('owner');
+      if (url.searchParams.getAll('box').length!==1 || (!external && !owner)) {return fail(400,'Exact source required');}
+      const body=await request.json().catch(()=>null);
+      const targets=body?.targets ?? [{box:body?.to,cmd:body?.cmd,shadow:body?.shadow,timeoutMs:body?.timeoutMs}];
+      const names=forkNames(targets);
+      if (!names || (body?.targets && body.to!==undefined)) {return fail(400,'Choose 1–10 distinct canonical fork names');}
       try {
-        const sourceTarget = await resolveAuthorizedBoxTarget(sourceBox, request, env);
-        if (!sourceTarget.ok) {
-          return Response.json(sourceTarget, { status: sourceTarget.status || 401 });
+        let sourceKey='',sourceDo=source;
+        if (external) {
+          const meta=await readExternalPreviewMeta(env,source);
+          if (!meta || meta.expired || meta.boxName!==source) {return fail(404,'Preview unavailable');}
+        } else {
+          const resolved=await resolveAuthorizedBoxTarget(source,request,env,{routeOwner:owner});
+          if (!resolved.ok || (resolved.record ? resolved.record.name!==source : resolved.showcaseOwner!==owner)) {return fail(404,'Source unavailable');}
+          sourceDo=resolved.box;
+          sourceKey=socialKey(resolved.record || {ownerHandle:owner,name:source});
         }
-        const identity = sourceTarget.identity || (await resolveIdentity(request, env).catch(() => null));
-        const callerEmail = identity?.authenticated && identity?.user?.email ? identity.user.email : null;
-        const primaryTarget = sanitizeBoxName(targets[0].box);
-        let ownerHandle = "spore";
-        let resolvedTargets = targets.map((item) => ({ ...item, box: sanitizeBoxName(item.box) }));
-        if (callerEmail) {
-          const prof = await callBoxRegistryRoute(
-            env,
-            "GET",
-            `/profile?email=${encodeURIComponent(callerEmail)}`
-          ).catch(() => null);
-          ownerHandle =
-            prof?.data?.profile?.handle ||
-            callerEmail.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-") ||
-            "spore";
-          resolvedTargets = await Promise.all(
-            resolvedTargets.map(async (item) => {
-              const created = await callBoxRegistry(env, "create", {
-                name: item.box,
-                visibility: "private",
-                isLab: false,
-                labTags: [`forked:${sourceBox}`],
-                identity,
-              }).catch(() => null);
-              const doName = created?.data?.box?.doName || item.box;
-              return { ...item, box: doName };
-            })
-          );
+        const reservation=await callBoxRegistry(env,'reserve-forks',{identity,targets:names.map(box=>({box}))});
+        if (reservation.status!==201) {return fail(reservation.status===409?409:503,reservation.data.error || 'Reservation failed');}
+        const {ownerHandle,boxes}=reservation.data;
+        const prefix=await ownerScopeHash(identity.user.email.toLowerCase());
+        if (!ownerHandle || names.some((name,i)=>boxes?.[i]!==`${prefix}--${name}` || boxes[i]===sourceDo)) {return fail(503,'Invalid reservation');}
+        const forked=await forkWorkspace(env,sourceDo,targets.map(({cmd,shadow,timeoutMs},i)=>({cmd,shadow,timeoutMs,box:boxes[i],fresh:true})));
+        if (sourceKey) {
+          for (const doName of boxes) {
+            const event=await callBoxRegistryRoute(env,'POST','/fork-event',{sourceBox:sourceKey,targetBox:socialKey({doName}),actorHandle:ownerHandle});
+            if (!event.data?.ok) {return fail(503,'Imported but could not record fork');}
+          }
         }
-        const forked = await forkWorkspace(env, sourceTarget.box, resolvedTargets);
-        return Response.json({ ...forked, target: primaryTarget, ownerHandle });
-      } catch (error) {
-        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 500 });
+        return Response.json({...forked,source,ownerHandle,target:names[0],forks:forked.forks.map((row,i)=>({...row,box:names[i]}))});
+      } catch {
+        return fail(503,'Fork incomplete. Check private destinations before retrying.');
       }
     }
     if (url.pathname.startsWith("/api/")) {

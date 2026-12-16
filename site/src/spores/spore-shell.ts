@@ -512,6 +512,7 @@ const RepoOverflowMount = Mount.make("RepoOverflowMount", { args: {} }, (btn: HT
       };
 
       const onOutside = (ev: MouseEvent) => {
+        if ((ev.target as Element)?.closest?.("#btn-shell-fork")) {setOpen(false);return;}
         if (!open) {return;}
         const group = getGroup();
         if (!btn.contains(ev.target as Node) && !(group && group.contains(ev.target as Node))) {
@@ -2641,7 +2642,7 @@ export function renderSporeShellView<M>(
             .attr("role", "dialog")
             .attr("aria-modal", "true")
             .attr("aria-label", `Fork ${meta.displayName}`)
-            .class("fixed inset-0 z-50 flex items-start justify-center p-3 sm:pt-24")
+            .class("fixed inset-0 z-[200] flex items-start justify-center p-3 sm:pt-24")
             .children(
               h.div
                 .attr("aria-hidden", "true")
@@ -2671,7 +2672,7 @@ export function renderSporeShellView<M>(
                   ),
                   h.div.class("p-4 flex flex-col gap-3").children(
                     h.p.class("text-xs text-[var(--sp-text-subtle)] leading-relaxed").children(
-                      `Clone all ${visibleFileCount} workspace file${visibleFileCount === 1 ? "" : "s"} and commit history into a new isolated Durable Object.`
+                      `Copy the current workspace into a new private spore. Commit history is not copied.`
                     ),
                     h.label.class("flex flex-col gap-1.5").children(
                       h.span.class("text-xs font-medium text-[var(--sp-text-subtle)]").children("New spore name"),

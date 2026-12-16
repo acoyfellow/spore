@@ -210,7 +210,7 @@ test("handleMcpRequest serves initialize, tools/list, and tools/call cleanly", a
             const body = req.method === "POST" || req.method === "PUT" ? await req.text() : null;
             calls.push({ id, method: req.method, path: u.pathname, body });
             if (u.pathname === "/_export") {return Response.json({ step: 2, entries: [] });}
-            if (u.pathname === "/_import") {return Response.json({ ok: true, step: 1, files: 0, bytes: 0 });}
+            if (u.pathname === "/_import") {return Response.json({ ok: true, step: 1, files: 0, bytes: 0, exec: {ok:true,stdout:"import command result",exitCode:0} });}
             if (u.pathname === "/exec") {return Response.json({ ok: true, stdout: "hi\n", stderr: "", exitCode: 0, shadow: true, committed: false });}
             if (u.pathname === "/history") {return Response.json({ ok: true, step: 1, history: [] });}
             return Response.json({ ok: true });
@@ -259,6 +259,9 @@ test("handleMcpRequest serves initialize, tools/list, and tools/call cleanly", a
   const forkBody = await forkRes.json();
   assert.equal(forkBody.result.isError, false);
   assert.match(forkBody.result.content[0].text, /"box": "beta"/);
+  assert.match(forkBody.result.content[0].text, /import command result/);
+  assert.deepEqual(calls.filter(c=>c.id==="beta").map(c=>c.path),["/_import"]);
+  assert.equal(JSON.parse(calls.find(c=>c.path==="/_import").body).cmd,"ls");
 });
 
 test("renderBenchHtml includes live benchmark runner, Obel Mono font, and honest limits", () => {

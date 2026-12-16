@@ -1,4 +1,4 @@
-import { previewFor } from "../../../shared/canonical-route.mjs";
+import { previewFor,repoPath } from "../../../shared/canonical-route.mjs";
 import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
 import { fetchJsonDeduped, invalidateDedupedGet } from "../app/fetch-dedupe";
@@ -597,9 +597,9 @@ export const RepoMetaRailMount = Mount.make(
           aboutSec.append(descEl);
 
           if (args.parentRepo || state.forkedFrom) {
-            const originSlug = args.parentRepo || state.forkedFrom;
+            const [originOwner,originSlug] = args.parentRepo ? [args.ownerHandle,args.parentRepo] : state.forkedFrom.split("/");
             const originLink = document.createElement("a");
-            originLink.href = `/${encodeURIComponent(args.ownerHandle)}/${encodeURIComponent(originSlug)}`;
+            originLink.href = repoPath(originOwner,originSlug);
             originLink.className =
               "inline-flex items-center gap-1.5 min-h-6 text-[12px] font-mono text-[var(--sp-accent)] hover:underline";
             originLink.textContent = args.parentRepo
@@ -769,7 +769,7 @@ export const RepoMetaRailMount = Mount.make(
           if (typeof detail.stars === "number") {state.stars = detail.stars;}
           if (typeof detail.starred === "boolean") {state.starred = detail.starred;}
           if (typeof detail.forks === "number") {state.forks = detail.forks;}
-          if (typeof detail.forkedFrom === "string" && detail.forkedFrom) {state.forkedFrom = detail.forkedFrom;}
+          if (typeof detail.forkedFrom === "string") {state.forkedFrom = detail.forkedFrom;}
           if (typeof detail.description === "string" && detail.description) {state.description = detail.description;}
           if (typeof detail.image === "string" && detail.image) {state.runtime = detail.image;}
           if (Array.isArray(detail.labTags)) {state.tags = [...detail.labTags];}
@@ -786,7 +786,7 @@ export const RepoMetaRailMount = Mount.make(
             state.stars = Number(data.box.stars ?? state.stars);
             state.forks = Number(data.box.forks ?? state.forks);
             state.starred = Boolean(data.box.starred);
-            state.forkedFrom = data.box.forkedFrom || state.forkedFrom;
+            state.forkedFrom = data.box.forkedFrom || "";
             if (data.box.description) {state.description = data.box.description;}
             if (data.box.image) {state.runtime = data.box.image;}
             if (data.box.visibility) {state.visibility = data.box.visibility;}

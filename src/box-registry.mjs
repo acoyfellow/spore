@@ -410,6 +410,10 @@ export class BoxRegistryStore {
     }
 
     const prefix = await ownerScopeHash(ownerEmail);
+    return this.insertNew({prefix,ownerEmail,ownerSub,cleanName,cleanVis,cleanImage,isLab,labTags,sharedWith});
+  }
+
+  insertNew({prefix,ownerEmail,ownerSub,cleanName,cleanVis='private',cleanImage='blank',isLab=false,labTags=[],sharedWith=[]}) {
     const doName = `${prefix}--${cleanName}`;
     const id = doName;
     const now = new Date().toISOString();
