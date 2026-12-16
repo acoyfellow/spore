@@ -581,6 +581,7 @@ const SporeShellInteractionMount = Mount.make("SporeShellInteractionMount", { ar
         if (ev.key === "Tab" && (ev.target as HTMLElement | null)?.id === "spore-code-editor") {
           ev.preventDefault();
           const ta = ev.target as HTMLTextAreaElement;
+          if (ta.readOnly) {return;}
           const start = ta.selectionStart ?? 0;
           const end = ta.selectionEnd ?? start;
           const next = `${ta.value.slice(0, start)}  ${ta.value.slice(end)}`;
@@ -1392,7 +1393,7 @@ export function renderSporeShellView<M>(
             ? h.button
                 .attr("type", "button")
                 .id("btn-shell-save-file")
-                .attr("disabled", repo.saving ? "true" : undefined)
+                .attr("disabled", repo.saving || repo.draftConflict ? "true" : undefined)
                 .attr("title", "Save file (⌘S)")
                 .class("sh-text-button sh-save-button")
                 .on("click", repoActions.onSaveFile())
@@ -1522,6 +1523,10 @@ export function renderSporeShellView<M>(
           )
         )
       ),
+      repo.draftConflict ? h.div.attr("role","alert").class("p-2 text-xs").children(
+        "Workspace changed since this draft. Revert to load the workspace version, or ",
+        h.button.id("accept-workspace-draft").attr("type","button").class("underline").on("click",opts.onShellAction("accept-draft")).children("Keep my draft")
+      ) : repo.error || repo.draftStatus ? h.div.id("workspace-draft-status").attr("role","status").class("px-3 py-1 text-xs").children(repo.error || repo.draftStatus || "") : h.span.class("hidden").children(""),
       repo.fileLoading
         ? h.div.class("flex-1 flex items-center justify-center text-xs font-mono text-[var(--sp-text-muted)]").children(
             `Reading ${path} from ${meta.boxName}…`
@@ -1548,6 +1553,7 @@ export function renderSporeShellView<M>(
                   ),
                 h.textarea
                   .id("spore-code-editor")
+                  .attr("readonly",repo.draftConflict ? "true" : undefined)
                   .attr("aria-label", `Code editor for ${path}`)
                   .attr("spellcheck", "false")
                   .attr("autocomplete", "off")

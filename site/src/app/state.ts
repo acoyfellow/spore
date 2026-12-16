@@ -662,6 +662,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   NavigatedAccount: {},
   NavigatedRepo: { box: Schema.String, owner: Schema.optional(Schema.NullOr(Schema.String)) },
   SporeLiveEventReceived: {
+    owner: Schema.String,
     box: Schema.String,
     eventType: Schema.String,
     path: Schema.String,

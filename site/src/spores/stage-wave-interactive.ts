@@ -526,7 +526,7 @@ export function markWaveBusy(st: WaveHubState, action: string, arg: string): Wav
     case "repo.load":
       return { ...st, repo: { ...st.repo, box: arg || st.repo.box, loading: true, error: null, notice: null, copiedClone: false } };
     case "repo.open":
-      return { ...st, repo: { ...st.repo, selectedPath: arg, fileLoading: true, editing: false, tab: "files", error: null } };
+      return { ...st, repo: { ...st.repo, selectedPath: arg, fileLoading: true, editing: false, fileContent:null, draftContent:"", draftStatus:null, draftConflict:false, tab: "files", error: null } };
     case "repo.save":
     case "repo.create":
     case "repo.rename":
@@ -908,12 +908,15 @@ export async function runWaveActionAsync(
       const path = (st.repo.selectedPath || "").replace(/^\/+/, "");
       if (!path) {return { ok: false, error: "No file selected" };}
       const encPath = path.split("/").map(encodeURIComponent).join("/");
-      invalidateDedupedGet(`/api/files/${encPath}`);
-      const res = await fetch(`/api/files/${encPath}${repoQuery(box)}`, {
-        method: "PUT",
+      if(st.repo.fileLoading || st.repo.fileContent===null || st.repo.draftConflict) {return {ok:false,error:"Review the file before saving."};}
+      const url = `/api/files/${encPath}${repoQuery(box)}`;
+      const res = await fetch(url, {
+        method: "PUT",redirect:"error",
         body: st.repo.draftContent,
       }).catch(() => null);
-      if (!res || !res.ok) {return { ok: false, error: `Failed to save ${path}` };}
+      if (!res?.ok || (await res.json().catch(()=>null))?.ok!==true) {return { ok: false, path, error: `Failed to save ${path}` };}
+      invalidateDedupedGet(url);
+      repoLoadRecentCache.delete(repoQuery(box));
       const filesRes = await fetch(`/api/files${repoQuery(box)}`).then((r) => r.json()).catch(() => ({}));
       const histRes = await fetch(`/api/history${repoQuery(box)}`).then((r) => r.json()).catch(() => ({}));
       return {

@@ -49,6 +49,8 @@ export interface RepoBrowserState {
   readonly fileLoading: boolean;
   readonly editing: boolean;
   readonly draftContent: string;
+  readonly draftStatus?: string | null;
+  readonly draftConflict?: boolean;
   readonly newFilePath: string;
   readonly saving: boolean;
   readonly history: ReadonlyArray<RepoHistoryStep>;

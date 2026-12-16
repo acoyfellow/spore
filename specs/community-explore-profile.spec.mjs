@@ -115,6 +115,14 @@ export const spec = {
   },
 
   invariants: {
+    WorkspaceDraftScope(s) {
+      if (!s.repoRoute) {return true;}
+      const {owner,metadataOwner,name} = s.repoRoute;
+      const key = (viewer,handle,path) => JSON.stringify([true,viewer,handle,name,path]);
+      const saved = key("alice",owner,"dir/a");
+      return saved === key("alice",metadataOwner,"dir/a") &&
+        saved !== key("bob",owner,"dir/a") && saved !== key("alice",owner,"a");
+    },
     PreviewHasOpaqueOrigin(s) {
       return !s.repoRoute || (previewPolicy.startsWith("sandbox ") && !previewPolicy.includes("allow-same-origin"));
     },

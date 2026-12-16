@@ -1680,6 +1680,7 @@ export const SporeEventsMount = Mount.makeStream(
             Queue.offerUnsafe(
               queue,
               AppMessage.SporeLiveEventReceived({
+                owner: args.owner,
                 box: args.box,
                 eventType: ev.type,
                 path: ev.path ?? "",

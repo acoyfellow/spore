@@ -1,3 +1,4 @@
+import {workspaceDraftKey, persistWorkspaceDraft, restoreWorkspaceDraft} from "./app/workspace-draft";
 import {explicitOwner,savedRepo} from "./app/repo-path";
 import { branchPath, previewPath, workspacePath, mountPath, profilePath, profileQuery, profileTitle } from "../../shared/canonical-route.mjs";
 import { UnclaimedBannerMount } from "./spores/connect-and-claim";
@@ -2635,7 +2636,8 @@ export const SporeApp = Html.component({
           RunWaveActionCmd.make({ owner: resolvedOwner, action: "repo.load", arg: box, waveHub: nextHub, activeBox: box })
         );
       },
-      SporeLiveEventReceived: ({ box, eventType }) => {
+      SporeLiveEventReceived: ({ box, owner, eventType, path }) => {
+        if (box !== $.model.box || owner !== $.model.repoOwner) {return $;}
         const curShell = $.model.shell as SporeShellState;
         if (eventType === "connected") {
           return $.set({ ...$.model, shell: reduceSporeShellState(curShell, "ws-connected") });
@@ -2646,6 +2648,10 @@ export const SporeApp = Html.component({
         if (eventType === "files_changed" || eventType === "step_changed" || eventType === "snapshot_changed") {
           const bumped = reduceSporeShellState(curShell, "display-bump");
           const curHub = $.model.waveHub as WaveHubState;
+          // The pending PUT already refreshes the listing and history.
+          if(eventType==="files_changed" && curHub.repo.saving && path.replace(/^\/+/,"")===curHub.repo.selectedPath) {
+            return $.set({...$.model,shell:bumped});
+          }
           return $.set({ ...$.model, shell: bumped }).run(
             RunWaveActionCmd.make({ owner: $.model.repoOwner, action: "repo.load", arg: box, waveHub: curHub, activeBox: box })
           );
@@ -2664,6 +2670,11 @@ export const SporeApp = Html.component({
           curHub.repo.files.find((f) => f.path.toLowerCase() === "readme.md")?.path ||
           curHub.repo.files[0]?.path ||
           "README.md";
+        if (action === "accept-draft") {
+          const key=workspaceDraftKey($.model.auth as AuthState,$.model.repoOwner,activeBox,curHub.repo.selectedPath);
+          const repo=persistWorkspaceDraft(key,{...curHub.repo,draftConflict:false});
+          return $.set({...$.model,waveHub:{...curHub,repo}});
+        }
         const nextShell = reduceSporeShellState(curShell, action, arg, fallbackFile);
         if (action === "open-new-file") {
           const cleanDir = String(arg || "").replace(/^\/+|\/+$/g, "");
@@ -2700,6 +2711,11 @@ export const SporeApp = Html.component({
           return $.set({ ...$.model, shell: nextShell, waveHub: busyHub }).run(
             RunWaveActionCmd.make({ owner: $.model.repoOwner, action: "repo.open", arg: cleanWants, waveHub: busyHub, activeBox })
           );
+        }
+        if(cleanWants && $.model.page==="repo") {
+          const key=workspaceDraftKey($.model.auth as AuthState,$.model.repoOwner,activeBox,cleanWants);
+          const repo=restoreWorkspaceDraft(key,curHub.repo);
+          return $.set({...$.model,shell:nextShell,waveHub:{...curHub,repo}});
         }
         return $.set({ ...$.model, shell: nextShell });
       },
@@ -2811,7 +2827,13 @@ export const SporeApp = Html.component({
         return $.set({ ...$.model, demo: { ...cur, copiedKey: key } }).run(CopyTextCmd.make({ text }));
       },
       WaveFieldChanged: ({ field, value }) => {
-        const nextHub = applyWaveFieldChange($.model.waveHub as WaveHubState, field, value);
+        let nextHub = applyWaveFieldChange($.model.waveHub as WaveHubState, field, value);
+        if(field==="repo.draft" && $.model.page==="repo") {
+          const key=workspaceDraftKey($.model.auth as AuthState,$.model.repoOwner,$.model.box,nextHub.repo.selectedPath);
+          if(nextHub.repo.draftConflict && value!==nextHub.repo.fileContent) {return $;}
+          const repo=persistWorkspaceDraft(key,{...nextHub.repo,error:null});
+          nextHub={...nextHub,repo:{...repo,draftConflict:!!repo.draftConflict && repo.draftContent!==repo.fileContent}};
+        }
         if ($.model.page === "profile" && $.model.box && typeof window !== "undefined" &&
             ["profile.tab", "profile.query", "profile.visFilter", "profile.sort"].includes(field)) {
           const path = profilePath($.model.box, nextHub.profile);
@@ -2837,6 +2859,10 @@ export const SporeApp = Html.component({
         return $.set({ ...$.model, waveHub: nextHub });
       },
       WaveActionTriggered: ({ action, arg }) => {
+        if(action==="repo.save") {
+          const repo=($.model.waveHub as WaveHubState).repo;
+          if(repo.saving || repo.fileLoading || repo.fileContent===null || repo.draftConflict) {return $;}
+        }
         const nextHub = markWaveBusy($.model.waveHub as WaveHubState, action, arg);
         return $.set({ ...$.model, waveHub: nextHub }).run(
           RunWaveActionCmd.make({ owner: $.model.repoOwner, action, arg, waveHub: nextHub, activeBox: $.model.box })
@@ -2845,7 +2871,16 @@ export const SporeApp = Html.component({
       WaveActionDone: ({ action, arg, payload, owner, activeBox }) => {
         if (action.startsWith("repo.") && owner && (owner !== $.model.repoOwner || activeBox !== $.model.box)) {return $;}
         const p = (payload || {}) as Record<string, unknown>;
-        const nextHub = applyWaveActionResult($.model.waveHub as WaveHubState, action, arg, p);
+        const hub=$.model.waveHub as WaveHubState;
+        if(action==="repo.open" && hub.repo.selectedPath!==arg) {return $;}
+        if(action==="repo.save" && p.path && p.path!==hub.repo.selectedPath) {
+          return $.set({...$.model,waveHub:{...hub,repo:{...hub.repo,saving:false}}});
+        }
+        let nextHub = applyWaveActionResult(hub, action, arg, p);
+        if($.model.page==="repo" && p.ok && (action==="repo.open" || action==="repo.save")) {
+          const key=workspaceDraftKey($.model.auth as AuthState,$.model.repoOwner,$.model.box,nextHub.repo.selectedPath);
+          nextHub={...nextHub,repo:action==="repo.open" ? restoreWorkspaceDraft(key,nextHub.repo) : persistWorkspaceDraft(key,nextHub.repo)};
+        }
         if (action === "account.deleteConfirm" && (p.ok || p.verifiedClean)) {
           const auth = $.model.auth as AuthState;
           return $.set({
