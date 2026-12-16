@@ -739,8 +739,11 @@ export async function runWaveActionAsync(
       qs.set("sort", st.community.sort);
       return fetchJsonSafe(`/api/feed?${qs.toString()}`);
     }
-    case "community.star":
-      return jsonPost(`/api/boxes/${encodeURIComponent(arg)}/star`, {});
+    case "community.star": {
+      const [handle,name]=arg.split('/');
+      if (!handle || !name) {return {ok:false,error:"Repository owner required"};}
+      return jsonPost(`/api/boxes/${encodeURIComponent(name)}/star?owner=${encodeURIComponent(handle)}`, {});
+    }
     case "community.fork": {
       const [source = "", customTarget = ""] = arg.split("\0");
       const cleanSource = source.trim();
@@ -1310,27 +1313,21 @@ export function applyWaveActionResult(
       if (errStr) {
         return { ...st, community: { ...st.community, error: errStr } };
       }
-      const starred = Boolean(p.starred);
-      const starCount = Number(p.starCount ?? 0);
+      const starred=Boolean(p.starred);
+      const matches=(item:FeedBoxItem)=>`${item.ownerHandle}/${item.name}`===arg;
+      const update=<T extends FeedBoxItem>(item:T)=>matches(item) ? {...item,starredByViewer:starred,stars:Number(p.starCount)} : item;
+      const profile=st.profile.profile;
+      const boxes=profile?.boxes.map(update) ?? [];
+      let favorites=profile?.starredBoxes.map(update) ?? [];
+      if (profile && p.viewerProfile===profile.handle) {
+        const current=boxes.find(matches);
+        if (!starred) {favorites=favorites.filter(item=>!matches(item));}
+        else if (current && !favorites.some(matches)) {favorites=[current,...favorites];}
+      }
       return {
         ...st,
-        community: {
-          ...st.community,
-          items: st.community.items.map((item) =>
-            item.name === arg ? { ...item, starredByViewer: starred, stars: starCount } : item
-          ),
-        },
-        profile: st.profile.profile
-          ? {
-              ...st.profile,
-              profile: {
-                ...st.profile.profile,
-                boxes: st.profile.profile.boxes.map((item) =>
-                  item.name === arg ? { ...item, starredByViewer: starred, stars: starCount } : item
-                ),
-              },
-            }
-          : st.profile,
+        community:{...st.community,items:st.community.items.map(update)},
+        profile:profile ? {...st.profile,profile:{...profile,boxes,starredBoxes:favorites}} : st.profile,
       };
     }
     case "community.fork":

@@ -1,3 +1,4 @@
+import {socialKey} from "./spores/social-key.mjs";
 import {readPolicy,storePolicy} from "./spores/pull-policy.mjs";
 import {checkExecutionGate} from "./spores/exec-gate.mjs";
 import {readTraceHistory} from "./spores/trace-history.mjs";
@@ -3657,23 +3658,31 @@ export class LinuxBox extends DurableObject {
           if (!record) {record = this.boxRegistry.findPublicOrByIdOrName(rawName);}
         }
         if (!record) {
-          return Response.json({ ok: true, found: false, record: null });
+          const catalog=SHOWCASE_PUBLIC_BOXES.find(b=>b.ownerHandle===body.routeOwner && b.name===rawName);
+          let social=null;
+          if (catalog) {
+            const store=this.getRegistryServices().communityStore;
+            const key=socialKey(catalog);
+            social={...store.getBoxSocialStats(key),starred:identity?.authenticated && store.listStarredBoxNames(identity.user.email).includes(key)};
+          }
+          return Response.json({ ok: true, found: false, record: null, social });
         }
         const readCheck = canReadBox(record, identity);
         const manageCheck = canManageBox(record, identity);
         let serialized = readCheck.allow ? serializeBoxForCaller(record, identity) : null;
         if (serialized) {
           const { communityStore } = this.getRegistryServices();
-          const stats = communityStore.getBoxSocialStats(record.name);
+          const key=socialKey(record);
+          const stats = communityStore.getBoxSocialStats(key);
           const viewerEmail = identity?.authenticated ? identity?.user?.email || "" : "";
           const starredSet = viewerEmail ? new Set(communityStore.listStarredBoxNames(viewerEmail)) : new Set();
-          const forkSource = communityStore.getForkSource(record.name);
+          const forkSource = communityStore.getForkSource(key);
           serialized = {
             ...serialized,
             ownerHandle: body.routeOwner || communityStore.getProfileByEmail(record.ownerEmail)?.handle || "",
             stars: stats.stars,
             forks: stats.forks,
-            starred: starredSet.has(record.name),
+            starred: starredSet.has(key),
             forkedFrom: forkSource?.sourceBox || "",
           };
         }
@@ -6469,12 +6478,12 @@ async function handleCommunityRoutes(request, env, url) {
   }
   const starMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/star$/);
   if (starMatch && request.method === "POST") {
-    const email = await resolveSignedInEmail(request, env);
-    if (!email) {return unauthorizedJson();}
-    const reg = await callBoxRegistryRoute(env, "POST", "/star", {
-      boxName: decodeURIComponent(starMatch[1]),
-      userEmail: email,
-    });
+    const identity=await resolveIdentity(request,env);
+    if (!identity?.authenticated || !identity.user?.email) {return unauthorizedJson();}
+    const boxName=starMatch[1];
+    const owner=repositoryOwner(url,boxName);
+    if (!owner) {return Response.json({ok:false,error:"A canonical owner is required"},{status:400});}
+    const reg=await callBoxRegistryRoute(env,"POST","/star",{boxName,owner,identity});
     return Response.json(reg.data, { status: reg.status });
   }
   const profileMatch = url.pathname.match(/^\/api\/profiles\/([^/]+)$/);
@@ -8452,6 +8461,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
               {
                 ok: true,
                 box: {
+                  ...reg.data?.social,
                   name: showcase.name,
                   doName: showcase.name,
                   ownerHandle: showcase.ownerHandle,

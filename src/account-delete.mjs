@@ -256,6 +256,7 @@ export function buildAccountDeletionManifest({ services, email } = {}) {
   const handle = profile?.handle || "";
   const ownedBoxes = cleanEmail ? listOwnedBoxRecords(services, cleanEmail) : [];
   const boxNames = normalizeBoxNameList(ownedBoxes.map((b) => b.name));
+  const socialKeys=ownedBoxes.filter(b=>b.doName).map(b=>`do:${b.doName}`);
   const sharedBoxes = cleanEmail ? listSharedBoxIdsForEmail(services, cleanEmail) : [];
   const cell = cleanEmail ? services.cellRegistry.getCell(cleanEmail) : null;
   const crewAgents = cleanEmail ? services.crewPassports.listAgents({ ownerEmail: cleanEmail, includeRevoked: true }) : [];
@@ -277,7 +278,7 @@ export function buildAccountDeletionManifest({ services, email } = {}) {
   let crewAuditEntries = 0;
   if (sql && cleanEmail) {
     starsByUser = sqlCount(sql, "SELECT COUNT(*) AS n FROM stars WHERE user_email = ?", cleanEmail);
-    for (const boxName of boxNames) {
+    for (const boxName of [...boxNames,...socialKeys]) {
       starsOnOwnedBoxes += sqlCount(sql, "SELECT COUNT(*) AS n FROM stars WHERE box_name = ?", boxName);
       forksOnOwnedBoxes += sqlCount(sql, "SELECT COUNT(*) AS n FROM forks WHERE target_box = ?", boxName);
     }
@@ -336,6 +337,13 @@ export function cleanupBoxReferencesInRegistry({ services, boxName, doName = "" 
   };
   if (!sql || targets.length === 0) {
     return { ok: true, targets, deleted };
+  }
+  if (doName) {
+    const key=`do:${doName}`;
+    deleted.stars+=sqlCount(sql,"SELECT COUNT(*) AS n FROM stars WHERE box_name = ?",key);
+    sql.exec("DELETE FROM stars WHERE box_name = ?",key);
+    deleted.forks+=sqlCount(sql,"SELECT COUNT(*) AS n FROM forks WHERE target_box = ?",key);
+    sql.exec("DELETE FROM forks WHERE target_box = ?",key);
   }
   for (const name of targets) {
     deleted.stars += sqlCount(sql, "SELECT COUNT(*) AS n FROM stars WHERE box_name = ?", name);
@@ -463,8 +471,8 @@ export function purgeAccountInRegistry({ services, email, nowMs = Date.now(), re
     }
     sql.exec("DELETE FROM push_subscriptions WHERE owner_email = ?", cleanEmail);
 
-    for (const boxName of ownedBoxNames) {
-      cleanupBoxReferencesInRegistry({ services, boxName });
+    for (const {name:boxName,doName} of manifest.boxes) {
+      cleanupBoxReferencesInRegistry({ services, boxName,doName });
     }
 
     services.cellRegistry.deleteCell(cleanEmail);
@@ -493,7 +501,7 @@ export function purgeAccountInRegistry({ services, email, nowMs = Date.now(), re
     services,
     email: cleanEmail,
     handle,
-    boxNames: ownedBoxNames,
+    boxNames: [...ownedBoxNames,...manifest.boxes.map(b=>`do:${b.doName}`)],
   });
 
   return {
@@ -612,7 +620,7 @@ export function transferAndCleanAccountInRegistry({
     services,
     email: srcEmail,
     handle: sourceProfile?.handle || "",
-    boxNames: deletedBoxes.flatMap((b) => [b.name, b.doName]),
+    boxNames: deletedBoxes.flatMap((b) => [b.name, b.doName,`do:${b.doName}`]),
   });
 
   return {

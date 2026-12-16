@@ -3372,7 +3372,7 @@ export const SporeApp = Html.component({
                     onScope: (scope) => AppMessage.WaveFieldChanged({ field: "community.scope", value: scope }),
                     onCategory: (cat) => AppMessage.WaveFieldChanged({ field: "community.category", value: cat }),
                     onRefresh: () => AppMessage.WaveActionTriggered({ action: "community.load", arg: "" }),
-                    onStar: (boxName) => AppMessage.WaveActionTriggered({ action: "community.star", arg: boxName }),
+                    onStar: (boxName,owner) => AppMessage.WaveActionTriggered({ action: "community.star", arg: `${owner}/${boxName}` }),
                     onFork: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
                     onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
                     onOpenRepo: (boxName,owner) => AppMessage.NavigatedRepo({ box: boxName, owner }),
@@ -3533,7 +3533,7 @@ export const SporeApp = Html.component({
                     onNewBox: () => AppMessage.NavigatedNew(),
                     onOpenRepo: (box, owner) => AppMessage.NavigatedRepo({ box, owner }),
                     onOpenLab: (id) => AppMessage.SelectedLab({ lab: id }),
-                    onStarBox: (boxName) => AppMessage.WaveActionTriggered({ action: "community.star", arg: boxName }),
+                    onStarBox: (boxName,owner) => AppMessage.WaveActionTriggered({ action: "community.star", arg: `${owner}/${boxName}` }),
                     onBackToExplore: () => AppMessage.NavigatedExplore(),
                   })
                 )
@@ -3710,7 +3710,7 @@ export const SporeApp = Html.component({
                     onExplore: () => AppMessage.NavigatedExplore(),
                     onDemo: () => AppMessage.NavigatedDemo(),
                     onCell: () => AppMessage.NavigatedCell(),
-                    onStar: (boxName) => AppMessage.WaveActionTriggered({ action: "community.star", arg: boxName }),
+                    onStar: (boxName,owner) => AppMessage.WaveActionTriggered({ action: "community.star", arg: `${owner}/${boxName}` }),
                   })
       );
   },

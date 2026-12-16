@@ -39,6 +39,7 @@ function newStore() {
 const BOXES = [
   {
     id: "a--alpha",
+    doName: "a--alpha",
     name: "alpha",
     ownerEmail: "alice@example.com",
     image: "dev",
@@ -49,6 +50,7 @@ const BOXES = [
   },
   {
     id: "b--beta",
+    doName: "b--beta",
     name: "beta",
     ownerEmail: "bob@example.com",
     image: "data",
@@ -59,6 +61,7 @@ const BOXES = [
   },
   {
     id: "c--gamma",
+    doName: "c--gamma",
     name: "gamma",
     ownerEmail: "carol@example.com",
     image: "blank",
@@ -73,12 +76,12 @@ function seededFeedStore() {
   const { store } = newStore();
   store.upsertProfile({ email: "alice@example.com", handle: "alice", displayName: "Alice" });
   store.upsertProfile({ email: "bob@example.com", handle: "bob" });
-  store.toggleStar({ boxName: "alpha", userEmail: "alice@example.com" });
-  store.toggleStar({ boxName: "alpha", userEmail: "bob@example.com" });
-  store.toggleStar({ boxName: "gamma", userEmail: "bob@example.com" });
-  store.recordFork({ sourceBox: "beta", targetBox: "bob-copy", actorHandle: "alice" });
-  store.recordFork({ sourceBox: "beta", targetBox: "bob-copy2", actorHandle: "alice" });
-  store.recordFork({ sourceBox: "gamma", targetBox: "bob-gamma", actorHandle: "bob" });
+  store.toggleStar({ boxName: "do:a--alpha", userEmail: "alice@example.com" });
+  store.toggleStar({ boxName: "do:a--alpha", userEmail: "bob@example.com" });
+  store.toggleStar({ boxName: "do:c--gamma", userEmail: "bob@example.com" });
+  store.recordFork({ sourceBox: "do:b--beta", targetBox: "bob-copy", actorHandle: "alice" });
+  store.recordFork({ sourceBox: "do:b--beta", targetBox: "bob-copy2", actorHandle: "alice" });
+  store.recordFork({ sourceBox: "do:c--gamma", targetBox: "bob-gamma", actorHandle: "bob" });
   return store;
 }
 
@@ -363,8 +366,8 @@ test("buildFeed shows the spore showcase when the public box list is empty", () 
     assert.equal(item.starredByViewer, false);
   }
 
-  store.toggleStar({ boxName: "lab-memfs", userEmail: "alice@example.com" });
-  store.recordFork({ sourceBox: "lab-aigw", targetBox: "alice-aigw", actorHandle: "alice" });
+  store.toggleStar({ boxName: "catalog:spore/lab-memfs", userEmail: "alice@example.com" });
+  store.recordFork({ sourceBox: "catalog:acoyfellow/lab-aigw", targetBox: "alice-aigw", actorHandle: "alice" });
   const live = store.buildFeed({ publicBoxes: [], viewerEmail: "alice@example.com", origin: ORIGIN });
   const memfs = live.items.find((item) => item.name === "lab-memfs");
   assert.equal(memfs.stars, 1);
@@ -378,7 +381,7 @@ test("buildFeed shows the spore showcase when the public box list is empty", () 
   assert.equal(merged.total, BOXES.length + SHOWCASE_PUBLIC_BOXES.length);
 
   const deduped = store.buildFeed({
-    publicBoxes: [{ name: "lab-memfs", ownerEmail: "spore@customer0.dev" }],
+    publicBoxes: [{ name: "lab-memfs", ownerHandle:"spore", ownerEmail: "spore@customer0.dev" }],
     includeShowcase: true,
     origin: ORIGIN,
   });
@@ -390,7 +393,7 @@ test("buildFeed reads stars and forks for boxes added after seeding", () => {
   const store = seededFeedStore();
   const before = store.buildFeed({ publicBoxes: BOXES, origin: ORIGIN });
   assert.equal(before.items.find((item) => item.name === "gamma").stars, 1);
-  store.toggleStar({ boxName: "gamma", userEmail: "alice@example.com" });
+  store.toggleStar({ boxName: "do:c--gamma", userEmail: "alice@example.com" });
   const after = store.buildFeed({ publicBoxes: BOXES, viewerEmail: "alice@example.com", origin: ORIGIN });
   const gamma = after.items.find((item) => item.name === "gamma");
   assert.equal(gamma.stars, 2);

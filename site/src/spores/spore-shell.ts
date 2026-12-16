@@ -2121,7 +2121,7 @@ export function renderSporeShellView<M>(
                   h.button
                     .attr("type", "button")
                     .id("btn-shell-star")
-                    .key(`star-btn-${meta.boxName}`)
+                    .key(`star-btn-${meta.ownerHandle}/${meta.boxName}`)
                     .onMount(StarButtonMount({ boxName: meta.boxName, ownerHandle: meta.ownerHandle }))
                     .class("sp-btn sp-btn-secondary sp-header-action")
                     .children("Star"),

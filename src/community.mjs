@@ -1,3 +1,4 @@
+import {socialKey} from "./spores/social-key.mjs";
 import {RESERVED_OWNERS} from "../shared/canonical-route.mjs";
 import canonicalDescriptions from "../shared/spore-descriptions.json" with { type: "json" };
 import { normalizeBoxKey as normalizeBoxName } from "./core/primitives.mjs";
@@ -416,20 +417,19 @@ function shouldIncludeShowcase({ hasList, listLength, includeShowcase }) {
 }
 
 function mergeShowcaseBoxes(boxes) {
-  const seen = new Set();
-  const merged = [];
-  for (const box of boxes) {
-    const name = box && typeof box === "object" ? normalizeBoxName(box.name) : "";
-    if (!name || seen.has(name)) {continue;}
-    seen.add(name);
-    merged.push(box);
-  }
-  for (const box of SHOWCASE_PUBLIC_BOXES) {
-    if (seen.has(box.name)) {continue;}
-    seen.add(box.name);
-    merged.push(box);
-  }
-  return merged;
+  const seen=new Set();
+  return [...boxes,...SHOWCASE_PUBLIC_BOXES].filter(box=>{
+    if (!box?.name) {return false;}
+    const key=JSON.stringify([box.ownerHandle || box.ownerEmail,box.name]);
+    if (seen.has(key)) {return false;}
+    seen.add(key);
+    return true;
+  });
+}
+
+// Never truncate a scoped identity (long owner/repo pairs can share a prefix).
+function socialStorageKey(value) {
+  return String(value ?? '').trim().toLowerCase();
 }
 
 function sortFeedItems(items, sort) {
@@ -626,7 +626,7 @@ export class CommunityStore {
   }
 
   toggleStar({ boxName, userEmail } = {}) {
-    const box = normalizeBoxName(boxName);
+    const box = socialStorageKey(boxName);
     if (!box) {
       return { ok: false, status: 400, code: "INVALID_BOX", error: "A box name is required." };
     }
@@ -647,7 +647,7 @@ export class CommunityStore {
   }
 
   getBoxSocialStats(boxName) {
-    const box = normalizeBoxName(boxName);
+    const box = socialStorageKey(boxName);
     if (!box) {return { stars: 0, forks: 0 };}
     const [starRow] = this.rows("SELECT COUNT(*) AS n FROM stars WHERE box_name = ?", box);
     const [forkRow] = this.rows("SELECT COUNT(*) AS n FROM forks WHERE source_box = ?", box);
@@ -655,7 +655,7 @@ export class CommunityStore {
   }
 
   getForkSource(targetBox) {
-    const box = normalizeBoxName(targetBox);
+    const box = socialStorageKey(targetBox);
     if (!box) {return null;}
     const [row] = this.rows(
       "SELECT source_box, actor_handle, created_at FROM forks WHERE target_box = ? ORDER BY id DESC LIMIT 1",
@@ -670,8 +670,8 @@ export class CommunityStore {
   }
 
   recordFork({ sourceBox, targetBox, actorHandle } = {}) {
-    const source = normalizeBoxName(sourceBox);
-    const target = normalizeBoxName(targetBox);
+    const source = socialStorageKey(sourceBox);
+    const target = socialStorageKey(targetBox);
     if (!source || !target) {
       return { ok: false, status: 400, code: "INVALID_BOX", error: "Source and target box names are required." };
     }
@@ -732,8 +732,9 @@ export class CommunityStore {
         const haystack = [name, ownerHandle, image, ...tags].join(" ").toLowerCase();
         if (!haystack.includes(needle)) {continue;}
       }
-      const stars = starCounts.get(name) ?? 0;
-      const forks = forkCounts.get(name) ?? 0;
+      const key=box.doName || ownerHandle ? socialKey({...box,ownerHandle,name}) : null;
+      const stars = starCounts.get(key) ?? 0;
+      const forks = forkCounts.get(key) ?? 0;
       items.push({
         ...box,
         name,
@@ -741,7 +742,7 @@ export class CommunityStore {
         ownerHandle,
         stars,
         forks,
-        starredByViewer: viewerStars.has(name),
+        starredByViewer: viewerStars.has(key),
         gitCloneUrl: ownerHandle ? `${base}/${encodeURIComponent(ownerHandle)}/${encodeURIComponent(name)}.git` : "",
         profileUrl: ownerHandle ? `/${encodeURIComponent(ownerHandle)}` : "",
       });

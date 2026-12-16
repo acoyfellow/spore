@@ -123,7 +123,7 @@ async function run(label,entry){
   }
 }
 for(const [label,entry] of [['check-routing-hydration'],['check-routing-http','default'],['check-vite-routing','vite'],
-  ['check-branch-routing','branch'],['check-pwa-routing','branch'],['check-profile-intent','branch'],['check-profile-history','branch'],['check-owner-routing','branch'],['check-watch-routing','branch'],['check-workspace-drafts','branch'],['check-private-routing','branch'],
+  ['check-branch-routing','branch'],['check-pwa-routing','branch'],['check-profile-intent','branch'],['check-profile-history','branch'],['check-owner-routing','branch'],['check-social-routing','branch'],['check-watch-routing','branch'],['check-workspace-drafts','branch'],['check-private-routing','branch'],
   ['check-section-routing','section'],['check-git-routing','git'],['measure-profile-routing','branch']]){
   assertUnchanged();
   await run(label,entry);
@@ -132,6 +132,6 @@ assertUnchanged();
 for(const check of receipts.checks){
   if(check.sha256 && digest(`${dir}/${check.label}.log`)!==check.sha256) {throw new Error('Log changed: '+check.label);}
 }
-receipts.complete=receipts.checks.length===14 && receipts.checks.every(c=>c.ok && c.code===0 && c.sha256);
+receipts.complete=receipts.checks.length===15 && receipts.checks.every(c=>c.ok && c.code===0 && c.sha256);
 persist();
 if(!receipts.complete) {process.exitCode=1;}

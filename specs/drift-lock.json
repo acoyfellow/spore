@@ -10,9 +10,9 @@
     },
     "box-rbac-registry": {
       "spec": "specs/box-rbac-registry.spec.mjs",
-      "specSha256": "1883d111aaaacffeb41d19b35405c54621bac601a08ded2b86e169a192a0ea26",
+      "specSha256": "a51ad5f9df6bd088437f513fff06b3fcab09bf3c354aad0979b386ceb4eec84f",
       "ownerFiles": {
-        "src/box-registry.mjs": "14c3de749aadd9a6d0b5df3071265d3c4647007c02e9f7fa503d86b368129e0c"
+        "src/box-registry.mjs": "01b3292c4b0aad692aafc96ec92a4590444960a46b14e726028a2a85c8dc1310"
       }
     },
     "workspace-core-loop": {
@@ -55,12 +55,12 @@
     },
     "community-explore-profile": {
       "spec": "specs/community-explore-profile.spec.mjs",
-      "specSha256": "389c1e8c09d005753ac01fec4a26612b1661fe7deadddf1183d810e90295959d",
+      "specSha256": "ece9d3952c30d91bce2cbb06a50b763a7c679beac4b65f86d7706db13dcc14e6",
       "ownerFiles": {
-        "site/src/spores/stage-community.ts": "94089fdc72cc572b1459402bf98dbce3be03890b4fd8313f53f706a4d484b790",
-        "site/src/spores/stage-profile.ts": "e6fedd897127e289e28bfa1700ba2b20f0f45181b354f6612967558592bfd8fc",
+        "site/src/spores/stage-community.ts": "67632ac72d5dd7bbf213e87808e1ae90e6501c8795f0cc29fa6a0bf4968e390f",
+        "site/src/spores/stage-profile.ts": "2e515c58ef8006bf5610111c0e9efa14d2ca450b21d5ce6761bb4720d170ef66",
         "site/src/spores/stage-repo.ts": "1db6b6e97b1427c8766c2864d16aa26346022908b60eea9cf6c73fd15431a4b7",
-        "src/community.mjs": "82b865665a87984d0976471812c7e76af44d42759140bf9563b689c9a7b0e2c0"
+        "src/community.mjs": "c0e9dfe42907924d96928be5b6688abdbf80fe4d8bb1ac45826e92c9e1d745e7"
       }
     },
     "cell-onboarding-admin": {

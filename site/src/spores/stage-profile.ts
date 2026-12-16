@@ -183,7 +183,7 @@ export function renderPublicProfileView<M>(
     onNewBox: () => M;
     onOpenRepo: (boxName: string, owner: string) => M;
     onOpenLab: (id: ActiveLabId) => M;
-    onStarBox: (boxName: string) => M;
+    onStarBox: (boxName: string,owner:string) => M;
     onBackToExplore: () => M;
   }
 ) {
@@ -233,7 +233,8 @@ export function renderPublicProfileView<M>(
   const totalStars = allVisibleBoxes.reduce((acc, b) => acc + (b.stars || 0), 0);
   const totalForks = allVisibleBoxes.reduce((acc, b) => acc + (b.forks || 0), 0);
   const totalRepos = allVisibleBoxes.length + profileLabsPool.length;
-  const totalStarred = profile.starredBoxes.length;
+  const favorites=ownerMode ? profile.starredBoxes : profile.starredBoxes.filter(b=>b.visibility==="public");
+  const totalStarred = favorites.length;
   const pinnedSet = new Set(profile.pinned || []);
 
   const needle = st.query.trim().toLowerCase();
@@ -296,13 +297,13 @@ export function renderPublicProfileView<M>(
     h.button
       .attr("type", "button")
       .attr("aria-pressed", b.starredByViewer ? "true" : "false")
-      .attr("aria-label", b.starredByViewer ? `Unstar ${b.name}` : `Star ${b.name}`)
+      .attr("aria-label", b.starredByViewer ? `Unstar ${b.ownerHandle}/${b.name}` : `Star ${b.ownerHandle}/${b.name}`)
       .class(
         b.starredByViewer
           ? "relative z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono tabular-nums border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] text-[var(--sp-accent)] cursor-pointer shrink-0 transition-colors"
           : "relative z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono tabular-nums border border-[var(--sp-hairline)] bg-[var(--sp-canvas)] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:border-[var(--sp-control-hover)] cursor-pointer shrink-0 transition-colors"
       )
-      .on("click", opts.onStarBox(b.name))
+      .on("click", opts.onStarBox(b.name,b.ownerHandle))
       .children(starIcon(h, b.starredByViewer), h.span.children(String(b.stars || 0)));
 
   const avatarUrl = profile.avatarUrl || "";
@@ -1057,16 +1058,16 @@ export function renderPublicProfileView<M>(
   );
 
   const starredPanel = h.div.class("flex flex-col gap-4").children(
-    profile.starredBoxes.length === 0
+    favorites.length === 0
       ? h.div
           .class("rounded-xl border border-dashed border-[var(--sp-control)] p-8 text-center text-sm text-[var(--sp-text-subtle)]")
           .children(`@${profile.handle} hasn't starred any repositories yet.`)
       : h.div
           .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]")
           .children(
-            ...profile.starredBoxes.map((b) =>
+            ...favorites.map((b) =>
               h.article
-                .key(`starred-${b.name}`)
+                .key(`starred-${b.ownerHandle}/${b.name}`)
                 .class("group relative p-4 sm:p-5 flex items-center justify-between gap-4 hover:bg-[var(--sp-hover)]/40 transition-colors cursor-pointer")
                 .children(
                   h.div.class("flex flex-col gap-1.5 min-w-0").children(

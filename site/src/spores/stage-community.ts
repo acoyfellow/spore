@@ -77,7 +77,7 @@ export function renderCommunityFeedView<M>(
     onScope: (scope: ExploreScope) => M;
     onCategory: (cat: LabCategoryId) => M;
     onRefresh?: () => M;
-    onStar: (boxName: string) => M;
+    onStar: (boxName: string,owner:string) => M;
     onFork?: (boxName: string) => M;
     onOpenBox?: (boxName: string) => M;
     onOpenRepo: (boxName: string, owner: string) => M;
@@ -96,7 +96,7 @@ export function renderCommunityFeedView<M>(
 
   const boxCard = (item: FeedBoxItem) =>
     h.article
-      .key(`feed-${item.ownerHandle}-${item.name}`)
+      .key(`feed-${item.ownerHandle}/${item.name}`)
       .class(
         "group relative sp-surface p-5 hover:border-[var(--sp-control-hover)] hover:bg-[var(--sp-hover)]/40 transition-colors flex flex-col justify-between gap-4 cursor-pointer"
       )
@@ -129,13 +129,13 @@ export function renderCommunityFeedView<M>(
             h.button
               .attr("type", "button")
               .attr("aria-pressed", item.starredByViewer ? "true" : "false")
-              .attr("aria-label", item.starredByViewer ? `Unstar ${item.name}` : `Star ${item.name}`)
+              .attr("aria-label", item.starredByViewer ? `Unstar ${item.ownerHandle}/${item.name}` : `Star ${item.ownerHandle}/${item.name}`)
               .class(
                 item.starredByViewer
                   ? "relative z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono tabular-nums border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] text-[var(--sp-accent)] cursor-pointer shrink-0 transition-colors"
                   : "relative z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono tabular-nums border border-[var(--sp-hairline)] bg-[var(--sp-canvas)] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:border-[var(--sp-control-hover)] cursor-pointer shrink-0 transition-colors"
               )
-              .on("click", opts.onStar(item.name))
+              .on("click", opts.onStar(item.name,item.ownerHandle))
               .children(starIcon(h, item.starredByViewer), h.span.children(String(item.stars)))
           ),
           item.description

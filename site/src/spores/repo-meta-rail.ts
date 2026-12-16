@@ -306,8 +306,8 @@ export const StarButtonMount = Mount.make(
         };
 
         const onSyncEvent = (ev: Event) => {
-          const detail = (ev as CustomEvent<{ boxName?: string; stars?: number; starred?: boolean }>).detail;
-          if (detail?.boxName === boxName) {
+          const detail = (ev as CustomEvent<{ boxName?: string; ownerHandle?:string; stars?: number; starred?: boolean }>).detail;
+          if (detail?.boxName === boxName && detail.ownerHandle===args.ownerHandle) {
             syncDetail(detail);
           }
         };
@@ -321,7 +321,7 @@ export const StarButtonMount = Mount.make(
           stars = Math.max(0, prevStars + (starred ? 1 : -1));
           render();
           invalidateDedupedGet(`/api/boxes/${encodeURIComponent(boxName)}?owner=${encodeURIComponent(args.ownerHandle)}`);
-          void fetch(`/api/boxes/${encodeURIComponent(boxName)}/star`, {
+          void fetch(`/api/boxes/${encodeURIComponent(boxName)}/star?owner=${encodeURIComponent(args.ownerHandle)}`, {
             method: "POST",
             credentials: "same-origin",
           })
@@ -341,7 +341,7 @@ export const StarButtonMount = Mount.make(
               render();
               window.dispatchEvent(
                 new CustomEvent("spore:box-meta-sync", {
-                  detail: { boxName, stars, starred },
+                  detail: { boxName,ownerHandle:args.ownerHandle, stars, starred },
                 })
               );
             })
@@ -369,7 +369,7 @@ export const StarButtonMount = Mount.make(
             window.dispatchEvent(
               new CustomEvent("spore:box-meta-sync", {
                 detail: {
-                  boxName,
+                  boxName,ownerHandle:args.ownerHandle,
                   stars,
                   starred,
                   forks: Number(data.box.forks ?? 0),
@@ -755,6 +755,7 @@ export const RepoMetaRailMount = Mount.make(
           const detail = (
             ev as CustomEvent<{
               boxName?: string;
+              ownerHandle?:string;
               stars?: number;
               starred?: boolean;
               forks?: number;
@@ -764,7 +765,7 @@ export const RepoMetaRailMount = Mount.make(
               labTags?: ReadonlyArray<string>;
             }>
           ).detail;
-          if (detail?.boxName !== boxName) {return;}
+          if (detail?.boxName !== boxName || detail.ownerHandle!==args.ownerHandle) {return;}
           if (typeof detail.stars === "number") {state.stars = detail.stars;}
           if (typeof detail.starred === "boolean") {state.starred = detail.starred;}
           if (typeof detail.forks === "number") {state.forks = detail.forks;}

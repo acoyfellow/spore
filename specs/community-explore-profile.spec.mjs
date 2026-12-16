@@ -1,3 +1,4 @@
+import {socialKey} from "../src/spores/social-key.mjs";
 import { isolatePreview } from "../src/spores/preview-policy.mjs";
 const previewPolicy = isolatePreview(new Response(null)).headers.get("content-security-policy");
 import { profilePath, profileQuery, parseCanonicalProfileRoute, gitClonePath, mountPath, repoPath, parseCanonicalOwnerRepoRoute, parseMount, retired } from "../shared/canonical-route.mjs";
@@ -115,6 +116,11 @@ export const spec = {
   },
 
   invariants: {
+    StarsFollowRegistryIdentity(s) {
+      const box={name:"docs",doName:"u-alice--docs",ownerHandle:s.aliceHandle || "alice"};
+      return socialKey(box)===socialKey({...box,ownerHandle:"renamed"}) &&
+        socialKey(box)!==socialKey({...box,doName:"u-bob--docs"}) && socialKey(box)!==box.name;
+    },
     WorkspaceDraftScope(s) {
       if (!s.repoRoute) {return true;}
       const {owner,metadataOwner,name} = s.repoRoute;
