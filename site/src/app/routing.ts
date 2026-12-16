@@ -1,3 +1,5 @@
+import type { FileRoute } from "../../../src/spores/canonical-route.mjs";
+import { buildFileRoute, parseFileRoute } from "../../../src/spores/canonical-route.mjs";
 import { syncCloudtermTheme } from '../term';
 import { DOC_PAGES, docPathFromSlug, docSlugFromPath } from '../docs';
 import type { DocSlug } from '../docs';
@@ -32,6 +34,9 @@ export const parseRoute = (
   lab: ActiveLabId | null;
   owner: string | null;
   filePath: string | null;
+  ref?: string;
+  fileView?: FileRoute["view"];
+  directory?: string;
 } => {
   const activeBoot = bootPayload !== undefined ? bootPayload : readServerBootPayload();
   if (activeBoot?.notFound?.pathname === pathname) {
@@ -151,32 +156,17 @@ export const parseRoute = (
     const name = decodeURIComponent(clean.slice("/box/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
     if (name) {return { page: "repo", docSlug: "install", box: name, tab: "console", lab: null, owner: null, filePath: queryFile };}
   }
-  const slash = String.fromCharCode(47);
-  const blobMatch = new RegExp(
-    `^${slash}([a-z0-9][a-z0-9_-]{1,31})${slash}([a-z0-9][a-z0-9._-]{0,63})${slash}blob${slash}([^${slash}]+)${slash}(.+)$`,
-    "i"
-  ).exec(clean);
-  if (blobMatch) {
-    const blobFile = blobMatch[4]
-      .split(slash)
-      .filter(Boolean)
-      .map((seg) => {
-        try {
-          return decodeURIComponent(seg);
-        } catch {
-          return seg;
-        }
-      })
-      .join(slash);
+  const file = parseFileRoute(pathname);
+  if (file) {
     return {
-      page: "repo",
-      docSlug: "install",
-      box: blobMatch[2],
-      tab: "console",
-      lab: null,
-      owner: blobMatch[1].toLowerCase(),
-      filePath: blobFile || null,
+      page: "repo", docSlug: "install", box: file.name, tab: "console", lab: null,
+      owner: file.owner, filePath: file.view === "tree" ? null : file.filePath,
+      ref: file.ref, fileView: file.view,
+      directory: file.view === "tree" ? file.filePath : undefined,
     };
+  }
+  if (/^\/[^/]+\/[^/]+\/(blob|tree|raw|edit|blame)(?:\/|$)/.test(clean)) {
+    return { page: "notFound", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
   if (clean.startsWith("/spore/") || clean.startsWith("/acoyfellow/")) {
     const isAcoyfellow = clean.startsWith("/acoyfellow/");
@@ -246,17 +236,12 @@ export const syncRepoFileUrl = (owner: string | null, box: string | null, filePa
       }
       return;
     }
-    const encodedFile = filePath
-      ? filePath
-          .replace(/^\/+/, "")
-          .split("/")
-          .filter(Boolean)
-          .map(encodeURIComponent)
-          .join("/")
-      : "";
-    const target = encodedFile
-      ? `/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(slug)}/blob/main/${encodedFile}`
-      : `/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(slug)}`;
+    if (!owner) {return;}
+    const current = parseFileRoute(window.location.pathname);
+    const ref = current?.owner === cleanOwner && current.name === slug ? current.ref : "HEAD";
+    const target = filePath || ref !== "HEAD"
+      ? buildFileRoute({ owner: cleanOwner, name: slug, ref, view: filePath ? "blob" : "tree", filePath: filePath?.replace(/^\/+/, "") ?? "" })
+      : repoPath(cleanOwner, slug);
     if (window.location.pathname + window.location.search !== target) {
       history.pushState({ page: "repo", box, owner: cleanOwner, filePath: filePath || null }, "", target);
       document.title = filePath ? `${filePath} · ${cleanOwner}/${slug} — spore` : `${slug} — spore`;

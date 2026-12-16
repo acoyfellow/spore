@@ -100,6 +100,7 @@ import { ANALYTICS_SCHEMA, getAnalyticsSummary, recordSporeEvent } from "./analy
 import { buildAdminOverview, checkAdminAccess, readRegistryAdminSnapshot } from "./admin.mjs";
 import { runVerifiedPipeline } from "./verified-run.mjs";
 import {
+  buildFileRoute,
   parseCanonicalOwnerRepoRoute,
   parseCanonicalProfileRoute,
   parseCanonicalRepoBlobRoute,
@@ -5079,29 +5080,16 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
   }
 
   let repoBox = "";
-  let requestedFile = url.searchParams.get("file") ? String(url.searchParams.get("file")).replace(/^\/+/, "") : "";
-  const repoLegacy = cleanPath.match(/^\/repo\/([^/]+)$/);
-  const ownerRepo = !repoLegacy ? cleanPath.match(/^\/([a-z0-9-]+)\/([^/]+)(?:\/(?:blob|tree)\/[^/]+\/(.+))?$/i) : null;
-  if (repoLegacy) {
-    repoBox = splitBoxRef(decodeURIComponent(repoLegacy[1]));
-  } else if (ownerRepo && !RESERVED_OWNERS.has(ownerRepo[1].toLowerCase())) {
-    const owner = ownerRepo[1].toLowerCase();
-    const rawSlug = splitBoxRef(decodeURIComponent(ownerRepo[2]));
+  const blob = parseCanonicalRepoBlobRoute(cleanPath);
+  const requestedFile = blob?.filePath ?? (extraBoot?.externalPreview ? url.searchParams.get("file") : null);
+  const ownerRepo = blob ?? parseCanonicalOwnerRepoRoute(cleanPath);
+  if (ownerRepo) {
+    const { owner, name: rawSlug } = ownerRepo;
     repoBox = isBuiltinPublicBox(rawSlug)
       ? rawSlug
       : (owner === "spore" || owner === "acoyfellow") && isBuiltinPublicBox(`lab-${rawSlug}`)
         ? `lab-${rawSlug}`
         : rawSlug;
-    if (ownerRepo[3] && !requestedFile) {
-      requestedFile = ownerRepo[3]
-        .split("/")
-        .map((seg) => {
-          try {return decodeURIComponent(seg);}
-          catch {return seg;}
-        })
-        .join("/")
-        .replace(/^\/+/, "");
-    }
   } else if (extraBoot?.externalPreview?.boxName) {
     repoBox = String(extraBoot.externalPreview.boxName);
   }
@@ -5125,7 +5113,7 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
             regularFiles.find((f) => !f.path.includes(".spore/")) ||
             regularFiles[0] ||
             null;
-          const selectedPath = preferred ? preferred.path.replace(/^\/+/, "") : null;
+          const selectedPath = requestedFile || (preferred ? preferred.path.replace(/^\/+/, "") : null);
           let fileContent = null;
           const readOne = async (relPath) => {
             const clean = String(relPath || "").replace(/^\/+/, "");
@@ -5151,7 +5139,7 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
             currentStep: 0,
           };
           if (requestedFile) {
-            const openContent = requestedFile === selectedPath ? fileContent : await readOne(requestedFile);
+            const openContent = fileContent;
             if (openContent !== null) {
               extra.repoOpen = { ok: true, path: requestedFile, content: openContent };
             }
@@ -8904,7 +8892,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         title: canonicalRepoBlob ? `${canonicalRepoBlob.filePath} · ${owner}/${repoName}` : `${owner}/${repoName}`,
         description: resolvedDesc,
         path: canonicalRepoBlob
-          ? `/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/blob/${encodeURIComponent(canonicalRepoBlob.ref)}/${canonicalRepoBlob.filePath}`
+          ? buildFileRoute({ ...canonicalRepoBlob, view: "blob" })
           : `/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`,
         isUnclaimed: false,
       });
