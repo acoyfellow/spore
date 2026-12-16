@@ -180,13 +180,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(1);
   }
 
+  const targetAccountId = String(process.env.SPORE_ACCOUNT_ID || DEFAULT_ACCOUNT_ID).trim();
+  if (targetAccountId !== DEFAULT_ACCOUNT_ID && process.env.ALLOW_NON_PROD_ACCOUNT !== "1") {
+    console.error(`Refusing deploy to non-prod account ${targetAccountId}; expected ${DEFAULT_ACCOUNT_ID}.`);
+    process.exit(1);
+  }
   const deployArgs = ["wrangler", "deploy", ...(dryRun ? ["--dry-run"] : [])];
   const res = spawnSync("npx", deployArgs, {
     cwd: REPO_ROOT,
     stdio: "inherit",
     env: {
       ...process.env,
-      CLOUDFLARE_ACCOUNT_ID: process.env.CLOUDFLARE_ACCOUNT_ID || DEFAULT_ACCOUNT_ID,
+      CLOUDFLARE_ACCOUNT_ID: targetAccountId,
     },
   });
   if (res.status !== 0) {
