@@ -158,6 +158,7 @@ export const AppProps = Schema.Struct({
   initialBox: Schema.NullOr(Schema.String),
   initialTab: BoxTabSchema,
   initialLab: Schema.NullOr(ActiveLabSchema),
+  initialWorkspace: Schema.String,
   initialSearch: Schema.String,
   initialOwner: Schema.NullOr(Schema.String),
   initialFile: Schema.NullOr(Schema.String),
@@ -445,6 +446,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   NavigatedDoc: { slug: DocSlugSchema },
   QuickStarted: {},
   HistoryPopped: {
+    workspace: Schema.String,
     search: Schema.String,
     owner: Schema.NullOr(Schema.String),
     page: PageKind,

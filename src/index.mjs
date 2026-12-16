@@ -109,6 +109,7 @@ import {
   profilePath,
   profileTitle,
   parseGitRoute,
+  parseWorkspace,
   parseMount,
   mountPath,
 } from "./spores/canonical-route.mjs";
@@ -5100,7 +5101,7 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
 
   let repoBox = "";
   const requestedFile = extraBoot?.externalPreview ? url.searchParams.get("file") : null;
-  const ownerRepo = parseCanonicalOwnerRepoRoute(cleanPath);
+  const ownerRepo = parseWorkspace(cleanPath) || parseCanonicalOwnerRepoRoute(cleanPath);
   if (ownerRepo) {
     if (isCatalogRoute(ownerRepo.owner, ownerRepo.name)) {return extra;}
     repoBox = ownerRepo.name;
@@ -6743,7 +6744,7 @@ async function handlePreviewRoutes(request, env, url) {
   if (branchesMatch && request.method === "GET") {
     const rawBox = splitBoxRef(decodeURIComponent(branchesMatch[1]));
     if (!rawBox) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
-    const target = await resolveAuthorizedBoxTarget(rawBox, request, env);
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env, { routeOwner: url.searchParams.get("owner") || undefined });
     if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
     const identity = target.identity || (await resolveIdentity(request, env).catch(() => null));
     const callerEmail = identity?.authenticated && identity?.user?.email ? identity.user.email : "";
@@ -6809,7 +6810,7 @@ async function handlePreviewRoutes(request, env, url) {
             updatedAt: b.updatedAt,
             tags: b.labTags || [],
             workbenchUrl: `${url.origin}/${encodeURIComponent(ownerHandle)}/${encodeURIComponent(b.name)}`,
-            appUrl: `${url.origin}/app/${encodeURIComponent(b.name)}/`,
+            appUrl: url.origin + mountPath(ownerHandle, b.name),
           }));
       }
     }
@@ -8817,11 +8818,11 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         },
       });
     }
-    const canonicalOwnerRepo = request.method === "GET" && env.ASSETS ? parseCanonicalOwnerRepoRoute(url.pathname) : null;
+    const canonicalOwnerRepo = request.method === "GET" && env.ASSETS ? parseWorkspace(url.pathname) || parseCanonicalOwnerRepoRoute(url.pathname) : null;
     if (canonicalOwnerRepo) {
       const { owner, name: repoName } = canonicalOwnerRepo;
       const showcase = SHOWCASE_PUBLIC_BOXES.find((entry) => entry.ownerHandle === owner && entry.name === repoName);
-      const catalog = isCatalogRoute(owner, repoName);
+      const catalog = !canonicalOwnerRepo.workspace && isCatalogRoute(owner, repoName);
       const target = !catalog && env.SPORE
         ? await resolveAuthorizedBoxTarget(repoName, request, env, { routeOwner: owner })
         : null;
@@ -8835,13 +8836,13 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         }
         return serveNotFound(request, env, url, { owner, repo: repoName });
       }
-      const cover = showcase ? repoCoverSeo(url.origin, showcase) : null;
+      const cover = showcase && !canonicalOwnerRepo.workspace ? repoCoverSeo(url.origin, showcase) : null;
       const seoOpts = cover || buildSporePlayerSeo({
         origin: url.origin,
         boxName: resolvedBoxName,
-        title: `${owner}/${repoName}`,
+        title: `${owner}/${repoName} · ${canonicalOwnerRepo.workspace || "Repository"}`,
         description: resolvedDesc,
-        path: `/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`,
+        path: url.pathname,
         isUnclaimed: false,
       });
       const hydrated = await serveHydratedSpaHtml(request, env, url, null, seoOpts);

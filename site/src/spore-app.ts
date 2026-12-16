@@ -1,4 +1,4 @@
-import { mountPath, profilePath, profileQuery, profileTitle } from "../../src/spores/canonical-route.mjs";
+import { workspacePath, mountPath, profilePath, profileQuery, profileTitle } from "../../src/spores/canonical-route.mjs";
 import { UnclaimedBannerMount } from "./spores/connect-and-claim";
 import { Html } from "effect/ui/html";
 import { renderDocs } from './docs';
@@ -504,7 +504,7 @@ export const SporeApp = Html.component({
       const initialFile = $.props.initialFile ? String($.props.initialFile).replace(/^\/+/, "") : "";
       const nextShell = initialFile
         ? reduceSporeShellState(base.model.shell as SporeShellState, "select-file", initialFile, initialFile)
-        : base.model.shell;
+        : $.props.initialWorkspace ? reduceSporeShellState(base.model.shell as SporeShellState, "workspace", $.props.initialWorkspace) : base.model.shell;
       if (hydratedRepo) {
         const needsOpen = Boolean(initialFile && !hydratedRepoOpen);
         const hub = needsOpen ? markWaveBusy(initialWaveHub, "repo.open", initialFile) : initialWaveHub;
@@ -634,7 +634,7 @@ export const SporeApp = Html.component({
           RunWaveActionCmd.make({ action: "repo.load", arg: name, waveHub: nextHub, activeBox: name })
         );
       },
-      HistoryPopped: ({ page, docSlug, box, tab, lab, search, owner }) => {
+      HistoryPopped: ({ page, docSlug, box, tab, lab, search, owner, workspace }) => {
         const current = $.model.waveHub as WaveHubState;
         const restored = page === "profile" ? { ...current, profile: { ...current.profile, ...profileQuery(search) } } : current;
         const boxes = $.model.boxes as ReadonlyArray<SavedBox>;
@@ -644,6 +644,7 @@ export const SporeApp = Html.component({
           page,
           repoOwner: owner,
           waveHub: restored,
+          shell: page === "repo" ? reduceSporeShellState($.model.shell as SporeShellState, "workspace", workspace) : $.model.shell,
           boxMeta: found ?? null,
           boxAccessError: null,
           docSlug,
@@ -2652,7 +2653,11 @@ export const SporeApp = Html.component({
             : null;
         const cleanWants = wantsFile ? wantsFile.replace(/^\/+/, "") : null;
         if ($.model.page === "repo" && activeBox) {
-          if (cleanWants) {
+          if ($.model.repoOwner && typeof window !== "undefined" && (action === "workspace" || action === "toggle-terminal" || action === "toggle-settings" || (action === "close-overlay" && location.pathname.endsWith("/settings")))) {
+            const view = action === "workspace" ? arg : nextShell.terminal.open ? "terminal" : nextShell.overlay.kind === "modal" ? "settings" : nextShell.stage.kind === "display" ? "preview" : nextShell.stage.kind === "branches" ? "branches" : "files";
+            const href = workspacePath($.model.repoOwner, activeBox, view as Parameters<typeof workspacePath>[2]);
+            if (location.pathname !== href) {history.pushState({}, "", href);}
+          } else if (cleanWants) {
             syncRepoFileUrl($.model.repoOwner, activeBox, cleanWants);
           } else if (action === "stage-files" || action === "close-file") {
             syncRepoFileUrl($.model.repoOwner, activeBox, null);
@@ -3615,6 +3620,7 @@ export function buildInitialAppProps(opts: {
     route: initialRoute,
     props: {
       initialTheme: opts.theme,
+      initialWorkspace: initialRoute.workspace || "",
       initialSearch: opts.search,
       initialPage: initialRoute.page,
       initialDoc: initialRoute.docSlug,

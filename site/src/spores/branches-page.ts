@@ -91,33 +91,30 @@ function statusTextForItem(item: BranchItem): string {
   return LANE_LABEL[item.lane || ""] || item.verdict || "Active";
 }
 
-export const BranchesModalMount = Mount.make(
-  "BranchesModalMount",
+export const BranchesPageMount = Mount.make(
+  "BranchesPageMount",
   {
     args: {
       boxName: Schema.String,
       ownerHandle: Schema.String,
     },
   },
-  (el: HTMLElement, rawArgs) =>
+  (_el: HTMLElement, rawArgs) =>
     Effect.acquireRelease(
       Effect.sync(() => {
         const boxName = String(rawArgs.boxName || "");
-        const ownerHandle = String(rawArgs.ownerHandle || "spore");
+        const ownerHandle = String(rawArgs.ownerHandle);
         const cleanups: Array<() => void> = [];
-        const modal = document.getElementById("shell-branches-modal");
         const countEl = document.getElementById("branches-pill-count");
-        const listEl = document.getElementById("branches-modal-list");
-        const metaEl = document.getElementById("branches-modal-meta");
-        const searchEl = document.getElementById("branches-modal-search") as HTMLInputElement | null;
+        const listEl = document.getElementById("branches-page-list");
+        const metaEl = document.getElementById("branches-page-meta");
+        const searchEl = document.getElementById("branches-page-search") as HTMLInputElement | null;
         const forkInput = document.getElementById("branches-fork-name") as HTMLInputElement | null;
         const forkBtn = document.getElementById("btn-branches-fork") as HTMLButtonElement | null;
         const syncRepoInput = document.getElementById("branches-sync-repo") as HTMLInputElement | null;
         const syncTokenInput = document.getElementById("branches-sync-token") as HTMLInputElement | null;
         const syncBtn = document.getElementById("btn-branches-sync") as HTMLButtonElement | null;
-        const statusEl = document.getElementById("branches-modal-status");
-        const closeBtn = document.getElementById("btn-branches-close");
-        const backdrop = document.getElementById("shell-branches-backdrop");
+        const statusEl = document.getElementById("branches-page-status");
         const parentTrail = document.getElementById("branches-parent-trail");
         const parentBanner = document.getElementById("branches-parent-link") as HTMLAnchorElement | null;
         const leafLabel = document.getElementById("shell-breadcrumb-leaf");
@@ -176,8 +173,7 @@ export const BranchesModalMount = Mount.make(
             return;
           }
 
-          const routeOwner = ownerHandle && ownerHandle !== "spore" ? ownerHandle : "";
-          const resolvedHandle = routeOwner || payload.ownerHandle || "spore";
+          const resolvedHandle = ownerHandle;
           for (const it of items) {
             const statusText = statusTextForItem(it);
             const isCurrent = it.box === boxName;
@@ -222,13 +218,13 @@ export const BranchesModalMount = Mount.make(
 
         const loadBranches = async (force = false) => {
           try {
-            const branchUrl = `/api/boxes/${encodeURIComponent(boxName)}/branches`;
+            const branchUrl = `/api/boxes/${encodeURIComponent(boxName)}/branches?owner=${encodeURIComponent(ownerHandle)}`;
             if (force) {invalidateDedupedGet(branchUrl);}
             const res = await fetchJsonDeduped<BranchesPayload>(branchUrl, {
               credentials: "same-origin",
               cache: "no-store",
             });
-            if (!res.ok) {return;}
+            if (!res.ok) {setStatus("Unable to load branches", true); return;}
             const data = res.data;
             if (!data || !data.ok) {return;}
             payload = data;
@@ -241,8 +237,7 @@ export const BranchesModalMount = Mount.make(
             }
             if (parentTrail && parentBanner) {
               if (data.isChildBranch && data.parentBox) {
-                const routeOwner = ownerHandle && ownerHandle !== "spore" ? ownerHandle : "";
-                const targetOwner = routeOwner || data.ownerHandle || "spore";
+                const targetOwner = ownerHandle;
                 parentBanner.href = `/${encodeURIComponent(targetOwner)}/${encodeURIComponent(data.parentBox)}`;
                 parentBanner.textContent = data.parentBox;
                 parentTrail.hidden = false;
@@ -268,41 +263,6 @@ export const BranchesModalMount = Mount.make(
           toggleActionsBtn.addEventListener("click", onToggleActions);
           cleanups.push(() => toggleActionsBtn.removeEventListener("click", onToggleActions));
         }
-
-        const openModal = () => {
-          if (!modal) {return;}
-          modal.classList.remove("hidden");
-          void loadBranches();
-        };
-
-        const closeModal = () => {
-          if (!modal) {return;}
-          modal.classList.add("hidden");
-        };
-
-        const onTrigger = () => {
-          openModal();
-        };
-        el.addEventListener("click", onTrigger);
-        cleanups.push(() => {
-          el.removeEventListener("click", onTrigger);
-        });
-
-        if (closeBtn) {
-          closeBtn.addEventListener("click", closeModal);
-          cleanups.push(() => closeBtn.removeEventListener("click", closeModal));
-        }
-        if (backdrop) {
-          backdrop.addEventListener("click", closeModal);
-          cleanups.push(() => backdrop.removeEventListener("click", closeModal));
-        }
-        const onKey = (ev: KeyboardEvent) => {
-          if (ev.key === "Escape" && modal && !modal.classList.contains("hidden")) {
-            closeModal();
-          }
-        };
-        document.addEventListener("keydown", onKey);
-        cleanups.push(() => document.removeEventListener("keydown", onKey));
 
         if (searchEl) {
           const onInput = () => {

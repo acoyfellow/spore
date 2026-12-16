@@ -26,3 +26,6 @@ export type ProfileQuery = {
 export function profileQuery(search: string): ProfileQuery;
 export function profilePath(handle: string, state: ProfileQuery): string;
 export function profileTitle(handle: string, tab: ProfileQuery['tab']): string;
+export type WorkspaceView = 'files' | 'preview' | 'terminal' | 'branches' | 'settings';
+export function parseWorkspace(path: string): {owner:string; name:string; workspace:WorkspaceView} | null;
+export function workspacePath(owner:string, name:string, workspace:WorkspaceView): string;

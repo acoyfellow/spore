@@ -1,4 +1,4 @@
-import { mountPath } from "../../../src/spores/canonical-route.mjs";
+import { mountPath, workspacePath } from "../../../src/spores/canonical-route.mjs";
 import { Effect, Schema } from "effect";
 import type { Scope } from "effect/Scope";
 import { Component, Mount } from "effect/ui";
@@ -39,7 +39,7 @@ import {
   trashIcon,
 } from "./icons";
 import type { RepoActions, RepoBrowserState, SporeWorkbenchMeta } from "./stage-repo";
-import { BranchesModalMount } from "./branches-modal";
+import { BranchesPageMount } from "./branches-page";
 import { SplitDiffMount } from "./split-diff-view";
 import { SporeScoutMount } from "./scout-sensor";
 import { detectLanguage, tokenizeSource } from "./syntax";
@@ -55,6 +55,7 @@ export type SporeSettingsSection =
   | "traces";
 
 export type SporeShellStage =
+  | { readonly kind: "branches" }
   | { readonly kind: "files"; readonly dir: string }
   | { readonly kind: "display" }
   | { readonly kind: "file"; readonly path: string }
@@ -80,8 +81,10 @@ export interface SporeShellState {
   readonly explorerDrawerOpen: boolean;
   readonly collapsedDirs: ReadonlyArray<string>;
   readonly wsConnected: boolean;
+  readonly previewMounted?: boolean;
   readonly displayRev: number;
   readonly terminal: {
+    readonly mounted?: boolean;
     readonly open: boolean;
     readonly height: "compact" | "tall";
     readonly tabs: ReadonlyArray<SporeShellPtyTab>;
@@ -188,8 +191,15 @@ export function reduceSporeShellState(
   arg = "",
   fallbackFile = "README.md"
 ): SporeShellState {
+  if (action === "workspace") {
+    const terminal = { ...st.terminal, open: arg === "terminal", mounted: st.terminal.mounted || arg === "terminal" };
+    const stage: SporeShellStage = arg === "branches" ? { kind: "branches" }
+      : arg === "preview" || (!arg && st.activeBox.startsWith("lab-")) ? { kind: "display" } : { kind: "files", dir: "" };
+    return { ...st, terminal, stage, previewMounted: st.previewMounted || stage.kind === "display" || st.stage.kind === "display", explorerDrawerOpen: false,
+      overlay: arg === "settings" ? {kind: "modal", section: "general", query: ""} : {kind: "none"} };
+  }
   if (action === "stage-display") {
-    return { ...st, stage: { kind: "display" } };
+    return { ...st, previewMounted: true, stage: { kind: "display" } };
   }
   if (action === "stage-files" || action === "browse-dir") {
     const cleanDir = String(arg || "").replace(/^\/+|\/+$/g, "");
@@ -286,7 +296,7 @@ export function reduceSporeShellState(
     return { ...st, collapsedDirs: [] };
   }
   if (action === "toggle-terminal") {
-    return { ...st, terminal: { ...st.terminal, open: !st.terminal.open } };
+    return { ...st, terminal: { ...st.terminal, mounted: true, open: !st.terminal.open } };
   }
   if (action === "terminal-height") {
     const height = arg === "tall" ? "tall" : "compact";
@@ -2021,23 +2031,23 @@ export function renderSporeShellView<M>(
             .attr("aria-label", "Repository views")
             .class("sp-shell-subnav")
             .children(
-              h.button
-                .attr("type", "button")
+              h.a
+                .attr("href", workspacePath(meta.ownerHandle, meta.displayName, "files"))
+                .on("click", opts.onShellAction("workspace", "files"), { preventDefault: true })
                 .id("btn-shell-subnav-files")
                 .attr("aria-current", shell.stage.kind === "files" || shell.stage.kind === "file" ? "page" : undefined)
                 .class("sp-shell-tab")
-                .on("click", opts.onShellAction("stage-files", ""))
                 .children(
                   fileIcon(h, "sp-shell-tab-icon w-4 h-4 opacity-75 shrink-0"),
                   h.span.children("Files")
                 ),
               h.div.class("inline-flex items-stretch").children(
-                h.button
-                  .attr("type", "button")
+                h.a
+                  .attr("href", workspacePath(meta.ownerHandle, meta.displayName, "preview"))
+                  .on("click", opts.onShellAction("workspace", "preview"), { preventDefault: true })
                   .id("btn-shell-subnav-preview")
                   .attr("aria-current", shell.stage.kind === "display" || shell.stage.kind === "split" ? "page" : undefined)
                   .class("sp-shell-tab")
-                  .on("click", opts.onShellAction("stage-display"))
                   .children(
                     h.span.children("Preview")
                   ),
@@ -2052,10 +2062,11 @@ export function renderSporeShellView<M>(
                       .children("↗")
                   : h.span.class("hidden").children("")
               ),
-              h.button
-                .attr("type", "button")
+              h.a
+                .attr("href", workspacePath(meta.ownerHandle, meta.displayName, "branches"))
+                .on("click", opts.onShellAction("workspace", "branches"), { preventDefault: true })
                 .id("btn-shell-branches")
-                .onMount(BranchesModalMount({ boxName: meta.boxName, ownerHandle: meta.ownerHandle }))
+                .attr("aria-current", shell.stage.kind === "branches" ? "page" : undefined)
                 .attr("title", "Copy-on-Write branches, PRs & issues")
                 .class("sp-shell-tab")
                 .children(
@@ -2240,10 +2251,98 @@ export function renderSporeShellView<M>(
 
         h.div.class("flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden").children(
           h.main.attr("data-spore-stage", "1").class("flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--sp-canvas)]").children(
-            shell.stage.kind === "files"
+            shell.previewMounted || shell.stage.kind === "display"
+              ? h.div.key("shell-preview").class(shell.stage.kind === "display" ? "h-full w-full overflow-y-auto" : "hidden").children(opts.displayNode)
+              : h.span.class("hidden").children(""),
+            shell.stage.kind === "branches"
+              ? h.section.id("shell-branches-page").attr("aria-label", "Branches")
+                .class("flex flex-col h-full min-h-0 overflow-hidden")
+                .onMount(BranchesPageMount({ boxName: meta.boxName, ownerHandle: meta.ownerHandle }))
+                .children(
+              h.div.class("h-12 shrink-0 px-4 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-3").children(
+                h.div.class("flex items-center gap-2 min-w-0").children(
+                  gitBranchIcon(h, "w-3.5 h-3.5 text-[var(--sp-text-subtle)] shrink-0"),
+                  h.span.class("text-sm font-semibold text-[var(--sp-text)] whitespace-nowrap").children("Branches"),
+                  h.span.id("branches-page-meta").class("text-xs font-mono text-[var(--sp-text-muted)] tabular-nums truncate").children("")
+                ),
+                h.div.class("flex items-center gap-1.5 shrink-0").children(
+                  h.button
+                    .attr("type", "button")
+                    .id("btn-branches-toggle-actions")
+                    .attr("aria-expanded", "false")
+                    .class("sp-btn sp-btn-ghost sp-btn-xs")
+                    .children("+ New")
+                )
+              ),
+              h.div.class("px-4 py-2.5 border-b border-[var(--sp-hairline)] bg-[var(--sp-base)] flex flex-wrap items-center gap-2 shrink-0").children(
+                h.input
+                  .id("branches-page-search")
+                  .attrs({ type: "search", placeholder: "Filter branches…", "aria-label": "Filter branches" })
+                  .class("sp-input sp-input-sm flex-1 min-w-[160px]"),
+                h.div.class("flex flex-wrap items-center gap-1").children(
+                  ...[
+                    ["all", "All"],
+                    ["p0-bug", "P0"],
+                    ["quick-win", "Quick Win"],
+                    ["stale-dirty", "Dirty"],
+                    ["active", "Active"],
+                  ].map(([key, label]) =>
+                    h.button
+                      .key(key)
+                      .attr("type", "button")
+                      .attr("data-branch-filter", key)
+                      .attr("aria-pressed", key === "all" ? "true" : "false")
+                      .class(
+                        "px-2.5 h-7 rounded-md text-[11px] font-medium border border-[var(--sp-hairline)] bg-[var(--sp-surface)] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] aria-pressed:bg-[var(--sp-text)] aria-pressed:text-[var(--sp-base)] aria-pressed:border-[var(--sp-text)] cursor-pointer"
+                      )
+                      .children(label)
+                  )
+                )
+              ),
+              h.div
+                .id("branches-actions-drawer")
+                .attr("hidden", "true")
+                .class("px-4 py-3 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-2 shrink-0")
+                .children(
+                  h.div.class("flex flex-wrap items-center gap-2").children(
+                    h.input
+                      .id("branches-fork-name")
+                      .attrs({ type: "text", placeholder: "New branch name…", "aria-label": "New branch name" })
+                      .class("sp-input sp-input-sm flex-1 min-w-[160px]"),
+                    h.button
+                      .attr("type", "button")
+                      .id("btn-branches-fork")
+                      .class("sp-btn sp-btn-secondary sp-btn-xs")
+                      .children("Create branch")
+                  ),
+                  h.div.class("flex flex-wrap items-center gap-2").children(
+                    h.input
+                      .id("branches-sync-repo")
+                      .attrs({ type: "text", placeholder: "owner/repo", "aria-label": "Repository slug" })
+                      .class("sp-input sp-input-sm flex-1 min-w-[140px] font-mono text-xs"),
+                    h.input
+                      .id("branches-sync-token")
+                      .attrs({ type: "password", placeholder: "Token (optional)", autocomplete: "off", "aria-label": "Access token" })
+                      .class("sp-input sp-input-sm w-36 font-mono text-xs"),
+                    h.button
+                      .attr("type", "button")
+                      .id("btn-branches-sync")
+                      .class("sp-btn sp-btn-primary sp-btn-xs")
+                      .children("Sync")
+                  )
+                ),
+              h.div.id("branches-page-status").class("px-4 py-1.5 text-[11px] font-mono text-[var(--sp-text-muted)] border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] empty:hidden shrink-0").children(""),
+              h.div
+                .id("branches-page-list")
+                .class("flex-1 min-h-0 overflow-y-auto")
+                .children(
+                  h.div.class("py-10 text-center text-xs text-[var(--sp-text-muted)]").children("Loading branches…")
+                )
+                )
+              : shell.stage.kind === "files"
               ? renderFilesHomePane(shell.stage.dir)
               : shell.stage.kind === "display"
-              ? h.div.class("h-full w-full overflow-y-auto").children(opts.displayNode)
+              ? h.span.class("hidden").children("")
               : shell.stage.kind === "diff"
                 ? h.div
                     .key("split-diff-" + shell.stage.baseBox + "-" + meta.boxName)
@@ -2300,9 +2399,9 @@ export function renderSporeShellView<M>(
                 )
             : h.span.class("hidden").children(""),
 
-          shell.terminal.open
+          shell.terminal.open || shell.terminal.mounted
             ? h.section
-                .attr("style", "height: var(--sh-term-h)")
+                .attr("style", shell.terminal.open ? "height: var(--sh-term-h)" : "display:none")
                 .class("shrink-0 bg-[#070b08] text-[#dcfce7] flex flex-col overflow-hidden")
                 .children(
                   h.div.class("h-9 shrink-0 px-2.5 border-b border-[#1b2b20] bg-[#0b120d] flex items-center justify-between gap-2").children(
@@ -2403,109 +2502,6 @@ export function renderSporeShellView<M>(
           )
         )
       ),
-
-      h.div
-        .id("shell-branches-modal")
-        .attr("role", "dialog")
-        .attr("aria-modal", "true")
-        .attr("aria-label", "Branches")
-        .class("hidden fixed inset-0 z-50 flex items-start justify-center px-3 sp-modal-safe sm:pt-16")
-        .children(
-          h.div
-            .id("shell-branches-backdrop")
-            .attr("aria-hidden", "true")
-            .class("fixed inset-0 bg-black/45 backdrop-blur-[2px]")
-            .children(""),
-          h.div
-            .class("relative z-10 w-full max-w-2xl max-h-[80vh] rounded-2xl border border-[var(--sp-hairline)] bg-[var(--sp-base)] shadow-2xl overflow-hidden flex flex-col")
-            .children(
-              h.div.class("h-12 shrink-0 px-4 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-3").children(
-                h.div.class("flex items-center gap-2 min-w-0").children(
-                  gitBranchIcon(h, "w-3.5 h-3.5 text-[var(--sp-text-subtle)] shrink-0"),
-                  h.span.class("text-sm font-semibold text-[var(--sp-text)] whitespace-nowrap").children("Branches"),
-                  h.span.id("branches-modal-meta").class("text-xs font-mono text-[var(--sp-text-muted)] tabular-nums truncate").children("")
-                ),
-                h.div.class("flex items-center gap-1.5 shrink-0").children(
-                  h.button
-                    .attr("type", "button")
-                    .id("btn-branches-toggle-actions")
-                    .attr("aria-expanded", "false")
-                    .class("sp-btn sp-btn-ghost sp-btn-xs")
-                    .children("+ New"),
-                  h.button
-                    .attr("type", "button")
-                    .id("btn-branches-close")
-                    .attr("aria-label", "Close branches modal")
-                    .class("inline-flex items-center justify-center min-w-7 min-h-7 p-1 rounded-md hover:bg-[var(--sp-hover)] text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] cursor-pointer")
-                    .children(closeIcon(h, "w-3.5 h-3.5"))
-                )
-              ),
-              h.div.class("px-4 py-2.5 border-b border-[var(--sp-hairline)] bg-[var(--sp-base)] flex flex-wrap items-center gap-2 shrink-0").children(
-                h.input
-                  .id("branches-modal-search")
-                  .attrs({ type: "search", placeholder: "Filter branches…", "aria-label": "Filter branches" })
-                  .class("sp-input sp-input-sm flex-1 min-w-[160px]"),
-                h.div.class("flex flex-wrap items-center gap-1").children(
-                  ...[
-                    ["all", "All"],
-                    ["p0-bug", "P0"],
-                    ["quick-win", "Quick Win"],
-                    ["stale-dirty", "Dirty"],
-                    ["active", "Active"],
-                  ].map(([key, label]) =>
-                    h.button
-                      .key(key)
-                      .attr("type", "button")
-                      .attr("data-branch-filter", key)
-                      .attr("aria-pressed", key === "all" ? "true" : "false")
-                      .class(
-                        "px-2.5 h-7 rounded-md text-[11px] font-medium border border-[var(--sp-hairline)] bg-[var(--sp-surface)] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] aria-pressed:bg-[var(--sp-text)] aria-pressed:text-[var(--sp-base)] aria-pressed:border-[var(--sp-text)] cursor-pointer"
-                      )
-                      .children(label)
-                  )
-                )
-              ),
-              h.div
-                .id("branches-actions-drawer")
-                .attr("hidden", "true")
-                .class("px-4 py-3 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-2 shrink-0")
-                .children(
-                  h.div.class("flex flex-wrap items-center gap-2").children(
-                    h.input
-                      .id("branches-fork-name")
-                      .attrs({ type: "text", placeholder: "New branch name…", "aria-label": "New branch name" })
-                      .class("sp-input sp-input-sm flex-1 min-w-[160px]"),
-                    h.button
-                      .attr("type", "button")
-                      .id("btn-branches-fork")
-                      .class("sp-btn sp-btn-secondary sp-btn-xs")
-                      .children("Create branch")
-                  ),
-                  h.div.class("flex flex-wrap items-center gap-2").children(
-                    h.input
-                      .id("branches-sync-repo")
-                      .attrs({ type: "text", placeholder: "owner/repo", "aria-label": "Repository slug" })
-                      .class("sp-input sp-input-sm flex-1 min-w-[140px] font-mono text-xs"),
-                    h.input
-                      .id("branches-sync-token")
-                      .attrs({ type: "password", placeholder: "Token (optional)", autocomplete: "off", "aria-label": "Access token" })
-                      .class("sp-input sp-input-sm w-36 font-mono text-xs"),
-                    h.button
-                      .attr("type", "button")
-                      .id("btn-branches-sync")
-                      .class("sp-btn sp-btn-primary sp-btn-xs")
-                      .children("Sync")
-                  )
-                ),
-              h.div.id("branches-modal-status").class("px-4 py-1.5 text-[11px] font-mono text-[var(--sp-text-muted)] border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] empty:hidden shrink-0").children(""),
-              h.div
-                .id("branches-modal-list")
-                .class("flex-1 min-h-0 overflow-y-auto")
-                .children(
-                  h.div.class("py-10 text-center text-xs text-[var(--sp-text-muted)]").children("Loading branches…")
-                )
-            )
-        ),
 
       h.div
         .id("shell-scout-modal")

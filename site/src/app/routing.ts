@@ -1,5 +1,5 @@
 import type { FileRoute } from "../../../src/spores/canonical-route.mjs";
-import { buildFileRoute, parseFileRoute, parseCanonicalProfileRoute, profileTitle, profileQuery } from "../../../src/spores/canonical-route.mjs";
+import { parseWorkspace, buildFileRoute, parseFileRoute, parseCanonicalProfileRoute, profileTitle, profileQuery } from "../../../src/spores/canonical-route.mjs";
 import { syncCloudtermTheme } from '../term';
 import { DOC_PAGES, docPathFromSlug, docSlugFromPath } from '../docs';
 import type { DocSlug } from '../docs';
@@ -35,6 +35,7 @@ export const parseRoute = (
   owner: string | null;
   filePath: string | null;
   ref?: string;
+  workspace?: string;
   fileView?: FileRoute["view"];
   directory?: string;
 } => {
@@ -151,6 +152,11 @@ export const parseRoute = (
   if (clean.startsWith("/box/")) {
     const name = decodeURIComponent(clean.slice("/box/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
     if (name) {return { page: "repo", docSlug: "install", box: name, tab: "console", lab: null, owner: null, filePath: queryFile };}
+  }
+  const workspace = parseWorkspace(pathname);
+  if (workspace) {
+    return { page: "repo", docSlug: "install", box: workspace.name, tab: "console", lab: null,
+      owner: workspace.owner, filePath: null, workspace: workspace.workspace };
   }
   const file = parseFileRoute(pathname);
   if (file) {

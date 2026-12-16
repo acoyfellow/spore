@@ -30,15 +30,29 @@ async function profileHtml(query) {
   const ssr = await renderSporeSsr({pathname:'/leo',search:query,bootPayload:payload});
   return template.replace('<div id="root"></div>',()=>`<div id="root">${ssr.html}</div><script id="spore-boot" type="application/json">${JSON.stringify(payload)}</script><script id="spore-ssr-state" type="application/json">${ssr.serializedState}</script>`);
 }
+const repoBoot = {auth:payload.auth,repo:{ok:true,box:'demo',files:[]}};
+for (const view of ['files','branches','preview']) {
+  const pathname = '/leo/demo/'+view;
+  const ssr = await renderSporeSsr({pathname,bootPayload:repoBoot});
+  fixtures.set(pathname,template.replace('<div id="root"></div>',()=>`<div id="root">${ssr.html}</div><script id="spore-boot" type="application/json">${JSON.stringify(repoBoot)}</script><script id="spore-ssr-state" type="application/json">${ssr.serializedState}</script>`));
+}
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
 try {
   for (const width of [390,1280]) {
     const page = await browser.newPage({viewport:{width,height:800},serviceWorkers:'block'});
     const errors = [], reads = [];
-    let scripts = 0;
+    let scripts = 0, branches = 0, previews = 0;
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*', async request => {
       const path = new URL(request.request().url()).pathname;
+      if (path === '/api/boxes/demo/branches') {
+        branches++;
+        return request.fulfill({json:{ok:true,ownerHandle:'leo',totalBranches:1,items:[{box:'demo--br-sun',kind:'branch',title:'Sunrise',lane:'active',number:0,score:50}]}});
+      }
+      if (path === '/apps/leo/demo/') {
+        previews++;
+        return request.fulfill({contentType:'text/html',body:'<p>Preview</p>'});
+      }
       if (path === '/leo') {return request.fulfill({contentType:'text/html',body:await profileHtml(new URL(request.request().url()).search)});}
       if (fixtures.has(path)) {return request.fulfill({contentType:'text/html',body:fixtures.get(path)});}
       if (/^\/assets\/[\w.-]+$/.test(path)) {
@@ -83,10 +97,24 @@ try {
     assert.equal(await input.inputValue(),'beta');
     assert.equal(await page.locator('#profile-repo-sort').inputValue(),'stars');
     assert.equal(await page.getByText('beta projects',{exact:true}).count(),1);
-    assert.deepEqual(errors,[]);
     assert.deepEqual(reads,[]);
+    await page.goto(origin+'/leo/demo/files');
+    await page.waitForLoadState('networkidle');
+    assert.equal(branches,0);
+    assert.equal(previews,0);
+    await page.locator('#btn-shell-subnav-preview').click();
+    await page.waitForURL('**/leo/demo/preview');
+    await page.locator('#btn-shell-branches').click();
+    await page.waitForURL('**/leo/demo/branches');
+    await page.locator('#branches-page-list a').first().waitFor();
+    assert.equal(branches,1);
+    await page.goBack();
+    await page.locator('iframe[title="Live app for demo"]').waitFor();
+    assert.equal(previews,1);
+    assert.deepEqual(errors,[]);
+    assert.deepEqual(reads.sort(),["/api/boxes/demo","/api/boxes/demo/git","/api/boxes/demo/subscribe"]);
     assert.ok(scripts>0);
-    console.log({width,fixture:'git and profile SSR → browser',scripts,errors,reads});
+    console.log({width,fixture:'git, profile, workspace',previews,branches,scripts,errors,reads});
     await page.close();
   }
 } finally {await browser.close();}

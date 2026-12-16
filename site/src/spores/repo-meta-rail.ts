@@ -557,7 +557,6 @@ export const RepoMetaRailMount = Mount.make(
           starred: false,
           forkedFrom: "",
           tags: [] as string[],
-          branchCount: 0,
           gitBackend: "cloudflare-artifacts",
           defaultBranch: "main",
           latestCommit: null as { hash: string; message: string; author: string } | null,
@@ -671,13 +670,6 @@ export const RepoMetaRailMount = Mount.make(
               document.getElementById("btn-shell-fork")?.click();
             },
           });
-          if (state.branchCount > 0) {
-            addStatRow(`${state.branchCount.toLocaleString("en-US")} branches`, {
-              onClick: () => {
-                document.getElementById("btn-shell-branches")?.click();
-              },
-            });
-          }
           addStatRow(`${args.fileCount.toLocaleString("en-US")} files · ${state.visibility}`);
           aboutSec.append(rows);
           host.append(aboutSec);
@@ -801,16 +793,7 @@ export const RepoMetaRailMount = Mount.make(
           })
           .catch(() => undefined);
 
-        void fetchJsonDeduped<{ totalBranches?: number }>(`/api/boxes/${encodeURIComponent(boxName)}/branches`, { credentials: "same-origin" })
-          .then((res) => (res.ok ? res.data : null))
-          .then((data) => {
-            if (disposed || !data) {return;}
-            state.branchCount = Number(data.totalBranches || 0);
-            render();
-          })
-          .catch(() => undefined);
-
-        void fetchJsonDeduped<GitStatusPayload>(`/api/boxes/${encodeURIComponent(boxName)}/git?limit=1`, { credentials: "same-origin" })
+        void fetchJsonDeduped<GitStatusPayload>(`/api/boxes/${encodeURIComponent(boxName)}/git?limit=20`, { credentials: "same-origin" })
           .then((res) => (res.ok ? res.data : null))
           .then((data) => {
             if (disposed || !data?.ok) {return;}

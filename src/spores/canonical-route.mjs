@@ -226,3 +226,16 @@ export function profileTitle(handle, tab) {
   const section = tab === 'repositories' ? 'Repositories' : tab === 'starred' ? 'Starred' : 'Overview';
   return `${section} · @${handle} · Spore`;
 }
+
+const workspaceViews = new Set(['files','preview','terminal','branches','settings']);
+export function parseWorkspace(path) {
+  const parts = path.split('/');
+  if (parts.length !== 4 || parts[0] || !workspaceViews.has(parts[3])) {return null;}
+  const repo = parseCanonicalOwnerRepoRoute(`/${parts[1]}/${parts[2]}`);
+  return repo && !repo.isLab ? { ...repo, workspace: parts[3] } : null;
+}
+
+export function workspacePath(owner, name, workspace) {
+  if (!workspaceViews.has(workspace)) {throw new TypeError('Invalid workspace view');}
+  return `/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${workspace}`;
+}

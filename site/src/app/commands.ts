@@ -1225,7 +1225,7 @@ export const HistoryListener = Mount.makeStream("HistoryListener", {}, () =>
       Effect.sync(() => {
         const onPop = () => {
           const next = parseRoute(location.pathname, location.search);
-          Queue.offerUnsafe(queue, AppMessage.HistoryPopped({ ...next, search: location.search }));
+          Queue.offerUnsafe(queue, AppMessage.HistoryPopped({ ...next, workspace: next.workspace || "", search: location.search }));
         };
         window.addEventListener("popstate", onPop);
         return () => window.removeEventListener("popstate", onPop);
