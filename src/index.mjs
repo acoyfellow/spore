@@ -1,3 +1,4 @@
+import { readRepoProof } from "./spores/repo-proofs.mjs";
 import { readRunHistory } from "./spores/run-history.mjs";
 import { DurableObject } from "cloudflare:workers";
 import kernelMod from "../vendor/unkernel.wasm";
@@ -2283,6 +2284,9 @@ export class LinuxBox extends DurableObject {
       return Response.json({ ok: true, envelope: fresh });
     }
 
+    if (url.pathname === "/_repo-proof" && request.method === "GET") {
+      return Response.json(await readRepoProof(this.ctx.storage.sql,url.searchParams.get("hash")));
+    }
     if (url.pathname === "/_run-history" && request.method === "GET") {
       return Response.json(readRunHistory(this.ctx.storage.sql,url.searchParams.get("id")));
     }
@@ -8861,7 +8865,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         action: "git_read",
       });
       if (!target.ok || !(target.record || target.showcaseOwner)) {return serveNotFound(request, env, url, { owner: repoSection.owner, repo: repoSection.name });}
-      const loaded = await loadRepoSectionData({ env, box: target.box, route: repoSection, loadProofBundle });
+      const loaded = await loadRepoSectionData({ env, box: target.box, route: repoSection });
       if (loaded.status === 503) {return new Response("Repository data unavailable", {status:503});}
       if (loaded.status !== 200 || !loaded.data) {
         return serveNotFound(request, env, url, { owner: repoSection.owner, repo: repoSection.name });

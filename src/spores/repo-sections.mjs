@@ -103,7 +103,7 @@ async function readDoJson(env, box, path) {
   return res.json().catch(() => null);
 }
 
-export async function loadRepoSectionData({ env, box, route, loadProofBundle }) {
+export async function loadRepoSectionData({ env, box, route }) {
   const { kind, owner, name } = route;
   const base = {
     route,
@@ -205,15 +205,15 @@ export async function loadRepoSectionData({ env, box, route, loadProofBundle }) 
     return {status:200,data:{...base,item,traces,stepIndex}};
   }
   if (kind === "proofs") {
-    if (route.id && typeof loadProofBundle === "function") {
-      const bundle = await loadProofBundle(env, route.id).catch(() => null);
-      if (!bundle || bundle.box !== box) {return { status: 404, data: null };}
-      return { status: 200, data: { ...base, bundle } };
+    const query = new URLSearchParams({box});
+    if (route.id) {query.set('hash',route.id);}
+    const proof = await readDoJson(env,box,`/_repo-proof?${query}`);
+    if (!proof || proof.invalid) {return {status:503,data:null};}
+    if (!route.id) {
+      return Array.isArray(proof.items) ? {status:200,data:{...base,items:proof.items}} : {status:503,data:null};
     }
-    const collab = await readDoJson(env, box, `/collab?box=${encodeURIComponent(box)}&kind=proof`);
-    if (!Array.isArray(collab?.items)) {return {status:503,data:null};}
-    const items = collab.items;
-    return { status: 200, data: { ...base, items } };
+    if (proof.bundle?.entryHash !== route.id) {return {status:404,data:null};}
+    return {status:200,data:{...base,bundle:proof.bundle}};
   }
 
   return { status: 404, data: null };

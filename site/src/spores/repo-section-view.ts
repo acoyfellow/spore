@@ -240,6 +240,9 @@ export function renderRepoSectionView<M>(
         ...(route.kind === "runs" ? [
           h.nav.attr("aria-label","Run inspection").class("flex flex-wrap gap-3 my-4").children(
             ...([undefined,"logs","receipts"] as const).map(tab=>h.a.attr("href",repoSectionPath({...route,tab})).class(route.tab === tab ? "font-bold underline" : "underline").children(tab ?? "overview")),
+            ...(route.tab === "receipts" && typeof data.item.entryHash === "string" ? [
+              h.a.attr("href",repoSectionPath({kind:"proofs",owner,name,id:data.item.entryHash})).children("Inspect proof")
+            ] : []),
             h.a.attr("href",repoSectionPath({kind:"replay",owner,name,id:route.id,step:0})).children("Replay recorded events")
           ),
           h.p.children(route.tab === "logs" ? "Recorded kernel and exit events. Command output is not retained here." : route.tab === "receipts" ? "Signed receipt metadata. Command and path details omitted." : "Recorded execution summary")
@@ -305,7 +308,9 @@ export function renderRepoSectionView<M>(
     if (route.kind === "proofs") {
       if (data.bundle) {
         return h.section.class("flex flex-col gap-3").children(
-          h.h1.class("text-lg font-semibold").children(`Proof ${route.id || ""}`),
+          h.h1.class("text-lg font-semibold break-all").children(`Proof ${route.id || ""}`),
+          h.p.children("Receipt hash, Ed25519 signature and immediate predecessor checked. This does not verify the full chain or rerun the command."),
+          h.a.class("underline").attr("href",repoSectionPath({kind:"runs",owner,name,id:String(data.bundle.runId),tab:"receipts"})).children("View run receipt"),
           h.pre.class("p-3 rounded border border-[var(--sp-hairline)] bg-[var(--sp-recessed)] text-xs font-mono overflow-auto").children(JSON.stringify(data.bundle, null, 2))
         );
       }
@@ -317,7 +322,7 @@ export function renderRepoSectionView<M>(
           : h.ul.class("divide-y divide-[var(--sp-hairline)] border border-[var(--sp-hairline)] rounded font-mono text-xs").children(
               ...items.map((it) =>
                 h.li.key(String(it.id)).class("p-2.5").children(
-                  h.a.attr("href", `${base}/proofs/${encodeURIComponent(String(it.tag || it.id))}`).children(String(it.title || it.id))
+                  h.a.attr("href", repoSectionPath({kind:"proofs",owner,name,id:String(it.id)})).children(String(it.title || it.id))
                 )
               )
             )
