@@ -1,3 +1,4 @@
+import {mountPath,previewPath} from "../../shared/canonical-route.mjs";
 const serviceAccounts = new Map([['acoyfellow', 'acoyfellow@customer0.dev']]);
 
 export function profileServiceAccount(profile) {
@@ -23,4 +24,18 @@ export async function resolveBranchRoute(route, lookup) {
   const parents = record.labTags.filter(tag => tag.startsWith('parent:'));
   if (!record.labTags.includes('cow:branch') || parents.length !== 1 || parents[0] !== `parent:${route.parent}`) {return missing;}
   return child;
+}
+
+// Inputs are already authorized. A workspace diff can compare unrelated repos,
+// so only construct a nested preview when the actual branch relationship holds.
+export async function diffPreviewLinks(base,head) {
+  const app = target=>target.ownerHandle && target.record?.name ? mountPath(target.ownerHandle,target.record.name) : null;
+  const basePreviewUrl = app(base);
+  let headPreviewUrl = app(head);
+  if (basePreviewUrl && headPreviewUrl && base.ownerHandle === head.ownerHandle && base.record.name !== head.record.name) {
+    const route = {owner:base.ownerHandle,parent:base.record.name,name:head.record.name};
+    const branch = await resolveBranchRoute(route,name=>name === route.parent ? base : head);
+    if (branch.ok) {headPreviewUrl = previewPath(route.owner,route.parent,route.name);}
+  }
+  return {basePreviewUrl,headPreviewUrl};
 }

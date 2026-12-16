@@ -54,3 +54,26 @@ test('directory preview retains exact branch or live mount; Vite base preserves 
     assert.ok(html.includes('https://example.org/team/child.git'));
   }
 });
+
+test('opaque origin policy preserves guest CSP and content, including SVG',async()=>{
+  const {isolatePreview} = await import('../../src/spores/preview-policy.mjs');
+  const res = isolatePreview(new Response('<svg/>',{headers:{'Content-Type':'image/svg+xml','Content-Security-Policy':"default-src 'none'",'Cache-Control':'public'}}));
+  assert.equal(res.headers.get('Content-Security-Policy'),"default-src 'none', sandbox allow-scripts allow-forms");
+  assert.equal(res.headers.get('X-Content-Type-Options'),'nosniff');
+  assert.equal(res.headers.get('Cache-Control'),'private, no-store');
+  assert.equal(res.headers.get('Content-Type'),'image/svg+xml');
+  assert.equal(await res.text(),'<svg/>');
+});
+
+test('diff preview links require resolved owners and a real branch relation',async()=>{
+  const {diffPreviewLinks} = await import('../../src/spores/route-owner.mjs');
+  const base = {ok:true,ownerHandle:'alice',record:{name:'demo'}};
+  const head = {ok:true,ownerHandle:'bob',record:{name:'other',labTags:['cow:branch','parent:demo']}};
+  assert.deepEqual(await diffPreviewLinks(base,head),{basePreviewUrl:'/apps/alice/demo/',headPreviewUrl:'/apps/bob/other/'});
+  head.ownerHandle = 'alice';
+  assert.equal((await diffPreviewLinks(base,head)).headPreviewUrl,'/previews/alice/demo/other/');
+  head.record.labTags = [];
+  assert.equal((await diffPreviewLinks(base,head)).headPreviewUrl,'/apps/alice/other/');
+  head.ownerHandle = '';
+  assert.equal((await diffPreviewLinks(base,head)).headPreviewUrl,null);
+});

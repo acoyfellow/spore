@@ -19,8 +19,8 @@ interface DiffResponse {
   readonly ok: boolean;
   readonly base: string;
   readonly head: string;
-  readonly basePreviewUrl: string;
-  readonly headPreviewUrl: string;
+  readonly basePreviewUrl: string | null;
+  readonly headPreviewUrl: string | null;
   readonly summary: {
     readonly added: number;
     readonly modified: number;
@@ -333,19 +333,21 @@ export const SplitDiffMount = Mount.make(
               const frame = document.createElement("iframe");
               frame.src = previewUrl;
               frame.title = title + " preview (" + box + ")";
-              frame.sandbox.add("allow-scripts", "allow-forms", "allow-same-origin");
+              frame.sandbox.add("allow-scripts", "allow-forms");
               frame.className = "w-full h-[320px] border-0 bg-white";
               card.append(head, frame);
               return card;
             };
 
             const bust = previewBust > 0 ? "?v=" + previewBust : "";
-            const baseUrl = (diff?.basePreviewUrl || "/apps/spore/" + encodeURIComponent(baseBox) + "/") + bust;
-            const headUrl = (diff?.headPreviewUrl || "/apps/spore/" + encodeURIComponent(headBox) + "/") + bust;
-            liveGrid.append(
-              makePane("main", baseBox, baseUrl),
-              makePane("fork", headBox, headUrl)
-            );
+            if (!loading && diff?.basePreviewUrl && diff.headPreviewUrl) {
+              liveGrid.append(
+                makePane("base", baseBox, diff.basePreviewUrl + bust),
+                makePane("head", headBox, diff.headPreviewUrl + bust)
+              );
+            } else {
+              liveGrid.textContent = loading ? "Loading previews…" : errorMsg || "Previews unavailable";
+            }
             body.append(liveGrid);
           }
 

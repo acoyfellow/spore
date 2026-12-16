@@ -1,3 +1,4 @@
+import { isolatePreview } from "./spores/preview-policy.mjs";
 import { readRepoProof } from "./spores/repo-proofs.mjs";
 import { readRunHistory } from "./spores/run-history.mjs";
 import { DurableObject } from "cloudflare:workers";
@@ -121,7 +122,7 @@ import {
   parseMount,
   mountPath,
 } from "../shared/canonical-route.mjs";
-import { findProfileRepo, profileServiceAccount, resolveBranchRoute } from "./spores/route-owner.mjs";
+import { diffPreviewLinks, findProfileRepo, profileServiceAccount, resolveBranchRoute } from "./spores/route-owner.mjs";
 import { loadRepoSectionData } from "./spores/repo-sections.mjs";
 import { gitPage, readGitView } from "./spores/git-view.mjs";
 import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
@@ -7221,7 +7222,7 @@ async function handlePreviewRoutes(request, env, url) {
       previewMethod: request.method.toUpperCase(),
     });
     const appBase = (mount.parent ? previewPath(owner, mount.parent, box) : mountPath(owner, box)).slice(0, -1);
-    const res = await serveBoxLivePreview({ env, owner, origin:url.origin, boxName: box, fileMap, request, subpath, appBase });
+    const res = isolatePreview(await serveBoxLivePreview({ env, owner, origin:url.origin, boxName: box, fileMap, request, subpath, appBase }));
     const scoutOpt = url.searchParams.get("scout");
     const isHtmlRes = (res.headers.get("content-type") || "").includes("text/html");
     if (request.method === "GET" && isHtmlRes && scoutOpt !== "0") {
@@ -7491,7 +7492,7 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
         { status: 404 },
       );
     }
-    const res = await serveBoxLivePreview({ env, owner, boxName: name, fileMap: active.fileMap || {}, request, subpath, appBase, origin: url.origin });
+    const res = isolatePreview(await serveBoxLivePreview({ env, owner, boxName: name, fileMap: active.fileMap || {}, request, subpath, appBase, origin: url.origin }));
     const headers = new Headers(res.headers);
     if (res.status === 101) {return res;}
     headers.set("x-spore-rail-release", String(active.id));
@@ -7882,8 +7883,7 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
     const diff = computeWorkspaceDiff({ base: baseRaw, head: headRaw, baseFiles, headFiles });
     return Response.json({
       ...diff,
-      basePreviewUrl: `/apps/${encodeURIComponent(baseTarget.ownerHandle || "spore")}/${encodeURIComponent(baseRaw)}/`,
-      headPreviewUrl: `/previews/${encodeURIComponent(baseTarget.ownerHandle || "spore")}/${encodeURIComponent(baseRaw)}/${encodeURIComponent(headRaw)}/`,
+      ...await diffPreviewLinks(baseTarget,headTarget),
     });
   }
 

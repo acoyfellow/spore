@@ -567,7 +567,7 @@ export function renderRepoBrowserView<M>(h: Html.H<M>, st: RepoBrowserState, opt
           .attrs({
             src: previewUrl,
             title: `Live preview for ${box}`,
-            sandbox: "allow-scripts allow-forms allow-same-origin",
+            sandbox: "allow-scripts allow-forms",
           })
           .class("flex-1 w-full min-h-[500px] border-0 bg-white dark:bg-[#070b08]")
           .children("")

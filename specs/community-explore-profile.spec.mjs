@@ -1,3 +1,5 @@
+import { isolatePreview } from "../src/spores/preview-policy.mjs";
+const previewPolicy = isolatePreview(new Response(null)).headers.get("content-security-policy");
 import { parseCanonicalOwnerRepoRoute, parseMount, retired } from "../shared/canonical-route.mjs";
 
 export const spec = {
@@ -108,6 +110,9 @@ export const spec = {
   },
 
   invariants: {
+    PreviewHasOpaqueOrigin(s) {
+      return !s.repoRoute || (previewPolicy.startsWith("sandbox ") && !previewPolicy.includes("allow-same-origin"));
+    },
     CanonicalPathsOnly(s) {
       const route = s.repoRoute;
       if (!route) {return true;}

@@ -57,7 +57,7 @@ if (process.env.CHROMIUM_PATH) {
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
   try {
     for (const width of [390,1280]) {
-      const page = await browser.newPage({viewport:{width,height:800},serviceWorkers:'block'});
+      const page = await browser.newPage({viewport:{width,height:800}});
       const errors = [], unexpected = [];
       page.setDefaultTimeout(4000);
       page.on('pageerror',err=>errors.push(err.message));
@@ -84,6 +84,23 @@ if (process.env.CHROMIUM_PATH) {
         await page.goForward();
         await check(other);
       }
+      const preview = base+'/apps/acoyfellow/spore/';
+      const iframe = await page.evaluateHandle(url=>{
+        const frame = document.createElement('iframe');
+        frame.src = url;
+        document.body.append(frame);
+        return frame;
+      },preview);
+      const frame = await iframe.asElement().contentFrame();
+      await frame.waitForURL(preview);
+      await frame.getByText('clone this box',{exact:true}).waitFor();
+      assert.equal(await frame.evaluate(()=>self.origin),'null');
+      assert.equal(await iframe.evaluate(el=>el.contentDocument === null),true);
+      const direct = await page.goto(preview+'?scout=0');
+      assert.equal(direct.status(),200);
+      assert.equal(await page.evaluate(()=>self.origin),'null');
+      await page.getByText('clone this box',{exact:true}).waitFor();
+      console.log(width,'opaque preview in frame and direct navigation');
       assert.deepEqual(errors,[]);
       assert.deepEqual(unexpected,[]);
       console.log({width,sections:sections.length,errors,unexpected});
