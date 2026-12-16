@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { profilePath, profileQuery } from '../../src/spores/canonical-route.mjs';
+import { profilePath, profileQuery } from '../../shared/canonical-route.mjs';
 
 test('81 profile query combinations preserve search and use canonical defaults',()=>{
   for (const tab of ['overview','repositories','starred']) {

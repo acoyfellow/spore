@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { renderSporeSsr } from '../vendor/site-ssr.mjs';
 import { gitPage } from '../src/spores/git-view.mjs';
-import { buildFileRoute } from '../src/spores/canonical-route.mjs';
+import { buildFileRoute } from '../shared/canonical-route.mjs';
 
 const template = readFileSync('site/dist/index.html', 'utf8');
 const origin = 'http://localhost';

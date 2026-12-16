@@ -1,4 +1,4 @@
-import { mountPath } from "../../../src/spores/canonical-route.mjs";
+import { mountPath } from "../../../shared/canonical-route.mjs";
 import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
 import { fetchJsonDeduped, invalidateDedupedGet } from "../app/fetch-dedupe";

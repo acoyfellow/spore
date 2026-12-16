@@ -110,12 +110,13 @@ import {
   profileTitle,
   parseGitRoute,
   parseWorkspace,
+  retired,
   parseBranchPath,
   previewPath,
   branchPath,
   parseMount,
   mountPath,
-} from "./spores/canonical-route.mjs";
+} from "../shared/canonical-route.mjs";
 import { findProfileRepo, profileServiceAccount, resolveBranchRoute } from "./spores/route-owner.mjs";
 import { gitPage, readGitView } from "./spores/git-view.mjs";
 import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
@@ -2489,7 +2490,7 @@ export class LinuxBox extends DurableObject {
       for (const entry of map.values()) {
         if (entry.kind !== "file" || !entry.data) {continue;}
         const rel = String(entry.path || "").replace(/^\/+/, "");
-        if ((rel.startsWith("src/") && rel.endsWith(".mjs")) || (rel.startsWith("shared/") && rel.endsWith(".json"))) {
+        if (rel === "shared/canonical-route.mjs" || (rel.startsWith("src/") && rel.endsWith(".mjs")) || (rel.startsWith("shared/") && rel.endsWith(".json"))) {
           files[rel] = decoder.decode(entry.data);
         }
       }
@@ -2504,7 +2505,7 @@ export class LinuxBox extends DurableObject {
       for (const entry of map.values()) {
         if (entry.kind !== "file" || !entry.data) {continue;}
         const rel = String(entry.path || "").replace(/^\/+/, "");
-        if ((rel.startsWith("src/") && rel.endsWith(".mjs")) || (rel.startsWith("shared/") && rel.endsWith(".json"))) {
+        if (rel === "shared/canonical-route.mjs" || (rel.startsWith("src/") && rel.endsWith(".mjs")) || (rel.startsWith("shared/") && rel.endsWith(".json"))) {
           files.set(rel, decoder.decode(entry.data));
         }
       }
@@ -5103,7 +5104,6 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
   }
 
   let repoBox = "";
-  const requestedFile = extraBoot?.externalPreview ? url.searchParams.get("file") : null;
   const branch = parseBranchPath(url.pathname);
   const ownerRepo = branch?.kind === "branch" ? branch : parseWorkspace(cleanPath) || parseCanonicalOwnerRepoRoute(cleanPath);
   if (ownerRepo) {
@@ -5132,7 +5132,7 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
             regularFiles.find((f) => !f.path.includes(".spore/")) ||
             regularFiles[0] ||
             null;
-          const selectedPath = requestedFile || (preferred ? preferred.path.replace(/^\/+/, "") : null);
+          const selectedPath = (preferred ? preferred.path.replace(/^\/+/, "") : null);
           let fileContent = null;
           const readOne = async (relPath) => {
             const clean = String(relPath || "").replace(/^\/+/, "");
@@ -5157,12 +5157,7 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
             steps: [],
             currentStep: 0,
           };
-          if (requestedFile) {
-            const openContent = fileContent;
-            if (openContent !== null) {
-              extra.repoOpen = { ok: true, path: requestedFile, content: openContent };
-            }
-          }
+
         }
       }
     } catch {}
@@ -5205,28 +5200,8 @@ async function buildServerBootPayload(request, env, url, extraBoot = null, profi
       }
     } catch {}
   }
-  let boxMeta = null;
-  let boxAccessError = null;
-  if (url.pathname.startsWith("/box/") && env?.SPORE) {
-    const rawBox = decodeURIComponent(url.pathname.slice("/box/".length)).replace(/\/+$/, "");
-    if (rawBox) {
-      try {
-        const reg = await callBoxRegistry(env, "get", { name: rawBox, identity });
-        if (reg.data?.found) {
-          if (reg.data.readCheck?.allow) {
-            boxMeta = reg.data.box || null;
-          } else {
-            boxAccessError = {
-              status: reg.data.readCheck?.status || 401,
-              error: reg.data.readCheck?.error || "This box is private. Sign in with Cloudflare to access it.",
-            };
-          }
-        }
-      } catch {}
-    }
-  }
   const routeData = await routeRead;
-  return { auth, boxes, boxMeta, boxAccessError, ...routeData };
+  return { auth, boxes, ...routeData };
 }
 
 async function serveHydratedSpaHtml(request, env, url, extraBoot = null, seoOpts = null, profileProbe = null, authorizedRepo = null) {
@@ -7949,6 +7924,9 @@ async function handleSporeWorkerFetch(request, env, ctx) {
     const privateGate = await enforcePrivateModeGate(request, env);
     if (privateGate) {return privateGate;}
     const url = new URL(request.url);
+    if (retired(url.pathname, url.search)) {
+      return request.method === "GET" ? serveNotFound(request, env, url) : new Response(null, { status: 404 });
+    }
     const controlPlane = await handleControlPlaneRoutes(request, env, url, ctx);
     if (controlPlane) {return controlPlane;}
     const labId = url.pathname.startsWith("/api/lab/") ? url.pathname.slice("/api/lab/".length) : "";
@@ -8542,12 +8520,6 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         url.pathname === "/labs" ||
         url.pathname === "/labs/" ||
         url.pathname.startsWith("/labs/") ||
-        url.pathname === "/box" ||
-        url.pathname === "/box/" ||
-        url.pathname.startsWith("/box/") ||
-        url.pathname === "/repo" ||
-        url.pathname === "/repo/" ||
-        url.pathname.startsWith("/repo/") ||
         url.pathname.startsWith("/p/") ||
         url.pathname === "/explore" ||
         url.pathname === "/explore/" ||
@@ -8584,9 +8556,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       request.method === "GET" &&
       env.ASSETS
     ) {
-      const repoAlias = /^\/repo\/([^/]+)\/?$/.exec(url.pathname);
-      const cover = repoAlias ? repoCoverSeo(url.origin, SHOWCASE_PUBLIC_BOXES.find((item) => item.name === repoAlias[1])) : null;
-      const hydrated = await serveHydratedSpaHtml(request, env, url, null, cover);
+      const hydrated = await serveHydratedSpaHtml(request, env, url);
       if (hydrated.status !== 404) {
         if (
           url.pathname === "/admin" ||

@@ -1,4 +1,4 @@
-import { profilePath } from "../../../src/spores/canonical-route.mjs";
+import { profilePath } from "../../../shared/canonical-route.mjs";
 import { profileDescription } from "./acoyfellow-descriptions";
 import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";

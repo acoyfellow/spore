@@ -1,4 +1,4 @@
-import { branchPath, previewPath, mountPath, workspacePath } from "../../../src/spores/canonical-route.mjs";
+import { branchPath, previewPath, mountPath, workspacePath } from "../../../shared/canonical-route.mjs";
 import { Effect, Schema } from "effect";
 import type { Scope } from "effect/Scope";
 import { Component, Mount } from "effect/ui";

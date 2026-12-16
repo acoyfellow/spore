@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseMount, mountPath, parseGitRoute } from '../../src/spores/canonical-route.mjs';
+import { parseMount, mountPath, parseGitRoute } from '../../shared/canonical-route.mjs';
 import { serveBoxLivePreview } from '../../src/box-preview.mjs';
 
 for (const kind of ['apps','live']) {

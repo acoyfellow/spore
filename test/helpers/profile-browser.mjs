@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 
 export async function checkProfileNavigation({ origin, prepare, handle, owner, name, readme, mobile }) {
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: "chrome" });
   try {
     const page = await browser.newPage({
       viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 850 },

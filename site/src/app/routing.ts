@@ -1,5 +1,5 @@
-import type { FileRoute } from "../../../src/spores/canonical-route.mjs";
-import { parseBranchPath, parseWorkspace, buildFileRoute, parseFileRoute, parseCanonicalProfileRoute, profileTitle, profileQuery } from "../../../src/spores/canonical-route.mjs";
+import type { FileRoute } from "../../../shared/canonical-route.mjs";
+import { retired, parseCanonicalOwnerRepoRoute, parseBranchPath, parseWorkspace, buildFileRoute, parseFileRoute, parseCanonicalProfileRoute, profileTitle, profileQuery } from "../../../shared/canonical-route.mjs";
 import { syncCloudtermTheme } from '../term';
 import { DOC_PAGES, docPathFromSlug, docSlugFromPath } from '../docs';
 import type { DocSlug } from '../docs';
@@ -41,11 +41,10 @@ export const parseRoute = (
   directory?: string;
 } => {
   const activeBoot = bootPayload !== undefined ? bootPayload : readServerBootPayload();
-  if (activeBoot?.notFound?.pathname === pathname) {
+  if (retired(pathname, search) || activeBoot?.notFound?.pathname === pathname) {
     return { page: "notFound", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
   const params = new URLSearchParams(search);
-  const queryFile = params.get("file") ? String(params.get("file")).replace(/^\/+/, "") : null;
   const clean = pathname.replace(/\/+$/, "");
   const validLabs = new Set<ActiveLabId>([
     "gui",
@@ -134,10 +133,6 @@ export const parseRoute = (
   if (clean === "/sketch") {
     return { page: "sketch", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
-  if (clean.startsWith("/repo/")) {
-    const box = decodeURIComponent(clean.slice("/repo/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
-    if (box) {return { page: "repo", docSlug: "install", box, tab: "console", lab: null, owner: "spore", filePath: queryFile };}
-  }
   if (clean === "/labs" || clean.startsWith("/labs/") || (clean === "" && params.get("lab"))) {
     const qLab = clean.startsWith("/labs/") ? decodeURIComponent(clean.slice("/labs/".length)) : params.get("lab");
     const lab = qLab && validLabs.has(qLab as ActiveLabId) ? (qLab as ActiveLabId) : null;
@@ -149,10 +144,6 @@ export const parseRoute = (
   const doc = docSlugFromPath(pathname);
   if (doc) {
     return { page: "docs", docSlug: doc, box: null, tab: "console", lab: null, owner: null, filePath: null };
-  }
-  if (clean.startsWith("/box/")) {
-    const name = decodeURIComponent(clean.slice("/box/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
-    if (name) {return { page: "repo", docSlug: "install", box: name, tab: "console", lab: null, owner: null, filePath: queryFile };}
   }
   const branch = parseBranchPath(pathname);
   if (branch?.kind === "branch") {
@@ -176,10 +167,9 @@ export const parseRoute = (
   if (/^\/[^/]+\/[^/]+\/(blob|tree|raw|edit|blame)(?:\/|$)/.test(clean)) {
     return { page: "notFound", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
-  if (clean.startsWith("/spore/") || clean.startsWith("/acoyfellow/")) {
-    const isAcoyfellow = clean.startsWith("/acoyfellow/");
-    const owner = isAcoyfellow ? "acoyfellow" : "spore";
-    const slug = decodeURIComponent(clean.slice(isAcoyfellow ? "/acoyfellow/".length : "/spore/".length));
+  const repo = parseCanonicalOwnerRepoRoute(pathname);
+  if (repo && (repo.owner === "spore" || repo.owner === "acoyfellow")) {
+    const {owner, name:slug} = repo;
     if (slug === "regret-button") {
       return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "regret", owner, filePath: null };
     }
@@ -192,15 +182,9 @@ export const parseRoute = (
     if (validLabs.has(slug as ActiveLabId)) {
       return { page: "labs", docSlug: "install", box: null, tab: "console", lab: slug as ActiveLabId, owner, filePath: null };
     }
-    const cleanBox = (params.get("box") || slug).replaceAll(/[^a-zA-Z0-9._-]/g, "");
-    if (cleanBox.startsWith("lab-")) {
-      const maybeLab = cleanBox.slice("lab-".length) as ActiveLabId;
-      if (validLabs.has(maybeLab)) {
-        return { page: "labs", docSlug: "install", box: null, tab: "console", lab: maybeLab, owner, filePath: null };
-      }
-      return { page: "repo", docSlug: "install", box: cleanBox, tab: "console", lab: null, owner, filePath: queryFile };
-    }
-    return { page: "repo", docSlug: "install", box: cleanBox || slug, tab: "console", lab: null, owner, filePath: queryFile };
+  }
+  if (repo) {
+    return {page:"repo",docSlug:"install",box:repo.name,tab:"console",lab:null,owner:repo.owner,filePath:null};
   }
   const extHostMatch = /^\/([a-z0-9][a-z0-9.-]*\.[a-z]{2,})\/(.+)$/i.exec(clean);
   if (extHostMatch) {
@@ -208,11 +192,7 @@ export const parseRoute = (
     const restParts = extHostMatch[2].split("/").filter(Boolean);
     const repoLeaf = (restParts[restParts.length - 1] || "").replace(/\.git$/i, "");
     const ownerPart = restParts.length > 1 ? `${extHost}/${restParts.slice(0, -1).join("/")}` : extHost;
-    return { page: "repo", docSlug: "install", box: repoLeaf, tab: "console", lab: null, owner: ownerPart, filePath: queryFile };
-  }
-  const ghMatch = /^\/([a-z0-9][a-z0-9_-]{1,31})\/([a-z0-9][a-z0-9._-]{0,63})$/i.exec(clean);
-  if (ghMatch) {
-    return { page: "repo", docSlug: "install", box: ghMatch[2], tab: "console", lab: null, owner: ghMatch[1], filePath: queryFile };
+    return { page: "repo", docSlug: "install", box: repoLeaf, tab: "console", lab: null, owner: ownerPart, filePath: null };
   }
   const profile = parseCanonicalProfileRoute(pathname);
   if (profile) {

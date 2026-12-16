@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFileRoute, parseFileRoute, parseCanonicalRepoBlobRoute } from '../../src/spores/canonical-route.mjs';
+import { buildFileRoute, parseFileRoute, parseCanonicalRepoBlobRoute } from '../../shared/canonical-route.mjs';
 
 for (const view of ['tree', 'blob', 'edit', 'raw', 'blame']) {
   test(`${view} keeps owner, slash ref and nested Unicode path`, () => {

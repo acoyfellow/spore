@@ -1,4 +1,4 @@
-import { branchPath } from "../../../src/spores/canonical-route.mjs";
+import { branchPath } from "../../../shared/canonical-route.mjs";
 import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
 import { fetchJsonDeduped, invalidateDedupedGet } from "../app/fetch-dedupe";

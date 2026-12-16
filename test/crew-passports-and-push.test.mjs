@@ -9,7 +9,7 @@ import {
   signAgentEd25519Payload,
 } from "../src/crew-passports.mjs";
 import { PushSubscriptionStore, dispatchRepoPush } from "../src/push-notifications.mjs";
-import { parseCanonicalRepoBlobRoute } from "../src/spores/canonical-route.mjs";
+import { parseCanonicalRepoBlobRoute } from "../shared/canonical-route.mjs";
 import { buildLabSeedFiles } from "../src/spores/lab-seed-files.mjs";
 import { classifyMcpToolAction, handleMcpRequest } from "../src/mcp.mjs";
 

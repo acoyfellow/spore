@@ -1,4 +1,4 @@
-import { branchPath, previewPath, workspacePath, mountPath, profilePath, profileQuery, profileTitle } from "../../src/spores/canonical-route.mjs";
+import { branchPath, previewPath, workspacePath, mountPath, profilePath, profileQuery, profileTitle } from "../../shared/canonical-route.mjs";
 import { UnclaimedBannerMount } from "./spores/connect-and-claim";
 import { Html } from "effect/ui/html";
 import { renderDocs } from './docs';

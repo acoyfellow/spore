@@ -1,3 +1,5 @@
+import { parseCanonicalOwnerRepoRoute, parseMount, retired } from "../shared/canonical-route.mjs";
+
 export const spec = {
   id: "community-explore-profile",
   maxStates: 2500,
@@ -106,6 +108,13 @@ export const spec = {
   },
 
   invariants: {
+    CanonicalPathsOnly(s) {
+      const route = s.repoRoute;
+      if (!route) {return true;}
+      return parseCanonicalOwnerRepoRoute(route.href)?.owner === route.owner &&
+        parseMount(route.app)?.owner === route.owner && !retired(route.app) &&
+        retired(`/repo/${route.name}`) && retired(route.href, "?file=old");
+    },
     ProfileTabRestorable(s) {
       const url = new URL(s.url, "https://example.org");
       return url.pathname === "/team" && (url.searchParams.get("tab") || "overview") === s.tab;

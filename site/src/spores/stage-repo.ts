@@ -1,4 +1,4 @@
-import { mountPath } from "../../../src/spores/canonical-route.mjs";
+import { mountPath } from "../../../shared/canonical-route.mjs";
 import type { View } from "effect/ui";
 import type * as Html from "effect/ui/html/Html";
 import {

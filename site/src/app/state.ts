@@ -1,4 +1,4 @@
-import type { FileRoute } from "../../../src/spores/canonical-route.mjs";
+import type { FileRoute } from "../../../shared/canonical-route.mjs";
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import type { AdminState } from '../admin';

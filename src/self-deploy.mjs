@@ -114,7 +114,7 @@ export async function validateSelfDeployWorkspace(rawFiles) {
   let jsonCount = 0;
   const checkMap = new Map();
   for (const [path, content] of files.entries()) {
-    if (path.startsWith("src/") && path.endsWith(".mjs")) {
+    if (path === "shared/canonical-route.mjs" || (path.startsWith("src/") && path.endsWith(".mjs"))) {
       mjsCount += 1;
       if (!GUARD_ALLOWLIST_PATHS.has(path)) {
         checkMap.set(path, content);
@@ -239,7 +239,7 @@ export function buildSelfDeployFormData({
   const encoder = new TextEncoder();
 
   for (const [path, content] of files.entries()) {
-    if (path.startsWith("src/") && path.endsWith(".mjs")) {
+    if (path === "shared/canonical-route.mjs" || (path.startsWith("src/") && path.endsWith(".mjs"))) {
       const rewritten = rewriteModuleForSelfDeploy(path, content);
       const bytes = encoder.encode(rewritten);
       form.append(path, new Blob([bytes], { type: "application/javascript+module" }), path);

@@ -1,7 +1,7 @@
 import { extractPackFromUploadPackResponse, readRefOid } from '../git-commit.mjs';
 import { getGitEngineRepoStatus, fetchGitEngineRepoPack } from '../git-engine.mjs';
 import { extractFilesFromCommit, unpackPackfile } from '../git-smart-http.mjs';
-import { buildFileRoute } from './canonical-route.mjs';
+import { buildFileRoute } from '../../shared/canonical-route.mjs';
 
 const fullOid = /^[a-f\d]{40}$/i;
 const missing = { status: 404 };

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { previewPath, branchPath, parseBranchPath } from '../../src/spores/canonical-route.mjs';
+import { previewPath, branchPath, parseBranchPath } from '../../shared/canonical-route.mjs';
 import { resolveBranchRoute } from '../../src/spores/route-owner.mjs';
 import { makeBranchBoxName } from '../../src/branch-swarm.mjs';
 import { renderSporeSsr } from '../../vendor/site-ssr.mjs';

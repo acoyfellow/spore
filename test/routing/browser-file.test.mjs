@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { parseCanonicalRepoBlobRoute } from '../../src/spores/canonical-route.mjs';
+import { parseCanonicalRepoBlobRoute } from '../../shared/canonical-route.mjs';
 
 const bundle = await build({
   entryPoints: ['site/src/app/routing.ts'], bundle: true, write: false, format: 'esm', platform: 'node',
@@ -36,4 +36,13 @@ test('file selection keeps a ref only in its own repo; otherwise uses HEAD', () 
     delete globalThis.document;
     delete globalThis.history;
   }
+});
+
+test('retired paths never become a repository or a file selection',()=>{
+  for (const path of ['/box/demo','/repo/demo','/u/leo','/app/demo/','/_/demo/','/preview/demo/','/git/demo.git/info/refs']) {
+    assert.equal(parseRoute(path,'',null).page,'notFound');
+  }
+  assert.equal(parseRoute('/leo/demo','?file=README.md',null).page,'notFound');
+  assert.equal(parseRoute('/acoyfellow/demo','?box=other',null).box,'demo');
+  assert.equal(parseRoute('/leo/demo/preview','',null).workspace,'preview');
 });

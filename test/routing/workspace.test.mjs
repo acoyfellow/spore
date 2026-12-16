@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseWorkspace, workspacePath } from '../../src/spores/canonical-route.mjs';
+import { parseWorkspace, workspacePath } from '../../shared/canonical-route.mjs';
 import { renderSporeSsr } from '../../vendor/site-ssr.mjs';
 
 for (const workspace of ['files','preview','branches','terminal','settings']) {

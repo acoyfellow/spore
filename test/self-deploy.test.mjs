@@ -40,6 +40,7 @@ const VALID_FILES = {
   "src/index.mjs": 'import { Effect } from "effect"; export default { fetch() { return new Response(String(Boolean(Effect))); } };',
   "src/core/openapi.mjs": 'import { Schema } from "effect"; import { OpenApi } from "effect/http-api"; export const x = [Schema, OpenApi];',
   "src/community.mjs": 'import d from "../shared/spore-descriptions.json" with { type: "json" }; export const desc = d;',
+  "shared/canonical-route.mjs": "export const routes = [];",
   "shared/spore-descriptions.json": '{"spore":"edge os"}',
 };
 
@@ -106,7 +107,8 @@ describe("self-deploy", () => {
     });
     assert.equal(metadata.main_module, "src/index.mjs");
     assert.equal(metadata.keep_assets, true);
-    assert.equal(moduleCount, 4 + SELF_DEPLOY_VENDOR_ASSETS.length);
+    assert.ok(form.get("shared/canonical-route.mjs"));
+    assert.equal(moduleCount, 5 + SELF_DEPLOY_VENDOR_ASSETS.length);
     assert.ok(form.get("metadata"));
     assert.ok(form.get("src/index.mjs"));
     assert.ok(form.get("shared/spore-descriptions.json.mjs"));

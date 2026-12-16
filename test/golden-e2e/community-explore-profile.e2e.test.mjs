@@ -1,3 +1,4 @@
+import { profilePath, profileQuery } from "../../shared/canonical-route.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
@@ -61,6 +62,8 @@ test("E2E golden path: community-explore-profile seeded SQLite profiles, stars &
     const bob = store.getProfileByEmail("bob@example.com");
     const stats = store.getBoxSocialStats("demo-box");
     return {
+      tab: profileQuery("").tab,
+      url: profilePath("team", profileQuery("")),
       aliceHandle: alice ? alice.handle : null,
       bobHandle: bob ? bob.handle : null,
       hijacked,

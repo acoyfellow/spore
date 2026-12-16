@@ -263,3 +263,10 @@ export function parseBranchPath(path) {
   if (!['files','preview','terminal'].includes(workspace)) {return null;}
   return { kind:'branch', owner:repo.owner, name:id, parent, workspace };
 }
+
+const retiredSegments = new Set(['app', '_', 'preview', 'u', 'repo', 'box', 'git']);
+export function retired(path, search = '') {
+  const first = path.replace(/^\/+/, '').split(/[/?#]/, 1)[0];
+  if (retiredSegments.has(first)) {return true;}
+  return Boolean(search && new URLSearchParams(search).has('file') && parseCanonicalOwnerRepoRoute(path));
+}

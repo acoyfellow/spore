@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { checkEmailAccessPolicy, enforcePrivateModeGate, isPrivateMode } from "../src/auth.mjs";
 import { BoxEventsHub } from "../src/doors/ws-events.mjs";
-import { parseCanonicalOwnerRepoRoute, parseCanonicalProfileRoute } from "../src/spores/canonical-route.mjs";
+import { parseCanonicalOwnerRepoRoute, parseCanonicalProfileRoute } from "../shared/canonical-route.mjs";
 import { buildRuntimeStarterFiles } from "../src/spores/runtime-seed-files.mjs";
 
 function makeMockSocket(readyState = 1) {
