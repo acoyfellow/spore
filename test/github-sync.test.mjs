@@ -15,6 +15,13 @@ import { hashGitObject } from "../src/git-smart-http.mjs";
 const SLASHES = String.fromCharCode(47, 47);
 const GH_HOST = "https:" + SLASHES + "github.com";
 
+test("parseGitHubImportSpec handles bare github.com/owner/repo without scheme", () => {
+  const bare = parseGitHubImportSpec("github.com/leostera/spock");
+  assert.equal(bare.owner, "leostera");
+  assert.equal(bare.repo, "spock");
+  assert.equal(bare.slug, "leostera/spock");
+});
+
 test("parseGitHubImportSpec handles owner/repo, branch/subdir URLs, and PR URLs", () => {
   assert.deepEqual(parseGitHubImportSpec("cloudflare/mcp"), {
     owner: "cloudflare",

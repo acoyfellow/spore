@@ -507,7 +507,7 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
   }> = [
     { key: "addonR2", title: "/mnt/r2 Storage", detail: "Persist files to R2", checked: p.form.addonR2 },
     { key: "addonCfDocs", title: "Cloudflare Docs MCP", detail: "Mount /mnt/mcp/cfdocs", checked: p.form.addonCfDocs },
-    { key: "addonRepo", title: "Lazy Git Repo", detail: "Mount acoyfellow/spore at /repo", checked: p.form.addonRepo },
+    { key: "addonRepo", title: "Lazy Git Repo (demo)", detail: "Mount acoyfellow/spore at /repo (or POST /api/repo/mount for any public repo)", checked: p.form.addonRepo },
     { key: "addonWarm", title: "Pre-warm Tools", detail: "Load MicroPython & ripgrep", checked: p.form.addonWarm },
   ];
 
@@ -635,6 +635,14 @@ export const renderCreateBox = <M>(h: Html.H<M>, p: CreateBoxProps<M>) => {
                         .class("m-0 text-xs font-mono text-[var(--sp-text-subtle)] empty:hidden")
                         .children("")
                     )
+                ),
+
+              h.div
+                .class("flex items-center gap-3 text-[11px] text-[var(--sp-text-muted)]")
+                .children(
+                  h.span.class("h-px flex-1 bg-[var(--sp-hairline)]").children(""),
+                  h.span.children("Or configure name, visibility & mounts below (Create Box imports the GitHub repo above if filled in)"),
+                  h.span.class("h-px flex-1 bg-[var(--sp-hairline)]").children("")
                 ),
 
           h.section

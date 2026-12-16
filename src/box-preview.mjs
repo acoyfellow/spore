@@ -56,8 +56,31 @@ const CONTENT_TYPES = {
   map: "application/json; charset=utf-8",
 };
 
+function readCustomViewSpec(workspace) {
+  const raw = workspace.get("spore.json");
+  if (!raw) {return null;}
+  try {
+    const parsed = JSON.parse(toText(raw));
+    const view = typeof parsed?.view === "string" ? parsed.view.trim() : "";
+    if (!view) {return null;}
+    if (view.toLowerCase().startsWith(URL_SCHEME)) {
+      return { mode: "external-view", entryPath: view };
+    }
+    const clean = normalizePath(view);
+    if (!clean || !workspace.has(clean)) {return null;}
+    if (/\.(js|mjs)$/i.test(clean)) {return { mode: "worker-js", entryPath: clean };}
+    if (/\.html?$/i.test(clean)) {return { mode: "static-html", entryPath: clean };}
+    if (/\.(md|markdown|txt)$/i.test(clean)) {return { mode: "markdown-docs", entryPath: clean };}
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function detectPreviewEntrypoint(fileMap) {
   const workspace = normalizeWorkspace(fileMap);
+  const customView = readCustomViewSpec(workspace);
+  if (customView) {return customView;}
   for (const candidate of WORKER_ENTRY_CANDIDATES) {
     if (workspace.has(candidate)) {return { mode: "worker-js", entryPath: candidate };}
   }
@@ -288,6 +311,12 @@ function buildPreviewRoutes({ workspace, mode, entryPath, boxName, origin }) {
   if (mode === "static-html" && workspace.has(entryPath)) {
     routes["/"] = assetRoute(entryPath, workspace.get(entryPath));
   }
+  if (mode === "markdown-docs" && entryPath && workspace.has(entryPath)) {
+    routes["/"] = htmlRoute(renderMarkdownDocsPreviewHtml({ boxName, workspace, entryPath, origin }));
+  }
+  if (mode === "external-view" && entryPath) {
+    routes["/"] = htmlRoute(renderExternalViewPreviewHtml({ boxName, workspace, targetUrl: entryPath, origin }));
+  }
   if (mode === "directory") {
     routes["/"] = htmlRoute(renderDirectoryPreviewHtml({ boxName, workspace, origin }));
   }
@@ -445,12 +474,181 @@ function buildRouteWorkerSource(routes) {
   ].join("\n");
 }
 
+function renderInlineMarkdown(line) {
+  let out = escapeHtml(line);
+  out = out.replace(/\`([^\`]+)\`/g, "<code>$1</code>");
+  const boldRe = new RegExp(String.raw`\*\*([^*]+)\*\*`, "g");
+  out = out.replace(boldRe, "<strong>$1</strong>");
+  const linkRe = new RegExp(String.raw`\[([^\]]+)\]\((https?:` + SLASH + SLASH + String.raw`[^)\s]+)\)`, "g");
+  out = out.replace(linkRe, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  return out;
+}
+
+function renderSimpleMarkdownHtml(markdown) {
+  const lines = String(markdown || "").replaceAll("\r\n", "\n").split("\n");
+  const html = [];
+  let inCode = false;
+  let codeLines = [];
+  let inList = false;
+
+  const closeList = () => {
+    if (inList) {
+      html.push("</ul>");
+      inList = false;
+    }
+  };
+
+  for (const raw of lines) {
+    if (raw.trim().startsWith("```")) {
+      closeList();
+      if (inCode) {
+        html.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+        codeLines = [];
+        inCode = false;
+      } else {
+        inCode = true;
+      }
+      continue;
+    }
+    if (inCode) {
+      codeLines.push(raw);
+      continue;
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      closeList();
+      continue;
+    }
+    const heading = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (heading) {
+      closeList();
+      const level = heading[1].length;
+      html.push(`<h${level} class="md-h${level}">${renderInlineMarkdown(heading[2])}</h${level}>`);
+      continue;
+    }
+    const listItem = trimmed.match(/^[-*]\s+(.+)$/);
+    if (listItem) {
+      if (!inList) {
+        html.push("<ul>");
+        inList = true;
+      }
+      html.push(`<li>${renderInlineMarkdown(listItem[1])}</li>`);
+      continue;
+    }
+    if (trimmed.startsWith("> ")) {
+      closeList();
+      html.push(`<blockquote>${renderInlineMarkdown(trimmed.slice(2))}</blockquote>`);
+      continue;
+    }
+    closeList();
+    html.push(`<p>${renderInlineMarkdown(trimmed)}</p>`);
+  }
+  if (inCode && codeLines.length) {
+    html.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+  }
+  closeList();
+  return html.join("\n");
+}
+
+function findPrimaryDocsFile(workspace) {
+  for (const candidate of ["README.md", "readme.md", "docs/index.md", "docs/README.md"]) {
+    if (workspace.has(candidate)) {return candidate;}
+  }
+  return null;
+}
+
+const DOCS_VIEW_CSS = `
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #070b08; color: #ecfdf2; overflow-x: hidden; line-height: 1.65; }
+main { max-width: 840px; width: 100%; margin: 0 auto; padding: 36px 20px 64px; }
+.badges { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 24px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.badge { border: 1px solid #1e3024; background: #0b120d; padding: 4px 8px; font-size: 11px; color: #84ff4e; }
+.md-card { border: 1px solid #1e3024; background: #0b120d; border-radius: 10px; padding: 24px 28px; margin-bottom: 28px; }
+.md-card h1, .md-h1 { font-size: 24px; margin: 0 0 12px; color: #ecfdf2; }
+.md-card h2, .md-h2 { font-size: 17px; margin: 24px 0 8px; color: #ecfdf2; border-bottom: 1px solid #16241b; padding-bottom: 4px; }
+.md-card h3, .md-h3 { font-size: 15px; margin: 18px 0 6px; color: #d7ffe4; }
+.md-card p { color: #b7cdb9; font-size: 14px; margin: 0 0 12px; }
+.md-card ul { margin: 0 0 14px; padding-left: 20px; color: #b7cdb9; font-size: 14px; }
+.md-card li { margin: 4px 0; }
+.md-card blockquote { margin: 12px 0; padding: 8px 14px; border-left: 3px solid #84ff4e; background: #0e1812; color: #d7ffe4; font-size: 13px; }
+.md-card a { color: #84ff4e; text-decoration: underline; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #122017; padding: 2px 5px; border-radius: 4px; font-size: 12px; color: #d7ffe4; overflow-wrap: anywhere; }
+pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #070b08; border: 1px solid #1e3024; border-radius: 6px; padding: 12px; overflow-x: auto; max-width: 100%; font-size: 12px; color: #d7ffe4; }
+pre code { background: transparent; padding: 0; }
+.table-wrap { width: 100%; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #16241b; }
+th { color: #9db8a4; font-weight: 500; }
+td.n { text-align: right; color: #9db8a4; white-space: nowrap; }
+.muted { color: #9db8a4; font-size: 13px; }
+h2.sec { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #9db8a4; margin: 28px 0 8px; }
+`;
+
+function renderMarkdownDocsPreviewHtml({ boxName, workspace, entryPath, origin }) {
+  const box = String(boxName || "box");
+  const base = trimOrigin(origin);
+  const cloneUrl = `${base}/git/${box}.git`;
+  const rendered = renderSimpleMarkdownHtml(toText(workspace.get(entryPath)));
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>spore docs view · ${escapeHtml(box)}</title>
+<style>${DOCS_VIEW_CSS}</style>
+</head>
+<body>
+<main>
+<div class="badges">
+<span class="badge">view: ${escapeHtml(entryPath)}</span>
+<span class="badge">mode: markdown-docs</span>
+<span class="badge">zero containers</span>
+</div>
+<article class="md-card">${rendered}</article>
+<p class="muted">Customized via <code>spore.json</code> (<code>"view": "${escapeHtml(entryPath)}"</code>). Clone with <code>git clone ${escapeHtml(cloneUrl)}</code>.</p>
+</main>
+</body>
+</html>`;
+}
+
+function renderExternalViewPreviewHtml({ boxName, targetUrl }) {
+  const box = String(boxName || "box");
+  const safeUrl = escapeHtml(targetUrl);
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>spore view · ${escapeHtml(box)}</title>
+<style>${DOCS_VIEW_CSS}</style>
+</head>
+<body>
+<main>
+<div class="badges">
+<span class="badge">view: external docs</span>
+<span class="badge">mode: external-view</span>
+</div>
+<div class="md-card">
+<h1 class="md-h1">${escapeHtml(box)}</h1>
+<p>This Spore points its View page to <a href="${safeUrl}" target="_blank" rel="noopener noreferrer">${safeUrl}</a> via <code>spore.json</code>.</p>
+<p><a href="${safeUrl}" target="_blank" rel="noopener noreferrer">Open public docs ↗</a></p>
+</div>
+</main>
+</body>
+</html>`;
+}
+
 function renderDirectoryPreviewHtml({ boxName, workspace, origin }) {
   const box = String(boxName || "box");
   const base = trimOrigin(origin);
   const cloneUrl = `${base}/git/${box}.git`;
   const previewUrl = `${base}/preview/${box}/`;
   const files = [...workspace.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const docsFile = findPrimaryDocsFile(workspace);
+  const docsBlock = docsFile
+    ? `<article class="md-card">${renderSimpleMarkdownHtml(toText(workspace.get(docsFile)))}</article>`
+    : "";
   const rows = files
     .map((path) => {
       const size = workspace.get(path).length;
@@ -466,35 +664,20 @@ function renderDirectoryPreviewHtml({ boxName, workspace, origin }) {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>spore preview · ${escapeHtml(box)}</title>
-<style>
-:root { color-scheme: dark; }
-* { box-sizing: border-box; }
-body { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #070b08; color: #ecfdf2; overflow-x: hidden; }
-main { max-width: 840px; width: 100%; margin: 0 auto; padding: 40px 20px 64px; }
-h1 { font-size: 20px; margin: 0 0 8px; overflow-wrap: anywhere; }
-p { color: #9db8a4; font-size: 13px; line-height: 1.6; }
-.badges { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 24px; }
-.badge { border: 1px solid #1e3024; background: #0b120d; padding: 4px 8px; font-size: 11px; color: #84ff4e; }
-.table-wrap { width: 100%; overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #16241b; }
-th { color: #9db8a4; font-weight: 500; }
-td.n { text-align: right; color: #9db8a4; white-space: nowrap; }
-code { background: #122017; padding: 2px 5px; color: #d7ffe4; overflow-wrap: anywhere; }
-pre { background: #0b120d; border: 1px solid #1e3024; padding: 12px; overflow-x: auto; max-width: 100%; font-size: 12px; color: #d7ffe4; }
-.muted { color: #9db8a4; }
-h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #9db8a4; margin: 28px 0 8px; }
-</style>
+<style>${DOCS_VIEW_CSS}</style>
 </head>
 <body>
 <main>
-<h1>spore box preview · ${escapeHtml(box)}</h1>
-<p>This workspace has no <code>worker.js</code> and no <code>index.html</code>, so spore renders the box directory. Everything runs with zero Cloudflare Containers.</p>
+<h1 style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 20px; margin: 0 0 8px;">spore box preview · ${escapeHtml(box)}</h1>
+<p class="muted">${docsFile ? `Showing <code>${escapeHtml(docsFile)}</code> as the View page (customize via <code>"view"</code> in <code>spore.json</code>).` : `This workspace has no <code>worker.js</code> and no <code>index.html</code>, so spore renders the box directory.`} Everything runs with zero Cloudflare Containers.</p>
 <div class="badges">
 <span class="badge">mode: directory</span>
+${docsFile ? `<span class="badge">docs: ${escapeHtml(docsFile)}</span>` : ""}
 <span class="badge">zero containers</span>
 <span class="badge">${files.length} file${files.length === 1 ? "" : "s"}</span>
 </div>
+${docsBlock}
+<h2 class="sec">workspace files</h2>
 <div class="table-wrap"><table><thead><tr><th>path</th><th class="n">size</th><th class="n">type</th></tr></thead><tbody>${body}</tbody></table></div>
 <h2>clone this box</h2>
 <pre>git clone ${escapeHtml(cloneUrl)}</pre>

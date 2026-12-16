@@ -377,15 +377,30 @@ export const EnableAddonCmd = Command.make(
           });
         }
         if (addon === "repo") {
+          const rawInput =
+            typeof document !== "undefined"
+              ? (document.getElementById("drawer-mount-repo-input") as HTMLInputElement | null)?.value.trim() || ""
+              : "";
+          const slash = String.fromCharCode(47);
+          const stripped = rawInput
+            .replace(new RegExp("^https?:" + slash + slash + String.raw`(?:www\.)?github\.com` + slash, "i"), "")
+            .replace(new RegExp(String.raw`^(?:www\.)?github\.com` + slash, "i"), "")
+            .replace(/\.git$/i, "");
+          const normalizedRepo = stripped
+            .split(slash)
+            .filter(Boolean)
+            .slice(0, 2)
+            .join(slash);
+          const repo = normalizedRepo || "acoyfellow/spore";
           const res = await fetch(`/api/repo/mount${q}`, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ repo: "acoyfellow/spore" }),
+            body: JSON.stringify({ repo }),
           });
           const data = await res.json();
           return AppMessage.AddonActionDone({
             notice: data?.ok
-              ? `Mounted acoyfellow/spore at /repo (${data.files || 0} files, 0 bytes cloned).`
+              ? `Mounted ${repo} at /repo (${data.files || 0} files, 0 bytes cloned).`
               : `Repo mount failed: ${data?.error || res.status}`,
           });
         }
@@ -426,6 +441,57 @@ export const EnableAddonCmd = Command.make(
     })
 );
 
+async function provisionBoxAddons(opts: {
+  readonly box: string;
+  readonly addonR2: boolean;
+  readonly addonCfDocs: boolean;
+  readonly addonRepo: boolean;
+  readonly addonWarm: boolean;
+}): Promise<number> {
+  const q = `?box=${encodeURIComponent(opts.box)}`;
+  const tasks: Array<Promise<unknown>> = [];
+  if (opts.addonCfDocs) {
+    tasks.push(
+      fetch(`/api/mcpfs/mount${q}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "cfdocs", url: "https:" + "//docs.mcp.cloudflare.com/mcp" }),
+      }).catch(() => {})
+    );
+  }
+  if (opts.addonRepo) {
+    tasks.push(
+      fetch(`/api/repo/mount${q}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ repo: "acoyfellow/spore" }),
+      }).catch(() => {})
+    );
+  }
+  if (opts.addonWarm) {
+    tasks.push(
+      fetch(`/api/bins/warm${q}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ names: ["micropython", "rg"] }),
+      }).catch(() => {})
+    );
+  }
+  if (opts.addonR2) {
+    tasks.push(
+      fetch(`/api/exec${q}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cmd: String.raw`printf 'ready\n' > /mnt/r2/readme.txt` }),
+      }).catch(() => {})
+    );
+  }
+  if (tasks.length) {
+    await Promise.all(tasks);
+  }
+  return tasks.length;
+}
+
 export const ProvisionNewBoxAddonsCmd = Command.make(
   "ProvisionNewBoxAddonsCmd",
   {
@@ -437,48 +503,98 @@ export const ProvisionNewBoxAddonsCmd = Command.make(
       addonWarm: Schema.Boolean,
     },
   },
-  ({ box, addonR2, addonCfDocs, addonRepo, addonWarm }) =>
+  (args) =>
     Effect.promise(async () => {
-      const q = `?box=${encodeURIComponent(box)}`;
-      const tasks: Array<Promise<unknown>> = [];
-      if (addonCfDocs) {
-        tasks.push(
-          fetch(`/api/mcpfs/mount${q}`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ name: "cfdocs", url: "https:" + "//docs.mcp.cloudflare.com/mcp" }),
-          }).catch(() => {})
-        );
+      const count = await provisionBoxAddons(args);
+      return AppMessage.AddonActionDone({ notice: count ? "Add-ons provisioned." : "" });
+    })
+);
+
+export const ImportGitHubBoxCmd = Command.make(
+  "ImportGitHubBoxCmd",
+  {
+    args: {
+      repo: Schema.String,
+      subdir: Schema.String,
+      box: Schema.String,
+      visibility: Schema.Literals(["private", "public"]),
+      token: Schema.String,
+      addonR2: Schema.Boolean,
+      addonCfDocs: Schema.Boolean,
+      addonRepo: Schema.Boolean,
+      addonWarm: Schema.Boolean,
+    },
+  },
+  ({ repo, subdir, box, visibility, token, addonR2, addonCfDocs, addonRepo, addonWarm }) =>
+    Effect.promise(async () => {
+      const statusEl = typeof document !== "undefined" ? document.getElementById("gh-import-status") : null;
+      const createBtn =
+        typeof document !== "undefined" ? (document.getElementById("btn-create-box-submit") as HTMLButtonElement | null) : null;
+      if (createBtn) {
+        createBtn.disabled = true;
+        createBtn.textContent = "Importing…";
       }
-      if (addonRepo) {
-        tasks.push(
-          fetch(`/api/repo/mount${q}`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ repo: "acoyfellow/spore" }),
-          }).catch(() => {})
-        );
+      if (statusEl) {
+        statusEl.textContent = "Importing repository into Durable Object workspace…";
       }
-      if (addonWarm) {
-        tasks.push(
-          fetch(`/api/bins/warm${q}`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ names: ["micropython", "rg"] }),
-          }).catch(() => {})
-        );
+      try {
+        const headers: Record<string, string> = { "content-type": "application/json" };
+        if (token.trim()) {
+          headers["x-github-token"] = token.trim();
+        }
+        const res = await fetch("/api/github/import", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ repo, subdir, box, visibility }),
+        });
+        const data = (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as {
+          ok?: boolean;
+          error?: string;
+          fileCount?: number;
+          mode?: string;
+          entryPath?: string | null;
+          workbenchUrl?: string;
+          box?: string;
+          doName?: string;
+        };
+        if (!res.ok || !data.ok) {
+          const msg = String(data.error || `Import failed (HTTP ${res.status})`);
+          if (statusEl) {
+            statusEl.textContent = msg;
+          }
+          return AppMessage.AddonActionDone({ notice: msg });
+        }
+        const importedBox = String(data.box || box || "default");
+        await provisionBoxAddons({
+          box: importedBox,
+          addonR2,
+          addonCfDocs,
+          addonRepo,
+          addonWarm,
+        });
+        if (statusEl) {
+          statusEl.textContent = `Imported ${String(data.fileCount ?? 0)} files (${String(data.mode || "preview")}${data.entryPath ? ` · ${data.entryPath}` : ""}). Opening workbench…`;
+        }
+        const dest =
+          typeof data.workbenchUrl === "string" && data.workbenchUrl.startsWith("/")
+            ? data.workbenchUrl
+            : `/box/${encodeURIComponent(importedBox)}`;
+        if (typeof window !== "undefined") {
+          window.location.assign(dest);
+        }
+        return AppMessage.AddonActionDone({ notice: `Imported ${repo}.` });
+      } catch (error) {
+        const msg = String(error instanceof Error ? error.message : error);
+        if (statusEl) {
+          statusEl.textContent = msg;
+        }
+        return AppMessage.AddonActionDone({ notice: msg });
+      } finally {
+        if (createBtn) {
+          createBtn.disabled = false;
+          createBtn.textContent = "Create Box";
+        }
       }
-      if (addonR2) {
-        tasks.push(
-          fetch(`/api/exec${q}`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ cmd: String.raw`printf 'ready\n' > /mnt/r2/readme.txt` }),
-          }).catch(() => {})
-        );
-      }
-      if (tasks.length) {await Promise.all(tasks);}
-      return AppMessage.AddonActionDone({ notice: tasks.length ? "Add-ons provisioned." : "" });
     })
 );
 

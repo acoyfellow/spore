@@ -177,6 +177,9 @@ export function parseGitHubImportSpec(raw, opts = {}) {
   let subdir = opts.subdir ? cleanRelativePath(opts.subdir) : "";
   let prNumber = opts.prNumber ? Number(opts.prNumber) : null;
 
+  if (new RegExp(String.raw`^(?:www\.)?github\.com` + SLASH, "i").test(text)) {
+    text = "https:" + SLASH + SLASH + text;
+  }
   if (text.startsWith("http:") || text.startsWith("https:")) {
     const parsed = new URL(text);
     const host = parsed.hostname.toLowerCase();
