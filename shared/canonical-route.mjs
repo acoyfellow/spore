@@ -287,17 +287,23 @@ const SECTION_KINDS = new Set([
 const PULL_TABS = new Set(["files", "commits", "checks"]);
 
 export function parseRepoSection(pathname, search = "") {
-  const parts = String(pathname || "").split("/").filter(Boolean).map((s) => { try { return decodeURIComponent(s); } catch { return ""; } }).filter(Boolean);
-  if (parts.length < 3) {return null;}
-  const [owner, name, section, ...rest] = parts;
-  if (RESERVED_OWNERS.has(owner.toLowerCase()) || !SECTION_KINDS.has(section)) {return null;}
+  const [prefix, handle, slug, section, ...raw] = String(pathname).split('/');
+  if (prefix || !SECTION_KINDS.has(section)) {return null;}
+  const repo = parseCanonicalOwnerRepoRoute(`/${handle}/${slug}`);
+  if (!repo || raw.some(part => !part)) {return null;}
+  const {owner,name} = repo;
+  let rest;
+  try {rest = raw.map(decodeURIComponent);} catch {return null;}
+  if (rest.some(part => !part.split('/').every(validSegment))) {return null;}
+  if (!['commits','compare','releases'].includes(section) && rest.some(part => part.includes('/'))) {return null;}
+  if (section !== 'pulls' && rest.length > 1) {return null;}
   const sp = new URLSearchParams(String(search || "").startsWith("?") ? String(search).slice(1) : String(search || ""));
 
   if (section === "commits") {
     return { kind: "commits", owner, name, ref: rest.join("/") || "HEAD" };
   }
   if (section === "commit") {
-    if (rest.length !== 1 || !rest[0]) {return null;}
+    if (rest.length !== 1 || !/^[a-f0-9]{7,40}$/i.test(rest[0])) {return null;}
     return { kind: "commit", owner, name, sha: rest[0] };
   }
   if (section === "compare") {
@@ -305,12 +311,13 @@ export function parseRepoSection(pathname, search = "") {
     const spec = rest.join("/");
     const idx = spec.indexOf("...");
     const [base, head] = idx >= 0 ? [spec.slice(0, idx), spec.slice(idx + 3)] : [spec, "HEAD"];
-    if (!base || !head) {return null;}
+    if (idx < 1 || !base.split('/').every(validSegment) || !head.split('/').every(validSegment) || head.includes('...')) {return null;}
     return { kind: "compare", owner, name, base, head };
   }
   if (section === "pulls") {
     if (rest.length === 0) {return { kind: "pulls", owner, name };}
     if (rest.length === 1 && rest[0] === "new") {return { kind: "pull_new", owner, name };}
+    if (rest.length > 2 || !/^[1-9]\d*$/.test(rest[0])) {return null;}
     const id = rest[0];
     const tab = rest[1] && PULL_TABS.has(rest[1]) ? rest[1] : (rest.length === 1 ? "overview" : null);
     if (!tab) {return null;}
@@ -318,7 +325,7 @@ export function parseRepoSection(pathname, search = "") {
   }
   if (section === "issues") {
     if (rest.length === 0) {return { kind: "issues", owner, name };}
-    if (rest.length === 1) {return { kind: "issue", owner, name, id: rest[0] };}
+    if (rest.length === 1 && /^[1-9]\d*$/.test(rest[0])) {return { kind: "issue", owner, name, id: rest[0] };}
     return null;
   }
   if (section === "releases") {
@@ -326,6 +333,7 @@ export function parseRepoSection(pathname, search = "") {
     return { kind: "release", owner, name, tag: rest.join("/") };
   }
   if (section === "replay") {
+    if (sp.getAll('step').length > 1 || (sp.has('step') && (!/^(0|[1-9]\d*)$/.test(sp.get('step')) || !Number.isSafeInteger(Number(sp.get('step')))))) {return null;}
     const stepRaw = sp.get("step");
     const step = stepRaw !== null && /^\d+$/.test(stepRaw) ? Number(stepRaw) : null;
     if (rest.length === 0) {return { kind: "replay", owner, name, id: null, step };}

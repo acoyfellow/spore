@@ -2398,10 +2398,9 @@ export class LinuxBox extends DurableObject {
     }
 
     if (url.pathname === "/collab") {
-      this.ctx.storage.sql.exec(
-        "CREATE TABLE IF NOT EXISTS collab_items (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open', author TEXT NOT NULL DEFAULT '', base_ref TEXT NOT NULL DEFAULT '', head_ref TEXT NOT NULL DEFAULT '', tag TEXT NOT NULL DEFAULT '', meta_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
-      );
       if (request.method === "GET") {
+        const exists = [...this.ctx.storage.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='collab_items'")];
+        if (!exists.length) {return Response.json({ok:true, box:this.boxName, items:[]});}
         const kind = url.searchParams.get("kind") || "";
         const rows = kind
           ? [...this.ctx.storage.sql.exec("SELECT * FROM collab_items WHERE kind = ? ORDER BY id DESC LIMIT 100", kind)]
@@ -2418,6 +2417,9 @@ export class LinuxBox extends DurableObject {
         return Response.json({ ok: true, box: this.boxName, items });
       }
       if (request.method === "POST") {
+      this.ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS collab_items (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open', author TEXT NOT NULL DEFAULT '', base_ref TEXT NOT NULL DEFAULT '', head_ref TEXT NOT NULL DEFAULT '', tag TEXT NOT NULL DEFAULT '', meta_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+      );
         const body = await request.json().catch(() => ({}));
         const now = new Date().toISOString();
         if (body.action === "update" && body.id) {
@@ -5131,7 +5133,7 @@ async function loadProfileView(env, url, rawProfile, viewerEmail, adminGate) {
 }
 
 async function preloadSsrRouteData(request, env, url, identity, extraBoot = null, profileProbe = null, authorizedRepo = null) {
-  if (!env?.SPORE || extraBoot?.notFound || extraBoot?.gitPage) {return {};}
+  if (!env?.SPORE || extraBoot?.notFound || extraBoot?.gitPage || extraBoot?.repoSection) {return {};}
   const cleanPath = url.pathname.replace(/\/+$/, "") || "/";
   const viewerEmail = identity?.authenticated ? String(identity?.user?.email || "") : "";
   const extra = {};
@@ -8851,8 +8853,9 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         routeOwner: repoSection.owner,
         action: "git_read",
       });
-      if (!target.ok) {return serveNotFound(request, env, url, { owner: repoSection.owner, repo: repoSection.name });}
+      if (!target.ok || !(target.record || target.showcaseOwner)) {return serveNotFound(request, env, url, { owner: repoSection.owner, repo: repoSection.name });}
       const loaded = await loadRepoSectionData({ env, box: target.box, route: repoSection, loadProofBundle });
+      if (loaded.status === 503) {return new Response("Repository data unavailable", {status:503});}
       if (loaded.status !== 200 || !loaded.data) {
         return serveNotFound(request, env, url, { owner: repoSection.owner, repo: repoSection.name });
       }

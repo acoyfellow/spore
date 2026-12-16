@@ -44,10 +44,10 @@ test("loadRepoSectionData is strictly read-only and never executes or restores o
           calls.push(`${req.method} ${u.pathname}${u.search}`);
           assert.equal(req.method, "GET");
           if (u.pathname === "/traces") {
-            return Response.json({ ok: true, traces: [{ id: "t1", cmd: "echo 1" }, { id: "t2", cmd: "echo 2" }] });
+            return Response.json({ ok: true, traces: [{ id: "t1", run_id:"t1", cmd: "echo 1" }, { id: "t2", run_id:"t1", cmd: "echo 2" }] });
           }
-          if (u.pathname === "/snapshot/status") {
-            return Response.json({ ok: true, snapshot: { id: "snap-1", sha256: "abc" } });
+          if (u.pathname === "/snapshot/list") {
+            return Response.json({ ok: true, generations: [{ generation: 0, memorySha256: "abc" }] });
           }
           return Response.json({ ok: true, items: [] });
         },
@@ -70,5 +70,11 @@ test("loadRepoSectionData is strictly read-only and never executes or restores o
   });
   assert.equal(snapRes.status, 200);
   assert.equal(snapRes.data.snapshots.length, 1);
+  assert.equal(snapRes.data.snapshots[0].id,"0");
+  for (const path of ["runs/nope","traces/nope","replay/nope","snapshots/1","replay/t1?step=2"]) {
+    const [part,query] = path.split("?");
+    const route = parseRepoSection(`/leo/demo/${part}`,query);
+    assert.equal((await loadRepoSectionData({env,box:"demo",route})).status,404,path);
+  }
   assert.ok(calls.every((c) => c.startsWith("GET ") && !c.includes("restore") && !c.includes("exec")));
 });

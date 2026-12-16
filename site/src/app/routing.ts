@@ -1,5 +1,5 @@
 import type { FileRoute } from "../../../shared/canonical-route.mjs";
-import { retired, parseCanonicalOwnerRepoRoute, parseBranchPath, parseWorkspace, buildFileRoute, parseFileRoute, parseCanonicalProfileRoute, profileTitle, profileQuery } from "../../../shared/canonical-route.mjs";
+import { parseRepoSection, retired, parseCanonicalOwnerRepoRoute, parseBranchPath, parseWorkspace, buildFileRoute, parseFileRoute, parseCanonicalProfileRoute, profileTitle, profileQuery } from "../../../shared/canonical-route.mjs";
 import { syncCloudtermTheme } from '../term';
 import { DOC_PAGES, docPathFromSlug, docSlugFromPath } from '../docs';
 import type { DocSlug } from '../docs';
@@ -144,6 +144,10 @@ export const parseRoute = (
   const doc = docSlugFromPath(pathname);
   if (doc) {
     return { page: "docs", docSlug: doc, box: null, tab: "console", lab: null, owner: null, filePath: null };
+  }
+  const section = parseRepoSection(pathname, search);
+  if (section) {
+    return { page: "repo", docSlug: "install", box: section.name, tab: "console", lab: null, owner: section.owner, filePath: null };
   }
   const branch = parseBranchPath(pathname);
   if (branch?.kind === "branch") {

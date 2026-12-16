@@ -135,7 +135,8 @@ export async function loadRepoSectionData({ env, box, route, loadProofBundle }) 
   }
   if (kind === "pulls" || kind === "pull_new" || kind === "pull") {
     const collab = await readDoJson(env, box, `/collab?box=${encodeURIComponent(box)}&kind=pull`);
-    const items = Array.isArray(collab?.items) ? collab.items : [];
+    if (!Array.isArray(collab?.items)) {return {status:503,data:null};}
+    const items = collab.items;
     if (kind === "pull") {
       const item = items.find((it) => String(it.id) === String(route.id));
       if (!item) {return { status: 404, data: null };}
@@ -145,7 +146,8 @@ export async function loadRepoSectionData({ env, box, route, loadProofBundle }) 
   }
   if (kind === "issues" || kind === "issue") {
     const collab = await readDoJson(env, box, `/collab?box=${encodeURIComponent(box)}&kind=issue`);
-    const items = Array.isArray(collab?.items) ? collab.items : [];
+    if (!Array.isArray(collab?.items)) {return {status:503,data:null};}
+    const items = collab.items;
     if (kind === "issue") {
       const item = items.find((it) => String(it.id) === String(route.id));
       if (!item) {return { status: 404, data: null };}
@@ -155,7 +157,8 @@ export async function loadRepoSectionData({ env, box, route, loadProofBundle }) 
   }
   if (kind === "releases" || kind === "release") {
     const collab = await readDoJson(env, box, `/collab?box=${encodeURIComponent(box)}&kind=release`);
-    const items = Array.isArray(collab?.items) ? collab.items : [];
+    if (!Array.isArray(collab?.items)) {return {status:503,data:null};}
+    const items = collab.items;
     if (kind === "release") {
       const item = items.find((it) => String(it.tag || it.id) === String(route.tag));
       if (!item) {return { status: 404, data: null };}
@@ -164,36 +167,41 @@ export async function loadRepoSectionData({ env, box, route, loadProofBundle }) 
     return { status: 200, data: { ...base, items } };
   }
   if (kind === "snapshots") {
-    const snap = await readDoJson(env, box, `/snapshot/status?box=${encodeURIComponent(box)}`);
-    const snapshots = Array.isArray(snap?.snapshots) ? snap.snapshots : snap?.ok && snap?.snapshot ? [snap.snapshot] : [];
-    if (route.id) {
-      const item = snapshots.find((s) => String(s.id || s.sha256 || "latest") === String(route.id));
-      if (!item) {return { status: 404, data: null };}
-      return { status: 200, data: { ...base, item, snapshots } };
-    }
-    return { status: 200, data: { ...base, snapshots, status: snap } };
+    const snap = await readDoJson(env, box, `/snapshot/list?box=${encodeURIComponent(box)}`);
+    if (!Array.isArray(snap?.generations)) {return {status:503,data:null};}
+    const snapshots = snap.generations.map(({generation,totalBytes,memorySha256,pageCount,createdAt}) => ({id:String(generation),totalBytes,memorySha256,pageCount,createdAt}));
+    const item = snapshots.find(row => row.id === route.id);
+    if (route.id && !item) {return {status:404,data:null};}
+    return {status:200,data:{...base,snapshots,item}};
   }
-  if (kind === "traces" || kind === "replay" || kind === "runs") {
-    const tracesRes = await readDoJson(env, box, `/traces?box=${encodeURIComponent(box)}&limit=120`);
-    const traces = Array.isArray(tracesRes?.traces) ? tracesRes.traces : [];
-    const runs = traces.filter((t) => t.kind === "exec" || t.kind === "run" || t.command || t.cmd);
-    if (route.id) {
-      const pool = kind === "runs" ? runs : traces;
-      const item = pool.find((t) => String(t.id || t.ts) === String(route.id)) || traces[0] || null;
-      if (!item) {return { status: 404, data: null };}
-      const stepIndex = kind === "replay" && route.step !== null ? Math.min(Math.max(0, route.step), Math.max(0, traces.length - 1)) : null;
-      return { status: 200, data: { ...base, item, traces, runs, stepIndex } };
+  if (["traces","replay","runs"].includes(kind)) {
+    const result = await readDoJson(env,box,`/traces?box=${encodeURIComponent(box)}&limit=120`);
+    if (!Array.isArray(result?.traces)) {return {status:503,data:null};}
+    const rows = result.traces.map(t => ({...t,id:String(t.id ?? t.seq_no ?? t.ts)}));
+    const groups = new Map();
+    for (const row of rows) {
+      if (!row.run_id && !["exec","run"].includes(row.kind) && !row.cmd && !row.command) {continue;}
+      const id = String(row.run_id || row.id);
+      if (!groups.has(id)) {groups.set(id,[]);}
+      groups.get(id).push(row);
     }
-    return { status: 200, data: { ...base, traces, runs, stepIndex: route.step ?? null } };
+    const runs = [...groups].map(([id,events]) => ({...events[0],id,events}));
+    const item = (kind === 'traces' ? rows : runs).find(row => row.id === route.id);
+    if (route.id && !item) {return {status:404,data:null};}
+    const traces = kind === 'replay' && item ? item.events : rows;
+    const stepIndex = route.step ?? null;
+    if (stepIndex !== null && stepIndex >= traces.length) {return {status:404,data:null};}
+    return {status:200,data:{...base,item,traces,runs,stepIndex}};
   }
   if (kind === "proofs") {
     if (route.id && typeof loadProofBundle === "function") {
       const bundle = await loadProofBundle(env, route.id).catch(() => null);
-      if (!bundle) {return { status: 404, data: null };}
+      if (!bundle || bundle.box !== box) {return { status: 404, data: null };}
       return { status: 200, data: { ...base, bundle } };
     }
     const collab = await readDoJson(env, box, `/collab?box=${encodeURIComponent(box)}&kind=proof`);
-    const items = Array.isArray(collab?.items) ? collab.items : [];
+    if (!Array.isArray(collab?.items)) {return {status:503,data:null};}
+    const items = collab.items;
     return { status: 200, data: { ...base, items } };
   }
 

@@ -215,6 +215,13 @@ export function renderRepoSectionView<M>(
       );
     }
 
+    if ((route.kind === "snapshots" || route.kind === "runs" || route.kind === "traces") && data.item) {
+      return h.section.children(
+        h.h1.children(`${route.kind} · ${route.id}`),
+        ...(route.kind === "runs" ? [h.a.attr("href", repoSectionPath({kind:"replay",owner,name,id:route.id,step:0})).children("Replay recorded steps")] : []),
+        h.pre.class("overflow-auto text-xs p-3").children(JSON.stringify(data.item,null,2))
+      );
+    }
     if (route.kind === "snapshots") {
       const snaps = data.snapshots ?? [];
       return h.section.class("flex flex-col gap-3").children(
