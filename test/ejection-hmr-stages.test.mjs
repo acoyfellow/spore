@@ -138,7 +138,7 @@ test("Stage 3: one-way eject validates sources, strips secrets, and emits native
   assert.equal(ejected.upstreamSync, "none");
   assert.equal(ejected.manifest.runtime, "vite-edge");
   const cmds = buildEjectCommands({ origin: "https://spore.customer0.dev", ownerHandle: "acoyfellow", boxName: "my-vite-app" });
-  assert.match(cmds.commands[0], /^git remote set-url origin https:\/\/spore\.customer0\.dev\/git\/my-vite-app\.git$/);
+  assert.match(cmds.commands[0], /^git remote set-url origin https:\/\/spore\.customer0\.dev\/acoyfellow\/my-vite-app\.git$/);
 });
 
 test("Stage 4: starter-vite serves real Vite HMR client, transformed TS/CSS modules, and WS HMR payloads", async () => {

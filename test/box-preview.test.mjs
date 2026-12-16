@@ -393,9 +393,9 @@ test("serveBoxLivePreview renders a clean directory listing with clone and deplo
   assert.match(html, /<span class="badge">zero containers<\/span>/);
   assert.match(html, /<td><code>README\.md<\/code><\/td><td class="n">\d+ B<\/td><td class="n">text\/markdown; charset=utf-8<\/td>/);
   assert.match(html, /<code>src\/main\.rs<\/code>/);
-  assert.match(html, /<pre>git clone https:\/\/spore\.customer0\.dev\/git\/bare-box\.git<\/pre>/);
+  assert.match(html, /<pre>git clone https:\/\/spore\.customer0\.dev\/spore\/bare-box\.git<\/pre>/);
   assert.match(html, /<pre>npx cf@1\.0\.0-beta\.20 previews deploy<\/pre>/);
-  assert.match(html, /<pre>https:\/\/spore\.customer0\.dev\/preview\/bare-box\/<\/pre>/);
+  assert.match(html, /<pre>https:\/\/spore\.customer0\.dev\/apps\/spore\/bare-box\/<\/pre>/);
   assert.doesNotMatch(html, /<script/i);
 
   const file = await serveBoxLivePreview({
@@ -427,8 +427,8 @@ test("buildBoxPreviewManifest reports mode, urls, cf config and the zero-contain
   assert.equal(manifest.box, "demo");
   assert.equal(manifest.mode, "static-html");
   assert.equal(manifest.entryPath, "index.html");
-  assert.equal(manifest.previewUrl, `${ORIGIN}/preview/demo/`);
-  assert.equal(manifest.gitCloneUrl, `${ORIGIN}/git/demo.git`);
+  assert.equal(manifest.previewUrl, `${ORIGIN}/apps/spore/demo/`);
+  assert.equal(manifest.gitCloneUrl, `${ORIGIN}/spore/demo.git`);
   assert.equal(manifest.cfPreviewCmd, CF_PREVIEW_CMD);
   assert.equal(manifest.zeroContainers, true);
   const evaluated = await evaluateCfConfigTs(manifest.cfConfigTs);
@@ -438,7 +438,7 @@ test("buildBoxPreviewManifest reports mode, urls, cf config and the zero-contain
   const directory = buildBoxPreviewManifest({ boxName: "bare", fileMap: DIRECTORY_BOX });
   assert.equal(directory.mode, "directory");
   assert.equal(directory.entryPath, null);
-  assert.equal(directory.previewUrl, "https:" + COMMENT_MARKER + "spore.customer0.dev/preview/bare/");
+  assert.equal(directory.previewUrl, "https:" + COMMENT_MARKER + "spore.customer0.dev/apps/spore/bare/");
 });
 
 test("box-preview source stays comment free and container free", async () => {

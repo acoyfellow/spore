@@ -5,7 +5,7 @@
       "spec": "specs/auth-session.spec.mjs",
       "specSha256": "6bec772926ef33cca8602dcf85f320fbf7b3faf8466a329543b244c1b8dd2a65",
       "ownerFiles": {
-        "src/auth.mjs": "7f7182565bd42fbd0888ed118d2bb8e211601ff8eb17d23aae2701ef47c39466"
+        "src/auth.mjs": "a2942f0df874077ab7e1ce2d244e9b369cf0e0fda3f9d08e43cc84d240f56887"
       }
     },
     "box-rbac-registry": {
@@ -47,7 +47,7 @@
       "spec": "specs/rail-deploy-gate.spec.mjs",
       "specSha256": "d32619be82dffa9557f4967d6b4bb355dae606b5f93ba708ce5d910da4ba0333",
       "ownerFiles": {
-        "src/box-preview.mjs": "837c87ad5b9f487f65ec946bcdd4b80b272ccac4c0a764c9873a98f4275e17bf",
+        "src/box-preview.mjs": "1b5b4a170f1accb8c292597c2265214912a528e570c778f5777246b25f5062e0",
         "src/hot-reload.mjs": "47377cdc0e716e2e9987a92a544b2a51ace4809fca5c4cfc742ec7f939a5a352",
         "src/rail-gate.mjs": "cd1c79bb03ecee59365356b0da48bc3c71d05151e766e2a34badf3da231a1f16",
         "src/rail-triad.mjs": "49b40607e31964be203dcf6ed95f50128fe7231d5a65960cc2a41bf342aa2495"

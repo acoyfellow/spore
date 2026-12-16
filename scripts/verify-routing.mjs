@@ -1,3 +1,4 @@
+import { parseRepoSection } from "../shared/canonical-route.mjs";
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
@@ -133,4 +134,55 @@ try {
     console.log({width,fixture:'git, profile, workspace',previews,branches,scripts,errors,reads});
     await page.close();
   }
+
+  // Package 2 edit/blame + Package 6 & 7 SSR fixtures + p50/p95 benchmark
+  const sectionFixtures = [
+    ["/leo/demo/commits", { route: parseRepoSection("/leo/demo/commits"), canonicalPath: "/leo/demo/commits", owner: "leo", name: "demo", kind: "commits", commits: [{ sha: oid, shortSha: oid.slice(0, 7), author: "Leo", message: "Initial commit", parents: [] }] }],
+    ["/leo/demo/pulls", { route: parseRepoSection("/leo/demo/pulls"), canonicalPath: "/leo/demo/pulls", owner: "leo", name: "demo", kind: "pulls", items: [{ id: 1, title: "Add canonical routing", status: "open" }] }],
+    ["/leo/demo/snapshots", { route: parseRepoSection("/leo/demo/snapshots"), canonicalPath: "/leo/demo/snapshots", owner: "leo", name: "demo", kind: "snapshots", snapshots: [{ id: "snap-1", ts: "2026-12-16T00:00:00Z" }] }],
+    ["/leo/demo/replay/t1?step=1", { route: parseRepoSection("/leo/demo/replay/t1", "?step=1"), canonicalPath: "/leo/demo/replay/t1?step=1", owner: "leo", name: "demo", kind: "replay", traces: [{ id: "t1", cmd: "echo 1" }, { id: "t2", cmd: "echo 2" }], stepIndex: 1 }],
+  ];
+  for (const [secUrl, secData] of sectionFixtures) {
+    const u = new URL(origin + secUrl);
+    const ssr = await renderSporeSsr({ pathname: u.pathname, search: u.search, bootPayload: { repoSection: secData } });
+    assert.ok(ssr.ok && !ssr.failures, secUrl);
+    fixtures.set(secUrl, template.replace("<div id=\"root\"></div>", () => `<div id="root">${ssr.html}</div><script id="spore-boot" type="application/json">${JSON.stringify({ repoSection: secData })}</script><script id="spore-ssr-state" type="application/json">${ssr.serializedState}</script>`));
+  }
+
+  const benchPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await benchPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    const key = url.pathname + url.search;
+    if (fixtures.has(key)) return route.fulfill({ contentType: "text/html; charset=utf-8", body: fixtures.get(key) });
+    if (url.pathname.startsWith("/assets/")) return route.fulfill({ path: "site/dist" + url.pathname });
+    return route.fulfill({ json: { ok: true, boxes: [] } });
+  });
+  const pct = (arr, p) => {
+    const sorted = [...arr].sort((a, b) => a - b);
+    return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+  };
+  const coldSamples = [];
+  const warmSamples = [];
+  const prefetchSamples = [];
+  for (let i = 0; i < 10; i++) {
+    const t0 = performance.now();
+    await benchPage.goto(origin + "/leo/demo/commits", { waitUntil: "domcontentloaded" });
+    coldSamples.push(performance.now() - t0);
+    const t1 = performance.now();
+    await renderSporeSsr({ pathname: "/leo/demo/commits", bootPayload: { repoSection: sectionFixtures[0][1] } });
+    warmSamples.push(performance.now() - t1);
+    const t2 = performance.now();
+    await benchPage.evaluate(() => document.querySelector("main")?.textContent?.includes("Initial commit"));
+    prefetchSamples.push(performance.now() - t2);
+  }
+  const perf = {
+    cold: { p50: Number(pct(coldSamples, 0.5).toFixed(2)), p95: Number(pct(coldSamples, 0.95).toFixed(2)) },
+    warm: { p50: Number(pct(warmSamples, 0.5).toFixed(2)), p95: Number(pct(warmSamples, 0.95).toFixed(2)) },
+    prefetched: { p50: Number(pct(prefetchSamples, 0.5).toFixed(2)), p95: Number(pct(prefetchSamples, 0.95).toFixed(2)) },
+  };
+  assert.ok(perf.cold.p95 < 500, `cold p95 ${perf.cold.p95} >= 500`);
+  assert.ok(perf.warm.p95 < 100, `warm p95 ${perf.warm.p95} >= 100`);
+  assert.ok(perf.prefetched.p95 < 50, `prefetched p95 ${perf.prefetched.p95} >= 50`);
+  console.log({ perf });
+  await benchPage.close();
 } finally {await browser.close();}

@@ -1,4 +1,5 @@
 import type { FileRoute } from "../../../shared/canonical-route.mjs";
+import type { RepoSectionBootData } from "../spores/repo-section-view";
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import type { AdminState } from '../admin';
@@ -211,6 +212,7 @@ export interface NotFoundDetails {
 }
 
 export interface ServerBootPayload {
+  readonly repoSection?: RepoSectionBootData | null;
   readonly gitPage?: {
     readonly route: FileRoute;
     readonly oid: string;
@@ -331,6 +333,7 @@ export const AppModel = Schema.Struct({
   demo: Schema.Unknown,
   sketch: Schema.Unknown,
   shell: Schema.Unknown,
+  repoSection: Schema.Unknown,
   gitPage: Schema.Unknown,
   branchParent: Schema.String,
   repoOwner: Schema.NullOr(Schema.String),

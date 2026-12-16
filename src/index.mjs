@@ -105,6 +105,8 @@ import {
   parseFileRoute,
   parseCanonicalOwnerRepoRoute,
   parseCanonicalProfileRoute,
+  parseRepoSection,
+  repoSectionPath,
   profileQuery,
   profilePath,
   profileTitle,
@@ -118,6 +120,7 @@ import {
   mountPath,
 } from "../shared/canonical-route.mjs";
 import { findProfileRepo, profileServiceAccount, resolveBranchRoute } from "./spores/route-owner.mjs";
+import { loadRepoSectionData } from "./spores/repo-sections.mjs";
 import { gitPage, readGitView } from "./spores/git-view.mjs";
 import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
 import { buildTraceAnalyticsReport, runTraceToolsShowcase } from "./trace-tools.mjs";
@@ -2392,6 +2395,58 @@ export class LinuxBox extends DurableObject {
       }
       const policy = this.netProxy.setPolicy(body);
       return Response.json({ ok: true, policy, tainted: Boolean(this.kwWarden.tainted) });
+    }
+
+    if (url.pathname === "/collab") {
+      this.ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS collab_items (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open', author TEXT NOT NULL DEFAULT '', base_ref TEXT NOT NULL DEFAULT '', head_ref TEXT NOT NULL DEFAULT '', tag TEXT NOT NULL DEFAULT '', meta_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+      );
+      if (request.method === "GET") {
+        const kind = url.searchParams.get("kind") || "";
+        const rows = kind
+          ? [...this.ctx.storage.sql.exec("SELECT * FROM collab_items WHERE kind = ? ORDER BY id DESC LIMIT 100", kind)]
+          : [...this.ctx.storage.sql.exec("SELECT * FROM collab_items ORDER BY id DESC LIMIT 100")];
+        const items = rows.map((r) => {
+          let meta = {};
+          try { meta = JSON.parse(String(r.meta_json || "{}")); } catch {}
+          return {
+            id: r.id, kind: r.kind, title: r.title, body: r.body, status: r.status,
+            author: r.author, baseRef: r.base_ref, headRef: r.head_ref, tag: r.tag,
+            meta, createdAt: r.created_at, updatedAt: r.updated_at,
+          };
+        });
+        return Response.json({ ok: true, box: this.boxName, items });
+      }
+      if (request.method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const now = new Date().toISOString();
+        if (body.action === "update" && body.id) {
+          this.ctx.storage.sql.exec(
+            "UPDATE collab_items SET status = COALESCE(?, status), title = COALESCE(?, title), body = COALESCE(?, body), updated_at = ? WHERE id = ?",
+            body.status || null, body.title || null, body.body ?? null, now, Number(body.id)
+          );
+          return Response.json({ ok: true, id: Number(body.id) });
+        }
+        const kind = String(body.kind || "issue").trim();
+        const title = String(body.title || "").trim();
+        if (!title) {return Response.json({ ok: false, error: "title is required" }, { status: 400 });}
+        this.ctx.storage.sql.exec(
+          "INSERT INTO collab_items (kind, title, body, status, author, base_ref, head_ref, tag, meta_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          kind,
+          title,
+          String(body.body || ""),
+          String(body.status || (kind === "release" ? "published" : "open")),
+          String(body.author || ""),
+          String(body.baseRef || ""),
+          String(body.headRef || ""),
+          String(body.tag || ""),
+          JSON.stringify(body.meta || {}),
+          now,
+          now
+        );
+        const inserted = [...this.ctx.storage.sql.exec("SELECT last_insert_rowid() AS id")][0];
+        return Response.json({ ok: true, id: Number(inserted?.id || 0) }, { status: 201 });
+      }
     }
 
     if (url.pathname === "/traces" && request.method === "GET") {
@@ -8768,6 +8823,45 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         if (hydrated.status !== 404) {return hydrated;}
       }
     }
+    const collabApiMatch = url.pathname.match(/^\/api\/collab\/([^/]+)\/([^/]+)$/);
+    if (collabApiMatch) {
+      const owner = decodeURIComponent(collabApiMatch[1]);
+      const name = decodeURIComponent(collabApiMatch[2]);
+      const requireManage = request.method !== "GET";
+      const target = await resolveAuthorizedBoxTarget(name, request, env, {
+        routeOwner: owner,
+        action: requireManage ? "git_write" : "git_read",
+        requireManage,
+      });
+      if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+      const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+      const fwdUrl = new URL(url.toString());
+      fwdUrl.pathname = "/collab";
+      fwdUrl.searchParams.set("box", target.box);
+      return stub.fetch(new Request(fwdUrl.toString(), {
+        method: request.method,
+        headers: request.headers,
+        body: request.method !== "GET" ? await request.text() : undefined,
+      }));
+    }
+
+    const repoSection = request.method === "GET" ? parseRepoSection(url.pathname, url.search) : null;
+    if (repoSection) {
+      const target = await resolveAuthorizedBoxTarget(repoSection.name, request, env, {
+        routeOwner: repoSection.owner,
+        action: "git_read",
+      });
+      if (!target.ok) {return serveNotFound(request, env, url, { owner: repoSection.owner, repo: repoSection.name });}
+      const loaded = await loadRepoSectionData({ env, box: target.box, route: repoSection, loadProofBundle });
+      if (loaded.status !== 200 || !loaded.data) {
+        return serveNotFound(request, env, url, { owner: repoSection.owner, repo: repoSection.name });
+      }
+      return serveHydratedSpaHtml(request, env, url, { repoSection: loaded.data }, {
+        title: `${repoSection.owner}/${repoSection.name} · ${repoSection.kind} · Spore`,
+        path: repoSectionPath(repoSection),
+      });
+    }
+
     const fileRoute = request.method === "GET" ? parseFileRoute(url.pathname) : null;
     if (fileRoute && ["raw", "blob", "tree", "edit", "blame"].includes(fileRoute.view)) {
       const target = await resolveAuthorizedBoxTarget(fileRoute.name, request, env, {

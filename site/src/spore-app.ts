@@ -9,6 +9,8 @@ import { DEMO_DEFAULT_TASKS, INITIAL_DEMO_STATE, renderDemoPage } from './demo';
 import type { DemoPageState, VerifiedRunResult } from './demo';
 import { renderHomePage } from './home';
 import { renderNotFound } from "./not-found";
+import { renderRepoSectionView } from "./spores/repo-section-view";
+import type { RepoSectionBootData } from "./spores/repo-section-view";
 import { INITIAL_AUTH_STATE, appShell, sharedTopBar } from './chrome';
 import type { AuthState, SavedBox } from './chrome';
 import {
@@ -352,11 +354,12 @@ export const SporeApp = Html.component({
       ),
       repoOwner: $.props.initialOwner,
       branchParent: $.props.initialParent,
+      repoSection: boot?.repoSection ?? null,
       gitPage: boot?.gitPage ?? null,
       homeFeedTab: "official",
       homeBoxFilter: "",
     });
-    if (boot?.gitPage) {return base;}
+    if (boot?.gitPage || boot?.repoSection) {return base;}
     if ($.props.initialPage === "box" && $.props.initialBox) {
       if (hydratedAuth) {
         return initialBoxAccessError ? base : base.run(LoadBoxStatusCmd.make({ box: $.props.initialBox }));
@@ -2923,6 +2926,10 @@ export const SporeApp = Html.component({
     }),
   view: (h, model) => {
     const typed = model as AppModel;
+    const sectionData = typed.repoSection as RepoSectionBootData | null;
+    if (sectionData && typed.page === "repo") {
+      return renderRepoSectionView(h, sectionData, AppMessage.WaveFieldChanged({ field: "noop", value: "" }));
+    }
     const snapshot = typed.gitPage as ServerBootPayload["gitPage"];
     if (snapshot && typed.page === "repo") {
       const { owner, name, ref, filePath, view } = snapshot.route;

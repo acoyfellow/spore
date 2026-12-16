@@ -278,3 +278,82 @@ export function repoPath(owner, name) {
 export function gitClonePath(owner, name) {
   return `${repoPath(owner, name)}.git`;
 }
+
+const SECTION_KINDS = new Set([
+  "commits", "commit", "compare", "pulls", "issues", "releases",
+  "snapshots", "runs", "traces", "replay", "proofs",
+]);
+
+const PULL_TABS = new Set(["files", "commits", "checks"]);
+
+export function parseRepoSection(pathname, search = "") {
+  const parts = String(pathname || "").split("/").filter(Boolean).map((s) => { try { return decodeURIComponent(s); } catch { return ""; } }).filter(Boolean);
+  if (parts.length < 3) {return null;}
+  const [owner, name, section, ...rest] = parts;
+  if (RESERVED_OWNERS.has(owner.toLowerCase()) || !SECTION_KINDS.has(section)) {return null;}
+  const sp = new URLSearchParams(String(search || "").startsWith("?") ? String(search).slice(1) : String(search || ""));
+
+  if (section === "commits") {
+    return { kind: "commits", owner, name, ref: rest.join("/") || "HEAD" };
+  }
+  if (section === "commit") {
+    if (rest.length !== 1 || !rest[0]) {return null;}
+    return { kind: "commit", owner, name, sha: rest[0] };
+  }
+  if (section === "compare") {
+    if (rest.length === 0) {return { kind: "compare", owner, name, base: "main", head: "HEAD" };}
+    const spec = rest.join("/");
+    const idx = spec.indexOf("...");
+    const [base, head] = idx >= 0 ? [spec.slice(0, idx), spec.slice(idx + 3)] : [spec, "HEAD"];
+    if (!base || !head) {return null;}
+    return { kind: "compare", owner, name, base, head };
+  }
+  if (section === "pulls") {
+    if (rest.length === 0) {return { kind: "pulls", owner, name };}
+    if (rest.length === 1 && rest[0] === "new") {return { kind: "pull_new", owner, name };}
+    const id = rest[0];
+    const tab = rest[1] && PULL_TABS.has(rest[1]) ? rest[1] : (rest.length === 1 ? "overview" : null);
+    if (!tab) {return null;}
+    return { kind: "pull", owner, name, id, tab };
+  }
+  if (section === "issues") {
+    if (rest.length === 0) {return { kind: "issues", owner, name };}
+    if (rest.length === 1) {return { kind: "issue", owner, name, id: rest[0] };}
+    return null;
+  }
+  if (section === "releases") {
+    if (rest.length === 0) {return { kind: "releases", owner, name };}
+    return { kind: "release", owner, name, tag: rest.join("/") };
+  }
+  if (section === "replay") {
+    const stepRaw = sp.get("step");
+    const step = stepRaw !== null && /^\d+$/.test(stepRaw) ? Number(stepRaw) : null;
+    if (rest.length === 0) {return { kind: "replay", owner, name, id: null, step };}
+    if (rest.length === 1) {return { kind: "replay", owner, name, id: rest[0], step };}
+    return null;
+  }
+  if (rest.length === 0) {return { kind: section, owner, name, id: null };}
+  if (rest.length === 1) {return { kind: section, owner, name, id: rest[0] };}
+  return null;
+}
+
+export function repoSectionPath(desc) {
+  const base = repoPath(desc.owner, desc.name);
+  switch (desc.kind) {
+    case "commits": return desc.ref && desc.ref !== "HEAD" ? `${base}/commits/${encodeRef(desc.ref)}` : `${base}/commits`;
+    case "commit": return `${base}/commit/${encodeURIComponent(desc.sha)}`;
+    case "compare": return `${base}/compare/${encodeRef(desc.base)}...${encodeRef(desc.head)}`;
+    case "pulls": return `${base}/pulls`;
+    case "pull_new": return `${base}/pulls/new`;
+    case "pull": return desc.tab && desc.tab !== "overview" ? `${base}/pulls/${encodeURIComponent(desc.id)}/${desc.tab}` : `${base}/pulls/${encodeURIComponent(desc.id)}`;
+    case "issues": return `${base}/issues`;
+    case "issue": return `${base}/issues/${encodeURIComponent(desc.id)}`;
+    case "releases": return `${base}/releases`;
+    case "release": return `${base}/releases/${encodeRef(desc.tag)}`;
+    case "replay": {
+      const p = desc.id ? `${base}/replay/${encodeURIComponent(desc.id)}` : `${base}/replay`;
+      return desc.step !== null && desc.step !== undefined ? `${p}?step=${desc.step}` : p;
+    }
+    default: return desc.id ? `${base}/${desc.kind}/${encodeURIComponent(desc.id)}` : `${base}/${desc.kind}`;
+  }
+}

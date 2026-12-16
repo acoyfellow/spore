@@ -1,0 +1,299 @@
+import type { Html } from "effect/ui/html";
+import type { RepoSectionRoute } from "../../../shared/canonical-route.mjs";
+import { repoPath, repoSectionPath } from "../../../shared/canonical-route.mjs";
+
+export interface RepoSectionBootData {
+  readonly route: RepoSectionRoute;
+  readonly canonicalPath: string;
+  readonly owner: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly commits?: ReadonlyArray<{ readonly sha: string; readonly shortSha: string; readonly author: string; readonly message: string; readonly parents: ReadonlyArray<string> }>;
+  readonly commit?: { readonly sha: string; readonly shortSha: string; readonly author: string; readonly message: string; readonly changed: ReadonlyArray<{ readonly path: string; readonly status: string; readonly size: number }> };
+  readonly baseOid?: string | null;
+  readonly headOid?: string | null;
+  readonly items?: ReadonlyArray<Record<string, unknown>>;
+  readonly item?: Record<string, unknown> | null;
+  readonly snapshots?: ReadonlyArray<Record<string, unknown>>;
+  readonly traces?: ReadonlyArray<Record<string, unknown>>;
+  readonly runs?: ReadonlyArray<Record<string, unknown>>;
+  readonly stepIndex?: number | null;
+  readonly bundle?: Record<string, unknown> | null;
+}
+
+export function renderRepoSectionView<M>(
+  h: Html.H<M>,
+  data: RepoSectionBootData,
+  noopMsg: M
+) {
+  const { owner, name, route } = data;
+  const base = repoPath(owner, name);
+  const navLinks: ReadonlyArray<{ label: string; href: string; active: boolean }> = [
+    { label: "Workspace", href: `${base}/files`, active: false },
+    { label: "Commits", href: `${base}/commits`, active: route.kind === "commits" || route.kind === "commit" },
+    { label: "Compare", href: `${base}/compare/main...HEAD`, active: route.kind === "compare" },
+    { label: "Pulls", href: `${base}/pulls`, active: route.kind === "pulls" || route.kind === "pull_new" || route.kind === "pull" },
+    { label: "Issues", href: `${base}/issues`, active: route.kind === "issues" || route.kind === "issue" },
+    { label: "Releases", href: `${base}/releases`, active: route.kind === "releases" || route.kind === "release" },
+    { label: "Snapshots", href: `${base}/snapshots`, active: route.kind === "snapshots" },
+    { label: "Runs", href: `${base}/runs`, active: route.kind === "runs" },
+    { label: "Traces", href: `${base}/traces`, active: route.kind === "traces" },
+    { label: "Replay", href: `${base}/replay`, active: route.kind === "replay" },
+    { label: "Proofs", href: `${base}/proofs`, active: route.kind === "proofs" },
+  ];
+
+  const header = h.header.class("border-b border-[var(--sp-hairline)] pb-4 mb-6 flex flex-col gap-3").children(
+    h.div.class("flex flex-wrap items-center justify-between gap-2").children(
+      h.div.class("flex items-center gap-2 text-sm font-mono").children(
+        h.a.attr("href", `/${encodeURIComponent(owner)}`).class("text-[var(--sp-text-muted)] hover:underline").children(owner),
+        h.span.children("/"),
+        h.a.attr("href", base).class("font-semibold hover:underline").children(name)
+      ),
+      h.span.class("text-xs font-mono text-[var(--sp-text-muted)]").children("Read-only inspection · no auto-execution")
+    ),
+    h.nav.attr("aria-label", "Repository sections").class("flex flex-wrap gap-2 text-xs font-mono").children(
+      ...navLinks.map((n) =>
+        h.a
+          .attr("href", n.href)
+          .class(
+            n.active
+              ? "px-2.5 py-1 rounded bg-[var(--sp-accent)] text-white no-underline"
+              : "px-2.5 py-1 rounded border border-[var(--sp-hairline)] text-[var(--sp-text)] hover:bg-[var(--sp-recessed)] no-underline"
+          )
+          .children(n.label)
+      )
+    )
+  );
+
+  const renderBody = () => {
+    if (route.kind === "commits") {
+      const commits = data.commits ?? [];
+      return h.section.class("flex flex-col gap-3").children(
+        h.h1.class("text-lg font-semibold").children(`Commits (${route.ref})`),
+        commits.length === 0
+          ? h.p.class("text-sm text-[var(--sp-text-muted)]").children("No commits found for this ref.")
+          : h.ul.class("divide-y divide-[var(--sp-hairline)] border border-[var(--sp-hairline)] rounded").children(
+              ...commits.map((c) =>
+                h.li.key(c.sha).class("p-3 flex flex-wrap items-center justify-between gap-2 text-sm").children(
+                  h.div.class("min-w-0").children(
+                    h.a.attr("href", `${base}/commit/${encodeURIComponent(c.sha)}`).class("font-medium hover:underline block truncate").children(c.message || "(no message)"),
+                    h.span.class("text-xs text-[var(--sp-text-muted)] font-mono").children(c.author || "unknown")
+                  ),
+                  h.a.attr("href", `${base}/commit/${encodeURIComponent(c.sha)}`).class("text-xs font-mono px-2 py-1 rounded border border-[var(--sp-hairline)]").children(c.shortSha)
+                )
+              )
+            )
+      );
+    }
+
+    if (route.kind === "commit" && data.commit) {
+      const c = data.commit;
+      return h.section.class("flex flex-col gap-4").children(
+        h.h1.class("text-lg font-semibold").children(c.message || c.shortSha),
+        h.div.class("text-xs font-mono text-[var(--sp-text-muted)]").children(`${c.sha} · ${c.author}`),
+        h.h2.class("text-sm font-semibold mt-2").children(`Changed files (${c.changed.length})`),
+        h.ul.class("divide-y divide-[var(--sp-hairline)] border border-[var(--sp-hairline)] rounded font-mono text-xs").children(
+          ...c.changed.map((f) =>
+            h.li.key(f.path).class("p-2.5 flex items-center justify-between gap-2").children(
+              h.a.attr("href", `${base}/blob/${c.sha}/${f.path.split("/").map(encodeURIComponent).join("/")}`).class("hover:underline break-all").children(f.path),
+              h.span.class("text-[var(--sp-text-muted)]").children(`${f.status} · ${f.size} B`)
+            )
+          )
+        )
+      );
+    }
+
+    if (route.kind === "compare") {
+      const commits = data.commits ?? [];
+      return h.section.class("flex flex-col gap-4").children(
+        h.h1.class("text-lg font-semibold").children(`Compare ${route.base}...${route.head}`),
+        h.div.class("text-xs font-mono text-[var(--sp-text-muted)]").children(
+          `base: ${data.baseOid ? data.baseOid.slice(0, 8) : "missing"} → head: ${data.headOid ? data.headOid.slice(0, 8) : "missing"}`
+        ),
+        h.p.class("text-sm").children(`${commits.length} recent commit(s) on ${route.head}.`),
+        h.ul.class("divide-y divide-[var(--sp-hairline)] border border-[var(--sp-hairline)] rounded").children(
+          ...commits.map((c) =>
+            h.li.key(c.sha).class("p-2.5 flex items-center justify-between text-xs font-mono").children(
+              h.span.children(c.message || c.shortSha),
+              h.a.attr("href", `${base}/commit/${encodeURIComponent(c.sha)}`).children(c.shortSha)
+            )
+          )
+        )
+      );
+    }
+
+    if (route.kind === "pulls" || route.kind === "issues" || route.kind === "releases") {
+      const singular = route.kind === "pulls" ? "pull" : route.kind === "issues" ? "issue" : "release";
+      const items = data.items ?? [];
+      return h.section.class("flex flex-col gap-4").children(
+        h.div.class("flex items-center justify-between gap-2").children(
+          h.h1.class("text-lg font-semibold capitalize").children(route.kind),
+          route.kind === "pulls"
+            ? h.a.attr("href", `${base}/pulls/new`).class("sp-btn sp-btn-primary sp-btn-sm no-underline").children("New pull request")
+            : h.span.class("text-xs font-mono text-[var(--sp-text-muted)]").children(`${items.length} item(s)`)
+        ),
+        h.div.class("p-3 border border-[var(--sp-hairline)] rounded flex flex-col gap-2 bg-[var(--sp-recessed)]").children(
+          h.input.id("collab-title").attr("type", "text").attr("placeholder", `New ${singular} title…`).class("px-2.5 py-1.5 text-sm rounded border border-[var(--sp-hairline)] bg-[var(--sp-bg)]"),
+          h.textarea.id("collab-body").attr("placeholder", "Description…").class("px-2.5 py-1.5 text-sm rounded border border-[var(--sp-hairline)] bg-[var(--sp-bg)] min-h-[64px]"),
+          h.button.attr("type", "button").class("sp-btn sp-btn-primary sp-btn-sm self-start")
+            .on("click", () => {
+              const title = (document.getElementById("collab-title") as HTMLInputElement | null)?.value?.trim() || "";
+              const body = (document.getElementById("collab-body") as HTMLTextAreaElement | null)?.value || "";
+              if (!title) {return noopMsg;}
+              fetch(`/api/collab/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ kind: singular, title, body, tag: singular === "release" ? title : "" }),
+              }).then((r) => { if (r.ok) {location.reload();} }).catch(() => {});
+              return noopMsg;
+            })
+            .children(`Create ${singular}`)
+        ),
+        items.length === 0
+          ? h.p.class("text-sm text-[var(--sp-text-muted)]").children(`No ${route.kind} yet.`)
+          : h.ul.class("divide-y divide-[var(--sp-hairline)] border border-[var(--sp-hairline)] rounded").children(
+              ...items.map((it) => {
+                const id = String(route.kind === "releases" ? (it.tag || it.id) : it.id);
+                const href = `${base}/${route.kind}/${encodeURIComponent(id)}`;
+                return h.li.key(id).class("p-3 flex items-center justify-between gap-2 text-sm").children(
+                  h.a.attr("href", href).class("font-medium hover:underline").children(String(it.title || `#${id}`)),
+                  h.span.class("text-xs font-mono text-[var(--sp-text-muted)]").children(String(it.status || "open"))
+                );
+              })
+            )
+      );
+    }
+
+    if (route.kind === "pull_new") {
+      return h.section.class("flex flex-col gap-3 max-w-xl").children(
+        h.h1.class("text-lg font-semibold").children("New pull request"),
+        h.input.id("pr-base").attr("type", "text").attr("value", "main").attr("placeholder", "Base branch").class("px-2.5 py-1.5 text-sm font-mono rounded border border-[var(--sp-hairline)]"),
+        h.input.id("pr-head").attr("type", "text").attr("placeholder", "Head branch").class("px-2.5 py-1.5 text-sm font-mono rounded border border-[var(--sp-hairline)]"),
+        h.input.id("pr-title").attr("type", "text").attr("placeholder", "Title").class("px-2.5 py-1.5 text-sm rounded border border-[var(--sp-hairline)]"),
+        h.textarea.id("pr-body").attr("placeholder", "Description").class("px-2.5 py-1.5 text-sm rounded border border-[var(--sp-hairline)] min-h-[100px]"),
+        h.button.attr("type", "button").class("sp-btn sp-btn-primary sp-btn-sm self-start")
+          .on("click", () => {
+            const baseRef = (document.getElementById("pr-base") as HTMLInputElement | null)?.value?.trim() || "main";
+            const headRef = (document.getElementById("pr-head") as HTMLInputElement | null)?.value?.trim() || "";
+            const title = (document.getElementById("pr-title") as HTMLInputElement | null)?.value?.trim() || "";
+            const body = (document.getElementById("pr-body") as HTMLTextAreaElement | null)?.value || "";
+            if (!title) {return noopMsg;}
+            fetch(`/api/collab/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ kind: "pull", title, body, baseRef, headRef }),
+            }).then(async (r) => {
+              if (r.ok) {
+                const j = await r.json() as { id?: number };
+                location.assign(`${base}/pulls/${j.id || ""}`);
+              }
+            }).catch(() => {});
+            return noopMsg;
+          })
+          .children("Open pull request")
+      );
+    }
+
+    if ((route.kind === "pull" || route.kind === "issue" || route.kind === "release") && data.item) {
+      const it = data.item;
+      return h.section.class("flex flex-col gap-4").children(
+        h.h1.class("text-lg font-semibold").children(String(it.title || "")),
+        h.div.class("text-xs font-mono text-[var(--sp-text-muted)]").children(
+          `Status: ${String(it.status || "open")} · Created: ${String(it.createdAt || "")}`
+        ),
+        ...(route.kind === "pull" ? [
+          h.nav.class("flex gap-3 text-xs font-mono border-b border-[var(--sp-hairline)] pb-2").children(
+            ...(["overview", "files", "commits", "checks"] as const).map((tab) =>
+              h.a
+                .attr("href", repoSectionPath({ kind: "pull", owner, name, id: route.id, tab }))
+                .class(route.tab === tab ? "font-bold underline" : "text-[var(--sp-text-muted)] hover:underline")
+                .children(tab)
+            )
+          ),
+        ] : []),
+        h.p.class("text-sm whitespace-pre-wrap").children(String(it.body || "No description."))
+      );
+    }
+
+    if (route.kind === "snapshots") {
+      const snaps = data.snapshots ?? [];
+      return h.section.class("flex flex-col gap-3").children(
+        h.h1.class("text-lg font-semibold").children("Durable Snapshots"),
+        snaps.length === 0
+          ? h.p.class("text-sm text-[var(--sp-text-muted)]").children("No snapshots recorded yet.")
+          : h.ul.class("divide-y divide-[var(--sp-hairline)] border border-[var(--sp-hairline)] rounded font-mono text-xs").children(
+              ...snaps.map((sn, idx) => {
+                const sid = String(sn.id || sn.sha256 || idx);
+                return h.li.key(sid).class("p-3 flex items-center justify-between gap-2").children(
+                  h.a.attr("href", `${base}/snapshots/${encodeURIComponent(sid)}`).children(sid),
+                  h.span.class("text-[var(--sp-text-muted)]").children(String(sn.createdAt || sn.ts || "saved"))
+                );
+              })
+            )
+      );
+    }
+
+    if (route.kind === "replay") {
+      const traces = data.traces ?? [];
+      const idx = data.stepIndex ?? 0;
+      const cur = traces[idx] ?? null;
+      const prevHref = idx > 0 ? repoSectionPath({ ...route, step: idx - 1 }) : null;
+      const nextHref = idx + 1 < traces.length ? repoSectionPath({ ...route, step: idx + 1 }) : null;
+      return h.section.class("flex flex-col gap-4").children(
+        h.h1.class("text-lg font-semibold").children(`Replay (${traces.length} steps)`),
+        h.div.class("flex items-center gap-3 text-xs font-mono").children(
+          ...(prevHref ? [h.a.attr("href", prevHref).class("sp-btn sp-btn-secondary sp-btn-xs no-underline").children("← Prev step")] : []),
+          h.span.children(`Step ${traces.length ? idx + 1 : 0} / ${traces.length}`),
+          ...(nextHref ? [h.a.attr("href", nextHref).class("sp-btn sp-btn-secondary sp-btn-xs no-underline").children("Next step →")] : [])
+        ),
+        cur
+          ? h.pre.class("p-3 rounded border border-[var(--sp-hairline)] bg-[var(--sp-recessed)] text-xs font-mono overflow-auto").children(JSON.stringify(cur, null, 2))
+          : h.p.class("text-sm text-[var(--sp-text-muted)]").children("No recorded steps to replay.")
+      );
+    }
+
+    if (route.kind === "runs" || route.kind === "traces") {
+      const list = (route.kind === "runs" ? data.runs : data.traces) ?? [];
+      return h.section.class("flex flex-col gap-3").children(
+        h.h1.class("text-lg font-semibold capitalize").children(route.kind),
+        list.length === 0
+          ? h.p.class("text-sm text-[var(--sp-text-muted)]").children(`No ${route.kind} recorded yet.`)
+          : h.ul.class("divide-y divide-[var(--sp-hairline)] border border-[var(--sp-hairline)] rounded font-mono text-xs").children(
+              ...list.slice(0, 60).map((t, i) => {
+                const tid = String(t.id || t.ts || i);
+                return h.li.key(tid).class("p-2.5 flex items-center justify-between gap-2").children(
+                  h.a.attr("href", `${base}/${route.kind}/${encodeURIComponent(tid)}`).class("truncate hover:underline").children(String(t.cmd || t.command || t.tool || t.kind || tid)),
+                  h.span.class("text-[var(--sp-text-muted)]").children(String(t.ts || t.durationMs || ""))
+                );
+              })
+            )
+      );
+    }
+
+    if (route.kind === "proofs") {
+      if (data.bundle) {
+        return h.section.class("flex flex-col gap-3").children(
+          h.h1.class("text-lg font-semibold").children(`Proof ${route.id || ""}`),
+          h.pre.class("p-3 rounded border border-[var(--sp-hairline)] bg-[var(--sp-recessed)] text-xs font-mono overflow-auto").children(JSON.stringify(data.bundle, null, 2))
+        );
+      }
+      const items = data.items ?? [];
+      return h.section.class("flex flex-col gap-3").children(
+        h.h1.class("text-lg font-semibold").children("Proofs"),
+        items.length === 0
+          ? h.p.class("text-sm text-[var(--sp-text-muted)]").children("No proofs recorded for this repository.")
+          : h.ul.class("divide-y divide-[var(--sp-hairline)] border border-[var(--sp-hairline)] rounded font-mono text-xs").children(
+              ...items.map((it) =>
+                h.li.key(String(it.id)).class("p-2.5").children(
+                  h.a.attr("href", `${base}/proofs/${encodeURIComponent(String(it.tag || it.id))}`).children(String(it.title || it.id))
+                )
+              )
+            )
+      );
+    }
+
+    return h.p.class("text-sm text-[var(--sp-text-muted)]").children("Not found.");
+  };
+
+  return h.main.class("max-w-6xl mx-auto p-5 min-w-0").children(header, renderBody());
+}

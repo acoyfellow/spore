@@ -35,3 +35,19 @@ export function parseBranchPath(path:string): ({owner:string; name:string; paren
 export function retired(path:string, search?:string): boolean;
 export function repoPath(owner: string, name: string): string;
 export function gitClonePath(owner: string, name: string): string;
+export type RepoSectionRoute =
+  | { readonly kind: "commits"; readonly owner: string; readonly name: string; readonly ref: string }
+  | { readonly kind: "commit"; readonly owner: string; readonly name: string; readonly sha: string }
+  | { readonly kind: "compare"; readonly owner: string; readonly name: string; readonly base: string; readonly head: string }
+  | { readonly kind: "pulls"; readonly owner: string; readonly name: string }
+  | { readonly kind: "pull_new"; readonly owner: string; readonly name: string }
+  | { readonly kind: "pull"; readonly owner: string; readonly name: string; readonly id: string; readonly tab: "overview" | "files" | "commits" | "checks" }
+  | { readonly kind: "issues"; readonly owner: string; readonly name: string }
+  | { readonly kind: "issue"; readonly owner: string; readonly name: string; readonly id: string }
+  | { readonly kind: "releases"; readonly owner: string; readonly name: string }
+  | { readonly kind: "release"; readonly owner: string; readonly name: string; readonly tag: string }
+  | { readonly kind: "snapshots" | "runs" | "traces" | "proofs"; readonly owner: string; readonly name: string; readonly id: string | null }
+  | { readonly kind: "replay"; readonly owner: string; readonly name: string; readonly id: string | null; readonly step: number | null };
+
+export function parseRepoSection(pathname: string, search?: string): RepoSectionRoute | null;
+export function repoSectionPath(desc: RepoSectionRoute): string;
