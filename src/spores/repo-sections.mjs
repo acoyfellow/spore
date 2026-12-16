@@ -1,3 +1,4 @@
+import {inspectPolicy} from "./pull-policy.mjs";
 import { getGitEngineRepoStatus, fetchGitEngineRepoPack } from "../git-engine.mjs";
 import { extractPackFromUploadPackResponse, readRefOid } from "../git-commit.mjs";
 import { unpackPackfile, extractFilesFromCommit } from "../git-smart-http.mjs";
@@ -270,6 +271,27 @@ async function historyPack(env,box,sha) {
   return {objects,sha};
 }
 
+export async function runPullPolicy(env,box,pull,expected) {
+  if (typeof expected!=='string' || !FULL_OID.test(expected)) {return 400;}
+  const collab=await readDoJson(env,box,`/collab?box=${encodeURIComponent(box)}&kind=pull&id=${pull}`);
+  if (!Array.isArray(collab?.items)) {return 503;}
+  const item=collab.items.find(i=>String(i.id)===pull);
+  if (!item?.headRef) {return 404;}
+  const status=await getGitEngineRepoStatus(env,box);
+  if (!status.ok) {return status.status===404 ? 404 : 503;}
+  const oid=resolveRefOid(status,item.headRef);
+  if (!FULL_OID.test(oid)) {return 404;}
+  const head=await historyPack(env,box,oid);
+  if (!head) {return head===null ? 404 : 503;}
+  if (head.sha!==expected) {return 409;}
+  const report=await inspectPolicy(head.sha,extractFilesFromCommit(head.objects,head.sha));
+  const stub=env.SPORE.get(env.SPORE.idFromName(box));
+  const saved=await stub.fetch(new Request(`${INTERNAL_ORIGIN}/_pull-policy?box=${encodeURIComponent(box)}&pull=${pull}`,{
+    method:'POST',body:JSON.stringify(report),
+  }));
+  return saved.status===201 ? 201 : 503;
+}
+
 async function compareRefs(env,box,base,baseRef,headRef) {
   const missing = {status:404,data:null};
   const unavailable = {status:503,data:null};
@@ -284,6 +306,11 @@ async function compareRefs(env,box,base,baseRef,headRef) {
     if (left === null || right === null) {return missing;}
     if (!left || !right) {return unavailable;}
     const baseOid = left.sha, headOid = right.sha;
+    if (base.route.kind==='pull' && base.route.tab==='checks') {
+      const stored=await readDoJson(env,box,`/_pull-policy?box=${encodeURIComponent(box)}&pull=${base.route.id}&sha=${headOid}`);
+      if (!stored || !Object.hasOwn(stored,'policy') || (stored.policy && stored.policy.headOid!==headOid)) {return unavailable;}
+      base={...base,policy:stored.policy};
+    }
     const l = ancestry(left.objects,baseOid), r = ancestry(right.objects,headOid);
     const common = bases(l,r);
     if (common.length !== 1) {return {status:200,data:{...base,baseOid,headOid,comparisonError:common.length ? 'Multiple merge bases; select an explicit ancestor.' : 'These refs have no shared history.'}};}

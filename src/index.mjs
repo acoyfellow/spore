@@ -1,3 +1,4 @@
+import {readPolicy,storePolicy} from "./spores/pull-policy.mjs";
 import {checkExecutionGate} from "./spores/exec-gate.mjs";
 import {readTraceHistory} from "./spores/trace-history.mjs";
 import { privateModules } from "./spores/private-modules.mjs";
@@ -127,7 +128,7 @@ import {
   mountPath,
 } from "../shared/canonical-route.mjs";
 import { diffPreviewLinks, findProfileRepo, profileServiceAccount, resolveBranchRoute, watchTopic } from "./spores/route-owner.mjs";
-import { loadRepoSectionData } from "./spores/repo-sections.mjs";
+import { loadRepoSectionData,runPullPolicy } from "./spores/repo-sections.mjs";
 import { gitPage, readGitView } from "./spores/git-view.mjs";
 import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
 import { buildTraceAnalyticsReport, runTraceToolsShowcase } from "./trace-tools.mjs";
@@ -2421,6 +2422,16 @@ export class LinuxBox extends DurableObject {
       return Response.json({ ok: true, policy, tainted: Boolean(this.kwWarden.tainted) });
     }
 
+    if (url.pathname === "/_pull-policy") {
+      const pull=url.searchParams.get("pull");
+      if (request.method==="GET") {
+        return Response.json({policy:readPolicy(this.ctx.storage.sql,pull,url.searchParams.get("sha"))});
+      }
+      if (request.method==="POST") {
+        storePolicy(this.ctx.storage.sql,pull,await request.json());
+        return new Response(null,{status:201});
+      }
+    }
     if (url.pathname === "/collab") {
       if (request.method === "GET") {
         const exists = [...this.ctx.storage.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='collab_items'")];
@@ -8816,6 +8827,15 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         if (hydrated.status !== 404) {return hydrated;}
       }
     }
+    const policyRoute=url.pathname.startsWith("/api/collab/") ? parseRepoSection(url.pathname.slice("/api/collab".length)) : null;
+    if (policyRoute?.kind==="pull" && policyRoute.tab==="checks") {
+      if (request.method!=="POST") {return new Response(null,{status:405});}
+      const target=await resolveAuthorizedBoxTarget(policyRoute.name,request,env,{routeOwner:policyRoute.owner,requireManage:true,action:"git_write"});
+      if (!target.ok || !target.record) {return new Response(null,{status:target.status || 404});}
+      const body=await request.json().catch(()=>null);
+      const status=await runPullPolicy(env,target.box,policyRoute.id,body?.headOid).catch(()=>503);
+      return Response.json({ok:status===201},{status,headers:{"cache-control":"no-store"}});
+    }
     const collabApiMatch = url.pathname.match(/^\/api\/collab\/([^/]+)\/([^/]+)$/);
     if (collabApiMatch) {
       const owner = decodeURIComponent(collabApiMatch[1]);
@@ -8846,6 +8866,9 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       });
       if (!target.ok || !(target.record || target.showcaseOwner)) {return serveNotFound(request, env, url, { owner: repoSection.owner, repo: repoSection.name });}
       const loaded = await loadRepoSectionData({ env, box: target.box, route: repoSection });
+      if (loaded.data && repoSection.kind==="pull" && repoSection.tab==="checks") {
+        loaded.data.canCheck=Boolean(target.record && canManageBox(target.record,target.identity).allow);
+      }
       if (loaded.status === 503) {return new Response("Repository data unavailable", {status:503});}
       if (loaded.status !== 200 || !loaded.data) {
         return serveNotFound(request, env, url, { owner: repoSection.owner, repo: repoSection.name });

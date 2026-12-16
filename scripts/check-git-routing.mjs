@@ -6,7 +6,7 @@ import {ssrBody} from './ssr-body.mjs';
 const base='http://127.0.0.1:'+Number(process.env.ROUTING_TEST_PORT ?? 8828);
 const repo=base+'/maple/garden/';
 const gitPath=file=>file.split('/').map(encodeURIComponent).join('/');
-const {server,filename,original,feature,trunk,calls}=await nativeGit(Number(process.env.FIXTURE_GIT_PORT ?? 8830));
+const {server,filename,original,feature,trunk,calls,moveHead}=await nativeGit(Number(process.env.FIXTURE_GIT_PORT ?? 8830));
 const file=gitPath('docs/'+filename),ref='feature%2Fdocs',blob=`blob/${ref}/${file}`;
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
 try {
@@ -17,7 +17,35 @@ try {
   const pull=await ctx.request.post(base+'/api/collab/maple/garden',{data:{kind:'pull',title:'Leaf changes',baseRef:'trunk',headRef:'feature/docs'},maxRedirects:0});
   assert.equal(pull.status(),201);
   const pr='pulls/'+(await pull.json()).id;
-  const cases=[['tree/'+ref,'docs/'],['tree/'+ref+'/docs',filename],[blob+'#L2-L3','feature line'],['blob/v1/'+file,'original'],['blob/'+trunk+'/'+file,'trunk line'],['blob/HEAD/image.bin','3 bytes'],['blob/HEAD/large.txt','131073 bytes'],['blame/'+ref+'/'+file+'#L1-L2',original.slice(0,7)],['edit/'+ref+'/'+file,'Save to workspace'],['commits/'+ref,'Change leaves'],['commit/'+feature,'Change leaves'],['compare/trunk...'+ref,'Changed files (2)'],[pr+'/files',filename],[pr+'/commits','Change leaves'],[pr+'/checks','Shared ancestor: '+original]];
+  const path=repo+pr+'/checks';
+  const api=base+'/api/collab/maple/garden/'+pr+'/checks';
+  const inspect=async()=>ssrBody(await (await fetch(path,{redirect:'error'})).text());
+  const missing='No static policy result for this head.';
+  assert.ok((await inspect()).includes(missing));
+  const count=calls.length;
+  const denied=await fetch(api,{method:'POST',body:JSON.stringify({headOid:feature}),redirect:'error'});
+  assert.ok([401,403].includes(denied.status));assert.equal(calls.length,count);
+  assert.equal((await ctx.request.post(api,{data:{headOid:trunk},maxRedirects:0})).status(),409);
+  assert.ok((await inspect()).includes(missing));
+  const action=await ctx.newPage();action.setDefaultTimeout(5000);
+  const posts=[];
+  action.on('request',r=>{if(r.method()!=='GET') {posts.push(r.url());}});
+  await action.goto(path);
+  assert.deepEqual(posts,[]);
+  action.once('dialog',d=>d.accept());
+  const [saved]=await Promise.all([action.waitForResponse(r=>r.url()===api),action.getByRole('button',{name:'Run static checks'}).click()]);
+  assert.equal(saved.status(),201);
+  await action.getByText('Static policy: passed',{exact:false}).waitFor();
+  assert.deepEqual(posts,[api]);await action.close();
+  const html=await inspect();assert.ok(html.includes(feature));assert.ok(html.includes('Static policy: passed'));
+  const changed=moveHead();
+  const stale=await inspect();assert.ok(stale.includes(changed));assert.ok(stale.includes(missing));assert.ok(!stale.includes('Static policy: passed'));
+  assert.equal((await ctx.request.post(api,{data:{headOid:feature},maxRedirects:0})).status(),409);
+  assert.equal((await ctx.request.post(api,{data:{headOid:changed,state:'passed'},maxRedirects:0})).status(),201);
+  const failed=await inspect();assert.ok(failed.includes('Static policy: failed'));assert.ok(failed.includes('Rail configuration: invalid'));
+  moveHead(feature);assert.equal(await inspect(),html);
+  console.log({policy:feature,rejected:changed,restoredHead:true});
+  const cases=[['tree/'+ref,'docs/'],['tree/'+ref+'/docs',filename],[blob+'#L2-L3','feature line'],['blob/v1/'+file,'original'],['blob/'+trunk+'/'+file,'trunk line'],['blob/HEAD/image.bin','3 bytes'],['blob/HEAD/large.txt','131073 bytes'],['blame/'+ref+'/'+file+'#L1-L2',original.slice(0,7)],['edit/'+ref+'/'+file,'Save to workspace'],['commits/'+ref,'Change leaves'],['commit/'+feature,'Change leaves'],['compare/trunk...'+ref,'Changed files (2)'],[pr+'/files',filename],[pr+'/commits','Change leaves'],[pr+'/checks','Static policy: passed']];
   for(const [path,text] of cases) {
     const before=calls.length;
     const res=await fetch(repo+path,{redirect:'error'});
@@ -26,6 +54,7 @@ try {
     assert.ok(html.includes(text),path+' SSR '+text);
     const expected=path.startsWith('compare/')||path.startsWith(pr+'/')?3:2;
     assert.equal(calls.length-before,expected,path+' Git requests');
+    if(path===pr+'/checks') {assert.ok(html.includes('Shared ancestor: '+original));}
     if(path==='commit/'+feature) {assert.ok(html.includes(`/blob/${original}/old.txt`));}
   }
   const raw=await fetch(repo+'raw/HEAD/image.bin');

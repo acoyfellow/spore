@@ -116,6 +116,7 @@ test('compare and pull tabs agree with native Git across diverged branches',asyn
   const paths = git('diff','--name-only',range).split('\n');
   const fixture = {...env,SPORE:{idFromName:n=>n,get:()=>({fetch:req=>{
     assert.equal(req.method,'GET');
+    if(new URL(req.url).pathname==='/_pull-policy') {return Promise.resolve(Response.json({policy:null}));}
     return Promise.resolve(Response.json({items:[{id:1,baseRef,headRef,title:'Review'}]}));
   }})}};
   for (const [suffix,marker] of [['compare/review%2Fbase...review%2Fhead','Changed files (3)'],['pulls/1/files','Changed files (3)'],['pulls/1/commits','Head-only commits (2)'],['pulls/1/checks','Paths edited on both sides: 1']]) {

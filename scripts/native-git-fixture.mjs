@@ -23,6 +23,9 @@ export async function nativeGit(port) {
   id(['update-ref','refs/heads/trunk',trunk]);
   id(['update-ref','refs/heads/feature/docs',feature]);
   id(['tag','-a','v1','-m','Annotated release',original]);
+  const policyTree=tree([`100644 blob ${blob('{"maxLatencyMs":-10}')}\trail.json`]);
+  const rejected=id(['commit-tree',policyTree,'-p',feature,'-m','Invalid Rail latency budget']);
+  id(['update-ref','refs/heads/policy',rejected]);
   const refs=id(['show-ref']).split('\n').map(line=>{const [oid,refname]=line.split(' ');return {oid,refname};});
   const box=await ownerScopeHash('maple@example.test')+'--garden';
   const calls=[];
@@ -41,5 +44,10 @@ export async function nativeGit(port) {
     res.writeHead(404);res.end();
   });
   server.listen(port,'127.0.0.1');await once(server,'listening');
-  return {server,filename,original,feature,trunk,box,calls};
+  const moveHead=(oid=rejected)=>{
+    id(['update-ref','refs/heads/feature/docs',oid]);
+    refs.find(r=>r.refname==='refs/heads/feature/docs').oid=oid;
+    return oid;
+  };
+  return {server,filename,original,feature,trunk,box,calls,moveHead};
 }

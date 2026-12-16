@@ -11,6 +11,8 @@ export interface RepoSectionBootData {
   readonly commits?: ReadonlyArray<{ readonly sha: string; readonly shortSha: string; readonly author: string; readonly message: string; readonly parents: ReadonlyArray<string> }>;
   readonly commit?: { readonly parents: ReadonlyArray<string>; readonly sha: string; readonly shortSha: string; readonly author: string; readonly message: string; readonly changed: ReadonlyArray<{ readonly path: string; readonly status: string; readonly size: number }> };
   readonly changed?: ReadonlyArray<{path:string;status:string;size:number}>;
+  readonly canCheck?: boolean;
+  readonly policy?: {headOid:string;state:string;checked:string;valid:boolean;zero:boolean;pending:number|null}|null;
   readonly comparisonError?: string;
   readonly mergeBase?: string;
   readonly overlap?: ReadonlyArray<string>;
@@ -109,7 +111,26 @@ export function renderRepoSectionView<M>(
     }
 
     const comparison = (tab:string) => {
-      if (data.comparisonError) {return h.p.children(data.comparisonError);}
+      const policy=data.policy;
+      const checks=tab==="checks" ? [
+        h.h2.class("font-semibold").children("Rail · static policy"),
+        h.a.class("font-mono text-xs underline").attr("href",`${base}/commit/${data.headOid}`).children(String(data.headOid)),
+        ...(policy ? [
+          h.p.children(`Static policy: ${policy.state} · ${policy.checked}`),
+          h.p.children(`Rail configuration: ${policy.valid ? "valid" : "invalid"} · Zero containers: ${policy.zero ? "passed" : "failed"}`),
+          ...(policy.pending ? [h.p.children(`Configured commands not run: ${policy.pending}`)] : []),
+        ] : [h.p.children("No static policy result for this head.")]),
+        h.p.children("These checks inspect Git files only. No build, command execution, or external CI result is implied."),
+        ...(data.canCheck ? [h.button.attr("type","button").class("sp-btn sp-btn-secondary justify-self-start")
+          .on("click",()=>{
+            if (!window.confirm(`Check Rail configuration and container policy for ${data.headOid}? No project code will run.`)) {return noopMsg;}
+            void fetch(`/api/collab${data.canonicalPath}`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({headOid:data.headOid})})
+              .then(r=>{if (r.status===201) {location.reload();} else {window.alert(r.status===409 ? "The head changed. Reload before checking." : "Could not record checks.");}})
+              .catch(()=>window.alert("Checks unavailable."));
+            return noopMsg;
+          }).children("Run static checks")] : []),
+      ] : [];
+      if (data.comparisonError) {return h.section.class("grid gap-3 break-all").children(h.p.children(data.comparisonError),...checks);}
       const changed = data.changed ?? [], commits = data.commits ?? [];
       return h.section.class("grid min-w-0 gap-3 break-all").children(
         h.p.class("font-mono text-xs").children(`Base ${data.baseOid?.slice(0,8)} · merge base ${data.mergeBase?.slice(0,8)} · head ${data.headOid?.slice(0,8)}`),
@@ -117,7 +138,7 @@ export function renderRepoSectionView<M>(
           h.p.children(`Shared ancestor: ${data.mergeBase}`),
           h.p.children(`Paths edited on both sides: ${data.overlap?.length ?? 0}`),
           h.ul.children(...(data.overlap ?? []).map(path=>h.li.key(path).children(path))),
-          h.p.children("Path overlap is not a merge conflict test. CI status is not available here.")] : []),
+          h.p.children("Path overlap is not a merge conflict test."),...checks] : []),
         ...(tab === "all" || tab === "files" ? [h.h2.children(`Changed files (${changed.length})`),
           h.ul.children(...changed.map(f=>h.li.key(f.path).children(
             h.a.class("underline break-all").attr("href",buildFileRoute({owner,name,view:"blob",ref:(f.status === "deleted" ? data.mergeBase : data.headOid)!,filePath:f.path})).children(f.path),
