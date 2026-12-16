@@ -1,3 +1,4 @@
+import {initTraceHistory} from "../../src/spores/trace-history.mjs";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
@@ -12,6 +13,7 @@ test('durable run tabs use exact SQLite signed receipts without generating keys 
   t.after(()=>db.close());
   const sql = {exec(query,...args){const stmt=db.prepare(query);return stmt.all(...args);}};
   const store = new ReceiptChainStore(sql);
+  initTraceHistory(sql);
   assert.deepEqual(readRunHistory(sql,null),{runs:[]});
   assert.equal(sql.exec('SELECT * FROM receipt_keys').length,0);
   const receipt = await store.append({cmd:'private-fixture-text',exitCode:7,beforeEntries:[],afterEntries:[],kernelSummary:{execs:[{pid:11,path:'private-fixture-path'}],records:9}});

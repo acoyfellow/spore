@@ -1,3 +1,4 @@
+import {checkExecutionGate} from "./spores/exec-gate.mjs";
 import {readTraceHistory} from "./spores/trace-history.mjs";
 import { privateModules } from "./spores/private-modules.mjs";
 import { isolatePreview } from "./spores/preview-policy.mjs";
@@ -351,7 +352,7 @@ import { runBloodSuiteBenchmark, runPolyglotBenchmark, runPolyglotPing } from ".
 import { runAssayRewindLab } from "./assay-rewind.mjs";
 import { createPassportAuthority, HOSTILE_GITHUB_ISSUE, runPassportLab } from "./mcp-trust.mjs";
 import { TCC_WRAPPER_SH } from "./tcc-wrapper.mjs";
-import { parseSemguardJson, runSemguardGateLab, SEMGUARD_CHECK_CMD } from "./semguard.mjs";
+import { parseSemguardJson, runSemguardGateLab } from "./semguard.mjs";
 import { runGroundingGateLab, verifyGroundingClaims } from "./grounding-gate.mjs";
 import { runSpeculativeBranchingLab, runTaintPipeLab } from "./spikes-5-6.mjs";
 import { forkWorkspace, handleMcpRequest } from "./mcp.mjs";
@@ -883,7 +884,10 @@ export class LinuxBox extends DurableObject {
   }
 
   runTransactionalSubprocess(file, args = [], options = {}) {
-    return this.enqueue(async () => {
+    return this.enqueue(() => this.runQueuedSubprocess(file,args,options));
+  }
+
+  async runQueuedSubprocess(file,args,options) {
       const { coldBoot, bootMs } = await this.ensureBooted();
       const t0 = Date.now();
       const timeoutMs = clampTimeoutMs(options.timeoutMs, DEFAULT_EXEC_TIMEOUT_MS, MAX_EXEC_TIMEOUT_MS);
@@ -1068,7 +1072,8 @@ export class LinuxBox extends DurableObject {
           }
           const proofs = await summarizeProofBundle({
             grounding: options.grounding || null,
-            semguard: this.lastSemguardMeta || null,
+            // A prior check is not evidence for this command. The gate runs later.
+            semguard: null,
             mcpFlight: this.mcpFs?.flightLog || null,
           });
           signedReceipt = await this.receiptStore.append({
@@ -1144,7 +1149,6 @@ export class LinuxBox extends DurableObject {
         }
         clearTimeout(timer);
       }
-    });
   }
 
   async resetVm() {
@@ -4275,11 +4279,12 @@ export class LinuxBox extends DurableObject {
           }
           await Promise.all(warmTasks);
         }
-        const semguardGate = Boolean(body.semguardGate);
+        return await this.enqueue(async () => {
+        const semguardGate = Boolean(body.semguardGate) && !effectiveShadow;
         const preGateMap = semguardGate ? this.workspaceStore.captureMap() : null;
         const execStart = Date.now();
         const runExecAttempt = () =>
-          this.runTransactionalSubprocess("/bin/sh", ["-c", cmd], {
+          this.runQueuedSubprocess("/bin/sh", ["-c", cmd], {
             stdin: typeof body.stdin === "string" ? body.stdin : undefined,
             cwd: body.cwd,
             env: body.env,
@@ -4311,8 +4316,8 @@ export class LinuxBox extends DurableObject {
         }
         const execWallMs = Date.now() - execStart;
         this.tracer.setBoxId(this.boxName);
-        const recordExec = (outcome) => this.tracer.record("exec", {
-          receipt:result.receipt,
+        const recordExec = (outcome,gate) => this.tracer.record("exec", {
+          receipt:result.receipt,gate,
           cmd,
           verdict: outcome || (result.blocked ? "deny" : Number(result.exitCode ?? 0) === 0 ? "ok" : "fail"),
           taintLabels: this.kwWarden?.tainted ? "tainted" : "clean",
@@ -4339,7 +4344,7 @@ export class LinuxBox extends DurableObject {
             },
           });
         }
-        if (!shadow) {
+        if (!effectiveShadow) {
           this.lastExecMeta = {
             cmd,
             exitCode: result.exitCode ?? 0,
@@ -4348,32 +4353,23 @@ export class LinuxBox extends DurableObject {
             at: Date.now(),
           };
         }
-        if (semguardGate && !shadow) {
-          const sgRun = await this.runTransactionalSubprocess("/bin/sh", ["-c", SEMGUARD_CHECK_CMD], {
-            cwd: "/workspace",
-            timeoutMs: body.timeoutMs || 25_000,
-            shadow: true,
-            outerCmd: SEMGUARD_CHECK_CMD,
-            stepKind: "semguard",
-            stepSummary: "semguard:gate",
-            wardenAction: "ALLOW",
-          });
-          const sg = parseSemguardJson(sgRun.stdout);
+        if (semguardGate) {
+          const {gate,report:sg}=await checkExecutionGate(this.runQueuedSubprocess.bind(this),body.timeoutMs);
           this.lastSemguardMeta = sg;
-          if (!sg.passed) {
-            if (preGateMap) {
-              this.workspaceStore.restoreMap(preGateMap);
-              if (this.vm) {
-                await this.vm.exec("/bin/sh", ["-c", "echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true"]).catch(() => {});
-              }
-            }
-            recordExec("rolled_back");
+          if (gate!=="passed") {
+            const attempted=this.workspaceStore.captureMap();
+            this.workspaceStore.restoreMap(preGateMap);
+            const restored=this.workspaceStore.commitStep("rollback","Semguard: "+gate,"ROLLBACK",attempted);
+            this.lastExecMeta=null;
+            await this.resetVm();
+            recordExec("rolled_back",gate);
             return Response.json(
               {
                 ...result,
                 ok: false,
+                committed:false,step:restored.step,attemptedStep:result.step,
                 rolledBack: true,
-                gateVerdict: "BLOCKED_BY_SEMGUARD",
+                gateVerdict: gate==="rejected" ? "BLOCKED_BY_SEMGUARD" : "SEMGUARD_UNAVAILABLE",
                 semguard: sg,
                 warden: rawVerdict,
               },
@@ -4386,7 +4382,7 @@ export class LinuxBox extends DurableObject {
               }
             );
           }
-          recordExec();
+          recordExec(undefined,gate);
           return Response.json(
             {
               ...result,
@@ -4404,7 +4400,7 @@ export class LinuxBox extends DurableObject {
             }
           );
         }
-        recordExec(shadow ? "shadow" : undefined);
+        recordExec(effectiveShadow ? "shadow" : undefined);
         return Response.json(
           {
             ...result,
@@ -4419,6 +4415,7 @@ export class LinuxBox extends DurableObject {
             },
           }
         );
+        });
       } catch (error) {
         if (error?.code === "EXEC_TIMEOUT" || error?.status === 408) {
           return Response.json(

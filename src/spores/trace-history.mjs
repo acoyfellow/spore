@@ -11,6 +11,8 @@ export function initTraceHistory(sql) {
     seq INTEGER PRIMARY KEY, run_id TEXT NOT NULL, detail TEXT NOT NULL
   )`);
   sql.exec('CREATE INDEX IF NOT EXISTS trace_history_run ON trace_history(run_id,seq) WHERE run_id != \'\'');
+  sql.exec(`CREATE INDEX IF NOT EXISTS trace_history_receipt ON trace_history(json_extract(detail,'$.receiptRun'))
+    WHERE json_extract(detail,'$.receiptRun') IS NOT NULL`);
   const [last]=sql.exec('SELECT max(seq) AS n FROM trace_history');
   return last.n ?? 0;
 }
@@ -22,7 +24,7 @@ export function archiveTrace(sql,entry,fields) {
   const receipt=fields.receipt;
   const receiptRun=receipt && Number.isSafeInteger(receipt.index) && receipt.index>=0 && /^[a-f0-9]{64}$/.test(receipt.entryHash)
     ? `r${receipt.index}-${receipt.entryHash}` : undefined;
-  const detail={id:String(seq_no),seq_no,kind,ts,verdict,exit_code,wall_ms,syscall_count,run_id,receiptRun};
+  const detail={id:String(seq_no),seq_no,kind,ts,verdict,exit_code,wall_ms,syscall_count,run_id,receiptRun,gate:fields.gate};
   sql.exec('INSERT INTO trace_history(seq,run_id,detail) VALUES(?,?,?)',seq_no,run_id,JSON.stringify(detail));
 }
 

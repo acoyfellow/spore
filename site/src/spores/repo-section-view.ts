@@ -19,6 +19,7 @@ export interface RepoSectionBootData {
   readonly items?: ReadonlyArray<Record<string, unknown>>;
   readonly item?: Record<string, unknown> | null;
   readonly snapshots?: ReadonlyArray<Record<string, unknown>>;
+  readonly outcome?: {traceId:string;verdict:string;gate:string|null}|null;
   readonly traces?: ReadonlyArray<Record<string, unknown>>;
   readonly runs?: ReadonlyArray<Record<string, unknown>>;
   readonly stepIndex?: number | null;
@@ -249,6 +250,12 @@ export function renderRepoSectionView<M>(
             ] : []),
             h.a.attr("href",repoSectionPath({kind:"replay",owner,name,id:route.id,step:0})).children("Replay recorded events")
           ),
+          data.outcome ? h.div.class("my-3").children(
+            h.strong.children(data.outcome.verdict==="rolled_back" ? "Workspace rolled back" : `Execution: ${data.outcome.verdict}`),
+            h.span.children(data.outcome.gate ? ` · Semguard ${data.outcome.gate} · ` : " · "),
+            h.a.class("underline").attr("href",repoSectionPath({kind:"traces",owner,name,id:data.outcome.traceId})).children("Inspect outcome trace"),
+            data.outcome.gate ? h.p.children("The signed receipt predates this gate. The outcome is recorded separately, not signed by that receipt.") : h.span.children("")
+          ) : h.p.children("No linked outcome trace recorded."),
           h.p.children(route.tab === "logs" ? "Recorded kernel and exit events. Command output is not retained here." : route.tab === "receipts" ? "Signed receipt metadata. Command and path details omitted." : "Recorded execution summary")
         ] : []),
         h.pre.class("overflow-auto text-xs p-3").children(JSON.stringify(data.item,null,2))

@@ -20,5 +20,16 @@ export function readRunHistory(sql,id) {
     logs.push({kind:'kernel summary',records:k.records,dropped:k.dropped,syscalls:k.syscalls?.total,exits:k.exits,faults:k.faults});
   }
   logs.push({kind:'exit',ts,exitCode});
-  return {item:{id,index,ts,exitCode,receipt,logs}};
+  const rows=[...sql.exec("SELECT seq,detail FROM trace_history WHERE json_extract(detail,'$.receiptRun')=? LIMIT 2",id)];
+  let outcome=null;
+  if (rows.length) {
+    const [{seq,detail}]=rows;
+    const trace=JSON.parse(detail);
+    if (rows.length!==1 || trace.seq_no!==seq || trace.receiptRun!==id || trace.kind!=='exec' || trace.exit_code!==exitCode) {
+      throw new Error('Inconsistent receipt outcome');
+    }
+    outcome={traceId:String(seq),verdict:trace.verdict,gate:trace.gate ?? null};
+    if (outcome.gate) {logs.push({kind:'post-execution gate',...outcome});}
+  }
+  return {item:{id,index,ts,exitCode,receipt,logs,outcome}};
 }

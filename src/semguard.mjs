@@ -109,7 +109,7 @@ export function parseSemguardJson(rawStdout) {
     const counts = parsed.counts || { errors: violations.length, warnings: 0, baselined: 0 };
     return {
       ok: true,
-      passed: Boolean(parsed.passed) && violations.length === 0,
+      passed: parsed.passed === true && violations.length === 0 && Number(counts.errors ?? 0) === 0,
       violations: violations.map((v) => ({
         rule: String(v.rule || "unknown"),
         severity: String(v.severity || "error"),

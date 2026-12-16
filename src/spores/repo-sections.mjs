@@ -185,13 +185,13 @@ export async function loadRepoSectionData({ env, box, route }) {
     }
     const {index,ts,exitCode} = item;
     const detail = route.tab === 'logs' ? {logs:item.logs} : route.tab === 'receipts' ? item.receipt : {index,ts,exitCode};
-    return {status:200,data:{...base,item:detail}};
+    return {status:200,data:{...base,item:detail,outcome:item.outcome ?? null}};
   }
   if (["traces","replay"].includes(kind)) {
     const result = await readDoJson(env,box,`/_trace-history?box=${encodeURIComponent(box)}&mode=${kind}&id=${encodeURIComponent(route.id ?? "")}`);
     if (!Array.isArray(result?.traces)) {return {status:503,data:null};}
     // Keep command shapes, actor metadata and internal box identifiers out of SSR.
-    const rows = result.traces.map(t => ({id:t.id,...(t.receiptRun ? {receiptRun:t.receiptRun} : {}),kind:t.kind,run_id:t.run_id,
+    const rows = result.traces.map(t => ({id:t.id,...(t.gate ? {gate:t.gate} : {}),...(t.receiptRun ? {receiptRun:t.receiptRun} : {}),kind:t.kind,run_id:t.run_id,
       ts:t.ts,seq_no:t.seq_no,verdict:t.verdict,exit_code:t.exit_code,wall_ms:t.wall_ms,syscall_count:t.syscall_count}));
     if (kind === 'traces') {
       if (!route.id) {return {status:200,data:{...base,traces:rows.slice(-60).reverse()}};}
