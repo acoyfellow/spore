@@ -152,8 +152,8 @@ export function renderRepoSectionView<M>(
             : h.span.class("text-xs font-mono text-[var(--sp-text-muted)]").children(`${items.length} item(s)`)
         ),
         route.kind === "pulls" ? h.span.children("") : h.div.class("p-3 border border-[var(--sp-hairline)] rounded flex flex-col gap-2 bg-[var(--sp-recessed)]").children(
-          h.input.id("collab-title").attr("type", "text").attr("placeholder", `New ${singular} title…`).class("px-2.5 py-1.5 text-sm rounded border border-[var(--sp-hairline)] bg-[var(--sp-bg)]"),
-          h.textarea.id("collab-body").attr("placeholder", "Description…").class("px-2.5 py-1.5 text-sm rounded border border-[var(--sp-hairline)] bg-[var(--sp-bg)] min-h-[64px]"),
+          h.input.id("collab-title").attr("type", "text").attr("aria-label",`New ${singular} title`).attr("placeholder", `New ${singular} title…`).class("px-2.5 py-1.5 text-sm rounded border border-[var(--sp-hairline)] bg-[var(--sp-bg)]"),
+          h.textarea.id("collab-body").attr("aria-label","Description").attr("placeholder", "Description…").class("px-2.5 py-1.5 text-sm rounded border border-[var(--sp-hairline)] bg-[var(--sp-bg)] min-h-[64px]"),
           h.button.attr("type", "button").class("sp-btn sp-btn-primary sp-btn-sm self-start")
             .on("click", () => {
               const title = (document.getElementById("collab-title") as HTMLInputElement | null)?.value?.trim() || "";
@@ -260,7 +260,7 @@ export function renderRepoSectionView<M>(
               ...snaps.map((sn, idx) => {
                 const sid = String(sn.id || sn.sha256 || idx);
                 return h.li.key(sid).class("p-3 flex items-center justify-between gap-2").children(
-                  h.a.attr("href", `${base}/snapshots/${encodeURIComponent(sid)}`).children(sid),
+                  h.a.attr("href", `${base}/snapshots/${encodeURIComponent(sid)}`).children(`Generation ${sid}`),
                   h.span.class("text-[var(--sp-text-muted)]").children(String(sn.createdAt || sn.ts || "saved"))
                 );
               })

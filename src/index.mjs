@@ -2412,7 +2412,13 @@ export class LinuxBox extends DurableObject {
         const exists = [...this.ctx.storage.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='collab_items'")];
         if (!exists.length) {return Response.json({ok:true, box:this.boxName, items:[]});}
         const kind = url.searchParams.get("kind") || "";
-        const rows = kind
+        const id = url.searchParams.get("id");
+        const tag = url.searchParams.get("tag");
+        const rows = kind && id
+          ? [...this.ctx.storage.sql.exec("SELECT * FROM collab_items WHERE kind = ? AND id = ? LIMIT 1",kind,id)]
+          : kind === "release" && tag
+          ? [...this.ctx.storage.sql.exec("SELECT * FROM collab_items WHERE kind = ? AND (tag = ? OR (tag = '' AND CAST(id AS TEXT) = ?)) ORDER BY id DESC LIMIT 1",kind,tag,tag)]
+          : kind
           ? [...this.ctx.storage.sql.exec("SELECT * FROM collab_items WHERE kind = ? ORDER BY id DESC LIMIT 100", kind)]
           : [...this.ctx.storage.sql.exec("SELECT * FROM collab_items ORDER BY id DESC LIMIT 100")];
         const items = rows.map((r) => {

@@ -129,7 +129,7 @@ export async function loadRepoSectionData({ env, box, route }) {
     return compareRefs(env,box,base,route.base,route.head);
   }
   if (kind === "pulls" || kind === "pull_new" || kind === "pull") {
-    const collab = await readDoJson(env, box, `/collab?box=${encodeURIComponent(box)}&kind=pull`);
+    const collab = await readDoJson(env, box, `/collab?box=${encodeURIComponent(box)}&kind=pull${route.id ? "&id="+encodeURIComponent(route.id) : ""}`);
     if (!Array.isArray(collab?.items)) {return {status:503,data:null};}
     const items = collab.items;
     if (kind === "pull") {
@@ -141,7 +141,7 @@ export async function loadRepoSectionData({ env, box, route }) {
     return { status: 200, data: { ...base, items } };
   }
   if (kind === "issues" || kind === "issue") {
-    const collab = await readDoJson(env, box, `/collab?box=${encodeURIComponent(box)}&kind=issue`);
+    const collab = await readDoJson(env, box, `/collab?box=${encodeURIComponent(box)}&kind=issue${route.id ? "&id="+encodeURIComponent(route.id) : ""}`);
     if (!Array.isArray(collab?.items)) {return {status:503,data:null};}
     const items = collab.items;
     if (kind === "issue") {
@@ -152,7 +152,7 @@ export async function loadRepoSectionData({ env, box, route }) {
     return { status: 200, data: { ...base, items } };
   }
   if (kind === "releases" || kind === "release") {
-    const collab = await readDoJson(env, box, `/collab?box=${encodeURIComponent(box)}&kind=release`);
+    const collab = await readDoJson(env, box, `/collab?box=${encodeURIComponent(box)}&kind=release${route.tag ? "&tag="+encodeURIComponent(route.tag) : ""}`);
     if (!Array.isArray(collab?.items)) {return {status:503,data:null};}
     const items = collab.items;
     if (kind === "release") {
@@ -168,7 +168,7 @@ export async function loadRepoSectionData({ env, box, route }) {
     const snapshots = snap.generations.map(({generation,totalBytes,memorySha256,pageCount,createdAt}) => ({id:String(generation),totalBytes,memorySha256,pageCount,createdAt}));
     const item = snapshots.find(row => row.id === route.id);
     if (route.id && !item) {return {status:404,data:null};}
-    return {status:200,data:{...base,snapshots,item}};
+    return {status:200,data:item ? {...base,item} : {...base,snapshots}};
   }
   if (kind === 'runs' || (kind === 'replay' && /^r\d+-[0-9a-f]{64}$/.test(route.id))) {
     const result = await readDoJson(env,box,`/_run-history?box=${encodeURIComponent(box)}&id=${encodeURIComponent(route.id ?? '')}`);
@@ -188,21 +188,26 @@ export async function loadRepoSectionData({ env, box, route }) {
   if (["traces","replay"].includes(kind)) {
     const result = await readDoJson(env,box,`/traces?box=${encodeURIComponent(box)}&limit=120`);
     if (!Array.isArray(result?.traces)) {return {status:503,data:null};}
-    const rows = result.traces.map(t => ({...t,id:String(t.id ?? t.seq_no ?? t.ts)}));
+    // Keep command shapes, actor metadata and internal box identifiers out of SSR.
+    const rows = result.traces.map(t => ({id:String(t.id ?? t.seq_no ?? t.ts),kind:t.kind,run_id:t.run_id,
+      ts:t.ts,seq_no:t.seq_no,verdict:t.verdict,exit_code:t.exit_code,wall_ms:t.wall_ms,syscall_count:t.syscall_count}));
+    if (kind === 'traces') {
+      if (!route.id) {return {status:200,data:{...base,traces:rows.slice(-60).reverse()}};}
+      const item = rows.find(row=>row.id===route.id);
+      return item ? {status:200,data:{...base,item}} : {status:404,data:null};
+    }
     const groups = new Map();
     for (const row of rows) {
-      if (!row.run_id && !["exec","run"].includes(row.kind) && !row.cmd && !row.command) {continue;}
+      if (!row.run_id && !["exec","run"].includes(row.kind)) {continue;}
       const id = String(row.run_id || row.id);
       if (!groups.has(id)) {groups.set(id,[]);}
       groups.get(id).push(row);
     }
-    const runs = [...groups].map(([id,events]) => ({...events[0],id,events}));
-    const item = (kind === 'traces' ? rows : runs).find(row => row.id === route.id);
-    if (route.id && !item) {return {status:404,data:null};}
-    const traces = kind === 'replay' && item ? item.events : rows;
+    const traces = route.id ? groups.get(route.id) : rows;
+    if (!traces) {return {status:404,data:null};}
     const stepIndex = route.step ?? null;
     if (stepIndex !== null && stepIndex >= traces.length) {return {status:404,data:null};}
-    return {status:200,data:{...base,item,traces,stepIndex}};
+    return {status:200,data:{...base,traces,stepIndex}};
   }
   if (kind === "proofs") {
     const query = new URLSearchParams({box});
