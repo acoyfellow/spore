@@ -3,9 +3,9 @@
   "entries": {
     "auth-session": {
       "spec": "specs/auth-session.spec.mjs",
-      "specSha256": "6bec772926ef33cca8602dcf85f320fbf7b3faf8466a329543b244c1b8dd2a65",
+      "specSha256": "8d2a1fbd8a4ddac5ddc2efd9de3774070203202c08daa50b5c9671ff0220a55a",
       "ownerFiles": {
-        "src/auth.mjs": "a2942f0df874077ab7e1ce2d244e9b369cf0e0fda3f9d08e43cc84d240f56887"
+        "src/auth.mjs": "f46e09bd0c4a1e73e422811ff36e94565a4d7366b86cd32024f1ffaf13b4d45c"
       }
     },
     "box-rbac-registry": {
@@ -55,12 +55,12 @@
     },
     "community-explore-profile": {
       "spec": "specs/community-explore-profile.spec.mjs",
-      "specSha256": "c5b18751718d358573954c35187a5e8001b59d4176f94c2863b0e5925c8159ef",
+      "specSha256": "389c1e8c09d005753ac01fec4a26612b1661fe7deadddf1183d810e90295959d",
       "ownerFiles": {
         "site/src/spores/stage-community.ts": "94089fdc72cc572b1459402bf98dbce3be03890b4fd8313f53f706a4d484b790",
         "site/src/spores/stage-profile.ts": "e6fedd897127e289e28bfa1700ba2b20f0f45181b354f6612967558592bfd8fc",
         "site/src/spores/stage-repo.ts": "1db6b6e97b1427c8766c2864d16aa26346022908b60eea9cf6c73fd15431a4b7",
-        "src/community.mjs": "abb4a5162cd6903fdd93072c7a935eed0e35316460ab1e5d15e9c43520231e63"
+        "src/community.mjs": "82b865665a87984d0976471812c7e76af44d42759140bf9563b689c9a7b0e2c0"
       }
     },
     "cell-onboarding-admin": {

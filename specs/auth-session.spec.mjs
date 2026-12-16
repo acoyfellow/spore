@@ -20,6 +20,7 @@ export const spec = {
 
   init() {
     return {
+      profileRegistered: false,
       oauthStatePending: false,
       sessionActive: false,
       sessionExpired: false,
@@ -48,6 +49,7 @@ export const spec = {
           sessionExpired: false,
           accountRevoked: false,
           sessionSource: "oauth",
+          profileRegistered: true,
         },
       });
       if (!cfg.requirePkceStateMatch) {
@@ -71,6 +73,7 @@ export const spec = {
         sessionExpired: false,
         accountRevoked: false,
         sessionSource: "dev_login",
+        profileRegistered: true,
         lastOriginLoopback: true,
       },
     });
@@ -118,6 +121,7 @@ export const spec = {
     NoOffLoopbackDevLogin(s) {
       return !(s.sessionActive && s.sessionSource === "dev_login" && !s.lastOriginLoopback);
     },
+    ActiveSessionHasProfile(s) {return !s.sessionActive || s.profileRegistered;},
     NoForgedOAuthSession(s) {
       return s.sessionSource !== "oauth_forged";
     },

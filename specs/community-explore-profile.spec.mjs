@@ -1,6 +1,6 @@
 import { isolatePreview } from "../src/spores/preview-policy.mjs";
 const previewPolicy = isolatePreview(new Response(null)).headers.get("content-security-policy");
-import { gitClonePath, mountPath, repoPath, parseCanonicalOwnerRepoRoute, parseMount, retired } from "../shared/canonical-route.mjs";
+import { profilePath, profileQuery, parseCanonicalProfileRoute, gitClonePath, mountPath, repoPath, parseCanonicalOwnerRepoRoute, parseMount, retired } from "../shared/canonical-route.mjs";
 
 export const spec = {
   id: "community-explore-profile",
@@ -132,6 +132,12 @@ export const spec = {
       return parseCanonicalOwnerRepoRoute(route.href)?.owner === route.owner &&
         parseMount(route.app)?.owner === route.owner && !retired(route.app) &&
         retired(`/repo/${route.name}`) && retired(route.href, "?file=old");
+    },
+    RenamePreservesProfileFilters(s) {
+      const q=profileQuery(`?tab=${s.tab}&q=docs&visibility=private&sort=name`);
+      const next=new URL(profilePath("renamed",q),"https://example.org");
+      return parseCanonicalProfileRoute(next.pathname)?.handle==="renamed" && !parseCanonicalProfileRoute("/apps") &&
+        JSON.stringify(profileQuery(next.search))===JSON.stringify(q);
     },
     ProfileTabRestorable(s) {
       const url = new URL(s.url, "https://example.org");

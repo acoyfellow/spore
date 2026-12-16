@@ -1,3 +1,4 @@
+import {RESERVED_OWNERS} from "../shared/canonical-route.mjs";
 import canonicalDescriptions from "../shared/spore-descriptions.json" with { type: "json" };
 import { normalizeBoxKey as normalizeBoxName } from "./core/primitives.mjs";
 
@@ -496,7 +497,7 @@ export class CommunityStore {
     let candidate = base;
     for (let suffix = 2; suffix < 100; suffix += 1) {
       const holder = this.getProfileByHandle(candidate);
-      if (!holder) {break;}
+      if (!holder && !RESERVED_OWNERS.has(candidate)) {break;}
       const trimmedBase = base.slice(0, Math.max(2, HANDLE_MAX - String(suffix).length - 1));
       candidate = sanitizeHandle(`${trimmedBase}-${suffix}`) || `user-${suffix}`;
     }
@@ -524,12 +525,12 @@ export class CommunityStore {
       return { ok: false, status: 400, code: "INVALID_EMAIL", error: "A valid email address is required." };
     }
     const cleanHandle = sanitizeHandle(handle);
-    if (!cleanHandle) {
+    if (!cleanHandle || RESERVED_OWNERS.has(cleanHandle)) {
       return {
         ok: false,
         status: 400,
         code: "INVALID_HANDLE",
-        error: "Handle must be 2-32 lowercase letters, digits, or hyphens and start with a letter or digit.",
+        error: "Choose a non-reserved handle with 2-32 lowercase letters, digits, or hyphens and start with a letter or digit.",
       };
     }
     const holder = this.getProfileByHandle(cleanHandle);

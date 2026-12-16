@@ -1,3 +1,5 @@
+import { CommunityStore } from '../../src/community.mjs';
+import { createSeededDoSqlite } from '../helpers/do-sqlite.mjs';
 import assert from "node:assert/strict";
 import test from "node:test";
 import { verifyTraceAgainstSpec } from "../../scripts/model-check.mjs";
@@ -25,6 +27,8 @@ test("E2E golden path: auth-session full lifecycle verified against formal spec"
     CF_OAUTH_CLIENT_ID: "cf-client-123",
     CF_OAUTH_CLIENT_SECRET: "cf-secret-456",
   };
+  const profiles=new CommunityStore(createSeededDoSqlite().sql);
+  const onSignIn=user=>profiles.ensureProfileForEmail({email:user.email,displayName:user.name}).ok;
   const trace = [];
   trace.push({ action: "init", state: authSpec.init() });
 
@@ -57,7 +61,7 @@ test("E2E golden path: auth-session full lifecycle verified against formal spec"
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ email: "dev@example.com" }),
     }),
-    env
+    env,onSignIn
   );
   assert.equal(localDevRes.status, 200);
   const devCookie = cookieFromSetCookie(localDevRes.headers.get("set-cookie"));
@@ -71,6 +75,7 @@ test("E2E golden path: auth-session full lifecycle verified against formal spec"
     action: "dev_login_loopback",
     state: {
       oauthStatePending: true,
+      profileRegistered:profiles.getProfileByEmail(devIdentity.user.email)?.handle==="dev",
       sessionActive: devIdentity.authenticated,
       sessionExpired: false,
       sessionSource: "dev_login",
@@ -79,7 +84,11 @@ test("E2E golden path: auth-session full lifecycle verified against formal spec"
     },
   });
 
+  const failed = await mintSessionResponse({user:{email:"nobody@example.com"},request:new Request(`${ORIGIN}/auth/callback`),env,onSignIn:()=>false});
+  assert.equal(failed.status,503);
+  assert.equal(failed.headers.has('set-cookie'),false);
   const minted = await mintSessionResponse({
+    onSignIn,
     user: { email: "alice@example.com", name: "Alice" },
     next: "/explore",
     request: new Request(`${ORIGIN}/auth/callback`),
@@ -97,6 +106,7 @@ test("E2E golden path: auth-session full lifecycle verified against formal spec"
     action: "oauth_callback_valid",
     state: {
       oauthStatePending: false,
+      profileRegistered:profiles.getProfileByEmail(prodIdentity.user.email)?.handle==="alice",
       sessionActive: prodIdentity.authenticated,
       sessionExpired: false,
       sessionSource: "oauth",

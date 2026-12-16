@@ -1,5 +1,5 @@
 import {workspaceDraftKey, persistWorkspaceDraft, restoreWorkspaceDraft} from "./app/workspace-draft";
-import {explicitOwner,savedRepo} from "./app/repo-path";
+import {explicitOwner,savedRepo,afterRename} from "./app/repo-path";
 import { branchPath, previewPath, workspacePath, mountPath, profilePath, profileQuery, profileTitle } from "../../shared/canonical-route.mjs";
 import { UnclaimedBannerMount } from "./spores/connect-and-claim";
 import { Html } from "effect/ui/html";
@@ -673,7 +673,7 @@ export const SporeApp = Html.component({
         }
         if (page === "profile" && box) {
           const hub = restored;
-          if (hub.profile.profile?.handle !== box) {
+          if (hub.profile.profile?.handle !== box && !(hub.profile.loading && hub.profile.handle===box)) {
             const waveHub = markWaveBusy(hub, "profile.load", box);
             return next.set({ ...next.model, waveHub }).run(
               SyncTitle.make({ page, docSlug, box, lab }),
@@ -2601,6 +2601,9 @@ export const SporeApp = Html.component({
       HomeBoxFilterChanged: ({ query }) => $.set({ ...$.model, homeBoxFilter: query }),
       NavigatedProfile: ({ handle }) => {
         const hub = $.model.waveHub as WaveHubState;
+        if ($.model.page==="profile" && $.model.box===handle && (hub.profile.loading || hub.profile.profile?.handle===handle)) {
+          return $.set({...$.model,switcherOpen:false});
+        }
         const nextHub = markWaveBusy({ ...hub, profile: { ...hub.profile, ...profileQuery("") } }, "profile.load", handle);
         return $.set({ ...$.model, page: "profile", box: handle, switcherOpen: false, waveHub: nextHub }).run(
           PushUrl.make({ page: "profile", docSlug: "install", box: handle }),
@@ -2882,6 +2885,8 @@ export const SporeApp = Html.component({
         if (action.startsWith("repo.") && owner && (owner !== $.model.repoOwner || activeBox !== $.model.box)) {return $;}
         const p = (payload || {}) as Record<string, unknown>;
         const hub=$.model.waveHub as WaveHubState;
+        if (action==="profile.load" && (hub.profile.handle!==arg || ($.model.page==="profile" && $.model.box!==arg))) {return $;}
+        if (action.startsWith("profile.") && action!=="profile.load" && activeBox && hub.profile.handle!==activeBox) {return $;}
         if(action==="repo.open" && hub.repo.selectedPath!==arg) {return $;}
         if(action==="repo.save" && p.path && p.path!==hub.repo.selectedPath) {
           return $.set({...$.model,waveHub:{...hub,repo:{...hub.repo,saving:false}}});
@@ -2907,12 +2912,13 @@ export const SporeApp = Html.component({
             savedHandle && auth.user && savedHandle !== "spore"
               ? { ...auth, user: { ...auth.user, handle: savedHandle } }
               : auth;
+          const boxes=afterRename($.model.boxes as ReadonlyArray<SavedBox>,hub.profile.handle,savedHandle);
           if (savedHandle && $.model.page === "profile" && savedHandle !== $.model.box) {
-            return $.set({ ...$.model, auth: nextAuth, box: savedHandle, waveHub: nextHub }).run(
-              PushUrl.make({ page: "profile", docSlug: "install", box: savedHandle })
+            return $.set({ ...$.model, auth: nextAuth, boxes, box: savedHandle, waveHub: nextHub }).run(
+              PushUrl.make({ page: "profile", docSlug: "install", box: savedHandle, renamedFrom:hub.profile.handle })
             );
           }
-          return $.set({ ...$.model, auth: nextAuth, waveHub: nextHub });
+          return $.set({ ...$.model, auth: nextAuth, boxes, waveHub: nextHub });
         }
         if (action === "repo.create" && p.ok && typeof p.path === "string" && p.path) {
           const curShell = $.model.shell as SporeShellState;

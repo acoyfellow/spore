@@ -563,7 +563,7 @@ function decodeJwtPayloadUnsafe(jwt) {
   }
 }
 
-export async function mintSessionResponse({ user, next = "/", request, env, json = false }) {
+export async function mintSessionResponse({ user, next = "/", request, env, json = false, onSignIn }) {
   const policy = checkEmailAccessPolicy(user?.email, env);
   if (!policy.allow) {
     return Response.json(
@@ -591,6 +591,9 @@ export async function mintSessionResponse({ user, next = "/", request, env, json
     },
     secret
   );
+  if (onSignIn && !await onSignIn(built)) {
+    return Response.json({ok:false,error:'Profile registration unavailable'},{status:503});
+  }
   const secure = new URL(request.url).protocol === "https:";
   const headers = new Headers();
   headers.append(
@@ -609,7 +612,7 @@ export async function mintSessionResponse({ user, next = "/", request, env, json
   return new Response(null, { status: 302, headers });
 }
 
-export async function buildOAuthStartResponse(request, env) {
+export async function buildOAuthStartResponse(request, env, onSignIn) {
   const url = new URL(request.url);
   const next = normalizeSafeNext(url.searchParams.get("next") || "/");
   const cfg = getOAuthConfig(env);
@@ -624,7 +627,7 @@ export async function buildOAuthStartResponse(request, env) {
           return email ? { sub: email, email, name: email.split("@")[0], provider: "cloudflare-access" } : null;
         })();
     if (verified) {
-      return mintSessionResponse({ user: verified, next, request, env });
+      return mintSessionResponse({ onSignIn, user: verified, next, request, env });
     }
   }
 
@@ -707,7 +710,7 @@ code{background:#122017;padding:2px 5px}a{color:#84ff4e}</style>
   );
 }
 
-export async function handleOAuthCallback(request, env) {
+export async function handleOAuthCallback(request, env, onSignIn) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code") || "";
   const state = url.searchParams.get("state") || "";
@@ -784,6 +787,7 @@ export async function handleOAuthCallback(request, env) {
   }
 
   return mintSessionResponse({
+    onSignIn,
     user: {
       sub: sub || email,
       email,
@@ -796,7 +800,7 @@ export async function handleOAuthCallback(request, env) {
   });
 }
 
-export async function handleDevLogin(request, env) {
+export async function handleDevLogin(request, env, onSignIn) {
   if (!isLoopbackRequest(request)) {
     return Response.json({ ok: false, error: "Local dev login is disabled outside localhost." }, { status: 403 });
   }
@@ -818,6 +822,7 @@ export async function handleDevLogin(request, env) {
     return Response.json({ ok: false, error: "Valid email is required." }, { status: 400 });
   }
   return mintSessionResponse({
+    onSignIn,
     user: { sub: `dev:${email}`, email, name: email.split("@")[0], provider: "local-dev" },
     next,
     request,

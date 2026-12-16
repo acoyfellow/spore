@@ -1,5 +1,5 @@
 import type { FileRoute } from "../../../shared/canonical-route.mjs";
-import { parseRepoSection, retired, parseCanonicalOwnerRepoRoute, parseBranchPath, parseWorkspace, buildFileRoute, parseFileRoute, parseCanonicalProfileRoute, profileTitle, profileQuery } from "../../../shared/canonical-route.mjs";
+import { parseRepoSection, retired, parseCanonicalOwnerRepoRoute, parseBranchPath, parseWorkspace, buildFileRoute, parseFileRoute, parseCanonicalProfileRoute, profileTitle, profilePath, profileQuery } from "../../../shared/canonical-route.mjs";
 import { syncCloudtermTheme } from '../term';
 import { DOC_PAGES, docPathFromSlug, docSlugFromPath } from '../docs';
 import type { DocSlug } from '../docs';
@@ -294,7 +294,8 @@ export const pushRouteUrl = (
   docSlug: DocSlug,
   box: string | null,
   lab: ActiveLabId | null = null,
-  owner: string | null = null
+  owner: string | null = null,
+  renamedFrom?: string
 ) => {
   try {
     if ((page === "repo" || page === "box") && !explicitOwner(owner)) {return;}
@@ -308,7 +309,16 @@ export const pushRouteUrl = (
     else if (page === "admin") {target = "/admin";}
     else if (page === "demo") {target = "/demo";}
     else if (page === "sketch") {target = "/sketch";}
-    else if (page === "profile" && box) {target = `/${encodeURIComponent(box)}`;}
+    else if (page === "profile" && box) {
+      const current=parseCanonicalProfileRoute(location.pathname)?.handle;
+      if (renamedFrom && current!==renamedFrom) {return;}
+      target=profilePath(box,profileQuery(renamedFrom || current===box ? location.search : ""));
+      if (renamedFrom) {
+        history.replaceState({...history.state,page,box},"",target+location.hash);
+        syncDocumentTitle(page,docSlug,box,lab);
+        return;
+      }
+    }
     else if (page === "repo" && box) {
       const segs = typeof location !== "undefined" ? location.pathname.split("/").filter(Boolean) : [];
       if (box.startsWith("ext--") && segs.length >= 2 && segs[0].includes(".")) {

@@ -1252,13 +1252,14 @@ export const PushUrl = Command.make(
       page: PageKind,
       docSlug: DocSlugSchema,
       box: Schema.NullOr(Schema.String),
+      renamedFrom: Schema.optional(Schema.String),
       lab: Schema.optional(Schema.NullOr(ActiveLabSchema)),
       owner: Schema.optional(Schema.NullOr(Schema.String)),
     },
   },
-  ({ page, docSlug, box, lab, owner }) =>
+  ({ page, docSlug, box, lab, owner, renamedFrom }) =>
     Effect.sync(() => {
-      pushRouteUrl(page, docSlug, box, lab ?? null, owner ?? null);
+      pushRouteUrl(page, docSlug, box, lab ?? null, owner ?? null, renamedFrom);
       return Component.noop;
     })
 );

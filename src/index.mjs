@@ -220,7 +220,7 @@ import {
   verifyAccountDeleteChallenge,
   verifyDeleteConfirmation,
 } from "./account-delete.mjs";
-import { deriveDefaultHandle, sanitizeHandle, SHOWCASE_PUBLIC_BOXES, stripProfileEmail } from "./community.mjs";
+import { deriveDefaultHandle, SHOWCASE_PUBLIC_BOXES, stripProfileEmail } from "./community.mjs";
 import {
   ANON_OWNER_SUB,
   BoxRegistryStore,
@@ -5261,7 +5261,7 @@ async function buildServerBootPayload(request, env, url, extraBoot = null, profi
   let resolvedUser = identity.authenticated ? identity.user : null;
   if (resolvedUser?.email && env?.SPORE) {
     try {
-      const prof = await callBoxRegistryRoute(
+      const prof = profileProbe?.email===resolvedUser.email ? {data:{profile:profileProbe}} : await callBoxRegistryRoute(
         env,
         "GET",
         `/profile?email=${encodeURIComponent(resolvedUser.email)}`
@@ -6479,33 +6479,16 @@ async function handleCommunityRoutes(request, env, url) {
   }
   const profileMatch = url.pathname.match(/^\/api\/profiles\/([^/]+)$/);
   if (profileMatch && request.method === "GET") {
-    const rawHandle = decodeURIComponent(profileMatch[1]);
-    const cleanHandle = sanitizeHandle(rawHandle) || rawHandle.trim().toLowerCase();
+    const cleanHandle=parseCanonicalProfileRoute('/'+profileMatch[1])?.handle;
+    if (!cleanHandle) {return new Response(null,{status:404});}
     const identity = await resolveIdentity(request, env);
     const viewerEmail = identity?.user?.email || "";
     const adminGate = checkAdminAccess({ request, identity, env });
 
     const probe = await callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(cleanHandle)}`);
-    let rawProfile = probe.data?.profile || null;
-
-    if (!rawProfile && identity?.authenticated && viewerEmail) {
-      const ownByEmail = await callBoxRegistryRoute(env, "GET", `/profile?email=${encodeURIComponent(viewerEmail)}`);
-      const existingOwn = ownByEmail.data?.profile || null;
-      const derived = deriveDefaultHandle(viewerEmail);
-      const isServiceToken = identity?.authMode === "git-token" || identity?.authMode === "bearer-token";
-      if (existingOwn && derived && derived === cleanHandle) {
-        rawProfile = existingOwn;
-      } else if (!isServiceToken && !existingOwn && derived && derived === cleanHandle) {
-        const ensured = await callBoxRegistryRoute(env, "POST", "/profile", {
-          ensure: true,
-          email: viewerEmail,
-          displayName: identity.user?.name || derived,
-        });
-        rawProfile = ensured.data?.profile || null;
-      }
-    }
-
-    if (!rawProfile) {
+    const rawProfile=probe.data?.profile;
+    if (!probe.ok) {return new Response(null,{status:503});}
+    if (rawProfile?.handle!==cleanHandle) {
       return Response.json(
         { ok: true, found: false, profile: null, boxes: [], starredBoxes: [] },
         { status: 200, headers: { "cache-control": "no-store" } }
@@ -8007,17 +7990,22 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       }
       return Response.json(data, { status: data?.ok === false ? 400 : 200 });
     }
+    // Allocate handles only as part of explicit sign-in, never during profile inspection.
+    const registerProfile=async user=>{
+      const result=await callBoxRegistryRoute(env,"POST","/profile",{ensure:true,email:user.email,displayName:user.name}).catch(()=>null);
+      return Boolean(result?.ok && result.data?.profile?.handle);
+    };
     if (url.pathname === "/auth/login" && request.method === "GET") {
-      return buildOAuthStartResponse(request, env);
+      return buildOAuthStartResponse(request, env, registerProfile);
     }
     if (url.pathname === "/auth/callback" && request.method === "GET") {
-      return handleOAuthCallback(request, env);
+      return handleOAuthCallback(request, env, registerProfile);
     }
     if (url.pathname === "/auth/logout" && (request.method === "POST" || request.method === "GET")) {
       return handleLogoutResponse(request);
     }
     if (url.pathname === "/auth/dev-login" && request.method === "POST") {
-      return handleDevLogin(request, env);
+      return handleDevLogin(request, env, registerProfile);
     }
     if (url.pathname === "/api/auth/me" && request.method === "GET") {
       const identity = await resolveIdentity(request, env);
@@ -8037,12 +8025,8 @@ async function handleSporeWorkerFetch(request, env, ctx) {
             { headers: { "cache-control": "no-store" } }
           );
         }
-        const ensured = await callBoxRegistryRoute(env, "POST", "/profile", {
-          ensure: true,
-          email: identity.user.email,
-          displayName: identity.user.name || "",
-        });
-        const handle = ensured.data?.profile?.handle || deriveDefaultHandle(identity.user.email) || "";
+        const registered=await callBoxRegistryRoute(env,"GET",`/profile?email=${encodeURIComponent(identity.user.email)}`);
+        const handle=registered.data?.profile?.handle || "";
         return Response.json(
           { ...identity, privateMode: isPrivateMode(env), user: { ...identity.user, handle } },
           { headers: { "cache-control": "no-store" } }
@@ -8943,20 +8927,10 @@ async function handleSporeWorkerFetch(request, env, ctx) {
     const canonicalProfile = request.method === "GET" && env.ASSETS ? parseCanonicalProfileRoute(url.pathname) : null;
     if (canonicalProfile) {
       const h = canonicalProfile.handle;
-      let profileProbe = null;
-      let exists = h === "spore" || h === "acoyfellow";
-      if (!exists) {
-        const probe = await callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(h)}`);
-        exists = Boolean(probe.data?.found && probe.data?.profile);
-        if (exists) {profileProbe = probe.data.profile;}
-      }
-      if (!exists) {
-        const id = await resolveIdentity(request, env);
-        if (id?.authenticated && id?.user?.email && deriveDefaultHandle(id.user.email) === h) {
-          exists = true;
-        }
-      }
-      if (exists) {
+      const probe=await callBoxRegistryRoute(env,"GET",`/profile?handle=${encodeURIComponent(h)}`);
+      if (!probe.ok) {return new Response("Profile unavailable",{status:503});}
+      const profileProbe=probe.data?.profile;
+      if (profileProbe?.handle===h) {
         const state = profileQuery(url.search);
         const hydrated = await serveHydratedSpaHtml(request, env, url, null, {
           title: profileTitle(h, state.tab), path: profilePath(h, state),

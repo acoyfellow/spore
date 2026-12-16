@@ -1,3 +1,4 @@
+import {afterRename} from "../app/repo-path";
 import {boxMetaUrl} from "../app/repo-path";
 import type { Html } from "effect/ui/html";
 import { fetchTextDeduped, invalidateDedupedGet } from "../app/fetch-dedupe";
@@ -490,7 +491,8 @@ export function markWaveBusy(st: WaveHubState, action: string, arg: string): Wav
       return {
         ...st,
         profile: {
-          ...st.profile,
+          ...INITIAL_PROFILE_STATE,
+          tab:st.profile.tab, query:st.profile.query, sort:st.profile.sort, visibilityFilter:st.profile.visibilityFilter,
           loading: true,
           handle: arg || st.profile.handle,
           previewPublic: false,
@@ -1393,8 +1395,9 @@ export function applyWaveActionResult(
     case "profile.save":
     case "profile.togglePin": {
       const rawProf = (p.profile || null) as Record<string, unknown> | null;
-      const prevBoxes = st.profile.profile?.boxes ?? [];
-      const prevStarred = st.profile.profile?.starredBoxes ?? [];
+      const renamed=String(rawProf?.handle || "");
+      const prevBoxes=afterRename(st.profile.profile?.boxes ?? [],st.profile.handle,renamed);
+      const prevStarred=afterRename(st.profile.profile?.starredBoxes ?? [],st.profile.handle,renamed);
       const prof: PublicProfileData | null = rawProf
         ? {
             handle: String(rawProf.handle || st.profile.handle || ""),
@@ -1424,6 +1427,7 @@ export function applyWaveActionResult(
           saving: false,
           busyBox: null,
           handle: prof ? prof.handle : st.profile.handle,
+          editHandle: prof && !errStr ? prof.handle : st.profile.editHandle,
           editing: action === "profile.save" ? (errStr ? st.profile.editing : false) : st.profile.editing,
           error: errStr,
           profile: prof,

@@ -26,3 +26,8 @@ export function boxMetaUrl(box:string,owner:string) {
   if (!box?.trim() || !owner?.trim()) {throw new Error('Repository and owner are required');}
   return `/api/boxes/${encodeURIComponent(box)}?owner=${encodeURIComponent(owner)}`;
 }
+
+export function afterRename<T extends {readonly ownerHandle?:string|null}>(rows:ReadonlyArray<T>,before:string,after:string):ReadonlyArray<T> {
+  if (!before || !after || before===after) {return rows;}
+  return rows.map(row=>row.ownerHandle===before ? {...row,ownerHandle:after} : row);
+}
