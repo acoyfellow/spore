@@ -5314,6 +5314,17 @@ async function serveHydratedSpaHtml(request, env, url, extraBoot = null, seoOpts
     shell = shell.replace('<html lang="en">', '<html lang="en" class="dark">');
   }
   if (ssr.ok && ssr.html && ssr.failures === 0 && shell.includes('<div id="root"></div>')) {
+    // Let profile HTML paint while the entry downloads. No client-only route
+    // waits for a frame; hidden tabs also get a bounded startup fallback.
+    if (payload.profile?.found && !payload.auth?.authenticated) {
+      shell = shell.replace(/<script type="module" crossorigin src="(\/assets\/index-[A-Za-z0-9_-]{8}\.js)"><\/script>/,
+        (_,src)=>`<link rel="modulepreload" crossorigin href="${src}"><script type="module">
+          let started=false;
+          function start(){if(started)return;started=true;import("${src}");}
+          requestAnimationFrame(()=>setTimeout(start,0));
+          setTimeout(start,120);
+        </script>`);
+    }
     shell = shell.replace(
       '<div id="root"></div>',
       () => `<div id="root">${ssr.html}</div><script id="spore-ssr-state" type="application/json">${ssr.serializedState}</script>`
@@ -8551,6 +8562,12 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       env.ASSETS
     ) {
       const assetRes = await env.ASSETS.fetch(request);
+      if (assetRes.status === 200 && /^\/assets\/index-[A-Za-z0-9_-]{8}\.(?:js|css)$/.test(url.pathname) &&
+          /^(?:text\/(?:css|javascript)|application\/javascript)\b/.test(assetRes.headers.get('content-type') || '')) {
+        const headers = new Headers(assetRes.headers);
+        headers.set('cache-control','public, max-age=31536000, immutable');
+        return new Response(assetRes.body,{headers});
+      }
       if (assetRes.status !== 404) {return assetRes;}
     }
     if (request.method === "GET" && (url.pathname === "/labs" || url.pathname === "/labs/")) {

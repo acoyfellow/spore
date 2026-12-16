@@ -1,3 +1,4 @@
+import { installProfileIntent } from './app/profile-intent';
 import { syncLoginLinks } from "./app/login-link";
 import { attachDraft } from "./app/git-draft";
 import "./app.css";
@@ -46,6 +47,7 @@ function breakoutIfNestedInSameOriginIframe(): boolean {
 if (rootEl && !breakoutIfNestedInSameOriginIframe()) {
   installPwaViewportHygiene();
   const bootPayload = readServerBootPayload();
+  if (bootPayload?.auth?.authenticated === false) {installProfileIntent();}
   const ssrState = readSsrState();
   const { route: initialRoute, props } = buildInitialAppProps({
     pathname: location.pathname,

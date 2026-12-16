@@ -45,6 +45,7 @@ async function sample(build,width,i){
       await Promise.all([page.waitForURL(url),page.evaluate(()=>location.assign('/maple'))]);
     } else {assert.equal((await page.goto(url)).status(),200);}
     await page.waitForFunction(()=>window.gardenPaint>0);
+    if(!api.includes("GET /api/version")) {await page.waitForRequest(r=>new URL(r.url()).pathname==="/api/version");}
     const row=await page.evaluate(()=>{
       const n=performance.getEntriesByType('navigation')[0];
       return {ms:window.gardenPaint,delivery:n.deliveryType,ttfb:n.responseStart,bytes:n.transferSize,text:document.querySelector('#root a[href="/maple/garden"]')?.innerText};
