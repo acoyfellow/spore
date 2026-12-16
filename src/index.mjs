@@ -1,3 +1,4 @@
+import { privateModules } from "./spores/private-modules.mjs";
 import { isolatePreview } from "./spores/preview-policy.mjs";
 import { readRepoProof } from "./spores/repo-proofs.mjs";
 import { readRunHistory } from "./spores/run-history.mjs";
@@ -7230,7 +7231,14 @@ async function handlePreviewRoutes(request, env, url) {
       previewMethod: request.method.toUpperCase(),
     });
     const appBase = (mount.parent ? previewPath(owner, mount.parent, box) : mountPath(owner, box)).slice(0, -1);
-    const res = isolatePreview(await serveBoxLivePreview({ env, owner, origin:url.origin, boxName: box, fileMap, request, subpath, appBase }));
+    const options={env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase};
+    const output=await serveBoxLivePreview(options);
+    const res=isolatePreview(target.record?.visibility==='private' ? await privateModules(output,{...options,read:async path=>{
+      const stub=env.SPORE.get(env.SPORE.idFromName(target.box));
+      const rel=path.split('/').map(encodeURIComponent).join('/');
+      const asset=await stub.fetch(`https://spore.internal/files/${rel}?box=${encodeURIComponent(target.box)}`);
+      return asset.ok ? new Uint8Array(await asset.arrayBuffer()) : null;
+    }}) : output);
     const scoutOpt = url.searchParams.get("scout");
     const isHtmlRes = (res.headers.get("content-type") || "").includes("text/html");
     if (request.method === "GET" && isHtmlRes && scoutOpt !== "0") {
@@ -7481,7 +7489,9 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
     if (request.method === "GET" && subpath === "/__rail_events") {
       return createRailEventStream({boxName:name,releaseId:active.id,version:resolveDeployVersion(env),signal:request.signal});
     }
-    const res = isolatePreview(await serveBoxLivePreview({ env, owner, boxName: name, fileMap: active.fileMap || {}, request, subpath, appBase, origin: url.origin }));
+    const options={env,owner,boxName:name,fileMap:active.fileMap || {},request,subpath,appBase,origin:url.origin};
+    const output=await serveBoxLivePreview(options);
+    const res=isolatePreview(target.record?.visibility==='private' ? await privateModules(output,options) : output);
     const headers = new Headers(res.headers);
     if (res.status === 101) {return res;}
     headers.set("x-spore-rail-release", String(active.id));
@@ -7491,7 +7501,9 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
       const bridgeNonce = crypto.randomUUID().replaceAll("-", "");
       headers.set("x-spore-preview-bridge-nonce", bridgeNonce);
       let html = injectPreviewClaimsBridge(
-        injectRailLiveReloadHtml(await res.text(), {
+        // Opaque private frames cannot authenticate Rail subscriptions. Do
+        // not start a reconnect loop; refresh private releases explicitly.
+        target.record?.visibility==='private' ? await res.text() : injectRailLiveReloadHtml(await res.text(), {
           owner, boxName: name,
           releaseId: active.id,
           version: resolveDeployVersion(env),
