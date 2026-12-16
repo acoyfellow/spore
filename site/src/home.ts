@@ -34,8 +34,8 @@ export interface HomePageProps<M> {
   readonly onBoxFilter: (query: string) => M;
   readonly onQuickStart: () => M;
   readonly onNewBox: () => M;
-  readonly onOpenBox: (name: string) => M;
-  readonly onOpenRepo: (name: string) => M;
+  readonly onOpenBox: (name: string, owner?: string | null) => M;
+  readonly onOpenRepo: (name: string, owner?: string | null) => M;
   readonly onOpenLab: (id: ActiveLabId) => M;
   readonly onOpenProfile: (handle: string) => M;
   readonly onExplore: () => M;
@@ -55,7 +55,7 @@ function renderCommunityCard<M>(
   item: FeedBoxItem,
   opts: {
     onOpenProfile: (handle: string) => M;
-    onOpenRepo: (name: string) => M;
+    onOpenRepo: (name: string, owner?: string | null) => M;
     onStar: (boxName: string) => M;
   }
 ) {
@@ -84,7 +84,7 @@ function renderCommunityCard<M>(
                 "click",
                 (ev) => {
                   if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                  return opts.onOpenRepo(item.name);
+                  return opts.onOpenRepo(item.name,item.ownerHandle);
                 },
                 { preventDefault: true }
               )
@@ -501,7 +501,7 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
                         .attr("type", "button")
                         .attr("data-dash-open-box", b.name)
                         .class("flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer hover:text-[var(--sp-accent)] transition-colors")
-                        .on("click", p.onOpenBox(b.name))
+                        .on("click", p.onOpenBox(b.name,b.ownerHandle))
                         .children(
                           isPublic
                             ? globeIcon(h, "w-3.5 h-3.5 shrink-0 text-[var(--sp-accent)]")
@@ -510,7 +510,7 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
                           h.span.class("text-[11px] font-mono text-[var(--sp-text-muted)] shrink-0").children(b.image)
                         ),
                       h.a
-                        .attr("href", `/${encodeURIComponent(handle)}/${encodeURIComponent(b.name)}`)
+                        .attr("href", b.ownerHandle ? `/${encodeURIComponent(b.ownerHandle)}/${encodeURIComponent(b.name)}` : undefined)
                         .attr("title", `Browse repo ${b.name}`)
                         .attr("aria-label", `Browse repo ${b.name}`)
                         .class("inline-flex items-center justify-center w-7 h-7 rounded-md text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-hover)] no-underline shrink-0")
@@ -518,7 +518,7 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
                           "click",
                           (ev) => {
                             if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                            return p.onOpenRepo(b.name);
+                            return p.onOpenRepo(b.name,b.ownerHandle);
                           },
                           { preventDefault: true }
                         )

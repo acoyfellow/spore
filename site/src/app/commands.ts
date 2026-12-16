@@ -676,17 +676,17 @@ export const LoadAuthAndBoxesCmd = Command.make("LoadAuthAndBoxesCmd", {}, () =>
   })
 );
 
-export const LoadBoxMetaCmd = Command.make("LoadBoxMetaCmd", { args: { box: Schema.String } }, ({ box }) =>
+export const LoadBoxMetaCmd = Command.make("LoadBoxMetaCmd", { args: { box: Schema.String, owner: Schema.NullOr(Schema.String) } }, ({ box, owner }) =>
   Effect.promise(async () => {
     try {
-      const res = await fetchJsonDeduped<Record<string, unknown>>(`/api/boxes/${encodeURIComponent(box)}`, {
+      const res = await fetchJsonDeduped<Record<string, unknown>>(`/api/boxes/${encodeURIComponent(box)}${owner ? "?owner="+encodeURIComponent(owner) : ""}`, {
         credentials: "same-origin",
       });
       const data = res.data || {};
       if (res.status === 401 || res.status === 403) {
         return AppMessage.BoxMetaLoaded({
           payload: {
-            box,
+            box, owner,
             denied: {
               status: res.status,
               error: String(data.error || "This box is private. Sign in with Cloudflare to access it."),
@@ -695,11 +695,11 @@ export const LoadBoxMetaCmd = Command.make("LoadBoxMetaCmd", { args: { box: Sche
         });
       }
       if (res.ok && data.box) {
-        return AppMessage.BoxMetaLoaded({ payload: { box, meta: data.box, denied: null } });
+        return AppMessage.BoxMetaLoaded({ payload: { box, owner, meta: data.box, denied: null } });
       }
-      return AppMessage.BoxMetaLoaded({ payload: { box, meta: null, denied: null } });
+      return AppMessage.BoxMetaLoaded({ payload: { box, owner, meta: null, denied: null } });
     } catch {
-      return AppMessage.BoxMetaLoaded({ payload: { box, meta: null, denied: null } });
+      return AppMessage.BoxMetaLoaded({ payload: { box, owner, meta: null, denied: null } });
     }
   })
 );
@@ -1631,7 +1631,7 @@ export const RunWaveActionCmd = Command.make(
   ({ action, arg, waveHub, activeBox, owner }) =>
     Effect.promise(async () => {
       const payload = await runWaveActionAsync(action, arg, waveHub as WaveHubState, activeBox, owner);
-      return AppMessage.WaveActionDone({ action, arg, payload });
+      return AppMessage.WaveActionDone({ action, arg, payload, owner, activeBox });
     })
 );
 

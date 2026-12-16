@@ -1,12 +1,23 @@
-export const formatRepoUrlSlug = (owner: string | null, box: string): string => {
-  const cleanOwner = (owner || "spore").toLowerCase();
-  const prefix = `gh--${cleanOwner}--`;
-  if (box.toLowerCase().startsWith(prefix) && box.length > prefix.length) {
-    return box.slice(prefix.length);
-  }
-  return box;
+import { repoPath as canonicalPath } from '../../../shared/canonical-route.mjs';
+import type { SavedBox } from '../chrome';
+
+export function explicitOwner(value: unknown): string | null {
+  if (typeof value !== 'string') {return null;}
+  return value.trim().toLowerCase() || null;
+}
+
+// Never borrow a same-named box's permissions, including on history restore.
+export function savedRepo(boxes: ReadonlyArray<SavedBox>, name: string, owner?: string | null) {
+  const handle = explicitOwner(owner);
+  const matches = boxes.filter(b => (b.name === name || b.id === name) && (!handle || explicitOwner(b.ownerHandle) === handle));
+  return matches.length === 1 ? matches[0] : null;
+}
+
+export const formatRepoUrlSlug = (owner: string, box: string): string => {
+  const prefix = `gh--${owner.toLowerCase()}--`;
+  return box.toLowerCase().startsWith(prefix) && box.length > prefix.length ? box.slice(prefix.length) : box;
 };
 
-export function repoPath(owner: string | null, box: string) {
-  return `/${encodeURIComponent(owner || "spore")}/${encodeURIComponent(formatRepoUrlSlug(owner, box))}`;
+export function repoPath(owner: string, box: string) {
+  return canonicalPath(owner, formatRepoUrlSlug(owner, box));
 }

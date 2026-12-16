@@ -1072,7 +1072,7 @@ export function renderPublicProfileView<M>(
                   h.div.class("flex flex-col gap-1.5 min-w-0").children(
                     h.div.class("flex items-center gap-2 flex-wrap").children(
                       repoIcon(h),
-                      repoLink(b, "spore")
+                      (b.ownerHandle ? repoLink(b, b.ownerHandle) : h.span)
                         .class("inline-flex items-center min-h-6 font-mono text-[15px] font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
                         .children(b.ownerHandle ? `${b.ownerHandle} / ${b.name}` : b.name)
                     ),

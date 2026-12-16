@@ -80,7 +80,7 @@ export function renderCommunityFeedView<M>(
     onStar: (boxName: string) => M;
     onFork?: (boxName: string) => M;
     onOpenBox?: (boxName: string) => M;
-    onOpenRepo: (boxName: string) => M;
+    onOpenRepo: (boxName: string, owner: string) => M;
     onOpenLab: (id: ActiveLabId) => M;
     onOpenProfile: (handle: string) => M;
     onCopyGit?: (boxName: string, cloneUrl: string) => M;
@@ -120,7 +120,7 @@ export function renderCommunityFeedView<M>(
                   "click",
                   (ev) => {
                     if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                    return opts.onOpenRepo(item.name);
+                    return opts.onOpenRepo(item.name,item.ownerHandle);
                   },
                   { preventDefault: true }
                 )

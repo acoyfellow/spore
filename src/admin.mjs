@@ -203,7 +203,7 @@ export function readRegistryAdminSnapshot(services) {
     },
     byImage,
     owners: owners.slice(0, 100),
-    boxes: boxRows.slice(0, 250),
+    boxes: boxRows.slice(0, 250).map(b=>({...b,ownerHandle:services?.communityStore?.getProfileByEmail?.(b.ownerEmail)?.handle || null})),
     community: {
       profiles: profileRows,
       topStarred: starRows.map((r) => ({ boxName: String(r.box_name || ""), stars: Number(r.cnt || 0) })),

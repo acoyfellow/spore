@@ -276,7 +276,7 @@ export interface SharedNavActions<M> {
   readonly onToggleSwitcher: () => M;
   readonly onCloseSwitcher: () => M;
   readonly onSwitcherQuery: (q: string) => M;
-  readonly onSelectBox: (name: string) => M;
+  readonly onSelectBox: (name: string, owner?: string | null) => M;
   readonly onNewBox: () => M;
   readonly onLogout: () => M;
   readonly onLabs: () => M;

@@ -481,7 +481,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   ToggledSwitcher: {},
   ClosedSwitcher: {},
   SwitcherQueryChanged: { query: Schema.String },
-  SwitchedBox: { name: Schema.String },
+  SwitchedBox: { name: Schema.String, owner: Schema.optional(Schema.NullOr(Schema.String)) },
   LaunchedFromDocs: { id: Schema.String, cmd: Schema.NullOr(Schema.String) },
   FormRuntimeSelected: { runtime: Schema.Literals(["linux-do", "v8-isolate", "mario-vm", "circuit-box", "darwin-xnu"]) },
   FormVisibilitySelected: { visibility: Schema.Literals(["private", "public"]) },
@@ -686,7 +686,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   DemoCopied: { key: Schema.String, text: Schema.String },
   WaveFieldChanged: { field: Schema.String, value: Schema.String },
   WaveActionTriggered: { action: Schema.String, arg: Schema.String },
-  WaveActionDone: { action: Schema.String, arg: Schema.String, payload: Schema.Unknown },
+  WaveActionDone: { owner: Schema.optional(Schema.NullOr(Schema.String)), activeBox: Schema.optional(Schema.NullOr(Schema.String)), action: Schema.String, arg: Schema.String, payload: Schema.Unknown },
 });
 
 export type AppMessage = typeof AppMessage.Type;

@@ -1,3 +1,4 @@
+import {explicitOwner,savedRepo} from "./app/repo-path";
 import { branchPath, previewPath, workspacePath, mountPath, profilePath, profileQuery, profileTitle } from "../../shared/canonical-route.mjs";
 import { UnclaimedBannerMount } from "./spores/connect-and-claim";
 import { Html } from "effect/ui/html";
@@ -240,7 +241,7 @@ export const SporeApp = Html.component({
     const initialBoxMeta: SavedBox | null =
       boot?.boxMeta ??
       ($.props.initialBox
-        ? initialBoxes.find((b) => b.name === $.props.initialBox || b.id === $.props.initialBox) || null
+        ? savedRepo(initialBoxes,$.props.initialBox,$.props.initialOwner)
         : null);
     const initialBoxAccessError = boot?.boxAccessError ?? null;
     let initialWaveHub: WaveHubState = INITIAL_WAVE_HUB_STATE;
@@ -367,7 +368,7 @@ export const SporeApp = Html.component({
       }
       return base.run(
         LoadAuthAndBoxesCmd.make({}),
-        LoadBoxMetaCmd.make({ box: $.props.initialBox }),
+        LoadBoxMetaCmd.make({ box: $.props.initialBox, owner: $.props.initialOwner }),
         LoadBoxStatusCmd.make({ box: $.props.initialBox })
       );
     }
@@ -535,12 +536,12 @@ export const SporeApp = Html.component({
         : null;
       if (hydratedAuth) {
         return openCmd
-          ? next.run(cmd, openCmd, LoadBoxMetaCmd.make({ box: $.props.initialBox }))
-          : next.run(cmd, LoadBoxMetaCmd.make({ box: $.props.initialBox }));
+          ? next.run(cmd, openCmd, LoadBoxMetaCmd.make({ box: $.props.initialBox, owner: $.props.initialOwner }))
+          : next.run(cmd, LoadBoxMetaCmd.make({ box: $.props.initialBox, owner: $.props.initialOwner }));
       }
       return openCmd
-        ? next.run(LoadAuthAndBoxesCmd.make({}), LoadBoxMetaCmd.make({ box: $.props.initialBox }), cmd, openCmd)
-        : next.run(LoadAuthAndBoxesCmd.make({}), LoadBoxMetaCmd.make({ box: $.props.initialBox }), cmd);
+        ? next.run(LoadAuthAndBoxesCmd.make({}), LoadBoxMetaCmd.make({ box: $.props.initialBox, owner: $.props.initialOwner }), cmd, openCmd)
+        : next.run(LoadAuthAndBoxesCmd.make({}), LoadBoxMetaCmd.make({ box: $.props.initialBox, owner: $.props.initialOwner }), cmd);
     }
     if ($.props.initialPage === "home") {
       if (hydratedCommunity) {
@@ -610,16 +611,15 @@ export const SporeApp = Html.component({
           createdAt: new Date().toISOString(),
         };
         const authUser = ($.model.auth as AuthState).user;
-        const ownerHandle =
-          authUser?.handle ||
-          authUser?.email?.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-") ||
-          "spore";
-        const boxes = upsertBoxInList($.model.boxes as ReadonlyArray<SavedBox>, optimistic);
+        const ownerHandle = explicitOwner(authUser?.handle);
+        if (!ownerHandle) {return $.set({ ...$.model, page:"account" }).run(PushUrl.make({page:"account",docSlug:"install",box:null}));}
+        const boxes = upsertBoxInList($.model.boxes as ReadonlyArray<SavedBox>, {...optimistic,ownerHandle});
         const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "repo.load", name);
         return $.set({
           ...$.model,
           page: "repo",
           box: name,
+          branchParent: "",
           repoOwner: ownerHandle,
           shell: resetSporeShellForBox(name, $.model.shell as SporeShellState),
           boxes,
@@ -642,16 +642,17 @@ export const SporeApp = Html.component({
       },
       HistoryPopped: ({ page, docSlug, box, tab, lab, search, owner, workspace, parent }) => {
         const current = $.model.waveHub as WaveHubState;
-        const restored = page === "profile" ? { ...current, profile: { ...current.profile, ...profileQuery(search) } } : current;
+        const changingRepo = page === "repo" && !!box && !!owner && (owner !== $.model.repoOwner || box !== $.model.box || $.model.page !== "repo");
+        const restored = changingRepo ? markWaveBusy({...current,repo:INITIAL_WAVE_HUB_STATE.repo},"repo.load",box) : page === "profile" ? { ...current, profile: { ...current.profile, ...profileQuery(search) } } : current;
         const boxes = $.model.boxes as ReadonlyArray<SavedBox>;
-        const found = box ? boxes.find((b) => b.name === box || b.id === box) : null;
+        const found = box ? savedRepo(boxes,box,owner) : null;
         const next = $.set({
           ...$.model,
           page,
           branchParent: parent,
           repoOwner: owner,
           waveHub: restored,
-          shell: page === "repo" ? reduceSporeShellState($.model.shell as SporeShellState, "workspace", workspace) : $.model.shell,
+          shell: page === "repo" ? reduceSporeShellState(changingRepo ? resetSporeShellForBox(box) : $.model.shell as SporeShellState, changingRepo ? "initial-workspace" : "workspace", workspace) : $.model.shell,
           boxMeta: found ?? null,
           boxAccessError: null,
           docSlug,
@@ -662,8 +663,12 @@ export const SporeApp = Html.component({
           activeLab: lab,
           switcherOpen: false,
           switcherQuery: "",
-          sessionEpoch: box !== $.model.box ? $.model.sessionEpoch + 1 : $.model.sessionEpoch,
+          sessionEpoch: changingRepo || box !== $.model.box ? $.model.sessionEpoch + 1 : $.model.sessionEpoch,
         });
+        if (changingRepo) {
+          return next.run(SyncTitle.make({page,docSlug,box,lab}),LoadBoxMetaCmd.make({box,owner}),
+            RunWaveActionCmd.make({owner,action:"repo.load",arg:box,waveHub:restored,activeBox:box}));
+        }
         if (page === "profile" && box) {
           const hub = restored;
           if (hub.profile.profile?.handle !== box) {
@@ -745,23 +750,18 @@ export const SporeApp = Html.component({
         $.set({ ...$.model, switcherOpen: !$.model.switcherOpen, switcherQuery: "" }),
       ClosedSwitcher: () => $.set({ ...$.model, switcherOpen: false, switcherQuery: "" }),
       SwitcherQueryChanged: ({ query }) => $.set({ ...$.model, switcherQuery: query }),
-      SwitchedBox: ({ name }) => {
-        const boxes = $.model.boxes as ReadonlyArray<SavedBox>;
-        const found = boxes.find((b) => b.name === name) || null;
-        const authUser = ($.model.auth as AuthState).user;
-        const ownerHandle =
-          (found?.canManage
-            ? authUser?.handle || authUser?.email?.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-")
-            : null) ||
-          $.model.repoOwner ||
-          "spore";
-        const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "repo.load", name);
+      SwitchedBox: ({ name, owner }) => {
+        const found = savedRepo($.model.boxes as ReadonlyArray<SavedBox>,name,owner);
+        const ownerHandle = explicitOwner(owner) || explicitOwner(found?.ownerHandle);
+        if (!ownerHandle) {return $;}
+        const nextHub = markWaveBusy({...($.model.waveHub as WaveHubState),repo:INITIAL_WAVE_HUB_STATE.repo}, "repo.load", name);
         return $.set({
           ...$.model,
           page: "repo",
           box: name,
+          branchParent: "",
           repoOwner: ownerHandle,
-          shell: resetSporeShellForBox(name, $.model.shell as SporeShellState),
+          shell: resetSporeShellForBox(name),
           boxMeta: found,
           boxAccessError: null,
           image: found?.image || "blank",
@@ -775,7 +775,7 @@ export const SporeApp = Html.component({
           waveHub: nextHub,
         }).run(
           PushUrl.make({ page: "repo", docSlug: "install", box: name, owner: ownerHandle }),
-          LoadBoxMetaCmd.make({ box: name }),
+          LoadBoxMetaCmd.make({ box: name, owner: ownerHandle }),
           RunWaveActionCmd.make({ owner: ownerHandle, action: "repo.load", arg: name, waveHub: nextHub, activeBox: name })
         );
       },
@@ -796,7 +796,7 @@ export const SporeApp = Html.component({
           waveHub: nextHub,
         }).run(
           PushUrl.make({ page: "repo", docSlug: "install", box: targetBox, owner: "spore" }),
-          LoadBoxMetaCmd.make({ box: targetBox }),
+          LoadBoxMetaCmd.make({ box: targetBox, owner: "spore" }),
           RunWaveActionCmd.make({ action: "repo.load", arg: targetBox, waveHub: nextHub, activeBox: targetBox })
         );
       },
@@ -847,24 +847,24 @@ export const SporeApp = Html.component({
         }
         const cleanName = f.name.trim().toLowerCase().replaceAll(/[^a-z0-9._-]/g, "") || randomBoxName();
         const img = STARTER_IMAGES.find((i) => i.id === f.image) || STARTER_IMAGES[0];
-        const ownerHandle =
-          auth.user?.handle ||
-          auth.user?.email?.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-") ||
-          "spore";
+        const ownerHandle = explicitOwner(auth.user?.handle);
+        if (!ownerHandle) {return $.set({ ...$.model, page:"account" }).run(PushUrl.make({page:"account",docSlug:"install",box:null}));}
         const optimistic: SavedBox = {
           name: cleanName,
+          ownerHandle,
           image: f.image,
           visibility: f.visibility,
           canManage: true,
           accessRole: "owner",
           createdAt: new Date().toISOString(),
         };
-        const boxes = upsertBoxInList($.model.boxes as ReadonlyArray<SavedBox>, optimistic);
+        const boxes = upsertBoxInList($.model.boxes as ReadonlyArray<SavedBox>, {...optimistic,ownerHandle});
         const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "repo.load", cleanName);
         return $.set({
           ...$.model,
           page: "repo",
           box: cleanName,
+          branchParent: "",
           repoOwner: ownerHandle,
           boxes,
           boxMeta: optimistic,
@@ -884,7 +884,7 @@ export const SporeApp = Html.component({
             runtime: f.runtime,
             visibility: f.visibility,
           }),
-          PushUrl.make({ page: "repo", docSlug: "install", box: cleanName }),
+          PushUrl.make({ page: "repo", docSlug: "install", box: cleanName, owner:ownerHandle }),
           ProvisionNewBoxAddonsCmd.make({
             box: cleanName,
             addonR2: f.addonR2,
@@ -944,7 +944,7 @@ export const SporeApp = Html.component({
         const p = payload as { auth?: AuthState; boxes?: Array<SavedBox> };
         const nextBoxes = Array.isArray(p.boxes) ? p.boxes : [];
         const currentMeta = $.model.box
-          ? nextBoxes.find((b) => b.name === $.model.box || b.id === $.model.box) || ($.model.boxMeta as SavedBox | null)
+          ? savedRepo(nextBoxes,$.model.box,$.model.repoOwner) || ($.model.boxMeta as SavedBox | null)
           : null;
         return $.set({
           ...$.model,
@@ -979,8 +979,8 @@ export const SporeApp = Html.component({
         });
       },
       BoxMetaLoaded: ({ payload }) => {
-        const p = payload as { box?: string; meta?: SavedBox | null; denied?: { status: number; error: string } | null };
-        if (p.box && $.model.box && p.box !== $.model.box) {return $;}
+        const p = payload as { box?: string; owner?: string; meta?: SavedBox | null; denied?: { status: number; error: string } | null };
+        if (p.box !== $.model.box || p.owner !== $.model.repoOwner) {return $;}
         return $.set({
           ...$.model,
           boxMeta: p.meta ?? $.model.boxMeta,
@@ -2615,16 +2615,10 @@ export const SporeApp = Html.component({
         );
       },
       NavigatedRepo: ({ box, owner }) => {
-        const boxes = $.model.boxes as ReadonlyArray<SavedBox>;
-        const found = boxes.find((b) => b.name === box) || null;
-        const authUser = ($.model.auth as AuthState).user;
-        const resolvedOwner =
-          owner ||
-          (found?.canManage
-            ? authUser?.handle || authUser?.email?.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-")
-            : null) ||
-          "spore";
-        const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "repo.load", box);
+        const found = savedRepo($.model.boxes as ReadonlyArray<SavedBox>,box,owner);
+        const resolvedOwner = explicitOwner(owner) || explicitOwner(found?.ownerHandle);
+        if (!resolvedOwner) {return $;}
+        const nextHub = markWaveBusy({...($.model.waveHub as WaveHubState),repo:INITIAL_WAVE_HUB_STATE.repo}, "repo.load", box);
         return $.set({
           ...$.model,
           page: "repo",
@@ -2632,12 +2626,12 @@ export const SporeApp = Html.component({
           boxMeta: found,
           branchParent: "",
           repoOwner: resolvedOwner,
-          shell: resetSporeShellForBox(box, $.model.shell as SporeShellState),
+          shell: resetSporeShellForBox(box),
           switcherOpen: false,
           waveHub: nextHub,
         }).run(
           PushUrl.make({ page: "repo", docSlug: "install", box, owner: resolvedOwner }),
-          LoadBoxMetaCmd.make({ box }),
+          LoadBoxMetaCmd.make({ box, owner: resolvedOwner }),
           RunWaveActionCmd.make({ owner: resolvedOwner, action: "repo.load", arg: box, waveHub: nextHub, activeBox: box })
         );
       },
@@ -2848,7 +2842,8 @@ export const SporeApp = Html.component({
           RunWaveActionCmd.make({ owner: $.model.repoOwner, action, arg, waveHub: nextHub, activeBox: $.model.box })
         );
       },
-      WaveActionDone: ({ action, arg, payload }) => {
+      WaveActionDone: ({ action, arg, payload, owner, activeBox }) => {
+        if (action.startsWith("repo.") && owner && (owner !== $.model.repoOwner || activeBox !== $.model.box)) {return $;}
         const p = (payload || {}) as Record<string, unknown>;
         const nextHub = applyWaveActionResult($.model.waveHub as WaveHubState, action, arg, p);
         if (action === "account.deleteConfirm" && (p.ok || p.verifiedClean)) {
@@ -2894,12 +2889,8 @@ export const SporeApp = Html.component({
         }
         if (action === "community.fork" && p.ok && typeof p.target === "string") {
           const authUser = ($.model.auth as AuthState).user;
-          const ownerFromResp = typeof p.ownerHandle === "string" && p.ownerHandle.trim() ? p.ownerHandle.trim() : null;
-          const resolvedOwner =
-            ownerFromResp ||
-            authUser?.handle ||
-            authUser?.email?.split("@")[0].toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-") ||
-            "spore";
+          const resolvedOwner = explicitOwner(p.ownerHandle) || explicitOwner(authUser?.handle);
+          if (!resolvedOwner) {return $.set({...$.model,waveHub:nextHub}).run(LoadAuthAndBoxesCmd.make({}));}
           const nextRepoHub = markWaveBusy(nextHub, "repo.load", p.target);
           const nextState = $.set({
             ...$.model,
@@ -2915,7 +2906,7 @@ export const SporeApp = Html.component({
             ? nextState.run(
                 PushUrl.make({ page: "repo", docSlug: "install", box: p.target, owner: resolvedOwner }),
                 RunWaveActionCmd.make({ owner: resolvedOwner, action: "repo.load", arg: p.target, waveHub: nextRepoHub, activeBox: p.target }),
-                LoadBoxMetaCmd.make({ box: p.target }),
+                LoadBoxMetaCmd.make({ box: p.target, owner: resolvedOwner }),
                 LoadAuthAndBoxesCmd.make({})
               )
             : nextState.run(
@@ -2991,7 +2982,7 @@ export const SporeApp = Html.component({
       onToggleSwitcher: () => AppMessage.ToggledSwitcher(),
       onCloseSwitcher: () => AppMessage.ClosedSwitcher(),
       onSwitcherQuery: (query: string) => AppMessage.SwitcherQueryChanged({ query }),
-      onSelectBox: (name: string) => AppMessage.SwitchedBox({ name }),
+      onSelectBox: (name: string, owner?: string | null) => AppMessage.SwitchedBox({ name, owner }),
       onNewBox: () => AppMessage.NavigatedNew(),
       onLogout: () => AppMessage.LogoutClicked(),
       onLabs: () => AppMessage.NavigatedLabs(),
@@ -3331,7 +3322,7 @@ export const SporeApp = Html.component({
                     onStar: (boxName) => AppMessage.WaveActionTriggered({ action: "community.star", arg: boxName }),
                     onFork: (boxName) => AppMessage.WaveActionTriggered({ action: "community.fork", arg: boxName }),
                     onOpenBox: (boxName) => AppMessage.SwitchedBox({ name: boxName }),
-                    onOpenRepo: (boxName) => AppMessage.NavigatedRepo({ box: boxName }),
+                    onOpenRepo: (boxName,owner) => AppMessage.NavigatedRepo({ box: boxName, owner }),
                     onOpenLab: (id) => AppMessage.SelectedLab({ lab: id }),
                     onOpenProfile: (handle) => AppMessage.NavigatedProfile({ handle }),
                     onCopyGit: (boxName, cloneUrl) => {
@@ -3375,7 +3366,8 @@ export const SporeApp = Html.component({
                     ? `${bootExt.host}/${bootExt.ownerSegment}`
                     : isAutoImport && bootAuto?.owner
                       ? bootAuto.owner
-                      : (typed.repoOwner || "spore");
+                      : typed.repoOwner;
+                  if (!displayOwner) {return h.main.children("Repository owner unavailable.");}
                   const displayRepo = isExternalPreview && bootExt
                     ? bootExt.repoName
                     : isAutoImport && bootAuto?.repo
@@ -3545,8 +3537,7 @@ export const SporeApp = Html.component({
                       onBoxFilter: (filter) => AppMessage.AdminBoxFilterSelected({ filter }),
                       onBoxQuery: (query) => AppMessage.AdminBoxQueryChanged({ query }),
                       onCopy: (key, text) => AppMessage.AdminCopied({ key, text }),
-                      onOpenBox: (name) => AppMessage.SwitchedBox({ name }),
-                      onOpenRepo: (name) => AppMessage.NavigatedRepo({ box: name }),
+
                     })
                   )
             : typed.page === "docs"
@@ -3659,8 +3650,8 @@ export const SporeApp = Html.component({
                     onBoxFilter: (query) => AppMessage.HomeBoxFilterChanged({ query }),
                     onQuickStart: () => AppMessage.QuickStarted(),
                     onNewBox: () => AppMessage.NavigatedNew(),
-                    onOpenBox: (name) => AppMessage.SwitchedBox({ name }),
-                    onOpenRepo: (name) => AppMessage.NavigatedRepo({ box: name }),
+                    onOpenBox: (name,owner) => AppMessage.SwitchedBox({ name,owner }),
+                    onOpenRepo: (name,owner) => AppMessage.NavigatedRepo({ box: name,owner }),
                     onOpenLab: (id) => AppMessage.SelectedLab({ lab: id }),
                     onOpenProfile: (handle) => AppMessage.NavigatedProfile({ handle }),
                     onExplore: () => AppMessage.NavigatedExplore(),

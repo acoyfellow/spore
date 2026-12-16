@@ -27,7 +27,10 @@ test('file selection keeps a ref only in its own repo; otherwise uses HEAD', () 
   globalThis.document = { title: '' };
   globalThis.history = { pushState: (_, title, url) => urls.push(url) };
   try {
-    syncRepoFileUrl('leo', 'demo', 'dir/#file');
+    syncRepoFileUrl(null,'demo','unowned');
+    syncRepoFileUrl('   ','demo','unowned');
+    syncRepoFileUrl('host.example/user','ext--demo','remote.md');
+    syncRepoFileUrl(' LeO ', 'demo', 'dir/#file');
     syncRepoFileUrl('leo', 'demo', null);
     syncRepoFileUrl('other', 'demo', 'file');
     assert.deepEqual(urls, ['/leo/demo/blob/feat%2Fx/dir/%23file', '/leo/demo/tree/feat%2Fx', '/other/demo/blob/HEAD/file']);

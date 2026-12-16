@@ -1,3 +1,4 @@
+import {gitClonePath} from "../../../shared/canonical-route.mjs";
 import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
 import { buildAgentInstructionText } from "./repo-meta-rail";
@@ -504,7 +505,7 @@ export const ConnectPopoverMount = Mount.make(
           const mcpUrl = `${origin}/mcp?box=${encodeURIComponent(args.boxName)}`;
           const gitCloneUrl = args.readOnly && args.sourceCloneUrl
             ? args.sourceCloneUrl
-            : `${origin}/${encodeURIComponent(args.ownerHandle || "spore")}/${encodeURIComponent(args.displayName || args.boxName)}.git`;
+            : origin + gitClonePath(args.ownerHandle,args.displayName || args.boxName);
 
           const trigger = document.createElement("button");
           trigger.type = "button";

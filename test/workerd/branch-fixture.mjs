@@ -1,7 +1,7 @@
 // Local-only integration entry. Use a new Wrangler persistence directory per run.
 import worker from '../../src/index.mjs';
 export {LinuxBox} from '../../src/index.mjs';
-async function seed(env) {
+async function seed(env,owners) {
   const registry = env.SPORE.get(env.SPORE.idFromName('__spore_registry__'));
   const email = 'maple@example.test';
   const post = async (path,data)=>{
@@ -21,11 +21,22 @@ async function seed(env) {
       await res.body?.cancel();
     }
   }
+  if (owners) {
+    for(const handle of ['maple','cedar']) {
+      const user={email:handle+'@example.test',sub:'dev:'+handle+'@example.test'};
+      await post('profile',{ensure:true,email:user.email,displayName:handle});
+      const {box}=await post('create',{name:'orchard',visibility:'private',sharedWith:handle==='cedar'?[email]:[],identity:{authenticated:true,user},image:'blank'});
+      const stub=env.SPORE.get(env.SPORE.idFromName(box.doName));
+      const written=await stub.fetch(`https://spore.internal/files/README.md?box=${encodeURIComponent(box.doName)}`,{method:'PUT',body:handle+' orchard content'});
+      if(!written.ok) {throw new Error('orchard '+written.status);}
+      await written.body?.cancel();
+    }
+  }
   return Response.json({owner:profile.handle});
 }
 export default {async fetch(req,env,ctx){
   const url = new URL(req.url);
   if(url.hostname!=='127.0.0.1') {return new Response(null,{status:404});}
-  if(url.pathname==='/__fixture' && req.method==='POST') {return seed(env);}
+  if(url.pathname==='/__fixture' && req.method==='POST') {return seed(env,url.searchParams.has('owners'));}
   return worker.fetch(req,env,ctx);
 }};

@@ -3576,9 +3576,14 @@ export class LinuxBox extends DurableObject {
           );
         }
         const rows = this.boxRegistry.listForUser(identity, { includeBranches: Boolean(body.includeBranches) });
+        const {communityStore} = this.getRegistryServices();
+        const handles = new Map();
+        for (const {ownerEmail} of rows) {
+          if (!handles.has(ownerEmail)) {handles.set(ownerEmail,communityStore.getProfileByEmail(ownerEmail)?.handle || null);}
+        }
         return Response.json({
           ok: true,
-          boxes: rows.map((r) => serializeBoxForCaller(r, identity)),
+          boxes: rows.map(r => ({...serializeBoxForCaller(r, identity),ownerHandle:handles.get(r.ownerEmail)})),
         });
       }
 

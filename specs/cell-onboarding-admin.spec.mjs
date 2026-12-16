@@ -1,3 +1,4 @@
+import {readRegistryAdminSnapshot} from "../src/admin.mjs";
 export const spec = {
   id: "cell-onboarding-admin",
   maxStates: 2000,
@@ -57,6 +58,12 @@ export const spec = {
   },
 
   invariants: {
+    AdminLinksRequireRegisteredOwner() {
+      const boxes = ["registered","missing"].map(ownerEmail=>({ownerEmail,name:"garden"}));
+      const rows = readRegistryAdminSnapshot({boxRegistry:{listAllBoxes:()=>boxes},
+        communityStore:{getProfileByEmail:email=>email==="registered" ? {handle:"maple"} : null}}).boxes;
+      return rows[0].ownerHandle === "maple" && rows[1].ownerHandle === null;
+    },
     AdminIsStrictlyReadOnly(s) {
       return !s.adminWriteAccepted;
     },

@@ -1,3 +1,4 @@
+import {repoPath,workspacePath} from "../../shared/canonical-route.mjs";
 import type { Html } from "effect/ui/html";
 import { siteFooter } from "./footer";
 
@@ -59,6 +60,7 @@ export interface AdminOverviewData {
       readonly id: string;
       readonly name: string;
       readonly ownerEmail: string;
+      readonly ownerHandle?: string | null;
       readonly image: string;
       readonly visibility: string;
       readonly isLab: boolean;
@@ -190,8 +192,7 @@ export function renderAdminPage<M>(
     readonly onBoxFilter: (filter: AdminBoxFilter) => M;
     readonly onBoxQuery: (q: string) => M;
     readonly onCopy: (key: string, text: string) => M;
-    readonly onOpenBox: (name: string) => M;
-    readonly onOpenRepo: (name: string) => M;
+
   }
 ) {
   const data = st.data;
@@ -467,18 +468,10 @@ export function renderAdminPage<M>(
                       h.td.class(`${TD} font-mono tabular-nums`).children(String(b.sharedCount)),
                       h.td.class(`${TD} font-mono text-[var(--sp-text-muted)] whitespace-nowrap`).children(fmtIso(b.updatedAt)),
                       h.td.class(`${TD} whitespace-nowrap`).children(
-                        h.div.class("flex items-center gap-2").children(
-                          h.a
-                            .attr("href", `/${encodeURIComponent("spore")}/${encodeURIComponent(b.name)}`)
-                            .on("click", () => opts.onOpenRepo(b.name), { preventDefault: true })
-                            .class("text-xs text-[var(--sp-accent)] hover:underline no-underline")
-                            .children("Repo"),
-                          h.a
-                            .attr("href", `/?box=${encodeURIComponent(b.name)}`)
-                            .on("click", () => opts.onOpenBox(b.name), { preventDefault: true })
-                            .class("text-xs text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
-                            .children("Box")
-                        )
+                        b.ownerHandle ? h.div.class("flex items-center gap-2").children(
+                          h.a.attr("href",repoPath(b.ownerHandle,b.name)).class("text-xs hover:underline").children("Repo"),
+                          h.a.attr("href",workspacePath(b.ownerHandle,b.name,"files")).class("text-xs hover:underline").children("Files")
+                        ) : h.span.children("Owner unavailable")
                       )
                     )
                   )

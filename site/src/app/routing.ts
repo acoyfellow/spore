@@ -9,7 +9,7 @@ import { getLabEntry } from '../labs-catalog';
 
 import type { PageKind, Theme } from "./state";
 import { readServerBootPayload } from "./state";
-import { formatRepoUrlSlug, repoPath } from "./repo-path";
+import { explicitOwner, formatRepoUrlSlug, repoPath } from "./repo-path";
 
 export const applyThemeDom = (theme: Theme) => {
   const root = document.documentElement;
@@ -208,19 +208,9 @@ export const parseRoute = (
 export const syncRepoFileUrl = (owner: string | null, box: string | null, filePath: string | null) => {
   if (typeof window === "undefined" || !box) {return;}
   try {
-    const cleanOwner = (owner || "spore").toLowerCase();
+    const cleanOwner = explicitOwner(owner);
+    if (!cleanOwner || box.startsWith("ext--")) {return;}
     const slug = formatRepoUrlSlug(cleanOwner, box);
-    if (box.startsWith("ext--")) {
-      const next = new URL(window.location.href);
-      if (filePath) {next.searchParams.set("file", filePath);}
-      else {next.searchParams.delete("file");}
-      const target = next.pathname + next.search;
-      if (window.location.pathname + window.location.search !== target) {
-        history.pushState({ page: "repo", box, owner: cleanOwner, filePath }, "", target);
-      }
-      return;
-    }
-    if (!owner) {return;}
     const current = parseFileRoute(window.location.pathname);
     const ref = current?.owner === cleanOwner && current.name === slug ? current.ref : "HEAD";
     const target = filePath || ref !== "HEAD"
@@ -307,6 +297,7 @@ export const pushRouteUrl = (
   owner: string | null = null
 ) => {
   try {
+    if ((page === "repo" || page === "box") && !explicitOwner(owner)) {return;}
     let target = "/";
     if (page === "docs") {target = docPathFromSlug(docSlug);}
     else if (page === "new") {target = "/new";}
@@ -323,11 +314,11 @@ export const pushRouteUrl = (
       if (box.startsWith("ext--") && segs.length >= 2 && segs[0].includes(".")) {
         target = location.pathname + location.search;
       } else {
-        target = repoPath(owner, box);
+        target = repoPath(owner!, box);
       }
     }
     else if (page === "labs") {target = lab ? `/spore/${encodeURIComponent(lab)}` : "/explore";}
-    else if (page === "box" && box) {target = repoPath(owner, box);}
+    else if (page === "box" && box) {target = repoPath(owner!, box);}
     if (location.pathname + location.search !== target) {
       history.pushState({ page, docSlug, box, lab, owner }, "", target);
       if (typeof window !== "undefined") {

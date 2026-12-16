@@ -1,6 +1,6 @@
 import { isolatePreview } from "../src/spores/preview-policy.mjs";
 const previewPolicy = isolatePreview(new Response(null)).headers.get("content-security-policy");
-import { parseCanonicalOwnerRepoRoute, parseMount, retired } from "../shared/canonical-route.mjs";
+import { gitClonePath, mountPath, repoPath, parseCanonicalOwnerRepoRoute, parseMount, retired } from "../shared/canonical-route.mjs";
 
 export const spec = {
   id: "community-explore-profile",
@@ -54,10 +54,15 @@ export const spec = {
       }
     }
     if (!s.repoRoute) {
-      out.push({
-        action: "open_profile_repo",
-        next: { ...s, repoRoute: { clone: "/team/sample.git", app: "/apps/team/sample/", owner: "team", name: "sample", href: "/team/sample", path: cfg.preserveRepoOwner ? "/team/sample" : "/spore/sample" } },
-      });
+      for (const owner of ["team","shared"]) {
+        const name = "sample";
+        const href = repoPath(owner,name);
+        out.push({
+          action: `open_${owner}_repo`,
+          next: { ...s, repoRoute: {clone:gitClonePath(owner,name),app:mountPath(owner,name),owner,name,href,
+            path:cfg.preserveRepoOwner ? href : "/spore/sample",metadataOwner:cfg.preserveRepoOwner ? owner : "team"} },
+        });
+      }
     }
     if (s.aliceHandle !== "alpha") {
       out.push({
@@ -127,7 +132,7 @@ export const spec = {
     SharedDestinationPreservesOwner(s) {
       const repo = s.repoRoute;
       if (!repo) {return true;}
-      return repo.clone === `${repo.href}.git` && repo.app === `/apps${repo.href}/`;
+      return repo.owner === repo.metadataOwner && repo.clone === `${repo.href}.git` && repo.app === `/apps${repo.href}/`;
     },
     ProfileCopyPreservesScopeAndSearch(s) {
       const card = s.profileCard;

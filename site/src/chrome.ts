@@ -34,6 +34,7 @@ export const INITIAL_AUTH_STATE: AuthState = {
 };
 
 export interface SavedBox {
+  readonly ownerHandle?: string | null;
   readonly id?: string;
   readonly name: string;
   readonly doName?: string;
@@ -106,7 +107,7 @@ export interface TopBarProps<M> {
   readonly onToggleSwitcher: () => M;
   readonly onCloseSwitcher: () => M;
   readonly onSwitcherQuery: (q: string) => M;
-  readonly onSelectBox: (name: string) => M;
+  readonly onSelectBox: (name: string, owner?: string | null) => M;
   readonly onNewBox: () => M;
   readonly onLogout: () => M;
   readonly onDocs: () => M;
@@ -239,7 +240,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                                             ? "w-full text-left px-3.5 py-2.5 text-xs font-medium text-[var(--sp-text)] bg-[var(--sp-subtle)] flex items-center justify-between gap-2 cursor-pointer"
                                             : "w-full text-left px-3.5 py-2.5 text-xs font-medium text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:bg-[var(--sp-hover)] flex items-center justify-between gap-2 cursor-pointer"
                                         )
-                                        .on("click", p.onSelectBox(b.name))
+                                        .on("click", p.onSelectBox(b.name,b.ownerHandle))
                                         .children(
                                           h.div
                                             .class("flex items-center gap-2.5 min-w-0")
@@ -251,7 +252,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                                                     : "w-1.5 h-1.5 rounded-full bg-[var(--sp-control)] shrink-0"
                                                 )
                                                 .children(""),
-                                              h.span.class("truncate font-mono").children(b.name)
+                                              h.span.class("truncate font-mono").children(b.ownerHandle ? `${b.ownerHandle}/${b.name}` : b.name)
                                             ),
                                           h.div.class("flex items-center gap-1.5 shrink-0").children(
                                             Number(b.branchCount || 0) > 0
