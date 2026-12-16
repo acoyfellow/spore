@@ -1,3 +1,9 @@
+export function basePath(path) {
+  let end = path.length;
+  while (end > 0 && path[end-1] === '/') {end--;}
+  return path.slice(0,end);
+}
+
 const SLASH = String.fromCharCode(47);
 const VITE_INTERNAL_ORIGIN = ["https:", "", "spore-vite.internal"].join(SLASH);
 const TSC_RS_PUBLIC_URL = ["https:", "", "tsc-rs.coey.dev", "check"].join(SLASH);
@@ -95,7 +101,7 @@ export function buildViteHmrEvent(relPath) {
 }
 
 export function renderViteHmrClientJs({ boxName = "starter-vite", appBase = "" } = {}) {
-  const cleanBase = String(appBase || `/apps/spore/${encodeURIComponent(String(boxName))}`).replace(/\/+$/, "");
+  const cleanBase = basePath(appBase);
   const cleanBox = String(boxName || "starter-vite");
   return [
     `const APP_BASE = ${JSON.stringify(cleanBase)};`,
@@ -239,7 +245,7 @@ export function renderViteHmrClientJs({ boxName = "starter-vite", appBase = "" }
     "function connectHmrSocket() {",
     "  if (typeof window === 'undefined' || typeof WebSocket === 'undefined') { return; }",
     "  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';",
-    "  const wsUrl = proto + String.fromCharCode(47, 47) + location.host + '/ws/hmr?box=' + encodeURIComponent(BOX_NAME);",
+    "  const wsUrl = proto + String.fromCharCode(47, 47) + location.host + APP_BASE + '/@vite/ws';",
     "  const ws = new WebSocket(wsUrl);",
     "  ws.addEventListener('open', () => {",
     "    state.connected = true;",
@@ -277,13 +283,13 @@ export function renderViteHmrClientJs({ boxName = "starter-vite", appBase = "" }
     "  });",
     "}",
     "",
-    "connectHmrSocket();",
+    "if (APP_BASE.startsWith('/apps/') || APP_BASE.startsWith('/previews/')) { connectHmrSocket(); }",
     "",
   ].join("\n");
 }
 
 export function injectViteDevHtml({ html = "", appBase = "", boxName = "starter-vite" } = {}) {
-  const cleanBase = String(appBase || `/apps/spore/${encodeURIComponent(String(boxName))}`).replace(/\/+$/, "");
+  const cleanBase = basePath(appBase);
   const clientTag = `<script type="module" src="${cleanBase}/@vite/client"></script>`;
   let out = String(html || '<!doctype html><html><head></head><body><div id="app"></div></body></html>');
   out = out
@@ -304,7 +310,7 @@ export function injectViteDevHtml({ html = "", appBase = "", boxName = "starter-
 }
 
 function rewriteLocalImportsFallback({ code, modulePath, files, appBase }) {
-  const cleanBase = String(appBase || "").replace(/\/+$/, "");
+  const cleanBase = basePath(appBase);
   const rewriteSpec = (spec) => {
     if (!spec.startsWith(".") && !spec.startsWith("/")) {return spec;}
     const candidate = spec.startsWith("/")
@@ -339,7 +345,7 @@ export async function transformViteDevModule({
 } = {}) {
   const record = toPlainFileRecord(files);
   const cleanPath = String(modulePath || "").replace(/^\/+/, "");
-  const cleanBase = String(appBase || `/apps/spore/${encodeURIComponent(String(boxName))}`).replace(/\/+$/, "");
+  const cleanBase = basePath(appBase);
   if (env && env.VITE && typeof env.VITE.fetch === "function") {
     try {
       const res = await env.VITE.fetch(

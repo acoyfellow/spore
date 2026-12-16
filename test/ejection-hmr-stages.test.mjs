@@ -152,46 +152,46 @@ test("Stage 4: starter-vite serves real Vite HMR client, transformed TS/CSS modu
     env: {},
     boxName: "starter-vite",
     fileMap: files,
-    request: new Request("https://spore.customer0.dev/app/starter-vite/"),
+    request: new Request("https://spore.customer0.dev/apps/leo/starter-vite/"),
     subpath: "/",
-    appBase: "/app/starter-vite",
+    appBase: "/apps/leo/starter-vite",
   });
   assert.equal(htmlRes.status, 200);
   assert.equal(htmlRes.headers.get("X-Spore-Preview-Mode"), "vite-hmr");
   const html = await htmlRes.text();
-  assert.match(html, /\/app\/starter-vite\/@vite\/client/);
-  assert.match(html, /\/app\/starter-vite\/src\/main\.ts/);
+  assert.match(html, /\/apps\/leo\/starter-vite\/@vite\/client/);
+  assert.match(html, /\/apps\/leo\/starter-vite\/src\/main\.ts/);
 
   const clientRes = await serveBoxLivePreview({
     env: {},
     boxName: "starter-vite",
     fileMap: files,
-    request: new Request("https://spore.customer0.dev/app/starter-vite/@vite/client"),
+    request: new Request("https://spore.customer0.dev/apps/leo/starter-vite/@vite/client"),
     subpath: "/@vite/client",
-    appBase: "/app/starter-vite",
+    appBase: "/apps/leo/starter-vite",
   });
   assert.equal(clientRes.status, 200);
   const clientJs = await clientRes.text();
   assert.match(clientJs, /export function createHotContext/);
-  assert.match(clientJs, /\/ws\/hmr\?box=/);
+  assert.match(clientJs, /APP_BASE \+ \'\/@vite\/ws/);
 
   const mainRes = await serveBoxLivePreview({
     env: {},
     boxName: "starter-vite",
     fileMap: files,
-    request: new Request("https://spore.customer0.dev/app/starter-vite/src/main.ts"),
+    request: new Request("https://spore.customer0.dev/apps/leo/starter-vite/src/main.ts"),
     subpath: "/src/main.ts",
-    appBase: "/app/starter-vite",
+    appBase: "/apps/leo/starter-vite",
   });
   assert.equal(mainRes.status, 200);
   const mainJs = await mainRes.text();
   assert.match(mainJs, /import\.meta\.hot = __vite__createHotContext\("\/src\/main\.ts"\)/);
-  assert.match(mainJs, /\/app\/starter-vite\/src\/style\.css\?import/);
-  assert.match(mainJs, /\/app\/starter-vite\/src\/greeting\.ts/);
+  assert.match(mainJs, /\/apps\/leo\/starter-vite\/src\/style\.css\?import/);
+  assert.match(mainJs, /\/apps\/leo\/starter-vite\/src\/greeting\.ts/);
 
   const cssMod = await transformViteDevModule({
     boxName: "starter-vite",
-    appBase: "/app/starter-vite",
+    appBase: "/apps/leo/starter-vite",
     modulePath: "src/style.css",
     files,
     isCssImport: true,
@@ -209,8 +209,8 @@ test("Stage 4: starter-vite serves real Vite HMR client, transformed TS/CSS modu
   assert.equal(cssEvt.type, "update");
   assert.equal(cssEvt.updates[0].type, "css-update");
 
-  const injected = injectViteDevHtml({ html: files["index.html"], appBase: "/app/starter-vite", boxName: "starter-vite" });
+  const injected = injectViteDevHtml({ html: files["index.html"], appBase: "/apps/leo/starter-vite", boxName: "starter-vite" });
   assert.match(injected, /@vite\/client/);
-  const hmrClientDirect = renderViteHmrClientJs({ boxName: "starter-vite", appBase: "/app/starter-vite" });
+  const hmrClientDirect = renderViteHmrClientJs({ boxName: "starter-vite", appBase: "/apps/leo/starter-vite" });
   assert.match(hmrClientDirect, /window\.__SPORE_HMR__/);
 });

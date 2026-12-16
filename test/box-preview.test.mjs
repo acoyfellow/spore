@@ -376,7 +376,7 @@ test("worker-js previews degrade to a clear JSON error when env.LOADER is unboun
 test("serveBoxLivePreview renders a clean directory listing with clone and deploy instructions", async () => {
   const response = await serveBoxLivePreview({
     env: {},
-    boxName: "bare-box",
+    boxName: "bare-box", owner: "leo",
     fileMap: DIRECTORY_BOX,
     origin: ORIGIN + "/",
     request: new Request(`${PREVIEW_ORIGIN}/bare-box/`),
@@ -393,14 +393,14 @@ test("serveBoxLivePreview renders a clean directory listing with clone and deplo
   assert.match(html, /<span class="badge">zero containers<\/span>/);
   assert.match(html, /<td><code>README\.md<\/code><\/td><td class="n">\d+ B<\/td><td class="n">text\/markdown; charset=utf-8<\/td>/);
   assert.match(html, /<code>src\/main\.rs<\/code>/);
-  assert.match(html, /<pre>git clone https:\/\/spore\.customer0\.dev\/spore\/bare-box\.git<\/pre>/);
+  assert.match(html, /<pre>git clone https:\/\/spore\.customer0\.dev\/leo\/bare-box\.git<\/pre>/);
   assert.match(html, /<pre>npx cf@1\.0\.0-beta\.20 previews deploy<\/pre>/);
-  assert.match(html, /<pre>https:\/\/spore\.customer0\.dev\/apps\/spore\/bare-box\/<\/pre>/);
+  assert.match(html, /<pre>https:\/\/spore\.customer0\.dev\/apps\/leo\/bare-box\/<\/pre>/);
   assert.doesNotMatch(html, /<script/i);
 
   const file = await serveBoxLivePreview({
     env: {},
-    boxName: "bare-box",
+    boxName: "bare-box", owner: "leo",
     fileMap: DIRECTORY_BOX,
     request: new Request(`${PREVIEW_ORIGIN}/bare-box/README.md`),
     subpath: "/README.md",
@@ -411,7 +411,7 @@ test("serveBoxLivePreview renders a clean directory listing with clone and deplo
 });
 
 test("buildBoxPreviewManifest reports mode, urls, cf config and the zero-container contract", async () => {
-  const manifest = buildBoxPreviewManifest({ boxName: "demo", fileMap: STATIC_BOX, origin: ORIGIN });
+  const manifest = buildBoxPreviewManifest({ owner: "leo", boxName: "demo", fileMap: STATIC_BOX, origin: ORIGIN });
   assert.deepEqual(Object.keys(manifest).sort(), [
     "box",
     "cfConfigTs",
@@ -427,18 +427,18 @@ test("buildBoxPreviewManifest reports mode, urls, cf config and the zero-contain
   assert.equal(manifest.box, "demo");
   assert.equal(manifest.mode, "static-html");
   assert.equal(manifest.entryPath, "index.html");
-  assert.equal(manifest.previewUrl, `${ORIGIN}/apps/spore/demo/`);
-  assert.equal(manifest.gitCloneUrl, `${ORIGIN}/spore/demo.git`);
+  assert.equal(manifest.previewUrl, `${ORIGIN}/apps/leo/demo/`);
+  assert.equal(manifest.gitCloneUrl, `${ORIGIN}/leo/demo.git`);
   assert.equal(manifest.cfPreviewCmd, CF_PREVIEW_CMD);
   assert.equal(manifest.zeroContainers, true);
   const evaluated = await evaluateCfConfigTs(manifest.cfConfigTs);
   assert.equal(evaluated.parsed.worker.name, "spore-preview-demo");
   assert.equal(evaluated.parsed.worker.compatibilityDate, PREVIEW_COMPATIBILITY_DATE);
 
-  const directory = buildBoxPreviewManifest({ boxName: "bare", fileMap: DIRECTORY_BOX });
+  const directory = buildBoxPreviewManifest({ owner: "leo", boxName: "bare", fileMap: DIRECTORY_BOX });
   assert.equal(directory.mode, "directory");
   assert.equal(directory.entryPath, null);
-  assert.equal(directory.previewUrl, "https:" + COMMENT_MARKER + "spore.customer0.dev/apps/spore/bare/");
+  assert.equal(directory.previewUrl, "https:" + COMMENT_MARKER + "spore.customer0.dev/apps/leo/bare/");
 });
 
 test("box-preview source stays comment free and container free", async () => {

@@ -31,3 +31,26 @@ test('nested Worker app receives POST method, query, body and scoped mount',asyn
   const result = await serveBoxLivePreview({env,boxName:name,appBase,subpath,request,fileMap:{'worker.js':'export default {}'}});
   assert.deepEqual(await result.json(),['/nested/query','?x=1','POST','value','/apps/leo/demo']);
 });
+
+test('preview forwards app data without forwarding host identity or setting host state',async()=>{
+  const request = new Request('https://example.org/apps/leo/demo/echo',{headers:{'content-type':'application/json','x-spore-actor':'fixture','cookie':'fixture=a',authorization:'fixture'}});
+  const entry = {fetch(req){return Response.json([...req.headers.keys()],{headers:{'set-cookie':'fixture=b','clear-site-data':'"cache"'}});}};
+  const env = {LOADER:{get:()=>({getEntrypoint:()=>entry})}};
+  const res = await serveBoxLivePreview({env,boxName:'demo',appBase:'/apps/leo/demo',request,fileMap:{'worker.js':'export default {}'}});
+  assert.equal(res.status,200);
+  const keys = await res.json();
+  assert.ok(keys.includes('content-type'));
+  for (const name of ['cookie','authorization','x-spore-actor']) {assert.ok(!keys.includes(name));}
+  for (const name of ['set-cookie','clear-site-data']) {assert.equal(res.headers.get(name),null);}
+});
+
+test('directory preview retains exact branch or live mount; Vite base preserves interior separators',async()=>{
+  const {basePath} = await import('../../src/vite-bridge.mjs');
+  assert.equal(basePath('/a//b///'),'/a//b');
+  for(const appBase of ['/previews/team/repo/child','/live/team/child']) {
+    const res = await serveBoxLivePreview({env:{},owner:'team',boxName:'child',origin:'https://example.org',appBase,fileMap:{'doc.txt':'ok'}});
+    const html = await res.text();
+    assert.ok(html.includes(`https://example.org${appBase}/`));
+    assert.ok(html.includes('https://example.org/team/child.git'));
+  }
+});

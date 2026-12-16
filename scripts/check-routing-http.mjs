@@ -91,3 +91,19 @@ if (process.env.CHROMIUM_PATH) {
     }
   } finally {await browser.close();}
 }
+const manifest = await (await fetch(base+'/api/boxes/spore/preview?owner=acoyfellow')).json();
+assert.equal(manifest.previewUrl,base+'/apps/acoyfellow/spore/');
+assert.equal(manifest.gitCloneUrl,base+'/acoyfellow/spore.git');
+const socketPath = '/apps/acoyfellow/spore/@vite/ws';
+assert.equal((await fetch(base+socketPath)).status,426);
+assert.equal((await fetch(base+'/apps/leo/spore/@vite/ws')).status,404);
+const hello = await new Promise((resolve,reject)=>{
+  const socket = new WebSocket(base.replace('http:', 'ws:')+socketPath);
+  const deadline = setTimeout(()=>{socket.close();reject(new Error('HMR connection timed out'));},4000);
+  socket.onmessage = event=>{clearTimeout(deadline);socket.close();resolve(JSON.parse(event.data));};
+  socket.onerror = ()=>{clearTimeout(deadline);reject(new Error('HMR connection failed'));};
+});
+assert.equal(hello.type,'connected');
+assert.equal(hello.engine,'spore-vite-hmr');
+assert.equal(hello.box,'spore');
+console.log('Scoped preview manifest and HMR handshake passed');

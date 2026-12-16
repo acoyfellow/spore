@@ -1,4 +1,6 @@
+import { gitClonePath, mountPath } from "../shared/canonical-route.mjs";
 import {
+  basePath,
   injectViteDevHtml,
   isViteOrTypeScriptWorkspace,
   renderViteHmrClientJs,
@@ -125,7 +127,7 @@ export function buildPreviewWorkerSource({ boxName, fileMap, mode, entryPath, or
   return buildRouteWorkerSource(routes);
 }
 
-export function buildBoxPreviewManifest({ boxName, fileMap, origin = DEFAULT_ORIGIN }) {
+export function buildBoxPreviewManifest({ boxName, owner, fileMap, origin = DEFAULT_ORIGIN }) {
   const workspace = normalizeWorkspace(fileMap);
   const { mode, entryPath } = detectPreviewEntrypoint(workspace);
   const box = String(boxName || "box");
@@ -135,8 +137,8 @@ export function buildBoxPreviewManifest({ boxName, fileMap, origin = DEFAULT_ORI
     box,
     mode,
     entryPath,
-    previewUrl: `${base}/apps/spore/${box}/`,
-    gitCloneUrl: `${base}/spore/${box}.git`,
+    previewUrl: owner ? base + mountPath(owner,box) : null,
+    gitCloneUrl: owner ? base + gitClonePath(owner,box) : null,
     cfConfigTs: buildPreviewCfConfig(box, entryPath),
     cfPreviewCmd: CF_PREVIEW_CMD,
     zeroContainers: true,
@@ -150,6 +152,7 @@ export async function serveBoxLivePreview({
   request,
   subpath = "/",
   origin = DEFAULT_ORIGIN,
+  owner = "",
   appBase = "",
 }) {
   const workspace = normalizeWorkspace(fileMap);
@@ -192,7 +195,7 @@ export async function serveBoxLivePreview({
 
   if (mode === "static-html" && isViteOrTypeScriptWorkspace(workspace)) {
     const key = normalizeRoute(subpath);
-    const resolvedBase = String(appBase || `/apps/spore/${encodeURIComponent(box)}`).replace(/\/+$/, "");
+    const resolvedBase = basePath(appBase);
     const moduleCacheControl = box.startsWith("ext--") ? "public, max-age=300" : "no-store";
 
     if (key === "/@vite/client") {
@@ -274,11 +277,11 @@ export async function serveBoxLivePreview({
     }
   }
 
-  const routes = buildPreviewRoutes({ workspace, mode, entryPath, boxName: box, origin });
+  const routes = buildPreviewRoutes({ workspace, mode, entryPath, boxName: box, origin, owner, appBase });
   return serveRoute({ routes, subpath, method, previewHeaders, box, mode });
 }
 
-function buildPreviewRoutes({ workspace, mode, entryPath, boxName, origin }) {
+function buildPreviewRoutes({ workspace, mode, entryPath, boxName, origin, owner, appBase }) {
   const routes = {};
   const files = [...workspace.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const ordered = [entryPath, ...files].filter((path, index, all) => {
@@ -312,13 +315,13 @@ function buildPreviewRoutes({ workspace, mode, entryPath, boxName, origin }) {
     routes["/"] = assetRoute(entryPath, workspace.get(entryPath));
   }
   if (mode === "markdown-docs" && entryPath && workspace.has(entryPath)) {
-    routes["/"] = htmlRoute(renderMarkdownDocsPreviewHtml({ boxName, workspace, entryPath, origin }));
+    routes["/"] = htmlRoute(renderMarkdownDocsPreviewHtml({ boxName, workspace, entryPath, origin, owner }));
   }
   if (mode === "external-view" && entryPath) {
     routes["/"] = htmlRoute(renderExternalViewPreviewHtml({ boxName, workspace, targetUrl: entryPath, origin }));
   }
   if (mode === "directory") {
-    routes["/"] = htmlRoute(renderDirectoryPreviewHtml({ boxName, workspace, origin }));
+    routes["/"] = htmlRoute(renderDirectoryPreviewHtml({ boxName, workspace, origin, owner, appBase }));
   }
   return routes;
 }
@@ -373,7 +376,9 @@ async function runWorkerPreviewInLoader({
     if (inbound) {
       const source = inbound instanceof Headers ? inbound : new Headers(inbound);
       source.forEach((value, name) => {
-        headers.set(name, value);
+        if (["accept","accept-language","content-type","if-none-match","if-modified-since","range","user-agent","upgrade","connection","sec-websocket-protocol","sec-websocket-version","sec-websocket-key"].includes(name)) {
+          headers.set(name, value);
+        }
       });
     }
     for (const [name, value] of Object.entries(previewHeaders)) {headers.set(name, value);}
@@ -585,10 +590,10 @@ td.n { text-align: right; color: #9db8a4; white-space: nowrap; }
 h2.sec { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #9db8a4; margin: 28px 0 8px; }
 `;
 
-function renderMarkdownDocsPreviewHtml({ boxName, workspace, entryPath, origin }) {
+function renderMarkdownDocsPreviewHtml({ boxName, workspace, entryPath, origin, owner }) {
   const box = String(boxName || "box");
   const base = trimOrigin(origin);
-  const cloneUrl = `${base}/spore/${box}.git`;
+  const cloneUrl = owner ? base + gitClonePath(owner,box) : "";
   const rendered = renderSimpleMarkdownHtml(toText(workspace.get(entryPath)));
   return `<!doctype html>
 <html lang="en">
@@ -606,7 +611,7 @@ function renderMarkdownDocsPreviewHtml({ boxName, workspace, entryPath, origin }
 <span class="badge">zero containers</span>
 </div>
 <article class="md-card">${rendered}</article>
-<p class="muted">Customized via <code>spore.json</code> (<code>"view": "${escapeHtml(entryPath)}"</code>). Clone with <code>git clone ${escapeHtml(cloneUrl)}</code>.</p>
+<p class="muted">Customized via <code>spore.json</code> (<code>"view": "${escapeHtml(entryPath)}"</code>).${cloneUrl ? ` Clone with <code>git clone ${escapeHtml(cloneUrl)}</code>.` : ""}</p>
 </main>
 </body>
 </html>`;
@@ -639,11 +644,11 @@ function renderExternalViewPreviewHtml({ boxName, targetUrl }) {
 </html>`;
 }
 
-function renderDirectoryPreviewHtml({ boxName, workspace, origin }) {
+function renderDirectoryPreviewHtml({ boxName, workspace, origin, owner, appBase }) {
   const box = String(boxName || "box");
   const base = trimOrigin(origin);
-  const cloneUrl = `${base}/spore/${box}.git`;
-  const previewUrl = `${base}/apps/spore/${box}/`;
+  const cloneUrl = owner ? base + gitClonePath(owner,box) : "";
+  const previewUrl = appBase ? base + basePath(appBase) + "/" : owner ? base + mountPath(owner,box) : "";
   const files = [...workspace.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const docsFile = findPrimaryDocsFile(workspace);
   const docsBlock = docsFile
@@ -679,13 +684,13 @@ ${docsFile ? `<span class="badge">docs: ${escapeHtml(docsFile)}</span>` : ""}
 ${docsBlock}
 <h2 class="sec">workspace files</h2>
 <div class="table-wrap"><table><thead><tr><th>path</th><th class="n">size</th><th class="n">type</th></tr></thead><tbody>${body}</tbody></table></div>
-<h2>clone this box</h2>
-<pre>git clone ${escapeHtml(cloneUrl)}</pre>
+${cloneUrl ? `<h2>clone this box</h2>
+<pre>git clone ${escapeHtml(cloneUrl)}</pre>` : ""}
 <h2>deploy this preview yourself</h2>
 <pre>${escapeHtml(CF_PREVIEW_CMD)}</pre>
 <p>spore emits a typed <code>cloudflare.config.ts</code> for this box, so the same preview ships to your own Cloudflare account.</p>
-<h2>live preview url</h2>
-<pre>${escapeHtml(previewUrl)}</pre>
+${previewUrl ? `<h2>live preview url</h2>
+<pre>${escapeHtml(previewUrl)}</pre>` : ""}
 </main>
 </body>
 </html>
@@ -737,9 +742,11 @@ function previewJson(previewHeaders, status, value) {
 
 function mergePreviewHeaders(response, previewHeaders) {
   const headers = new Headers(response.headers);
+  for (const key of ["set-cookie","clear-site-data","service-worker-allowed"]) {headers.delete(key);}
   for (const [name, value] of Object.entries(previewHeaders)) {headers.set(name, value);}
   if (!headers.has("cache-control")) {headers.set("cache-control", "no-store");}
   const status = response.status;
+  if (status === 101 && response.webSocket) {return new Response(null,{status,headers,webSocket:response.webSocket});}
   const hasBody = status !== 204 && status !== 304 && response.body !== null;
   return new Response(hasBody ? response.body : null, { status, statusText: response.statusText, headers });
 }

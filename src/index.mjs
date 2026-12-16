@@ -3628,6 +3628,7 @@ export class LinuxBox extends DurableObject {
           const forkSource = communityStore.getForkSource(record.name);
           serialized = {
             ...serialized,
+            ownerHandle: body.routeOwner || communityStore.getProfileByEmail(record.ownerEmail)?.handle || "",
             stars: stats.stars,
             forks: stats.forks,
             starred: starredSet.has(record.name),
@@ -4992,7 +4993,7 @@ async function resolveAuthorizedBoxTarget(
           error: manageCheck?.error || "Only the box owner can perform this action.",
         };
       }
-      return { ok: true, box: reg.data.record.doName, record: reg.data.record, identity, actor };
+      return { ok: true, box: reg.data.record.doName, record: reg.data.record, identity, actor, ownerHandle: routeOwner || reg.data.box?.ownerHandle };
     }
     if (routeOwner && !SHOWCASE_PUBLIC_BOXES.some((entry) => entry.ownerHandle === routeOwner && entry.name === cleanRaw)) {
       return { ok: false, status: 404, code: "NOT_FOUND" };
@@ -5049,6 +5050,7 @@ async function resolveAuthorizedBoxTarget(
       identity,
       actor,
       showcaseOwner: showcaseMatch.ownerHandle,
+      ownerHandle: showcaseMatch.ownerHandle,
       forceShadow: !isOwnerOrAdmin && !crewAuthorized,
     };
   }
@@ -7193,10 +7195,10 @@ async function handlePreviewRoutes(request, env, url) {
   if (apiMatch && request.method === "GET") {
     const box = splitBoxRef(decodeURIComponent(apiMatch[1]));
     if (!box) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
-    const target = await resolveAuthorizedBoxTarget(box, request, env);
+    const target = await resolveAuthorizedBoxTarget(box, request, env, {routeOwner:url.searchParams.get("owner") || ""});
     if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
     const fileMap = await readBoxWorkspaceFileMap(env, target.box, { namesOnly: true });
-    return Response.json(buildBoxPreviewManifest({ boxName: box, fileMap, origin: url.origin }), {
+    return Response.json(buildBoxPreviewManifest({ boxName: box, owner:target.ownerHandle, fileMap, origin: url.origin }), {
       headers: { "cache-control": "no-store" },
     });
   }
@@ -7208,12 +7210,18 @@ async function handlePreviewRoutes(request, env, url) {
       ? await resolveBranchRoute(mount, (name, routeOwner) => resolveAuthorizedBoxTarget(name, request, env, { routeOwner }))
       : await resolveAuthorizedBoxTarget(box, request, env, { routeOwner: owner });
     if (!target.ok) {return new Response("Not found", { status: 404 });}
+    if (subpath === "/@vite/ws") {
+      const socketUrl = new URL(request.url);
+      socketUrl.pathname = "/ws/hmr";
+      socketUrl.search = new URLSearchParams({box:target.box}).toString();
+      return env.SPORE.get(env.SPORE.idFromName(target.box)).fetch(new Request(socketUrl,request));
+    }
     const fileMap = await readBoxWorkspaceFileMap(env, target.box, {
       previewSubpath: subpath,
       previewMethod: request.method.toUpperCase(),
     });
     const appBase = (mount.parent ? previewPath(owner, mount.parent, box) : mountPath(owner, box)).slice(0, -1);
-    const res = await serveBoxLivePreview({ env, boxName: box, fileMap, request, subpath, appBase });
+    const res = await serveBoxLivePreview({ env, owner, origin:url.origin, boxName: box, fileMap, request, subpath, appBase });
     const scoutOpt = url.searchParams.get("scout");
     const isHtmlRes = (res.headers.get("content-type") || "").includes("text/html");
     if (request.method === "GET" && isHtmlRes && scoutOpt !== "0") {
@@ -7483,8 +7491,9 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
         { status: 404 },
       );
     }
-    const res = await serveBoxLivePreview({ env, boxName: box, fileMap: active.fileMap || {}, request, subpath, appBase, origin: url.origin });
+    const res = await serveBoxLivePreview({ env, owner, boxName: name, fileMap: active.fileMap || {}, request, subpath, appBase, origin: url.origin });
     const headers = new Headers(res.headers);
+    if (res.status === 101) {return res;}
     headers.set("x-spore-rail-release", String(active.id));
     headers.set("x-spore-rail-receipt", String(active.receiptHash || ""));
     const contentType = headers.get("content-type") || "";
@@ -9604,14 +9613,6 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         actor: target.identity?.role || "anon",
         detail: String(request.cf?.colo || "local"),
       });
-      const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
-      return stub.fetch(request);
-    }
-    if (url.pathname === "/ws/hmr") {
-      const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env);
-      if (!target.ok) {
-        return Response.json(target, { status: target.status || 401 });
-      }
       const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
       return stub.fetch(request);
     }
