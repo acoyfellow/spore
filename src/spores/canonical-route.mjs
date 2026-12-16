@@ -1,5 +1,8 @@
 export const RESERVED_OWNERS = new Set([
   "api",
+  "apps",
+  "app",
+  "previews",
   "ws",
   "git",
   "live",
@@ -131,30 +134,46 @@ export function parseCanonicalOwnerRepoRoute(pathname) {
   return { owner, name, isLab: false };
 }
 
+const fileViews = new Set(["tree", "blob", "edit", "raw", "blame"]);
+
+function validSegment(part) {
+  return Boolean(part) && part !== "." && part !== ".." && !part.includes("/") && !part.includes("\\") && !/\p{Cc}/u.test(part);
+}
+
+export function encodeRef(ref) {
+  if (typeof ref !== "string" || !ref.split("/").every(validSegment)) {throw new TypeError("Invalid ref");}
+  return encodeURIComponent(ref);
+}
+
+export function buildFileRoute({ owner, name, view, ref, filePath = "" }) {
+  const root = `/${owner}/${name}`;
+  const repo = parseCanonicalOwnerRepoRoute(root);
+  const parts = filePath === "" && view === "tree" ? [] : filePath.split("/");
+  if (!repo || repo.name !== name || !fileViews.has(view) || !parts.every(validSegment)) {
+    throw new TypeError("Invalid file route");
+  }
+  return [`/${repo.owner}`, name, view, encodeRef(ref), ...parts.map(encodeURIComponent)].join("/");
+}
+
+export function parseFileRoute(pathname) {
+  const [prefix, handle, name, view, encodedRef, ...parts] = pathname.split("/");
+  if (prefix !== "" || !handle || !name || !fileViews.has(view) || !encodedRef) {return null;}
+  const owner = handle.toLowerCase();
+  try {
+    const ref = decodeURIComponent(encodedRef);
+    const segments = parts.map(decodeURIComponent);
+    if (!segments.every(validSegment)) {return null;}
+    const route = { owner, name, view, ref, filePath: segments.join("/") };
+    buildFileRoute(route);
+    return route;
+  } catch {
+    return null;
+  }
+}
+
 export function parseCanonicalRepoBlobRoute(pathname) {
-  const slash = String.fromCharCode(47);
-  const re = new RegExp(
-    `^${slash}([a-z0-9][a-z0-9_-]{1,31})${slash}([a-z0-9][a-z0-9._-]{0,63})${slash}blob${slash}([^${slash}]+)${slash}(.+)$`,
-    "i"
-  );
-  const match = re.exec(String(pathname || ""));
-  if (!match) {return null;}
-  const owner = match[1].toLowerCase();
-  const name = match[2];
-  if (RESERVED_OWNERS.has(owner)) {return null;}
-  const ref = decodeURIComponent(match[3]);
-  const filePath = match[4]
-    .split(slash)
-    .filter(Boolean)
-    .map((part) => {
-      try {
-        return decodeURIComponent(part);
-      } catch {
-        return part;
-      }
-    })
-    .join(slash);
-  if (!filePath || filePath.includes("..")) {return null;}
-  const isLab = owner === "spore" && CANONICAL_LAB_IDS.has(name.toLowerCase());
-  return { owner, name, ref, filePath, isLab };
+  const route = parseFileRoute(pathname);
+  if (route?.view !== "blob") {return null;}
+  const { owner, name, ref, filePath } = route;
+  return { owner, name, ref, filePath, isLab: owner === "spore" && CANONICAL_LAB_IDS.has(name.toLowerCase()) };
 }
