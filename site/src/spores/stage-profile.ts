@@ -1,3 +1,4 @@
+import { profileDescription } from "./acoyfellow-descriptions";
 import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";
 import type * as Html from "effect/ui/html/Html";
@@ -212,15 +213,22 @@ export function renderPublicProfileView<M>(
   const handleLower = profile.handle.toLowerCase();
   const isSporeAccount = handleLower === "spore";
   const isAcoyfellowAccount = handleLower === "acoyfellow";
+  const originalSummaries = new Map(LAB_CATALOG.map((lab) => [lab.id, lab.summary]));
   const profileLabsPool = isSporeAccount
     ? LAB_CATALOG.filter((item) => OFFICIAL_STARTER_IDS.has(item.id))
     : isAcoyfellowAccount
-      ? LAB_CATALOG
+      ? LAB_CATALOG.map((item) => ({ ...item, summary: profileDescription(item.id) ?? item.summary }))
       : [];
   const ownerMode = profile.isOwnProfile && !st.previewPublic;
-  const allVisibleBoxes = ownerMode
+  const visibleBoxes = ownerMode
     ? profile.boxes
     : profile.boxes.filter((b) => (b.visibility || "public") === "public");
+  const originalDescriptions = new Map(visibleBoxes.map((box) => [box.name, box.description]));
+  const allVisibleBoxes = isAcoyfellowAccount
+    ? visibleBoxes.map((b) => (b.visibility || "public") === "public"
+      ? { ...b, description: profileDescription(b.name, b.description) }
+      : b)
+    : visibleBoxes;
   const totalStars = allVisibleBoxes.reduce((acc, b) => acc + (b.stars || 0), 0);
   const totalForks = allVisibleBoxes.reduce((acc, b) => acc + (b.forks || 0), 0);
   const totalRepos = allVisibleBoxes.length + profileLabsPool.length;
@@ -234,7 +242,7 @@ export function renderPublicProfileView<M>(
       if (ownerMode && st.visibilityFilter !== "all" && vis !== st.visibilityFilter) {return false;}
       if (!needle) {return true;}
       const tagList = Array.isArray(b.tags) ? b.tags : Array.isArray(b.labTags) ? b.labTags : [];
-      return `${b.name} ${b.image} ${b.description ?? ""} ${tagList.join(" ")}`.toLowerCase().includes(needle);
+      return `${b.name} ${b.image} ${b.description ?? ""} ${originalDescriptions.get(b.name) ?? ""} ${tagList.join(" ")}`.toLowerCase().includes(needle);
     })
     .slice()
     .sort((a, b) => {
@@ -248,7 +256,7 @@ export function renderPublicProfileView<M>(
   const filteredLabs = profileLabsPool.length > 0
     ? profileLabsPool.filter((item) => {
         if (!needle) {return true;}
-        return [item.id, item.title, item.shortTitle, item.summary, ...item.tags]
+        return [item.id, item.title, item.shortTitle, item.summary, originalSummaries.get(item.id), ...item.tags]
           .join(" ")
           .toLowerCase()
           .includes(needle);
