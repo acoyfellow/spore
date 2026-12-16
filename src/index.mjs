@@ -3615,7 +3615,7 @@ export class LinuxBox extends DurableObject {
           return Response.json(created, { status: created.status || 400 });
         }
         return Response.json(
-          { ok: true, existed: Boolean(created.existed), box: serializeBoxForCaller(created.record, identity) },
+          { ok: true, existed: Boolean(created.existed), box: {...serializeBoxForCaller(created.record, identity),ownerHandle:this.getRegistryServices().communityStore.getProfileByEmail(created.record.ownerEmail)?.handle || ""} },
           { status: created.status || 201 }
         );
       }
@@ -3664,38 +3664,17 @@ export class LinuxBox extends DurableObject {
         });
       }
 
-      if (action === "update") {
-        const rawName = String(body.name || "").trim();
-        let record = null;
-        if (identity?.authenticated && identity?.user?.email) {
-          record = this.boxRegistry.findForOwnerAndName(identity.user.email, rawName);
+      if (action === "update" || action === "delete") {
+        const {communityStore}=this.getRegistryServices();
+        const profile=body.routeOwner && communityStore.getProfileByHandle(body.routeOwner);
+        const record=findProfileRepo(this.boxRegistry,profile,body.name);
+        if (!record || record.name!==body.name || !canReadBox(record,identity).allow) {
+          return Response.json({ok:false,code:"BOX_NOT_FOUND",error:"Box not found."},{status:404});
         }
-        if (!record) {
-          record = this.boxRegistry.findPublicOrByIdOrName(rawName);
-        }
-        if (!record) {
-          return Response.json({ ok: false, code: "BOX_NOT_FOUND", error: "Box not found." }, { status: 404 });
-        }
-        const res = this.boxRegistry.updateBox(record, body.patch || {}, identity);
-        if (!res.ok) {return Response.json(res, { status: res.status || 403 });}
-        return Response.json({ ok: true, box: serializeBoxForCaller(res.record, identity) });
-      }
-
-      if (action === "delete") {
-        const rawName = String(body.name || "").trim();
-        let record = null;
-        if (identity?.authenticated && identity?.user?.email) {
-          record = this.boxRegistry.findForOwnerAndName(identity.user.email, rawName);
-        }
-        if (!record) {
-          record = this.boxRegistry.findPublicOrByIdOrName(rawName);
-        }
-        if (!record) {
-          return Response.json({ ok: false, code: "BOX_NOT_FOUND", error: "Box not found." }, { status: 404 });
-        }
-        const res = this.boxRegistry.deleteBox(record, identity);
-        if (!res.ok) {return Response.json(res, { status: res.status || 403 });}
-        return Response.json(res);
+        const res=action==="update" ? this.boxRegistry.updateBox(record,body.patch || {},identity) : this.boxRegistry.deleteBox(record,identity);
+        if (!res.ok) {return Response.json(res,{status:res.status || 403});}
+        if (action==="delete") {return Response.json(res);}
+        return Response.json({ok:true,box:{...serializeBoxForCaller(res.record,identity),ownerHandle:profile.handle}});
       }
 
       if (action === "labs") {
@@ -8515,13 +8494,18 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         }
         return Response.json({ ok: true, box: reg.data.box }, { headers: { "cache-control": "no-store" } });
       }
+      const owners=url.searchParams.getAll("owner");
+      const routeOwner=owners.length===1 ? owners[0].toLowerCase() : "";
+      if (["PATCH","DELETE"].includes(request.method) && (!routeOwner || parseCanonicalOwnerRepoRoute(`/${routeOwner}/${boxParam}`)?.name!==boxParam)) {
+        return Response.json({ok:false,error:"One canonical repository owner is required."},{status:400});
+      }
       if (request.method === "PATCH") {
         const patch = await request.json().catch(() => ({}));
-        const reg = await callBoxRegistry(env, "update", { name: boxParam, patch, identity });
+        const reg = await callBoxRegistry(env, "update", { name: boxParam, routeOwner, patch, identity });
         return Response.json(reg.data, { status: reg.status });
       }
       if (request.method === "DELETE") {
-        const reg = await callBoxRegistry(env, "delete", { name: boxParam, identity });
+        const reg = await callBoxRegistry(env, "delete", { name: boxParam, routeOwner, identity });
         if (reg.ok && reg.data?.doName) {
           recordSporeEvent(env, {
             event: "box_delete",
@@ -8529,22 +8513,11 @@ async function handleSporeWorkerFetch(request, env, ctx) {
             outcome: "ok",
             actor: identity?.role || "user",
           });
-          await Promise.all([
-            callBoxRegistryRoute(env, "POST", "/account/box-cleanup", {
-              boxName: boxParam,
-              doName: reg.data.doName,
-            }).catch(() => {}),
-            callRegistrySubRoute(env, "POST", "/_registry/account/box-cleanup", {
-              boxName: boxParam,
-              doName: reg.data.doName,
-            }).catch(() => {}),
-          ]);
-          const purge = await purgeExternalBoxData({
-            env,
-            boxName: boxParam,
-            doName: reg.data.doName,
-          });
-          return Response.json({ ...reg.data, purge, verifiedClean: purge.ok }, { status: reg.status });
+          // A bare name can belong to multiple owners. Never purge it as an alias.
+          const doName=reg.data.doName;
+          const references=await callBoxRegistryRoute(env,"POST","/account/box-cleanup",{doName});
+          const purge=await purgeExternalBoxData({env,doName,scoped:true});
+          return Response.json({ ...reg.data, purge, verifiedClean: purge.ok && references.ok && references.data?.ok===true }, { status: reg.status });
         }
         return Response.json(reg.data, { status: reg.status });
       }

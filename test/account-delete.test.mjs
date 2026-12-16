@@ -351,3 +351,19 @@ test("transferAndCleanAccountInRegistry transfers kept boxes & crew passports an
   const deadProbeAuth = await services.crewPassports.authenticateBearerToken(probeAgent.token);
   assert.equal(deadProbeAuth.ok, false);
 });
+
+test('Scoped cleanup never targets an unqualified repo or a prefix neighbor',async()=>{
+  const doName='u-123--app';
+  const retained=['boxes/app/index','boxes/u-456--app/index','og/u-123--apple.png','branch-swarm/app/snap.json'];
+  const bucket=makeMockR2([...retained,`boxes/${doName}/index`,`branch-swarm/${doName}/snap.json`]);
+  const targets=[];
+  const env={SPORE_BINS:bucket,GIT_ENGINE:{fetch(request){
+    targets.push(new URL(request.url).pathname);
+    return Response.json({ok:true,deleted:true,verifiedClean:true});
+  }}};
+  assert.equal((await purgeExternalBoxData({env,scoped:true,boxName:'app'})).ok,false);
+  const result=await purgeExternalBoxData({env,scoped:true,boxName:'app',doName});
+  assert.equal(result.ok,true);
+  assert.deepEqual(targets,[`/repo/${doName}`]);
+  assert.deepEqual([...bucket.map.keys()],retained);
+});

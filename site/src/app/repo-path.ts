@@ -21,3 +21,8 @@ export const formatRepoUrlSlug = (owner: string, box: string): string => {
 export function repoPath(owner: string, box: string) {
   return canonicalPath(owner, formatRepoUrlSlug(owner, box));
 }
+
+export function boxMetaUrl(box:string,owner:string) {
+  if (!box?.trim() || !owner?.trim()) {throw new Error('Repository and owner are required');}
+  return `/api/boxes/${encodeURIComponent(box)}?owner=${encodeURIComponent(owner)}`;
+}

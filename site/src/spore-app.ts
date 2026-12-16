@@ -136,7 +136,6 @@ import type { Theme, ServerBootPayload } from "./app/state";
 import {
   randomBoxName,
   upsertBoxInList,
-  removeBoxFromList,
   AppProps,
   readServerBootPayload,
   AppModel,
@@ -622,6 +621,7 @@ export const SporeApp = Html.component({
           box: name,
           branchParent: "",
           repoOwner: ownerHandle,
+          visibilitySaving:false, shareBusy:false, shareError:null, shareEmailInput:"",
           shell: resetSporeShellForBox(name, $.model.shell as SporeShellState),
           boxes,
           boxMeta: optimistic,
@@ -652,6 +652,7 @@ export const SporeApp = Html.component({
           page,
           branchParent: parent,
           repoOwner: owner,
+          visibilitySaving:false, shareBusy:false, shareError:null, shareEmailInput:"",
           waveHub: restored,
           shell: page === "repo" ? reduceSporeShellState(changingRepo ? resetSporeShellForBox(box) : $.model.shell as SporeShellState, changingRepo ? "initial-workspace" : "workspace", workspace) : $.model.shell,
           boxMeta: found ?? null,
@@ -762,6 +763,7 @@ export const SporeApp = Html.component({
           box: name,
           branchParent: "",
           repoOwner: ownerHandle,
+          visibilitySaving:false, shareBusy:false, shareError:null, shareEmailInput:"",
           shell: resetSporeShellForBox(name),
           boxMeta: found,
           boxAccessError: null,
@@ -788,6 +790,7 @@ export const SporeApp = Html.component({
           page: "repo",
           box: targetBox,
           repoOwner: "spore",
+          visibilitySaving:false, shareBusy:false, shareError:null, shareEmailInput:"",
           shell: resetSporeShellForBox(targetBox, $.model.shell as SporeShellState),
           boxMeta: null,
           boxAccessError: null,
@@ -867,6 +870,7 @@ export const SporeApp = Html.component({
           box: cleanName,
           branchParent: "",
           repoOwner: ownerHandle,
+          visibilitySaving:false, shareBusy:false, shareError:null, shareEmailInput:"",
           boxes,
           boxMeta: optimistic,
           boxAccessError: null,
@@ -923,9 +927,13 @@ export const SporeApp = Html.component({
         }).run(ResetBoxCmd.make({ box: $.model.box, wipe, termKey }));
       },
       DestroyedBox: () => {
-        if (!$.model.box) {return $;}
-        const target = $.model.box;
-        const boxes = removeBoxFromList($.model.boxes as ReadonlyArray<SavedBox>, target);
+        const {box,repoOwner:owner}= $.model;
+        if (!box || !owner) {return $;}
+        return $.run(DestroyBoxApiCmd.make({box,owner}));
+      },
+      BoxRemoved: ({owner,box,id}) => {
+        const boxes=($.model.boxes as ReadonlyArray<SavedBox>).filter(b=>b.id!==id);
+        if (box!==$.model.box || owner!==$.model.repoOwner) {return $.set({...$.model,boxes});}
         return $.set({
           ...$.model,
           page: "home",
@@ -937,7 +945,6 @@ export const SporeApp = Html.component({
           switcherOpen: false,
           resetFeedback: null,
         }).run(
-          DestroyBoxApiCmd.make({ box: target }),
           PushUrl.make({ page: "home", docSlug: "install", box: null })
         );
       },
@@ -976,7 +983,7 @@ export const SporeApp = Html.component({
         return $.set({
           ...$.model,
           boxes,
-          boxMeta: $.model.box === p.box.name ? p.box : $.model.boxMeta,
+          boxMeta: $.model.box === p.box.name && $.model.repoOwner===p.box.ownerHandle ? p.box : $.model.boxMeta,
         });
       },
       BoxMetaLoaded: ({ payload }) => {
@@ -989,13 +996,14 @@ export const SporeApp = Html.component({
         });
       },
       BoxVisibilityClicked: ({ visibility }) => {
-        if (!$.model.box) {return $;}
+        if (!$.model.box || !$.model.repoOwner || $.model.visibilitySaving || $.model.shareBusy) {return $;}
         return $.set({ ...$.model, visibilitySaving: true }).run(
-          UpdateBoxVisibilityCmd.make({ box: $.model.box, visibility })
+          UpdateBoxVisibilityCmd.make({ owner:$.model.repoOwner, box: $.model.box, visibility })
         );
       },
       BoxVisibilityUpdated: ({ payload }) => {
-        const p = payload as { ok?: boolean; box?: SavedBox };
+        const p = payload as {ok?:boolean;box?:SavedBox;target:string;owner:string;error?:string};
+        if (p.target!==$.model.box || p.owner!==$.model.repoOwner) {return $;}
         if (!p.ok || !p.box) {
           return $.set({ ...$.model, visibilitySaving: false });
         }
@@ -2269,7 +2277,7 @@ export const SporeApp = Html.component({
       ShareEmailAdded: () => {
         const meta = $.model.boxMeta as SavedBox | null;
         const email = $.model.shareEmailInput.trim().toLowerCase();
-        if (!$.model.box || !meta) {return $.set($.model);}
+        if (!$.model.box || !$.model.repoOwner || !meta || $.model.shareBusy || $.model.visibilitySaving) {return $;}
         if (!email || !email.includes("@") || !email.includes(".")) {
           return $.set({ ...$.model, shareError: "Enter a valid email address." });
         }
@@ -2279,20 +2287,21 @@ export const SporeApp = Html.component({
         }
         const nextList = [...cur, email];
         return $.set({ ...$.model, shareBusy: true, shareError: null }).run(
-          UpdateBoxSharesCmd.make({ box: $.model.box, sharedWith: nextList })
+          UpdateBoxSharesCmd.make({ owner:$.model.repoOwner, box: $.model.box, sharedWith: nextList })
         );
       },
       ShareEmailRemoved: ({ email }) => {
         const meta = $.model.boxMeta as SavedBox | null;
-        if (!$.model.box || !meta) {return $.set($.model);}
+        if (!$.model.box || !$.model.repoOwner || !meta || $.model.shareBusy || $.model.visibilitySaving) {return $;}
         const cur = Array.isArray(meta.sharedWith) ? meta.sharedWith : [];
         const nextList = cur.filter((e) => e !== email);
         return $.set({ ...$.model, shareBusy: true, shareError: null }).run(
-          UpdateBoxSharesCmd.make({ box: $.model.box, sharedWith: nextList })
+          UpdateBoxSharesCmd.make({ owner:$.model.repoOwner, box: $.model.box, sharedWith: nextList })
         );
       },
       BoxSharesUpdated: ({ payload }) => {
-        const p = payload as Record<string, unknown>;
+        const p = payload as {ok?:boolean;box?:SavedBox;target:string;owner:string;error?:string};
+        if (p.target!==$.model.box || p.owner!==$.model.repoOwner) {return $;}
         if (!p?.ok || !p.box) {
           return $.set({
             ...$.model,
@@ -2300,8 +2309,8 @@ export const SporeApp = Html.component({
             shareError: String(p?.error || "Failed to update collaborators"),
           });
         }
-        const updated = p.box as SavedBox;
-        const nextBoxes = ($.model.boxes as Array<SavedBox>).map((b) => (b.name === updated.name ? updated : b));
+        const updated = p.box;
+        const nextBoxes = upsertBoxInList($.model.boxes as ReadonlyArray<SavedBox>,updated);
         return $.set({
           ...$.model,
           shareBusy: false,
@@ -2627,6 +2636,7 @@ export const SporeApp = Html.component({
           boxMeta: found,
           branchParent: "",
           repoOwner: resolvedOwner,
+          visibilitySaving:false, shareBusy:false, shareError:null, shareEmailInput:"",
           shell: resetSporeShellForBox(box),
           switcherOpen: false,
           waveHub: nextHub,
@@ -2934,6 +2944,8 @@ export const SporeApp = Html.component({
             box: p.target,
             branchParent: "",
             repoOwner: resolvedOwner,
+            visibilitySaving:false, shareBusy:false, shareError:null, shareEmailInput:"",
+            boxMeta:null,
             shell: resetSporeShellForBox(p.target, $.model.shell as SporeShellState),
             sessionEpoch: $.model.sessionEpoch + 1,
           });

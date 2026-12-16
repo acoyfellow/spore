@@ -51,7 +51,7 @@ import type { MultiplayerState, SkinState, TimeTravelState, TuiState } from '../
 export const randomBoxName = (): string => `spore-${Math.random().toString(36).slice(2, 6)}`;
 
 export const upsertBoxInList = (boxes: ReadonlyArray<SavedBox>, box: SavedBox): Array<SavedBox> => {
-  const idx = boxes.findIndex((b) => (b.id && box.id ? b.id === box.id : b.name === box.name));
+  const idx = boxes.findIndex((b) => (b.id && box.id ? b.id === box.id : b.name === box.name && b.ownerHandle === box.ownerHandle));
   if (idx >= 0) {
     const next = [...boxes];
     next[idx] = { ...next[idx], ...box };
@@ -59,9 +59,6 @@ export const upsertBoxInList = (boxes: ReadonlyArray<SavedBox>, box: SavedBox): 
   }
   return [box, ...boxes];
 };
-
-export const removeBoxFromList = (boxes: ReadonlyArray<SavedBox>, name: string): Array<SavedBox> =>
-  boxes.filter((b) => b.name !== name && b.id !== name);
 
 export const Theme = Schema.Literals(["light", "dark"]);
 export type Theme = typeof Theme.Type;
@@ -494,6 +491,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   AdjustedTermFont: { delta: Schema.Number },
   RebootedBox: { wipe: Schema.Boolean },
   DestroyedBox: {},
+  BoxRemoved: {owner:Schema.String, box:Schema.String, id:Schema.String},
   AuthStateLoaded: { payload: Schema.Unknown },
   LogoutClicked: {},
   LogoutDone: {},

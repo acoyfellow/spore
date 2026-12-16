@@ -1,3 +1,4 @@
+import {boxMetaUrl} from "./repo-path";
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Mount } from "effect/ui";
 import { fetchJsonDeduped, invalidateDedupedGet } from "./fetch-dedupe";
@@ -136,19 +137,20 @@ export const LoadBoxStatusCmd = Command.make("LoadBoxStatusCmd", { args: { box: 
 
 export const UpdateBoxSharesCmd = Command.make(
   "UpdateBoxSharesCmd",
-  { args: { box: Schema.String, sharedWith: Schema.Array(Schema.String) } },
-  ({ box, sharedWith }) =>
+  { args: { owner: Schema.String, box: Schema.String, sharedWith: Schema.Array(Schema.String) } },
+  ({ owner, box, sharedWith }) =>
     Effect.promise(async () => {
       try {
-        const res = await fetch(`/api/boxes/${encodeURIComponent(box)}`, {
+        const res = await fetch(boxMetaUrl(box,owner), {
           method: "PATCH",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ sharedWith }),
         });
-        const payload = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
-        return AppMessage.BoxSharesUpdated({ payload });
+        invalidateDedupedGet(boxMetaUrl(box,owner));
+        const data = await res.json().catch(() => ({})) as Record<string,unknown>;
+        return AppMessage.BoxSharesUpdated({payload:{...data,ok:res.ok && data.ok===true,owner,target:box}});
       } catch (error) {
-        return AppMessage.BoxSharesUpdated({ payload: { ok: false, error: String(error) } });
+        return AppMessage.BoxSharesUpdated({payload:{owner,target:box,ok:false,error:String(error)}});
       }
     })
 );
@@ -679,7 +681,7 @@ export const LoadAuthAndBoxesCmd = Command.make("LoadAuthAndBoxesCmd", {}, () =>
 export const LoadBoxMetaCmd = Command.make("LoadBoxMetaCmd", { args: { box: Schema.String, owner: Schema.NullOr(Schema.String) } }, ({ box, owner }) =>
   Effect.promise(async () => {
     try {
-      const res = await fetchJsonDeduped<Record<string, unknown>>(`/api/boxes/${encodeURIComponent(box)}${owner ? "?owner="+encodeURIComponent(owner) : ""}`, {
+      const res = await fetchJsonDeduped<Record<string, unknown>>(owner ? boxMetaUrl(box,owner) : `/api/boxes/${encodeURIComponent(box)}`, {
         credentials: "same-origin",
       });
       const data = res.data || {};
@@ -733,21 +735,21 @@ export const CreateBoxServerCmd = Command.make(
 
 export const UpdateBoxVisibilityCmd = Command.make(
   "UpdateBoxVisibilityCmd",
-  { args: { box: Schema.String, visibility: Schema.Literals(["private", "public"]) } },
-  ({ box, visibility }) =>
+  { args: { owner: Schema.String, box: Schema.String, visibility: Schema.Literals(["private", "public"]) } },
+  ({ owner, box, visibility }) =>
     Effect.promise(async () => {
       try {
-        invalidateDedupedGet(`/api/boxes/${encodeURIComponent(box)}`);
-        const res = await fetch(`/api/boxes/${encodeURIComponent(box)}`, {
+        const res = await fetch(boxMetaUrl(box,owner), {
           method: "PATCH",
           credentials: "same-origin",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ visibility }),
         });
-        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-        return AppMessage.BoxVisibilityUpdated({ payload: { ok: res.ok, ...data } });
+        invalidateDedupedGet(boxMetaUrl(box,owner));
+        const data = await res.json().catch(() => ({})) as Record<string,unknown>;
+        return AppMessage.BoxVisibilityUpdated({payload:{...data,ok:res.ok && data.ok===true,owner,target:box}});
       } catch (error) {
-        return AppMessage.BoxVisibilityUpdated({ payload: { ok: false, error: String(error) } });
+        return AppMessage.BoxVisibilityUpdated({payload:{owner,target:box,ok:false,error:String(error)}});
       }
     })
 );
@@ -759,17 +761,19 @@ export const LogoutCmd = Command.make("LogoutCmd", {}, () =>
   })
 );
 
-export const DestroyBoxApiCmd = Command.make("DestroyBoxApiCmd", { args: { box: Schema.String } }, ({ box }) =>
+export const DestroyBoxApiCmd = Command.make("DestroyBoxApiCmd", { args: { owner:Schema.String,box: Schema.String } }, ({ owner,box }) =>
   Effect.promise(async () => {
-    invalidateDedupedGet(`/api/boxes/${encodeURIComponent(box)}`);
-    const delRes = await fetch(`/api/boxes/${encodeURIComponent(box)}`, {
-      method: "DELETE",
-      credentials: "same-origin",
-    }).catch(() => null);
-    if (!delRes || delRes.status === 404) {
-      await fetch(`/api/reset?box=${encodeURIComponent(box)}&wipe=1`, { method: "POST" }).catch(() => {});
+    if (!window.confirm(`Permanently delete ${owner}/${box} and its stored workspace?`)) {return Component.noop;}
+    const url=boxMetaUrl(box,owner);
+    const res=await fetch(url,{method:"DELETE",credentials:"same-origin"}).catch(()=>null);
+    const data=await res?.json().catch(()=>null) as {ok?:boolean;verifiedClean?:boolean;deletedId?:string}|null;
+    invalidateDedupedGet(url);
+    if (!res?.ok || !data?.ok || !data.deletedId) {
+      window.alert(`Could not confirm deletion of ${owner}/${box}. Refresh to check its status.`);
+      return Component.noop;
     }
-    return Component.noop;
+    if (!data.verifiedClean) {window.alert(`Removed ${owner}/${box} from the registry. Storage cleanup is unverified.`);}
+    return AppMessage.BoxRemoved({owner,box,id:data.deletedId});
   })
 );
 

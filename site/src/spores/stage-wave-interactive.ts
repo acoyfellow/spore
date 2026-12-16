@@ -1,3 +1,4 @@
+import {boxMetaUrl} from "../app/repo-path";
 import type { Html } from "effect/ui/html";
 import { fetchTextDeduped, invalidateDedupedGet } from "../app/fetch-dedupe";
 import { renderCellStage, INITIAL_CELL_STATE } from './stage-cell';
@@ -800,11 +801,16 @@ export async function runWaveActionAsync(
     case "profile.toggleVisibility": {
       const [boxName, nextVis] = arg.split(":");
       if (!boxName) {return { ok: false, error: "Box name is required" };}
-      return fetchJsonSafe(`/api/boxes/${encodeURIComponent(boxName)}`, {
+      const profileOwner=st.profile.profile?.handle;
+      if (!profileOwner) {return {ok:false,error:"Profile not loaded"};}
+      const url=boxMetaUrl(boxName,profileOwner);
+      const result=await fetchJsonSafe(url, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ visibility: nextVis === "public" ? "public" : "private" }),
       });
+      invalidateDedupedGet(url);
+      return {...result,profileOwner};
     }
     case "traces.refresh": {
       const box = arg || activeBox || "default";
@@ -1478,6 +1484,7 @@ export function applyWaveActionResult(
       const [boxName, nextVis] = arg.split(":");
       const vis: "public" | "private" = nextVis === "public" ? "public" : "private";
       const cur = st.profile.profile;
+      if (p.profileOwner && p.profileOwner!==cur?.handle) {return st;}
       return {
         ...st,
         profile: {

@@ -656,8 +656,9 @@ async function deleteR2PrefixAll(bucket, prefix) {
   return { deletedCount, remainingCount, available: true };
 }
 
-export async function purgeExternalBoxData({ env, boxName, doName, ownerHandle = "" } = {}) {
-  const cleanBox = String(boxName || "").trim();
+export async function purgeExternalBoxData({ env, boxName, doName, ownerHandle = "", scoped = false } = {}) {
+  const cleanBox = String(scoped ? doName || "" : boxName || "").trim();
+  if (scoped && !cleanBox) {return {ok:false,error:"Missing scoped box"};}
   const cleanDo = String(doName || cleanBox).trim();
   const cleanHandle = normalizeHandle(ownerHandle);
 
@@ -691,7 +692,7 @@ export async function purgeExternalBoxData({ env, boxName, doName, ownerHandle =
   if (cleanDo) {
     r2Prefixes.add(`boxes/${cleanDo}/`);
     r2Prefixes.add(`branch-swarm/${cleanDo}/`);
-    r2Prefixes.add(`og/${cleanDo}`);
+    if (!scoped) {r2Prefixes.add(`og/${cleanDo}`);}
   }
   if (cleanBox && cleanBox !== cleanDo) {
     r2Prefixes.add(`boxes/${cleanBox}/`);
