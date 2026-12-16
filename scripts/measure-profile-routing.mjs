@@ -34,11 +34,11 @@ async function sample(build,width,i){
   for(const mode of ['cold','warm','prefetch']) {
     api.length=0;
     if(mode==='prefetch') {
-      // Finish the source document's deferred version read before measuring
+      // Observe the source document's deferred version request before measuring
       // the destination. Otherwise it can be counted against either page.
-      const ready=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/version');
+      const ready=page.waitForRequest(r=>new URL(r.url()).pathname==='/api/version');
       await page.goto(url+'?tab=repositories');
-      await (await ready).finished();
+      await ready;
       const response=page.waitForResponse(r=>r.url()===url && r.status()===200);
       await page.evaluate(()=>{
         const s=document.createElement('script');s.type='speculationrules';
