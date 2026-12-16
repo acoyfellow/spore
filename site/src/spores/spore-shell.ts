@@ -2238,7 +2238,7 @@ export function renderSporeShellView<M>(
           : h.span.class("hidden").children(""),
 
         h.div.class("flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden").children(
-          h.main.attr("data-spore-stage", "1").class("flex-1 min-h-0 overflow-hidden bg-[var(--sp-canvas)]").children(
+          h.main.attr("data-spore-stage", "1").class("flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--sp-canvas)]").children(
             shell.stage.kind === "files"
               ? renderFilesHomePane(shell.stage.dir)
               : shell.stage.kind === "display"
@@ -2257,7 +2257,7 @@ export function renderSporeShellView<M>(
                     .children(
                       h.div
                         .attr("style", "flex-basis: var(--sh-split-pct)")
-                        .class("min-w-0 min-h-0 flex-none overflow-hidden")
+                        .class("min-w-0 min-h-0 flex-none flex flex-col overflow-hidden")
                         .children(renderCodePane(shell.stage.path || firstFile)),
                       h.div
                         .attr("role", "separator")
