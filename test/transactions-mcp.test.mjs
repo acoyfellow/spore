@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MemoryFs } from "../vendor/web.mjs";
-import { renderBenchHtml } from "../src/bench-page.mjs";
+import { renderBenchHtml, parallelReadback } from "../src/bench-page.mjs";
 import { handleMcpRequest, MCP_TOOLS, PREVIEW_MCP_TOOLS } from "../src/mcp.mjs";
 import { WorkspaceStore } from "../src/workspace-store.mjs";
 
@@ -271,4 +271,20 @@ test("renderBenchHtml includes live benchmark runner, Obel Mono font, and honest
   assert.match(html, /Where spore loses/);
   assert.match(html, /Cloudflare Sandbox SDK/);
   assert.match(html, /POST https:\/\/spore\.customer0\.dev\/mcp\?box=my-agent/);
+});
+
+test('anonymous benchmark checks exact post-rewind contents without calling registered fork or reset',async t=>{
+  const html=renderBenchHtml('http://127.0.0.1');
+  assert.doesNotMatch(html,/\/api\/(?:fork|reset)\?/);
+  assert.match(html,/5 concurrent file reads \(one workspace\)/);
+  const urls=new Set();
+  let status=200,text='seed\n';
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    assert.equal(init.credentials,'omit');assert.equal(init.cache,'no-store');assert.equal(init.redirect,'error');
+    urls.add(url);
+    return new Response(url.endsWith('sample=4')?text:'seed\n',{status:url.endsWith('sample=4')?status:200});
+  });
+  assert.equal((await parallelReadback('','scratch')).verified,5);assert.equal(urls.size,5);
+  status=404;await assert.rejects(parallelReadback('','scratch'),/mismatch/);
+  status=200;text='mutated\n';await assert.rejects(parallelReadback('','scratch'),/mismatch/);
 });

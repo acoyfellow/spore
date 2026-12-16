@@ -1,5 +1,6 @@
+import {parallelReadback} from "../src/bench-page.mjs";
 const base = (process.argv[2] || "https://spore.customer0.dev").replace(/\/+$/, "");
-const prefix = `bench-${Date.now().toString(36)}`;
+const prefix = `bench-${crypto.randomUUID().slice(0,18)}`;
 const boxes = [];
 
 function stats(arr) {
@@ -17,7 +18,7 @@ async function timedJson(path, init = {}) {
   const res = await fetch(`${base}${path}`, init);
   const data = await res.json();
   const wallMs = Math.round(performance.now() - t0);
-  if (!res.ok) throw new Error(`HTTP ${res.status} on ${path}: ${JSON.stringify(data)}`);
+  if (!res.ok || data.ok===false || (data.exitCode!=null && data.exitCode!==0)) throw new Error(`HTTP ${res.status} on ${path}: ${JSON.stringify(data)}`);
   return { wallMs, data };
 }
 
@@ -131,27 +132,11 @@ try {
     body: JSON.stringify({ step: stepBeforeMut }),
   });
 
-  const forkTargets = [1, 2, 3, 4, 5].map((n) => {
-    const b = `${prefix}-fork-${n}`;
-    boxes.push(b);
-    return { box: b, cmd: `cat /workspace/base.txt && echo branch-${n}` };
+  const reads=await parallelReadback(base,txBox);
+  const mcpRun=await timedJson('/mcp',{
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize'}),
   });
-  const forkRun = await timedJson(`/api/fork?box=${txBox}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ targets: forkTargets }),
-  });
-
-  const mcpRun = await timedJson(`/mcp?box=${txBox}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "exec", arguments: { cmd: "cat /workspace/base.txt" } },
-    }),
-  });
+  if(mcpRun.data.result?.serverInfo?.name!=='spore') {throw new Error('MCP initialization failed');}
 
   const receipt = {
     measuredAt: new Date().toISOString(),
@@ -165,8 +150,8 @@ try {
       sqliteInSqlite: { wallMs: sqlCreate.wallMs, serverExecMs: sqlCreate.data.execMs, stdout: sqlCreate.data.stdout.trim() },
       shadowRunDiffAndRollback: { wallMs: shadowRun.wallMs, serverExecMs: shadowRun.data.execMs, diff: shadowRun.data.diff },
       transactionalRewind: { wallMs: rewindRun.wallMs, rewoundToStep: rewindRun.data.step },
-      parallel5WayForkAndExec: { wallMs: forkRun.wallMs, forksSucceeded: forkRun.body?.forks?.length ?? forkRun.data.forks.length },
-      mcpToolsCall: { wallMs: mcpRun.wallMs, isError: Boolean(mcpRun.data?.result?.isError) },
+      parallelReadbackOneWorkspace:reads,
+      mcpInitialize:{wallMs:mcpRun.wallMs,server:mcpRun.data.result.serverInfo.name},
     },
     publishedReferenceRangesNotMeasuredHere: {
       cloudflareSandboxSdkContainers: { coldStart: "~1-4s", ram: "multi-GB", strengths: "Docker, Git, Node, Python, outbound net" },
@@ -184,7 +169,5 @@ try {
 
   console.log(JSON.stringify(receipt, null, 2));
 } finally {
-  await Promise.all(
-    boxes.map((b) => fetch(`${base}/api/reset?box=${encodeURIComponent(b)}&wipe=1`, { method: "POST" }).catch(() => {})),
-  );
+  console.error(`Requested ${boxes.length} scratch names; anonymous boxes follow server expiry policy.`);
 }

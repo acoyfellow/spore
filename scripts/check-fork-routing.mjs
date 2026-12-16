@@ -49,4 +49,33 @@ try {
   assert.equal((await meta('orchard')).forks,1);assert.equal(await content('orchard'),'maple orchard content');
   assert.equal(await content('orchard','cedar'),'cedar orchard content');
   console.log('same target race 200/409; sources unchanged');
+  // Actual registered forks are measured only in this isolated signed-in fixture.
+  const targets=Array.from({length:5},(_,i)=>({box:`batch-${i}`,cmd:`cat /workspace/README.md && echo :${i}`}));
+  const start=performance.now();
+  const response=await maple.request.post(api+'&owner=cedar',{data:{targets},timeout:90000});
+  const wallMs=Math.round(performance.now()-start);
+  assert.equal(response.status(),200,await response.text());
+  const {forks}=await response.json();assert.equal(forks.length,5);
+  for(const [i,fork] of forks.entries()) {
+    assert.equal(fork.box,targets[i].box);assert.equal(fork.imported.ok,true);
+    assert.equal(fork.exec.exitCode,0);assert.equal(fork.exec.stdout.trim(),`cedar orchard content:${i}`);
+    assert.equal(await content(fork.box),'cedar orchard content');
+    assert.equal((await meta(fork.box)).forkedFrom,'cedar/orchard');
+  }
+  assert.equal((await meta('orchard','cedar')).forks,7);
+  const again=await maple.request.post(api+'&owner=maple',{data:{targets}});
+  assert.equal(again.status(),409);assert.equal(await content('batch-0'),'cedar orchard content');
+  assert.equal((await meta('orchard')).forks,1);
+  console.log({signedInForkAndExec:forks.length,wallMs,existingRejected:again.status()});
+  // Preserve actual MCP write/exec coverage without asking public discovery for writes.
+  const rpc=async(name,args)=>{
+    const r=await maple.request.post(base+'/mcp?box=batch-0&owner=maple',{data:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}}});
+    assert.equal(r.status(),200);const {result}=await r.json();assert.equal(result?.isError,false,JSON.stringify(result));return result;
+  };
+  await rpc('write_file',{path:'/sum.txt',content:'42\n'});
+  const ran=await rpc('exec',{cmd:'cat /workspace/sum.txt'});
+  assert.match(ran.content[0].text,/42/);
+  const sum=await maple.request.get(base+'/api/files/sum.txt?box=batch-0&owner=maple');
+  assert.equal(await sum.text(),'42\n');assert.equal(await content('orchard','cedar'),'cedar orchard content');
+  console.log('signed-in MCP write and exec readback');
 } finally {await browser.close();}

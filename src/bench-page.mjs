@@ -1,5 +1,18 @@
 import { renderHeadMeta } from "./seo.mjs";
 
+// Serialized into the browser runner as well as used by the CLI. Keep self-contained.
+export async function parallelReadback(base,box) {
+  const start=performance.now();
+  const rows=await Promise.all(Array.from({length:5},async (_,i)=>{
+    const res=await fetch(base+'/api/files/base.txt?box='+encodeURIComponent(box)+'&sample='+i,{cache:'no-store',credentials:'omit',redirect:'error'});
+    return {status:res.status,text:await res.text()};
+  }));
+  for(const row of rows) {
+    if(row.status!==200 || row.text!=='seed\n') {throw new Error('Post-rewind content mismatch');}
+  }
+  return {wallMs:Math.round(performance.now()-start),verified:rows.length};
+}
+
 export function renderBenchHtml(origin) {
   const base = String(origin || "https://spore.customer0.dev").replace(/\/+$/, "");
   return `<!doctype html>
@@ -50,7 +63,7 @@ ${renderHeadMeta(base)}
 </header>
 <main>
   <h1>Live edge benchmark &amp; honest comparison</h1>
-  <p>Click <strong>Run live benchmark</strong> to measure fresh Durable Objects on this exact edge deployment from your browser. Every test cleans up its temporary box afterward.</p>
+  <p>Click <strong>Run live benchmark</strong> to measure fresh Durable Objects on this exact edge deployment from your browser. Uses anonymous scratch boxes subject to the server’s expiry policy. Private fork timing is measured separately in the signed-in local fixture.</p>
   <div class="bar">
     <button id="run">Run live benchmark</button>
     <span class="status" id="status">Idle — or run locally: <code>node scripts/bench.mjs ${base}</code></span>
@@ -132,6 +145,7 @@ ${renderHeadMeta(base)}
   <div class="box"><code>POST ${base}/mcp?box=my-agent</code><br>Tools: <code>exec</code> (supports <code>shadow: true</code>), <code>eval_js</code>, <code>read_file</code>, <code>write_file</code>, <code>list_files</code>, <code>history</code>, <code>rewind</code>, <code>fork</code>.</div>
 </main>
 <script>
+  const readback = ${parallelReadback.toString()};
   const runBtn = document.getElementById('run');
   const rowsEl = document.getElementById('rows');
   const statusEl = document.getElementById('status');
@@ -146,37 +160,40 @@ ${renderHeadMeta(base)}
 
   async function timedJson(url, init) {
     const t0 = performance.now();
-    const res = await fetch(url, init);
+    const res = await fetch(url, {...init,credentials:'omit',redirect:'error'});
     const data = await res.json();
+    if (!res.ok || data.ok===false || data.error || (data.exitCode!=null && data.exitCode!==0)) throw new Error(url+' failed (HTTP '+res.status+')');
     return { ms: Math.round(performance.now() - t0), status: res.status, data };
   }
 
   runBtn.addEventListener('click', async () => {
     runBtn.disabled = true;
     rowsEl.innerHTML = '';
-    const prefix = 'b-' + Date.now().toString(36);
-    const toClean = [];
+    const prefix = 'b-' + crypto.randomUUID().slice(0,18);
+    const scratch = [];
     const step = (msg) => { statusEl.textContent = msg; };
     try {
       step('1/7 Measuring cold boot + uname (2 fresh DOs)...');
       const coldWalls = [], coldExecs = [];
       for (let i = 0; i < 2; i++) {
         const b = prefix + '-c' + i;
-        toClean.push(b);
+        scratch.push(b);
         const r = await timedJson('/api/exec?box=' + b, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'uname -m' }) });
+        if (r.data.stdout?.trim()!=='aarch64') throw new Error('Unexpected uname result');
         coldWalls.push(r.ms);
         coldExecs.push(r.data.execMs ?? 0);
       }
-      addRow('Cold boot + uname (2 fresh DOs)', p50(coldWalls), p50(coldExecs) + ' ms', 'aarch64 · coldBoot=true');
+      addRow('Cold boot + uname (2 fresh DOs)', p50(coldWalls), p50(coldExecs) + ' ms', 'aarch64 · fresh names');
 
       const mainBox = prefix + '-main';
-      toClean.push(mainBox);
+      scratch.push(mainBox);
       await timedJson('/api/exec?box=' + mainBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'echo seed > /workspace/base.txt' }) });
 
       step('2/7 Measuring warm exec (3 runs)...');
       const warmWalls = [], warmExecs = [];
       for (let i = 0; i < 3; i++) {
         const r = await timedJson('/api/exec?box=' + mainBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'echo ok' }) });
+        if (r.data.stdout?.trim()!=='ok') throw new Error('Unexpected echo result');
         warmWalls.push(r.ms);
         warmExecs.push(r.data.execMs ?? 0);
       }
@@ -184,21 +201,21 @@ ${renderHeadMeta(base)}
 
       step('3/7 Measuring static jq + QuickJS-NG...');
       const toolBox = prefix + '-tools';
-      toClean.push(toolBox);
+      scratch.push(toolBox);
       await timedJson('/api/files/nums.json?box=' + toolBox, { method: 'PUT', body: '{"n":[10,20,12]}' });
       await timedJson('/api/exec?box=' + toolBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'true' }) });
       const jqR = await timedJson('/api/exec?box=' + toolBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'jq ".n | add" /workspace/nums.json' }) });
       addRow('Static aarch64 jq transform', jqR.ms, (jqR.data.execMs ?? 0) + ' ms', 'stdout=' + JSON.stringify((jqR.data.stdout || '').trim()));
 
       const jsBox = prefix + '-js';
-      toClean.push(jsBox);
+      scratch.push(jsBox);
       await timedJson('/api/exec?box=' + jsBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'true' }) });
       const jsR = await timedJson('/api/js?box=' + jsBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: 'const x = JSON.parse(std.in.readAsString()); console.log(x.a * x.b);', input: { a: 17, b: 23 } }) });
       addRow('Airgapped QuickJS-NG (/api/js)', jsR.ms, (jsR.data.execMs ?? 0) + ' ms', '17*23=' + (jsR.data.stdout || '').trim());
 
       step('4/7 Measuring Warden shadow-run (speculative diff + rollback)...');
       const txBox = prefix + '-tx';
-      toClean.push(txBox);
+      scratch.push(txBox);
       await timedJson('/api/exec?box=' + txBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'echo seed > /workspace/base.txt' }) });
       const shR = await timedJson('/api/exec?box=' + txBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'echo sneaky > /workspace/shadow.txt && rm /workspace/base.txt', shadow: true }) });
       const checkAfterShadow = await timedJson('/api/files?box=' + txBox);
@@ -206,29 +223,23 @@ ${renderHeadMeta(base)}
       addRow('Shadow-run diff + rollback', shR.ms, (shR.data.execMs ?? 0) + ' ms', 'added=' + JSON.stringify(shR.data.diff?.added) + ' deleted=' + JSON.stringify(shR.data.diff?.deleted) + ' · rolledBack=' + stillHasBase, stillHasBase);
 
       step('5/7 Measuring transactional rewind...');
-      const stepBefore = shR.data.step ?? 1;
+      const stepBefore = shR.data.step;
+      if (!Number.isInteger(stepBefore) || !stillHasBase) throw new Error('Shadow rollback not confirmed');
       await timedJson('/api/exec?box=' + txBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'echo mutated > /workspace/base.txt && echo extra > /workspace/extra.txt' }) });
       const rwR = await timedJson('/api/rewind?box=' + txBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ step: stepBefore }) });
       addRow('Transactional rewind (DO SQLite)', rwR.ms, 'n/a', 'rewound to step ' + rwR.data.step + ' · files=' + rwR.data.files);
 
-      step('6/7 Measuring 5-way parallel DO fork fan-out...');
-      const forkTargets = [1, 2, 3, 4, 5].map((n) => {
-        const b = prefix + '-f' + n;
-        toClean.push(b);
-        return { box: b, cmd: 'cat /workspace/base.txt && echo branch-' + n };
-      });
-      const fkR = await timedJson('/api/fork?box=' + txBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ targets: forkTargets }) });
-      addRow('5-way parallel DO fork + exec', fkR.ms, 'parallel', (fkR.data.forks || []).length + '/5 sibling DOs returned');
-
-      step('7/7 Measuring MCP tools/call roundtrip...');
-      const mcpR = await timedJson('/mcp?box=' + txBox, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'exec', arguments: { cmd: 'cat /workspace/base.txt' } } }) });
-      addRow('Streamable HTTP MCP (/mcp)', mcpR.ms, 'n/a', 'isError=' + Boolean(mcpR.data?.result?.isError));
-
-      step('Done — cleaned up ' + toClean.length + ' temporary boxes.');
+      step('6/7 Checking parallel reads after rewind...');
+      const reads=await readback('',txBox);
+      addRow('5 concurrent file reads (one workspace)',reads.wallMs,'n/a',reads.verified+'/5 matched seed');
+      step('7/7 Measuring MCP initialization...');
+      const rpc = await timedJson('/mcp', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize'})});
+      if(rpc.data.result?.serverInfo?.name!=='spore') throw new Error('MCP initialization failed');
+      addRow('MCP initialize',rpc.ms,'n/a',rpc.data.result.serverInfo.name);
+      step('Done · '+scratch.length+' scratch boxes subject to expiry');
     } catch (err) {
       step('Benchmark error: ' + String(err));
     } finally {
-      await Promise.all(toClean.map((b) => fetch('/api/reset?box=' + b + '&wipe=1', { method: 'POST' }).catch(() => {})));
       runBtn.disabled = false;
     }
   });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 const base = (process.argv[2] || "https://spore.customer0.dev").replace(/\/+$/, "");
-const prefix = `vp-${Date.now().toString(36)}`;
+const prefix = `vp-${crypto.randomUUID().slice(0,18)}`;
 const boxes = [];
 
 async function jsonReq(path, init = {}) {
@@ -102,23 +102,13 @@ try {
   const afterRewind = await jsonReq(`/api/files?box=${mainBox}`);
   assert.equal(afterRewind.body.files.some((f) => f.path === "/oops.txt"), false);
 
-  const f1 = `${prefix}-f1`;
-  const f2 = `${prefix}-f2`;
-  boxes.push(f1, f2);
-  const forked = await jsonReq(`/api/fork?box=${mainBox}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      targets: [
-        { box: f1, cmd: "cat /workspace/sum.txt && echo branch-1" },
-        { box: f2, cmd: 'sqlite3 /workspace/app.db "SELECT x FROM t;" && echo branch-2' },
-      ],
-    }),
+  // The public smoke check must not create registered repositories.
+  // Authenticated parallel imports + command output are tested by check-fork-routing.
+  const denied = await jsonReq('/api/fork?box=lab-memfs&owner=spore', {
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({to:`${prefix}-private`}),redirect:'error',
   });
-  assert.equal(forked.status, 200);
-  assert.equal(forked.body.forks.length, 2);
-  assert.equal(forked.body.forks[0].exec.stdout.trim(), "42\nbranch-1");
-  assert.equal(forked.body.forks[1].exec.stdout.trim(), "7\nbranch-2");
+  assert.equal(denied.status,401);
+  assert.equal(denied.body.ok,false);
 
   const mcpBox = `${prefix}-mcp`;
   boxes.push(mcpBox);
@@ -135,32 +125,8 @@ try {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
   });
-  assert.equal(mcpTools.body.result.tools.length, 25);
-
-  const mcpWrite = await jsonReq(`/mcp?box=${mcpBox}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 3,
-      method: "tools/call",
-      params: { name: "write_file", arguments: { path: "/sum.txt", content: "42\n" } },
-    }),
-  });
-  assert.equal(mcpWrite.body.result.isError, false);
-
-  const mcpCall = await jsonReq(`/mcp?box=${mcpBox}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 4,
-      method: "tools/call",
-      params: { name: "exec", arguments: { cmd: "cat /workspace/sum.txt" } },
-    }),
-  });
-  assert.equal(mcpCall.body.result.isError, false);
-  assert.match(mcpCall.body.result.content[0].text, /42/);
+  assert.equal(mcpTools.status,200);
+  assert.ok(mcpTools.body.result.tools.some(tool=>tool.name==='list_files'));
 
   const blockedExport = await fetch(`${base}/api/_export?box=${mainBox}`);
   assert.equal(blockedExport.status, 404, "/api/_export must return 404");
@@ -170,21 +136,6 @@ try {
     body: "{}",
   });
   assert.equal(blockedImport.status, 404, "/api/_import must return 404");
-
-  const warmTarget = `${prefix}-warmfork`;
-  boxes.push(warmTarget);
-  await jsonReq(`/api/exec?box=${warmTarget}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ cmd: "echo old > /workspace/old.txt && cat /workspace/old.txt" }),
-  });
-  const warmFork = await jsonReq(`/api/fork?box=${mainBox}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ to: warmTarget, cmd: "cat /workspace/sum.txt" }),
-  });
-  assert.equal(warmFork.status, 200);
-  assert.equal(warmFork.body.forks[0].exec.stdout.trim(), "42");
 
   const pruneBox = `${prefix}-prune`;
   boxes.push(pruneBox);
@@ -250,9 +201,9 @@ try {
           "shadow_run_diff_and_rollback",
           "transactional_history_and_rewind",
           "pruned_step_rewind_fail_closed",
-          "parallel_do_fork_and_warm_import_cache_flush",
+          "anonymous_fork_rejected",
           "internal_api_underscore_404",
-          "streamable_http_mcp",
+          "streamable_http_mcp_discovery",
           "sundog_warden_eperm_and_no_shadow_bypass",
         ],
       },
@@ -261,7 +212,5 @@ try {
     ),
   );
 } finally {
-  await Promise.all(
-    boxes.map((b) => fetch(`${base}/api/reset?box=${encodeURIComponent(b)}&wipe=1`, { method: "POST" }).catch(() => {})),
-  );
+  console.error(`Requested ${boxes.length} scratch names; anonymous boxes follow server expiry policy.`);
 }

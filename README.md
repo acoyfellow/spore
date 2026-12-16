@@ -21,7 +21,7 @@ Spore collapses the entire stack into **one primitive**:
 > **Spore = Repo = Box** — one URL (`/<handle>/<name>`), backed by one Durable Object.
 
 - **Push code, get a living machine.** `git clone` and `git push` read and write `/workspace` directly in DO SQLite. Every commit updates the live filesystem, triggers WebSocket push events (`/ws/events`), and can promote through a gated live preview (`/preview/<name>`, `/live/<name>`).
-- **Fork a universe, not just text.** Clicking **Fork** or calling `POST /api/fork` clones files, history, and runtime state into a fresh, isolated sibling Durable Object in milliseconds — private to you when signed in, public and instant when exploring.
+- **Fork a workspace.** Sign in and choose **Fork** to copy the current files into a new private spore. Commit history and running processes are not copied. Existing names are rejected.
 - **Built for humans and agents on the exact same state.** Open the browser workbench, attach a streaming `/dev/pts/0` terminal, push over Git, hit the OpenAPI HTTP endpoints, or connect any MCP client to `/mcp?box=<name>`. Every door mutates the same transactional Durable Object.
 - **Proof at the kernel boundary.** Every execution can be dry-run (`shadow: true`), rewound (`rewind`), gated by whole-program Datalog rules (`semguard`), enforced synchronously at real Linux syscalls (`openat`, `execve`, `connect` via `kw_warden` + 8-byte temporal bitboard), and sealed into an Ed25519 hash-chained receipt.
 - **Yours to run anywhere.** Deploy a standalone private cell for yourself or your company with zero dependency on a central hub (`SPORE_PRIVATE_MODE`, `SPORE_ALLOWED_DOMAINS`, `SPORE_ALLOWED_EMAILS`, or Cloudflare Access).
@@ -81,8 +81,8 @@ curl -sS -X POST "$URL/api/exec?box=demo" \
   -H 'content-type: application/json' \
   -d '{"cmd":"uname -srm && jq \".nums | add\" /workspace/data.json"}'
 
-# Clone the entire workspace into an isolated sibling Durable Object
-curl -sS -X POST "$URL/api/fork?box=demo" \
+# From an authenticated client, replace OWNER with the source profile handle
+curl -sS -X POST "$URL/api/fork?box=demo&owner=OWNER" \
   -H 'content-type: application/json' \
   -d '{"to":"demo-experiment"}'
 
