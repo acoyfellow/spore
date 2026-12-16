@@ -1,4 +1,4 @@
-import { mountPath } from "../../src/spores/canonical-route.mjs";
+import { mountPath, profilePath, profileQuery, profileTitle } from "../../src/spores/canonical-route.mjs";
 import { UnclaimedBannerMount } from "./spores/connect-and-claim";
 import { Html } from "effect/ui/html";
 import { renderDocs } from './docs';
@@ -253,6 +253,9 @@ export const SporeApp = Html.component({
       if (hydratedRepoOpen && boot.repoOpen) {
         initialWaveHub = applyWaveActionResult(initialWaveHub, "repo.open", boot.repoOpen.path, boot.repoOpen);
       }
+    }
+    if ($.props.initialPage === "profile") {
+      initialWaveHub = { ...initialWaveHub, profile: { ...initialWaveHub.profile, ...profileQuery($.props.initialSearch) } };
     }
     const base = $.set({
       theme: $.props.initialTheme,
@@ -631,12 +634,16 @@ export const SporeApp = Html.component({
           RunWaveActionCmd.make({ action: "repo.load", arg: name, waveHub: nextHub, activeBox: name })
         );
       },
-      HistoryPopped: ({ page, docSlug, box, tab, lab }) => {
+      HistoryPopped: ({ page, docSlug, box, tab, lab, search, owner }) => {
+        const current = $.model.waveHub as WaveHubState;
+        const restored = page === "profile" ? { ...current, profile: { ...current.profile, ...profileQuery(search) } } : current;
         const boxes = $.model.boxes as ReadonlyArray<SavedBox>;
         const found = box ? boxes.find((b) => b.name === box || b.id === box) : null;
         const next = $.set({
           ...$.model,
           page,
+          repoOwner: owner,
+          waveHub: restored,
           boxMeta: found ?? null,
           boxAccessError: null,
           docSlug,
@@ -650,7 +657,7 @@ export const SporeApp = Html.component({
           sessionEpoch: box !== $.model.box ? $.model.sessionEpoch + 1 : $.model.sessionEpoch,
         });
         if (page === "profile" && box) {
-          const hub = $.model.waveHub as WaveHubState;
+          const hub = restored;
           if (hub.profile.profile?.handle !== box) {
             const waveHub = markWaveBusy(hub, "profile.load", box);
             return next.set({ ...next.model, waveHub }).run(
@@ -2549,7 +2556,8 @@ export const SporeApp = Html.component({
       },
       HomeBoxFilterChanged: ({ query }) => $.set({ ...$.model, homeBoxFilter: query }),
       NavigatedProfile: ({ handle }) => {
-        const nextHub = markWaveBusy($.model.waveHub as WaveHubState, "profile.load", handle);
+        const hub = $.model.waveHub as WaveHubState;
+        const nextHub = markWaveBusy({ ...hub, profile: { ...hub.profile, ...profileQuery("") } }, "profile.load", handle);
         return $.set({ ...$.model, page: "profile", box: handle, switcherOpen: false, waveHub: nextHub }).run(
           PushUrl.make({ page: "profile", docSlug: "install", box: handle }),
           RunWaveActionCmd.make({ action: "profile.load", arg: handle, waveHub: nextHub, activeBox: null })
@@ -2768,6 +2776,15 @@ export const SporeApp = Html.component({
       },
       WaveFieldChanged: ({ field, value }) => {
         const nextHub = applyWaveFieldChange($.model.waveHub as WaveHubState, field, value);
+        if ($.model.page === "profile" && $.model.box && typeof window !== "undefined" &&
+            ["profile.tab", "profile.query", "profile.visFilter", "profile.sort"].includes(field)) {
+          const path = profilePath($.model.box, nextHub.profile);
+          if (path !== location.pathname + location.search) {
+            const method = field === "profile.query" ? "replaceState" : "pushState";
+            history[method]({ page: "profile", box: $.model.box }, "", path);
+            document.title = profileTitle($.model.box, nextHub.profile.tab);
+          }
+        }
         if (field === "community.sort") {
           const busyHub = markWaveBusy(nextHub, "community.load", "");
           return $.set({ ...$.model, waveHub: busyHub }).run(
@@ -3385,7 +3402,7 @@ export const SporeApp = Html.component({
                     onSaveProfile: () => AppMessage.WaveActionTriggered({ action: "profile.save", arg: "" }),
                     onCopyProfileLink: (handle) => {
                       const origin = typeof location !== "undefined" ? location.origin : "";
-                      navigator.clipboard?.writeText(`${origin}/${encodeURIComponent(handle)}`).catch(() => {});
+                      navigator.clipboard?.writeText(origin + profilePath(handle, typed.waveHub.profile)).catch(() => {});
                       return AppMessage.WaveFieldChanged({ field: "profile.copiedLink", value: "1" });
                     },
                     onTogglePin: (boxName) => AppMessage.WaveActionTriggered({ action: "profile.togglePin", arg: boxName }),
@@ -3598,6 +3615,7 @@ export function buildInitialAppProps(opts: {
     route: initialRoute,
     props: {
       initialTheme: opts.theme,
+      initialSearch: opts.search,
       initialPage: initialRoute.page,
       initialDoc: initialRoute.docSlug,
       initialBox: extPreviewBox || autoImportBox || initialRoute.box,

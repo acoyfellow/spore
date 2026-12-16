@@ -197,3 +197,32 @@ export function parseGitRoute(path) {
   const repo = parseCanonicalOwnerRepoRoute(`/${match[1]}/${match[2]}`);
   return repo ? { owner: repo.owner, name: repo.name, action: match[3] } : null;
 }
+
+function pick(params, key, choices) {
+  const value = params.get(key);
+  return choices.includes(value) ? value : choices[0];
+}
+
+export function profileQuery(search) {
+  const params = new URLSearchParams(search);
+  return {
+    tab: pick(params, 'tab', ['overview', 'repositories', 'starred']),
+    query: params.get('q') ?? '',
+    sort: pick(params, 'sort', ['updated', 'name', 'stars']),
+    visibilityFilter: pick(params, 'visibility', ['all', 'public', 'private']),
+  };
+}
+
+export function profilePath(handle, state) {
+  const params = new URLSearchParams();
+  if (state.tab !== 'overview') {params.set('tab', state.tab);}
+  if (state.query) {params.set('q', state.query);}
+  if (state.sort !== 'updated') {params.set('sort', state.sort);}
+  if (state.visibilityFilter !== 'all') {params.set('visibility', state.visibilityFilter);}
+  return `/${encodeURIComponent(handle)}${params.size ? '?' + params.toString() : ''}`;
+}
+
+export function profileTitle(handle, tab) {
+  const section = tab === 'repositories' ? 'Repositories' : tab === 'starred' ? 'Starred' : 'Overview';
+  return `${section} · @${handle} · Spore`;
+}

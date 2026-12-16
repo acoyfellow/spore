@@ -23,11 +23,19 @@ export const spec = {
       forkCount: 0,
       repoRoute: null,
       profileCard: null,
+      tab: "overview",
+      url: "/team",
     };
   },
 
   actions(s, cfg) {
     const out = [];
+    for (const tab of ["overview", "repositories", "starred"]) {
+      if (s.tab !== tab) {
+        const url = tab === "overview" ? "/team" : `/team?tab=${tab}`;
+        out.push({ action: `navigate_${tab}`, next: { ...s, tab, url } });
+      }
+    }
     if (!s.profileCard) {
       for (const owner of ["acoyfellow", "team"]) {
         for (const visibility of ["public", "private"]) {
@@ -98,6 +106,10 @@ export const spec = {
   },
 
   invariants: {
+    ProfileTabRestorable(s) {
+      const url = new URL(s.url, "https://example.org");
+      return url.pathname === "/team" && (url.searchParams.get("tab") || "overview") === s.tab;
+    },
     SharedDestinationPreservesOwner(s) {
       const repo = s.repoRoute;
       if (!repo) {return true;}

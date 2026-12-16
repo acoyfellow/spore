@@ -17,3 +17,12 @@ export type MountKind = 'apps' | 'live';
 export function parseMount(path: string): {kind: MountKind; owner: string; name: string; subpath: string} | null;
 export function mountPath(owner: string, name: string, kind?: MountKind): string;
 export function parseGitRoute(path: string): {owner: string; name: string; action: 'info/refs' | 'git-upload-pack' | 'git-receive-pack'} | null;
+export type ProfileQuery = {
+  tab: 'overview' | 'repositories' | 'starred';
+  query: string;
+  sort: 'updated' | 'name' | 'stars';
+  visibilityFilter: 'all' | 'public' | 'private';
+};
+export function profileQuery(search: string): ProfileQuery;
+export function profilePath(handle: string, state: ProfileQuery): string;
+export function profileTitle(handle: string, tab: ProfileQuery['tab']): string;

@@ -105,6 +105,9 @@ import {
   parseFileRoute,
   parseCanonicalOwnerRepoRoute,
   parseCanonicalProfileRoute,
+  profileQuery,
+  profilePath,
+  profileTitle,
   parseGitRoute,
   parseMount,
   mountPath,
@@ -5034,7 +5037,40 @@ function isCatalogRoute(owner, name) {
   return (owner === "acoyfellow" || owner === "spore") && CANONICAL_LAB_IDS.has(name);
 }
 
-async function preloadSsrRouteData(request, env, url, identity, extraBoot = null) {
+async function loadProfileView(env, url, rawProfile, viewerEmail, adminGate) {
+    const handleLower = String(rawProfile.handle || "").toLowerCase();
+    const isOwnProfile = Boolean(
+      (viewerEmail && rawProfile.email && viewerEmail.toLowerCase() === String(rawProfile.email).toLowerCase()) ||
+        ((handleLower === "spore" || handleLower === "acoyfellow") && adminGate.allow)
+    );
+    const extraEmails = profileServiceAccount(rawProfile);
+    const params = new URLSearchParams({
+      handle: rawProfile.handle,
+      includeBoxes: "1",
+      includePrivate: isOwnProfile ? "1" : "0",
+      ...(extraEmails ? { extraEmails } : {}),
+      viewer: viewerEmail,
+      origin: url.origin,
+    });
+    const full = await callBoxRegistryRoute(env, "GET", `/profile?${params.toString()}`);
+    const fullProfile = full.data?.profile || rawProfile;
+    const safeProfile = { ...stripProfileEmail(fullProfile), isOwnProfile };
+    const boxes = Array.isArray(full.data?.boxes)
+      ? full.data.boxes.map((item) => {
+          const { ownerEmail: _hidden, ...rest } = item;
+          return rest;
+        })
+      : [];
+    const starredBoxes = Array.isArray(full.data?.starredBoxes)
+      ? full.data.starredBoxes.map((item) => {
+          const { ownerEmail: _hidden, ...rest } = item;
+          return rest;
+        })
+      : [];
+    return { ok: true, found: true, profile: safeProfile, boxes, starredBoxes };
+}
+
+async function preloadSsrRouteData(request, env, url, identity, extraBoot = null, profileProbe = null) {
   if (!env?.SPORE || extraBoot?.notFound || extraBoot?.gitPage) {return {};}
   const cleanPath = url.pathname.replace(/\/+$/, "") || "/";
   const viewerEmail = identity?.authenticated ? String(identity?.user?.email || "") : "";
@@ -5051,42 +5087,12 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
     return extra;
   }
 
-  const profileMatch = cleanPath.match(/^\/u\/([^/]+)$/);
-  const canonicalProfile = !profileMatch ? parseCanonicalProfileRoute(url.pathname) : null;
-  const profileHandle = profileMatch
-    ? sanitizeHandle(decodeURIComponent(profileMatch[1]))
-    : canonicalProfile
-      ? canonicalProfile.handle
-      : "";
+  const profileHandle = parseCanonicalProfileRoute(url.pathname)?.handle;
   if (profileHandle) {
     try {
-      const probe = await callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(profileHandle)}`);
-      const rawProfile = probe.data?.profile || null;
+      const rawProfile = profileProbe || (await callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(profileHandle)}`)).data?.profile;
       if (rawProfile) {
-        const handleLower = String(rawProfile.handle || "").toLowerCase();
-        const adminGate = checkAdminAccess({ request, identity, env });
-        const isOwnProfile = Boolean(
-          (viewerEmail && rawProfile.email && viewerEmail.toLowerCase() === String(rawProfile.email).toLowerCase()) ||
-            ((handleLower === "spore" || handleLower === "acoyfellow") && adminGate.allow)
-        );
-        const extraEmails = profileServiceAccount(rawProfile);
-        const params = new URLSearchParams({
-          handle: rawProfile.handle,
-          includeBoxes: "1",
-          includePrivate: isOwnProfile ? "1" : "0",
-          ...(extraEmails ? { extraEmails } : {}),
-          viewer: viewerEmail,
-          origin: url.origin,
-        });
-        const full = await callBoxRegistryRoute(env, "GET", `/profile?${params.toString()}`);
-        const fullProfile = full.data?.profile || rawProfile;
-        extra.profile = {
-          ok: true,
-          found: true,
-          profile: fullProfile,
-          boxes: Array.isArray(full.data?.boxes) ? full.data.boxes : [],
-          starredBoxes: Array.isArray(full.data?.starredBoxes) ? full.data.starredBoxes : [],
-        };
+        extra.profile = await loadProfileView(env, url, rawProfile, viewerEmail, checkAdminAccess({ request, identity, env }));
       }
     } catch {}
     return extra;
@@ -5160,8 +5166,9 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
   return extra;
 }
 
-async function buildServerBootPayload(request, env, url, extraBoot = null) {
+async function buildServerBootPayload(request, env, url, extraBoot = null, profileProbe = null) {
   const identity = await resolveIdentity(request, env);
+  const routeRead = preloadSsrRouteData(request, env, url, identity, extraBoot, profileProbe);
   let resolvedUser = identity.authenticated ? identity.user : null;
   if (resolvedUser?.email && env?.SPORE) {
     try {
@@ -5213,11 +5220,11 @@ async function buildServerBootPayload(request, env, url, extraBoot = null) {
       } catch {}
     }
   }
-  const routeData = await preloadSsrRouteData(request, env, url, identity, extraBoot);
+  const routeData = await routeRead;
   return { auth, boxes, boxMeta, boxAccessError, ...routeData };
 }
 
-async function serveHydratedSpaHtml(request, env, url, extraBoot = null, seoOpts = null) {
+async function serveHydratedSpaHtml(request, env, url, extraBoot = null, seoOpts = null, profileProbe = null) {
   const spaReq = new Request(new URL("/", request.url), { method: "GET" });
   const spaRes = await env.ASSETS.fetch(spaReq);
   if (spaRes.status === 404) {return spaRes;}
@@ -5225,7 +5232,7 @@ async function serveHydratedSpaHtml(request, env, url, extraBoot = null, seoOpts
   if (!contentType.includes("text/html")) {return spaRes;}
   const rawHtml = await spaRes.text();
   const html = seoOpts ? applyDynamicSeoToHtml(rawHtml, url.origin, seoOpts) : rawHtml;
-  const basePayload = await buildServerBootPayload(request, env, url, extraBoot);
+  const basePayload = await buildServerBootPayload(request, env, url, extraBoot, profileProbe);
   const payload = extraBoot && typeof extraBoot === "object" ? { ...basePayload, ...extraBoot } : basePayload;
   const theme = readThemeCookie(request);
   let ssr = { ok: false, html: "", serializedState: "", failures: 0 };
@@ -6444,37 +6451,8 @@ async function handleCommunityRoutes(request, env, url) {
       );
     }
 
-    const handleLower = String(rawProfile.handle || "").toLowerCase();
-    const isOwnProfile = Boolean(
-      (viewerEmail && rawProfile.email && viewerEmail.toLowerCase() === String(rawProfile.email).toLowerCase()) ||
-        ((handleLower === "spore" || handleLower === "acoyfellow") && adminGate.allow)
-    );
-    const extraEmails = profileServiceAccount(rawProfile);
-    const params = new URLSearchParams({
-      handle: rawProfile.handle,
-      includeBoxes: "1",
-      includePrivate: isOwnProfile ? "1" : "0",
-      ...(extraEmails ? { extraEmails } : {}),
-      viewer: viewerEmail,
-      origin: url.origin,
-    });
-    const full = await callBoxRegistryRoute(env, "GET", `/profile?${params.toString()}`);
-    const fullProfile = full.data?.profile || rawProfile;
-    const safeProfile = { ...stripProfileEmail(fullProfile), isOwnProfile };
-    const boxes = Array.isArray(full.data?.boxes)
-      ? full.data.boxes.map((item) => {
-          const { ownerEmail: _hidden, ...rest } = item;
-          return rest;
-        })
-      : [];
-    const starredBoxes = Array.isArray(full.data?.starredBoxes)
-      ? full.data.starredBoxes.map((item) => {
-          const { ownerEmail: _hidden, ...rest } = item;
-          return rest;
-        })
-      : [];
     return Response.json(
-      { ok: true, found: true, profile: safeProfile, boxes, starredBoxes },
+      await loadProfileView(env, url, rawProfile, viewerEmail, adminGate),
       { status: 200, headers: { "cache-control": "no-store" } }
     );
   }
@@ -8564,7 +8542,6 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         url.pathname === "/repo/" ||
         url.pathname.startsWith("/repo/") ||
         url.pathname.startsWith("/p/") ||
-        url.pathname.startsWith("/u/") ||
         url.pathname === "/explore" ||
         url.pathname === "/explore/" ||
         url.pathname === "/account" ||
@@ -8873,10 +8850,12 @@ async function handleSporeWorkerFetch(request, env, ctx) {
     const canonicalProfile = request.method === "GET" && env.ASSETS ? parseCanonicalProfileRoute(url.pathname) : null;
     if (canonicalProfile) {
       const h = canonicalProfile.handle;
+      let profileProbe = null;
       let exists = h === "spore" || h === "acoyfellow";
       if (!exists) {
         const probe = await callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(h)}`);
         exists = Boolean(probe.data?.found && probe.data?.profile);
+        if (exists) {profileProbe = probe.data.profile;}
       }
       if (!exists) {
         const id = await resolveIdentity(request, env);
@@ -8885,7 +8864,10 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         }
       }
       if (exists) {
-        const hydrated = await serveHydratedSpaHtml(request, env, url);
+        const state = profileQuery(url.search);
+        const hydrated = await serveHydratedSpaHtml(request, env, url, null, {
+          title: profileTitle(h, state.tab), path: profilePath(h, state),
+        }, profileProbe);
         if (hydrated.status !== 404) {return hydrated;}
       }
     }

@@ -1,3 +1,4 @@
+import { profilePath } from "../../../src/spores/canonical-route.mjs";
 import { profileDescription } from "./acoyfellow-descriptions";
 import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";
@@ -239,7 +240,7 @@ export function renderPublicProfileView<M>(
   const filteredBoxes = allVisibleBoxes
     .filter((b) => {
       const vis = b.visibility || "public";
-      if (ownerMode && st.visibilityFilter !== "all" && vis !== st.visibilityFilter) {return false;}
+      if (st.visibilityFilter !== "all" && vis !== st.visibilityFilter) {return false;}
       if (!needle) {return true;}
       const tagList = Array.isArray(b.tags) ? b.tags : Array.isArray(b.labTags) ? b.labTags : [];
       return `${b.name} ${b.image} ${b.description ?? ""} ${originalDescriptions.get(b.name) ?? ""} ${tagList.join(" ")}`.toLowerCase().includes(needle);
@@ -253,7 +254,7 @@ export function renderPublicProfileView<M>(
       return tb - ta || a.name.localeCompare(b.name);
     });
 
-  const filteredLabs = profileLabsPool.length > 0
+  const filteredLabs = profileLabsPool.length > 0 && st.visibilityFilter !== "private"
     ? profileLabsPool.filter((item) => {
         if (!needle) {return true;}
         return [item.id, item.title, item.shortTitle, item.summary, originalSummaries.get(item.id), ...item.tags]
@@ -695,14 +696,14 @@ export function renderPublicProfileView<M>(
           ] as const
         ).map(([id, label, count]) => {
           const active = st.tab === id;
-          return h.button
+          return h.a
             .key(id)
-            .attr("type", "button")
+            .attr("href", profilePath(profile.handle, { ...st, tab: id }))
             .attr("role", "tab")
             .attr("data-profile-tab", id)
             .attr("aria-selected", active ? "true" : "false")
             .class("sp-utab")
-            .on("click", opts.onTabChange(id))
+            .on("click", (ev) => ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0 ? undefined : opts.onTabChange(id), { preventDefault: true })
             .children(
               h.span.children(label),
               count !== null

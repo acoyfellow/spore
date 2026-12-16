@@ -1,5 +1,5 @@
 import type { FileRoute } from "../../../src/spores/canonical-route.mjs";
-import { buildFileRoute, parseFileRoute } from "../../../src/spores/canonical-route.mjs";
+import { buildFileRoute, parseFileRoute, parseCanonicalProfileRoute, profileTitle, profileQuery } from "../../../src/spores/canonical-route.mjs";
 import { syncCloudtermTheme } from '../term';
 import { DOC_PAGES, docPathFromSlug, docSlugFromPath } from '../docs';
 import type { DocSlug } from '../docs';
@@ -132,10 +132,6 @@ export const parseRoute = (
   if (clean === "/sketch") {
     return { page: "sketch", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
-  if (clean.startsWith("/u/")) {
-    const handle = decodeURIComponent(clean.slice("/u/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
-    if (handle) {return { page: "profile", docSlug: "install", box: handle, tab: "console", lab: null, owner: null, filePath: null };}
-  }
   if (clean.startsWith("/repo/")) {
     const box = decodeURIComponent(clean.slice("/repo/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
     if (box) {return { page: "repo", docSlug: "install", box, tab: "console", lab: null, owner: "spore", filePath: queryFile };}
@@ -206,17 +202,9 @@ export const parseRoute = (
   if (ghMatch) {
     return { page: "repo", docSlug: "install", box: ghMatch[2], tab: "console", lab: null, owner: ghMatch[1], filePath: queryFile };
   }
-  const singleProfileMatch = /^\/([a-z0-9][a-z0-9_-]{1,31})$/i.exec(clean);
-  if (singleProfileMatch) {
-    const reserved = new Set([
-      "api", "auth", "box", "boxes", "brand", "cell", "demo", "docs", "explore", "feed",
-      "git", "health", "lab", "labs", "live", "mcp", "new", "offline", "p", "pi",
-      "preview", "repo", "sketch", "admin", "u", "ws", "account",
-    ]);
-    const candidate = singleProfileMatch[1].toLowerCase();
-    if (!reserved.has(candidate)) {
-      return { page: "profile", docSlug: "install", box: candidate, tab: "console", lab: null, owner: null, filePath: null };
-    }
+  const profile = parseCanonicalProfileRoute(pathname);
+  if (profile) {
+    return { page: "profile", docSlug: "install", box: profile.handle, tab: "console", lab: null, owner: null, filePath: null };
   }
   return { page: "home", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
 };
@@ -297,7 +285,7 @@ export const syncDocumentTitle = (
     return;
   }
   if (page === "profile" && box) {
-    document.title = `@${box} — spore`;
+    document.title = profileTitle(box, profileQuery(location.search).tab);
     return;
   }
   if (page === "repo" && box) {
