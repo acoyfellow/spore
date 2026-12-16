@@ -57,6 +57,9 @@ test("real workerd E2E: Linux 7.3 kernel boot, measured bootMs, kw_warden symlin
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const persistDir = path.join(REPO, ".cache", `workerd-e2e-${Date.now()}-${port}`);
+  const safePath = fs.existsSync("/opt/homebrew/bin/git")
+    ? `/opt/homebrew/bin:${process.env.PATH || ""}`
+    : process.env.PATH || "";
   const logs = [];
   const child = spawn(
     "npx",
@@ -68,6 +71,8 @@ test("real workerd E2E: Linux 7.3 kernel boot, measured bootMs, kw_warden symlin
       "127.0.0.1",
       "--port",
       String(port),
+      "--inspector-port",
+      "0",
       "--persist-to",
       persistDir,
       "--show-interactive-dev-session=false",
@@ -75,7 +80,7 @@ test("real workerd E2E: Linux 7.3 kernel boot, measured bootMs, kw_warden symlin
     {
       cwd: REPO,
       detached: true,
-      env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" },
+      env: { ...process.env, PATH: safePath, CI: "1", WRANGLER_SEND_METRICS: "false" },
       stdio: ["ignore", "pipe", "pipe"],
     },
   );

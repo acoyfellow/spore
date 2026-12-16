@@ -471,23 +471,24 @@ const INDEX_HTML = `<!doctype html>
   :focus-visible { outline: 3px solid var(--solar-flare); outline-offset: 3px; }
   input {
     background: var(--ceramic-white); color: var(--ink-obsidian); border: 1px solid var(--ink-obsidian);
-    border-radius: 0; padding: 8px 10px; font: 700 13px/1.2 var(--mono);
+    border-radius: 0; padding: 8px 10px; font: 700 13px/1.2 var(--mono); max-width: 100%; min-width: 0;
   }
-  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; }
   .bar-track { height: 14px; background: rgba(2, 12, 36, 0.35); border-inline: 1px solid var(--ink-ceramic); }
   .bar-fill { height: 100%; transition: width 360ms ease; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--gutter); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: var(--gutter); }
   .kpi { background: rgba(2, 12, 36, 0.32); border: 1px solid rgba(248,249,247,0.45); padding: 12px 14px; }
   .kpi-val { font-size: 20px; font-weight: 900; margin-top: 4px; color: var(--solar-flare); }
   canvas { width: 100%; height: 180px; background: var(--abyss-navy); border: 1px solid rgba(248,249,247,0.45); display: block; }
   .feed-item {
-    border: 1px solid rgba(169,222,235,0.28); padding: 14px;
+    border: 1px solid rgba(169,222,235,0.28); padding: 14px; min-width: 0; max-width: 100%; overflow-wrap: anywhere;
     background: rgba(7, 89, 133, 0.22); display: grid; gap: 8px;
   }
   .axes { display: flex; flex-wrap: wrap; gap: 6px; }
   pre {
     margin: 0; padding: 14px; background: #010818; border: 1px solid rgba(169,222,235,0.28);
     overflow: auto; max-height: 260px; font-size: 12px; color: var(--sky-horizon);
+    width: 100%; max-width: 100%; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word;
   }
 </style>
 </head>
@@ -550,13 +551,13 @@ const INDEX_HTML = `<!doctype html>
         <h2>Spore Crucible — Live arXiv &amp; Archive Spinner</h2>
         <div class="muted">Pulls live papers from <code class="mono">export.arxiv.org</code> + <code class="mono">archive.org</code>, scores them on M/C/T/I/S/B, and synthesizes a runnable <code class="mono">crucible.v1</code> dossier.</div>
       </div>
-      <div class="row">
-        <input id="spin-source" type="text" placeholder="arxiv:2612.16987v1 or archive:msdos_SimCity_1989" style="width:300px" />
+      <div class="row" style="min-width:0;max-width:100%">
+        <input id="spin-source" type="text" placeholder="arxiv:2612.16987v1 or archive:msdos_SimCity_1989" style="width:min(300px,100%);max-width:100%;flex:1 1 200px" />
         <button id="btn-spin-one" class="primary">Spin Source</button>
         <button id="btn-spin-random">Random Paper</button>
       </div>
     </div>
-    <div id="spin-output" style="display:none">
+    <div id="spin-output" style="display:none;min-width:0;max-width:100%">
       <div class="axes" id="spin-axes" style="margin-bottom:8px"></div>
       <pre id="spin-triage" class="mono"></pre>
     </div>

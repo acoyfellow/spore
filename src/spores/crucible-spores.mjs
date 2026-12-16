@@ -1047,11 +1047,13 @@ const CRUCIBLE_SHOWCASE_HTML = `<!doctype html>
       --pad: clamp(22px, 3vw, 48px);
       --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
     }
-    body { margin: 0; background: var(--ceramic-white); color: var(--ink-obsidian); }
+    body { margin: 0; background: var(--ceramic-white); color: var(--ink-obsidian); overflow-x: clip; }
     .crucible, .crucible * { box-sizing: border-box; }
     .crucible {
       display: grid;
       grid-template-columns: repeat(12, minmax(0, 1fr));
+      max-width: 100%;
+      overflow-x: clip;
       gap: var(--gutter);
       padding: var(--gutter);
       background: var(--ceramic-white);
@@ -1235,7 +1237,7 @@ const CRUCIBLE_SHOWCASE_HTML = `<!doctype html>
     .lamp[data-state="fail"] { border-color: var(--vermilion); color: #FF9A8B; }
     .lamp[data-state="fail"] .lamp-dot { background: var(--vermilion); }
 
-    .plate, .harvester, .blueprint { display: flex; flex-direction: column; gap: 18px; padding: var(--pad); }
+    .plate, .harvester, .blueprint { display: flex; flex-direction: column; gap: 18px; padding: var(--pad); min-width: 0; max-width: 100%; overflow-x: hidden; }
     .plate { position: relative; overflow: hidden; }
     .plate.ghost {
       background: linear-gradient(130deg, #075985 0%, #1F7FAD 52%, #3599C7 100%);
@@ -1421,6 +1423,12 @@ const CRUCIBLE_SHOWCASE_HTML = `<!doctype html>
       font: 11.5px/1.5 var(--mono);
       overflow: auto;
       max-height: 520px;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
       flex: 1 1 auto;
     }
     .blueprint-empty {
@@ -1561,10 +1569,10 @@ const CRUCIBLE_SHOWCASE_HTML = `<!doctype html>
         <button id="btn-close-spin" class="btn-clear" type="button">Reset</button>
       </div>
       <div id="spin-empty" class="blueprint-empty">
-        Select any paper or Internet Archive artifact from the Solar Harvester and press <strong>SPIN BLUEPRINT</strong> to synthesize a falsifiable Spore Crucible manifest scored across M/C/T/I/S/B.
+        Select any paper or Internet Archive artifact from the Solar Harvester and press <strong>SPIN BLUEPRINT</strong> to synthesize a falsifiable Spore Crucible manifest scored across M/C/T/I/S/B/X.
       </div>
-      <div id="spin-output" style="display:none;flex-direction:column;gap:12px;flex:1 1 auto">
-        <div id="spin-target" class="mono-caps" style="color:var(--sky-zenith)">READY</div>
+      <div id="spin-output" style="display:none;flex-direction:column;gap:12px;flex:1 1 auto;min-width:0;max-width:100%;width:100%">
+        <div id="spin-target" class="mono-caps" style="color:var(--sky-zenith);overflow-wrap:anywhere">READY</div>
         <pre id="spin-json">{}</pre>
       </div>
     </aside>

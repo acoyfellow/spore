@@ -126,6 +126,7 @@ import { runApkPathLab } from "./spores/apk-path.mjs";
 import { runCfFsLab } from "./spores/cffs.mjs";
 import { runMarioVmLab } from "./spores/mario-vm.mjs";
 import { runVekletLab } from "./veklet.mjs";
+import { runTriadSwarm } from "./spores/heal-swarm.mjs";
 import { buildBoxPreviewManifest, serveBoxLivePreview } from "./box-preview.mjs";
 import { RailReleaseStore, runRailReleasePipeline } from "./rail-gate.mjs";
 import { buildPlan9BrowserFiles, runCdpBrowserAction } from "./browser-engine.mjs";
@@ -1193,7 +1194,8 @@ export class LinuxBox extends DurableObject {
         this.boxName !== "amnesia" &&
         this.boxName !== "crucible" &&
         this.boxName !== "ram-xray-arena" &&
-        this.boxName !== "peach-claims-demo")
+        this.boxName !== "peach-claims-demo" &&
+        this.boxName !== "triad")
     ) {return;}
     const existing = this.workspaceStore.listFiles();
     const seedMap = buildLabSeedFiles(this.boxName);
@@ -4582,6 +4584,13 @@ const LAB_RUNNERS = {
       kernelId: typeof body.kernelId === "string" ? body.kernelId : "clamp_i32",
       source: typeof body.source === "string" ? body.source : null,
       action: typeof body.action === "string" ? body.action : "compile-and-run",
+    }),
+  triad: ({ env, body }) =>
+    runTriadSwarm({
+      env,
+      scenarioId: typeof body.scenarioId === "string" ? body.scenarioId : "tps-gauge",
+      action: typeof body.action === "string" ? body.action : "heal",
+      sabotage: typeof body.sabotage === "string" ? body.sabotage : "none",
     }),
   "xnu-edge": ({ env, body }) => runXnuDualKernelLab({ env, box: labBoxName(body, "lab-xnu") }),
   killjoy: ({ body }) => runKilljoyCrashLab({ steps: body.steps, killAtStep: body.killAtStep }),

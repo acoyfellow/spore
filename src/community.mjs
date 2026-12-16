@@ -94,6 +94,16 @@ export const SHOWCASE_PUBLIC_BOXES = [
     tags: ["crucible", "arxiv", "showcase", "linux"],
   },
   {
+    name: "triad",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Spore Triad — 3-node self-healing edge swarm (Owner, Doctor, Witness) with Bank A/B zero-reboot C99 hot-swap, forward+reverse verification, and Ed25519 receipts.",
+    tags: ["swarm", "self-healing", "c99", "ed25519"],
+  },
+  {
     name: "ghost",
     ownerEmail: ACOYFELLOW_EMAIL,
     ownerHandle: "acoyfellow",

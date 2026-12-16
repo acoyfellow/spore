@@ -4,6 +4,7 @@ import { buildBloodSeedFiles } from "./blood-seed-files.mjs";
 import { buildGhostSeedFiles } from "./ghost-seed-files.mjs";
 import { buildRamXraySeedFiles } from "./ram-xray-seed-files.mjs";
 import { buildPeachClaimsSeedFiles } from "./peach-claims-seed-files.mjs";
+import { buildTriadSeedFiles } from "./triad-seed-files.mjs";
 import {
   buildAmnesiaSeedFiles,
   buildCrucibleAppSeedFiles,
@@ -644,6 +645,9 @@ export function buildLabSeedFiles(boxName) {
   }
   if (cleanName === "peach-claims-demo") {
     return buildPeachClaimsSeedFiles();
+  }
+  if (cleanName === "triad") {
+    return buildTriadSeedFiles();
   }
   const labId = normalizeLabId(boxName);
   if (!labId) {return null;}

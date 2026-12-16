@@ -1,3 +1,10 @@
+import { canonicalJsonString, sha256Hex } from "./core/primitives.mjs";
+import { CRUCIBLE_WAVES_CATALOG, runCrucibleWaveExperiment } from "./crucible-waves.mjs";
+import {
+  exportPublicKeyJwk,
+  generateSigningKeyPair,
+  importPublicKeyJwk,
+} from "./receipt-chain.mjs";
 import {
   buildAmnesiaSeedFiles,
   buildDamSeedFiles,
@@ -7,6 +14,21 @@ import { buildGhostSeedFiles } from "./spores/ghost-seed-files.mjs";
 
 const SLASH = String.fromCharCode(47);
 const HTTPS = "https:" + SLASH + SLASH;
+const RECEIPT_ENC = new TextEncoder();
+
+function bytesToHex(buf) {
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex) {
+  const clean = String(hex || "").trim();
+  if (!clean || clean.length % 2 !== 0 || /[^0-9a-f]/i.test(clean)) {return null;}
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
 
 export const CRUCIBLE_SCHEMA = "crucible.v1";
 
@@ -17,7 +39,53 @@ export const CRUCIBLE_AXES = Object.freeze({
   I: Object.freeze({ key: "I", name: "I/O", ceiling: "Bounded R2 range paging & Plan 9 VFS" }),
   S: Object.freeze({ key: "S", name: "Swarm", ceiling: "Sibling DO concurrency via /mnt/swarm" }),
   B: Object.freeze({ key: "B", name: "Bundle", ceiling: "< 10 MB Worker gzip budget" }),
+  X: Object.freeze({ key: "X", name: "Security", ceiling: "Zero-leak isolation, IFC non-interference & hardened membranes" }),
 });
+
+export async function signCrucibleReceipt(payload) {
+  const canonicalPayload = canonicalJsonString(payload);
+  const payloadSha256 = await sha256Hex(canonicalPayload);
+  const keyPair = await generateSigningKeyPair();
+  const publicKeyJwk = await exportPublicKeyJwk(keyPair);
+  const sigBuf = await globalThis.crypto.subtle.sign(
+    { name: "Ed25519" },
+    keyPair.privateKey,
+    RECEIPT_ENC.encode(payloadSha256)
+  );
+  return {
+    version: "crucible-receipt-v1",
+    algorithm: "Ed25519",
+    payloadSha256,
+    signatureHex: bytesToHex(sigBuf),
+    publicKeyJwk,
+    payload,
+  };
+}
+
+export async function verifyCrucibleReceipt(receipt) {
+  if (!receipt || typeof receipt !== "object" || !receipt.payload) {
+    return { ok: false, error: "Malformed receipt object" };
+  }
+  const canonicalPayload = canonicalJsonString(receipt.payload);
+  const recomputedHash = await sha256Hex(canonicalPayload);
+  if (recomputedHash !== receipt.payloadSha256) {
+    return { ok: false, error: "Payload SHA-256 mismatch" };
+  }
+  const sigBytes = hexToBytes(receipt.signatureHex);
+  if (!sigBytes) {
+    return { ok: false, error: "Malformed signatureHex" };
+  }
+  const pubKey = await importPublicKeyJwk(receipt.publicKeyJwk);
+  const valid = await globalThis.crypto.subtle.verify(
+    { name: "Ed25519" },
+    pubKey,
+    sigBytes,
+    RECEIPT_ENC.encode(recomputedHash)
+  );
+  return valid
+    ? { ok: true, payloadSha256: recomputedHash }
+    : { ok: false, error: "Ed25519 signature verification failed" };
+}
 
 export const CRUCIBLE_LEDGER = Object.freeze([
   Object.freeze({
@@ -305,24 +373,44 @@ export function scoreSporePressure(item) {
     5,
     scoreKeywordHits(text, ["wasm", "bytecode", "binary", "emulator", "dos", "x86", "runtime", "minimal", "compact", "embedded"])
   );
+  const X = Math.min(
+    5,
+    scoreKeywordHits(text, [
+      "security",
+      "isolation",
+      "sandbox",
+      "taint",
+      "information-flow",
+      "data flow",
+      "policy",
+      "side-channel",
+      "covert",
+      "escape",
+      "injection",
+      "capability",
+      "zero-trust",
+      "attack",
+      "cs.cr",
+    ])
+  );
 
-  const pressure = { M, C, T, I, S, B };
+  const pressure = { M, C, T, I, S, B, X };
   const ordered = Object.entries(pressure).sort((a, b) => b[1] - a[1]);
   const primaryAxis = ordered[0][0];
-  const totalPressure = M + C + T + I + S + B;
+  const totalPressure = M + C + T + I + S + B + X;
 
   let recommendedPrimitive = "/opt/bin/tcc C99 + SQLite CoW";
-  if (primaryAxis === "I" || primaryAxis === "M") {
+  if (primaryAxis === "X" || text.includes("policy") || text.includes("zero-trust") || text.includes("attack") || text.includes("intrusion")) {
+    recommendedPrimitive = "kw_warden syscall taint fence + HardenedLoaderMembrane + kwtel-v2 strace";
+  } else if (primaryAxis === "I" || primaryAxis === "M") {
     recommendedPrimitive = "/mnt/ai/pages bounded 4 KiB R2 range-read pager + /opt/bin/tcc C99";
   } else if (primaryAxis === "S") {
     recommendedPrimitive = "POST /api/fork sibling DOs + /mnt/swarm Plan 9 VFS";
   } else if (primaryAxis === "B" || item?.source === "archive") {
     recommendedPrimitive = "spore-do86 / /dev/fb0 framebuffer + /opt/bin/tcc C99";
-  } else if (text.includes("policy") || text.includes("zero-trust") || text.includes("attack") || text.includes("intrusion")) {
-    recommendedPrimitive = "kw_warden syscall taint fence + kwtel-v2 strace + exec-audit";
   }
 
-  const falsifiability = Math.min(5, Math.max(2, Math.round((M + I + S + T) / 4) + 1));
+  const falsifiability = Math.min(5, Math.max(2, Math.round((M + I + S + T + X) / 5) + 1));
   const rankScore = totalPressure * falsifiability;
 
   return {
@@ -397,7 +485,7 @@ export function synthesizeCrucibleBlueprint(item) {
     `- **Source:** \`${manifest.source.kind}:${manifest.source.id}\` (${manifest.source.url})`,
     `- **Branch State:** \`${manifest.branchState}\``,
     `- **Primary Spore Ceiling Attacked:** \`${manifest.primaryAxis}\` — ${manifest.ceilingAttacked}`,
-    `- **Pressure Matrix:** M${scored.pressure.M} · C${scored.pressure.C} · T${scored.pressure.T} · I${scored.pressure.I} · S${scored.pressure.S} · B${scored.pressure.B} (total ${scored.totalPressure}/30)`,
+    `- **Pressure Matrix:** M${scored.pressure.M} · C${scored.pressure.C} · T${scored.pressure.T} · I${scored.pressure.I} · S${scored.pressure.S} · B${scored.pressure.B} · X${scored.pressure.X} (total ${scored.totalPressure}/35)`,
     `- **Spore Primitive:** ${manifest.recommendedPrimitive}`,
     "",
     "## Falsifiable Hypothesis",
@@ -1009,6 +1097,22 @@ export async function handleCrucibleRequest(request, env) {
       trials: body?.trials,
     });
     return jsonOut(result, result.ok ? 200 : 500);
+  }
+
+  if (path === "/api/crucible/waves/catalog" && request.method === "GET") {
+    return jsonOut({ ok: true, schema: CRUCIBLE_SCHEMA, axes: CRUCIBLE_AXES, waves: CRUCIBLE_WAVES_CATALOG }, 200);
+  }
+
+  const waveMatch = /^\/api\/crucible\/waves\/([a-z0-9-]+)\/run$/.exec(path);
+  if (waveMatch && request.method === "POST") {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      body = {};
+    }
+    const result = await runCrucibleWaveExperiment(waveMatch[1], env, body || {});
+    return jsonOut(result, result.ok ? 200 : 400);
   }
 
   return jsonOut({ ok: false, error: "Unknown crucible route" }, 404);
