@@ -101,11 +101,14 @@ import { buildAdminOverview, checkAdminAccess, readRegistryAdminSnapshot } from 
 import { runVerifiedPipeline } from "./verified-run.mjs";
 import {
   buildFileRoute,
+  parseFileRoute,
   parseCanonicalOwnerRepoRoute,
   parseCanonicalProfileRoute,
   parseCanonicalRepoBlobRoute,
   RESERVED_OWNERS,
 } from "./spores/canonical-route.mjs";
+import { findProfileRepo, profileServiceAccount } from "./spores/route-owner.mjs";
+import { readGitView } from "./spores/git-view.mjs";
 import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
 import { buildTraceAnalyticsReport, runTraceToolsShowcase } from "./trace-tools.mjs";
 import { evalInV8Loader, runV8SidecarLab } from "./v8-sidecar.mjs";
@@ -3523,11 +3526,15 @@ export class LinuxBox extends DurableObject {
       if (action === "get") {
         const rawName = String(body.name || "").trim();
         let record = null;
-        if (identity?.authenticated && identity?.user?.email) {
-          record = this.boxRegistry.findForOwnerAndName(identity.user.email, rawName);
-        }
-        if (!record) {
-          record = this.boxRegistry.findPublicOrByIdOrName(rawName);
+        if (body.routeOwner) {
+          const { communityStore } = this.getRegistryServices();
+          const profile = communityStore.getProfileByHandle(body.routeOwner);
+          record = findProfileRepo(this.boxRegistry, profile, rawName);
+        } else {
+          if (identity?.authenticated && identity?.user?.email) {
+            record = this.boxRegistry.findForOwnerAndName(identity.user.email, rawName);
+          }
+          if (!record) {record = this.boxRegistry.findPublicOrByIdOrName(rawName);}
         }
         if (!record) {
           return Response.json({ ok: true, found: false, record: null });
@@ -4824,7 +4831,7 @@ async function resolveAuthorizedBoxTarget(
   rawBox,
   request,
   env,
-  { requireManage = false, requireWrite = false, action = "" } = {},
+  { requireManage = false, requireWrite = false, action = "", routeOwner = "" } = {},
 ) {
   const cleanRaw = String(rawBox || "").trim();
   const identity = await resolveIdentityWithCrew(request, env);
@@ -4873,7 +4880,7 @@ async function resolveAuthorizedBoxTarget(
   }
   const actor = identity?.authMode === "crew-passport" ? buildServerStampedActor(identity.agent, { box: cleanRaw }) : null;
   if (cleanRaw) {
-    const reg = await callBoxRegistry(env, "get", { name: cleanRaw, identity });
+    const reg = await callBoxRegistry(env, "get", { name: cleanRaw, identity, routeOwner });
     if (reg.data?.found && reg.data?.record) {
       const readCheck = reg.data.readCheck;
       const manageCheck = reg.data.manageCheck;
@@ -4909,6 +4916,7 @@ async function resolveAuthorizedBoxTarget(
       }
       return { ok: true, box: reg.data.record.doName, record: reg.data.record, identity, actor };
     }
+    if (routeOwner) {return { ok: false, status: 404, code: "NOT_FOUND" };}
     if (/^u-[0-9a-f]{8,32}--/i.test(cleanRaw)) {
       if (!identity?.authenticated || !identity?.user) {
         return {
@@ -5053,10 +5061,7 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
           (viewerEmail && rawProfile.email && viewerEmail.toLowerCase() === String(rawProfile.email).toLowerCase()) ||
             ((handleLower === "spore" || handleLower === "acoyfellow") && adminGate.allow)
         );
-        const extraEmails =
-          handleLower === "acoyfellow" && String(rawProfile.email || "").toLowerCase() !== "acoyfellow@customer0.dev"
-            ? "acoyfellow@customer0.dev"
-            : "";
+        const extraEmails = profileServiceAccount(rawProfile);
         const params = new URLSearchParams({
           handle: rawProfile.handle,
           includeBoxes: "1",
@@ -6469,10 +6474,7 @@ async function handleCommunityRoutes(request, env, url) {
       (viewerEmail && rawProfile.email && viewerEmail.toLowerCase() === String(rawProfile.email).toLowerCase()) ||
         ((handleLower === "spore" || handleLower === "acoyfellow") && adminGate.allow)
     );
-    const extraEmails =
-      handleLower === "acoyfellow" && String(rawProfile.email || "").toLowerCase() !== "acoyfellow@customer0.dev"
-        ? "acoyfellow@customer0.dev"
-        : "";
+    const extraEmails = profileServiceAccount(rawProfile);
     const params = new URLSearchParams({
       handle: rawProfile.handle,
       includeBoxes: "1",
@@ -8837,6 +8839,23 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         );
         if (hydrated.status !== 404) {return hydrated;}
       }
+    }
+    const fileRoute = request.method === "GET" ? parseFileRoute(url.pathname) : null;
+    if (fileRoute?.view === "raw") {
+      const target = await resolveAuthorizedBoxTarget(fileRoute.name, request, env, {
+        routeOwner: fileRoute.owner, action: "git_read",
+      });
+      if (!target.ok || !target.record) {return new Response("Not found", { status: 404 });}
+      const result = await readGitView(env, target.box, fileRoute).catch(() => ({ status: 503 }));
+      return new Response(result.bytes ?? null, {
+        status: result.status,
+        headers: {
+          "content-type": "application/octet-stream",
+          "content-disposition": "attachment",
+          "cache-control": "private, no-store",
+          "x-content-type-options": "nosniff",
+        },
+      });
     }
     const canonicalRepoBlob =
       request.method === "GET" && env.ASSETS ? parseCanonicalRepoBlobRoute(url.pathname) : null;

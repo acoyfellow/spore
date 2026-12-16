@@ -172,6 +172,12 @@ export function parseReceivePackReport(bytes, ref) {
 export function extractPackFromUploadPackResponse(bytes) {
   const raw = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
   const { data } = demuxSideBand(raw);
+  if (!data.length) {
+    const header = decoder.decode(raw.subarray(0, 12));
+    if (header.startsWith("PACK")) {return raw;}
+    if (header === "0008NAK\nPACK") {return raw.subarray(8);}
+    return null;
+  }
   const start = findPackStart(data);
   if (start < 0) {return null;}
   return data.subarray(start);
