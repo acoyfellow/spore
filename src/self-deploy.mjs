@@ -1,3 +1,4 @@
+import { verifyBuildImprintSeal, verifyMonotonicDeployCas } from "./deploy-cas.mjs";
 import { DEFAULT_RAIL_CONFIG, evaluateRailChecks } from "./rail-gate.mjs";
 
 const SLASH = String.fromCharCode(47);
@@ -11,6 +12,7 @@ export const SELF_DEPLOY_VENDOR_ASSETS = Object.freeze([
   { modulePath: "vendor/effect.mjs", key: "vendor/effect.mjs", mime: "application/javascript+module" },
   { modulePath: "vendor/effect-http-api.mjs", key: "vendor/effect-http-api.mjs", mime: "application/javascript+module" },
   { modulePath: "vendor/site-ssr.mjs", key: "vendor/site-ssr.mjs", mime: "application/javascript+module" },
+  { modulePath: "vendor/build-imprint.mjs", key: "vendor/build-imprint.mjs", mime: "application/javascript+module" },
   { modulePath: "vendor/web.mjs", key: "vendor/web.mjs", mime: "application/javascript+module" },
   { modulePath: "vendor/amber/amber.mjs", key: "vendor/amber/amber.mjs", mime: "application/javascript+module" },
   { modulePath: "vendor/unkernel.wasm", key: "vendor/unkernel.wasm", mime: "application/wasm" },
@@ -281,6 +283,13 @@ export async function executeSelfDeploy({
   smokeTimeoutMs = 10000,
   smokeRetries = 4,
   smokeRetryDelayMs = 1200,
+  expectedLiveGitSha = "",
+  expectedLiveReleaseId = "",
+  liveHealthUrl = "",
+  candidateGitSha = "",
+  isAncestor = null,
+  expectedSourceImprintSha = "",
+  buildImprintManifest = null,
   fetchImpl = fetch,
 } = {}) {
   const t0 = Date.now();
@@ -297,6 +306,62 @@ export async function executeSelfDeploy({
       stage: "config",
       error: "CF_ACCOUNT_ID is required for self-deploy.",
     };
+  }
+
+  let liveGitSha = String(expectedLiveGitSha || "").trim();
+  let liveReleaseId = "";
+  if (liveHealthUrl) {
+    try {
+      const liveRes = await fetchImpl(liveHealthUrl, { method: "GET" });
+      const liveBody = await liveRes.json().catch(() => null);
+      if (liveRes.ok && liveBody) {
+        liveGitSha = String(liveRes.headers.get("x-spore-git-sha") || liveBody.gitSha || liveGitSha).trim();
+        liveReleaseId = String(liveRes.headers.get("x-spore-version") || liveBody.versionId || "").trim();
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        stage: "cas_preflight",
+        status: 503,
+        code: "LIVE_HEALTH_UNREACHABLE",
+        error: `Could not fetch live /health for CAS deploy check: ${String(err?.message || err)}`,
+      };
+    }
+  }
+  if (liveGitSha || expectedLiveReleaseId) {
+    const cas = await verifyMonotonicDeployCas({
+      liveGitSha,
+      candidateGitSha,
+      liveReleaseId,
+      expectedLiveReleaseId,
+      isAncestor,
+    });
+    if (!cas.ok) {
+      return {
+        ok: false,
+        stage: "cas_preflight",
+        status: cas.status,
+        code: cas.code,
+        error: cas.error,
+        cas,
+      };
+    }
+  }
+  if (expectedSourceImprintSha || buildImprintManifest) {
+    const seal = verifyBuildImprintSeal({
+      expectedSourceImprintSha,
+      distImprintManifest: buildImprintManifest,
+    });
+    if (!seal.ok) {
+      return {
+        ok: false,
+        stage: "build_imprint",
+        status: seal.status,
+        code: seal.code,
+        error: seal.error,
+        seal,
+      };
+    }
   }
 
   const validation = await validateSelfDeployWorkspace(files);

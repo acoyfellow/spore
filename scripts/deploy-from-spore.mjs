@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runCasPreflight } from "./cas-deploy.mjs";
 
 const SLASH = String.fromCharCode(47);
 const HTTPS = `https:${SLASH}${SLASH}`;
@@ -111,11 +112,19 @@ async function main() {
     }
 
     if (dryRun) {
+      const preflight = await runCasPreflight({ repoRoot: tmpDir, origin: CANONICAL_SPORE_ORIGIN });
+      if (!preflight.ok) {
+        throw new Error(`CAS preflight rejected (${preflight.code || preflight.status}): ${preflight.error}`);
+      }
       run("npx", ["wrangler", "deploy", "--dry-run"], { cwd: tmpDir, env });
       console.log(`[deploy-from-spore] DRY_RUN passed for Spore ${ref}@${commitSha}`);
       return;
     }
 
+    const preflight = await runCasPreflight({ repoRoot: tmpDir, origin: CANONICAL_SPORE_ORIGIN });
+    if (!preflight.ok) {
+      throw new Error(`CAS preflight rejected (${preflight.code || preflight.status}): ${preflight.error}`);
+    }
     run("npx", ["wrangler", "deploy"], { cwd: tmpDir, env });
     const verified = await verifyProdHealth(CANONICAL_SPORE_ORIGIN, 3);
     console.log(

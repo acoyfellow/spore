@@ -5,6 +5,7 @@ import jqBin from "../vendor/bin/jq.bin";
 import qjsBin from "../vendor/bin/qjs.bin";
 import sqlite3Bin from "../vendor/bin/sqlite3.bin";
 import { coreDevices, createKernelOn, MemoryFs, vclock } from "../vendor/web.mjs";
+import { BUILD_IMPRINT } from "../vendor/build-imprint.mjs";
 import { auditKernelForWarden, collectKernelReceipt, resetTelemetryWindow } from "./kwtel-receipt.mjs";
 import { createKwWardenHost, createWardenGuardedFs, SporeWarden } from "./kw-warden-host.mjs";
 import { enforceKernelReceipt, EnvelopeStore, lockEnvelope, observeKernelReceipt } from "./envelope.mjs";
@@ -134,7 +135,15 @@ import { DEFAULT_VFS_SERVICES, HotSwapVfsRegistry } from "./vfs-registry.mjs";
 import { AiPlan9Fs, EngramPageCache, runHybridAiVfs } from "./ai-vfs.mjs";
 import { handleCrucibleRequest } from "./crucible.mjs";
 import { computeWorkspaceDiff } from "./box-diff.mjs";
-import { applyMergeOperationsToDo, computeBranchMergePlan, runBranchCheckGate } from "./branch-merge.mjs";
+import {
+  applyMergeOperationsToDo,
+  computeBranchMergePlan,
+  computeThreeWayBranchMerge,
+  runBranchCheckGate,
+  TrunkMergeQueue,
+} from "./branch-merge.mjs";
+
+const TRUNK_MERGE_QUEUE = new TrunkMergeQueue();
 import { ejectRepoToSpore } from "./eject.mjs";
 import {
   buildViteHmrEvent,
@@ -5824,6 +5833,9 @@ async function handleGitRoutes(request, env, url, ctx = null) {
   }
   if (url.pathname === "/health" && request.method === "GET") {
     const versionId = String(env?.CF_VERSION_METADATA?.id || "dev");
+    const gitSha = String(BUILD_IMPRINT?.gitSha || "").trim();
+    const imprintSha = String(BUILD_IMPRINT?.sourceImprintSha || "").trim();
+    const ssrSha256 = String(BUILD_IMPRINT?.ssrSha256 || "").trim();
     const probeWarden = createKwWardenHost({ warden: new SporeWarden(new Uint8Array(wardenBin)) });
     const selfTest = probeWarden.runSelfTest();
     return Response.json(
@@ -5831,6 +5843,9 @@ async function handleGitRoutes(request, env, url, ctx = null) {
         ok: Boolean(selfTest.ok),
         service: "spore",
         versionId,
+        gitSha,
+        imprintSha,
+        ssrSha256,
         tag: String(env?.CF_VERSION_METADATA?.tag || ""),
         timestamp: String(env?.CF_VERSION_METADATA?.timestamp || ""),
         kernelSha256: PINNED_KERNEL_SHA256,
@@ -5843,6 +5858,8 @@ async function handleGitRoutes(request, env, url, ctx = null) {
           pageIfcEnabled: Boolean(selfTest.pageIfcEnabled),
           bootSnapshotKernelBound: true,
           shadowGuestReset: true,
+          casDeployGuardEnabled: true,
+          imprintSealBound: Boolean(imprintSha),
         },
       },
       {
@@ -5851,6 +5868,8 @@ async function handleGitRoutes(request, env, url, ctx = null) {
           "cache-control": "no-store",
           "x-spore-version": versionId,
           "x-spore-kernel-sha256": PINNED_KERNEL_SHA256.slice(0, 16),
+          ...(gitSha ? { "x-spore-git-sha": gitSha } : {}),
+          ...(imprintSha ? { "x-spore-imprint-sha": imprintSha } : {}),
         },
       },
     );
@@ -7727,43 +7746,69 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
         );
       }
     }
-    const [baseFiles, headFiles] = await Promise.all([
-      readBoxWorkspaceFileMap(env, baseTarget.box),
-      readBoxWorkspaceFileMap(env, branchTarget.box),
-    ]);
-    const requireCheckPass = body?.skipChecks !== true;
-    const hasTs = [...headFiles.keys()].some((k) => k.endsWith(".ts") && !k.endsWith(".d.ts"));
-    const typecheckResult = hasTs ? await typecheckWorkspaceWithTscRs({ env, files: headFiles }) : null;
-    const check = await runBranchCheckGate({
-      branchBox: branchRaw,
-      baseBox: baseRaw,
-      fileMap: headFiles,
-      typecheckResult,
+    const mergeOutcome = await TRUNK_MERGE_QUEUE.enqueue(baseTarget.box, async () => {
+      const [baseFiles, headFiles] = await Promise.all([
+        readBoxWorkspaceFileMap(env, baseTarget.box),
+        readBoxWorkspaceFileMap(env, branchTarget.box),
+      ]);
+      const requireCheckPass = body?.skipChecks !== true;
+      const expectedBaseHash = String(body?.expectedBaseHash || "").trim();
+      const requireCas = body?.requireExpectedBaseHash === true;
+      let plan = await computeBranchMergePlan({
+        baseBox: baseRaw,
+        branchBox: branchRaw,
+        baseFiles,
+        headFiles,
+        expectedBaseHash,
+        requireExpectedBaseHash: requireCas,
+      });
+      let candidateFiles = headFiles;
+      if (!plan.ok && plan.staleBase && body?.autoRebase === true && body?.forkBaseFiles && typeof body.forkBaseFiles === "object") {
+        const rebased = await computeThreeWayBranchMerge({
+          baseBox: baseRaw,
+          branchBox: branchRaw,
+          forkBaseFiles: body.forkBaseFiles,
+          currentBaseFiles: baseFiles,
+          branchFiles: headFiles,
+        });
+        if (!rebased.ok) {
+          return { status: rebased.status || 409, body: rebased };
+        }
+        plan = rebased;
+        candidateFiles = rebased.mergedFiles;
+      } else if (!plan.ok) {
+        return { status: plan.status || 409, body: plan };
+      }
+
+      const hasTs = [...candidateFiles.keys()].some((k) => k.endsWith(".ts") && !k.endsWith(".d.ts"));
+      const typecheckResult = hasTs ? await typecheckWorkspaceWithTscRs({ env, files: candidateFiles }) : null;
+      const check = await runBranchCheckGate({
+        branchBox: branchRaw,
+        baseBox: baseRaw,
+        fileMap: candidateFiles,
+        typecheckResult,
+      });
+      if (requireCheckPass && !check.passed) {
+        return {
+          status: 412,
+          body: { ok: false, code: "CHECK_FAILED", error: "Branch checks failed; merge blocked.", check },
+        };
+      }
+      const applied = await applyMergeOperationsToDo({
+        env,
+        baseBox: baseTarget.box,
+        operations: plan.operations,
+      });
+      if (!applied.ok) {
+        return { status: applied.status || 500, body: applied };
+      }
+      return { status: 200, body: { ok: true, plan, applied, check } };
     });
-    if (requireCheckPass && !check.passed) {
-      return Response.json(
-        { ok: false, code: "CHECK_FAILED", error: "Branch checks failed; merge blocked.", check },
-        { status: 412 }
-      );
+
+    if (mergeOutcome.status !== 200 || !mergeOutcome.body?.ok) {
+      return Response.json(mergeOutcome.body, { status: mergeOutcome.status || 409 });
     }
-    const plan = await computeBranchMergePlan({
-      baseBox: baseRaw,
-      branchBox: branchRaw,
-      baseFiles,
-      headFiles,
-      expectedBaseHash: String(body?.expectedBaseHash || ""),
-    });
-    if (!plan.ok) {
-      return Response.json(plan, { status: plan.status || 409 });
-    }
-    const applied = await applyMergeOperationsToDo({
-      env,
-      baseBox: baseTarget.box,
-      operations: plan.operations,
-    });
-    if (!applied.ok) {
-      return Response.json(applied, { status: applied.status || 500 });
-    }
+    const { plan, applied, check } = mergeOutcome.body;
     try {
       const baseStub = env.SPORE.get(env.SPORE.idFromName(baseTarget.box));
       await baseStub.fetch(

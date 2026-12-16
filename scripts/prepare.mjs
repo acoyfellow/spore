@@ -177,6 +177,13 @@ function ensureSiteSsrStub() {
       'export async function renderSporeSsr() { return { ok: false, html: "", serializedState: "", failures: 0 }; }\n',
     );
   }
+  const imprintTarget = join(dst, "build-imprint.mjs");
+  if (!existsSync(imprintTarget)) {
+    writeFileSync(
+      imprintTarget,
+      'export const BUILD_IMPRINT = Object.freeze({ schema: "spore.build-imprint.v1", gitSha: "", sourceImprintSha: "", fileCount: 0, ssrSha256: "", distIndexSha256: "", builtAt: "" });\n',
+    );
+  }
 }
 
 mkdirSync(binDst, { recursive: true });

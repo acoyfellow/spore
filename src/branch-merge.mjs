@@ -56,6 +56,7 @@ export async function computeBranchMergePlan({
   baseFiles = {},
   headFiles = {},
   expectedBaseHash = "",
+  requireExpectedBaseHash = false,
 } = {}) {
   const baseMap = normalizeFileMap(baseFiles);
   const headMap = normalizeFileMap(headFiles);
@@ -64,15 +65,32 @@ export async function computeBranchMergePlan({
     computeWorkspaceTreeHash(headMap),
   ]);
 
-  if (expectedBaseHash && String(expectedBaseHash).trim() !== baseTreeHash) {
+  const cleanExpected = String(expectedBaseHash || "").trim();
+  if (requireExpectedBaseHash && !cleanExpected) {
+    return {
+      ok: false,
+      status: 409,
+      code: "MISSING_BASE_HASH",
+      staleBase: true,
+      error: "expectedBaseHash is required for CAS trunk merge.",
+      baseBox: String(baseBox),
+      branchBox: String(branchBox),
+      expectedBaseHash: "",
+      actualBaseHash: baseTreeHash,
+      headTreeHash,
+    };
+  }
+
+  if (cleanExpected && cleanExpected !== baseTreeHash) {
     return {
       ok: false,
       status: 409,
       code: "MERGE_CONFLICT",
+      staleBase: true,
       error: "Base branch moved since this branch was checked. Rebase or re-check before merging.",
       baseBox: String(baseBox),
       branchBox: String(branchBox),
-      expectedBaseHash: String(expectedBaseHash),
+      expectedBaseHash: cleanExpected,
       actualBaseHash: baseTreeHash,
       headTreeHash,
     };
@@ -266,3 +284,125 @@ export async function applyMergeOperationsToDo({ env, baseBox, operations }) {
   }
   return { ok: true, applied };
 }
+
+export async function computeThreeWayBranchMerge({
+  baseBox = "main",
+  branchBox = "branch",
+  forkBaseFiles = {},
+  currentBaseFiles = {},
+  branchFiles = {},
+} = {}) {
+  const forkMap = normalizeFileMap(forkBaseFiles);
+  const currentMap = normalizeFileMap(currentBaseFiles);
+  const branchMap = normalizeFileMap(branchFiles);
+
+  const allPaths = new Set([...forkMap.keys(), ...currentMap.keys(), ...branchMap.keys()]);
+  const sortedPaths = [...allPaths].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const merged = new Map();
+  const conflicts = [];
+
+  for (const p of sortedPaths) {
+    const inFork = forkMap.has(p);
+    const inCurr = currentMap.has(p);
+    const inBranch = branchMap.has(p);
+    const vFork = inFork ? forkMap.get(p) : null;
+    const vCurr = inCurr ? currentMap.get(p) : null;
+    const vBranch = inBranch ? branchMap.get(p) : null;
+
+    const trunkChanged = inCurr !== inFork || vCurr !== vFork;
+    const branchChanged = inBranch !== inFork || vBranch !== vFork;
+
+    if (!trunkChanged && !branchChanged) {
+      if (inCurr) {merged.set(p, vCurr);}
+    } else if (trunkChanged && !branchChanged) {
+      if (inCurr) {merged.set(p, vCurr);}
+    } else if (!trunkChanged && branchChanged) {
+      if (inBranch) {merged.set(p, vBranch);}
+    } else if (inCurr === inBranch && vCurr === vBranch) {
+      if (inCurr) {merged.set(p, vCurr);}
+    } else {
+      conflicts.push({
+        path: p,
+        trunkStatus: !inCurr ? "deleted" : inFork ? "modified" : "added",
+        branchStatus: !inBranch ? "deleted" : inFork ? "modified" : "added",
+      });
+    }
+  }
+
+  const [currentBaseHash, mergedTreeHash] = await Promise.all([
+    computeWorkspaceTreeHash(currentMap),
+    computeWorkspaceTreeHash(merged),
+  ]);
+
+  if (conflicts.length > 0) {
+    return {
+      ok: false,
+      status: 409,
+      code: "TRUE_MERGE_CONFLICT",
+      error: `Conflicting edits on ${conflicts.length} file(s): ${conflicts.map((c) => c.path).join(", ")}`,
+      baseBox: String(baseBox),
+      branchBox: String(branchBox),
+      currentBaseHash,
+      conflicts,
+    };
+  }
+
+  const plan = await computeBranchMergePlan({
+    baseBox,
+    branchBox,
+    baseFiles: currentMap,
+    headFiles: merged,
+    expectedBaseHash: currentBaseHash,
+    requireExpectedBaseHash: true,
+  });
+
+  return {
+    ...plan,
+    rebased: true,
+    mergedFiles: merged,
+    mergedTreeHash,
+  };
+}
+
+export class TrunkMergeQueue {
+  constructor() {
+    this.tails = new Map();
+    this.stats = new Map();
+  }
+
+  enqueue(trunkKey, task) {
+    const key = String(trunkKey || "main").trim().toLowerCase();
+    const prev = this.tails.get(key) || Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(async () => {
+        const entry = this.stats.get(key) || { completed: 0, rejected: 0 };
+        try {
+          const result = await task();
+          if (result && result.ok === false) {
+            entry.rejected += 1;
+          } else {
+            entry.completed += 1;
+          }
+          this.stats.set(key, entry);
+          return result;
+        } catch (err) {
+          entry.rejected += 1;
+          this.stats.set(key, entry);
+          throw err;
+        }
+      });
+    const settled = next.then(
+      () => {},
+      () => {}
+    );
+    this.tails.set(key, settled);
+    return next;
+  }
+
+  getStats(trunkKey) {
+    const key = String(trunkKey || "main").trim().toLowerCase();
+    return { ...(this.stats.get(key) || { completed: 0, rejected: 0 }) };
+  }
+}
+
