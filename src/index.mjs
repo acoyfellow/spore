@@ -1,3 +1,4 @@
+import { readRunHistory } from "./spores/run-history.mjs";
 import { DurableObject } from "cloudflare:workers";
 import kernelMod from "../vendor/unkernel.wasm";
 import amberDqWasm from "../vendor/amber/dq.wasm";
@@ -2282,6 +2283,9 @@ export class LinuxBox extends DurableObject {
       return Response.json({ ok: true, envelope: fresh });
     }
 
+    if (url.pathname === "/_run-history" && request.method === "GET") {
+      return Response.json(readRunHistory(this.ctx.storage.sql,url.searchParams.get("id")));
+    }
     if (url.pathname === "/receipts" && request.method === "GET") {
       const bundle = await this.receiptStore.exportBundle();
       return Response.json({ ok: true, ...bundle });

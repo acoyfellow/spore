@@ -236,8 +236,14 @@ export function renderRepoSectionView<M>(
 
     if ((route.kind === "snapshots" || route.kind === "runs" || route.kind === "traces") && data.item) {
       return h.section.children(
-        h.h1.children(`${route.kind} · ${route.id}`),
-        ...(route.kind === "runs" ? [h.a.attr("href", repoSectionPath({kind:"replay",owner,name,id:route.id,step:0})).children("Replay recorded steps")] : []),
+        h.h1.class("break-all").children(`${route.kind} · ${route.id}`),
+        ...(route.kind === "runs" ? [
+          h.nav.attr("aria-label","Run inspection").class("flex flex-wrap gap-3 my-4").children(
+            ...([undefined,"logs","receipts"] as const).map(tab=>h.a.attr("href",repoSectionPath({...route,tab})).class(route.tab === tab ? "font-bold underline" : "underline").children(tab ?? "overview")),
+            h.a.attr("href",repoSectionPath({kind:"replay",owner,name,id:route.id,step:0})).children("Replay recorded events")
+          ),
+          h.p.children(route.tab === "logs" ? "Recorded kernel and exit events. Command output is not retained here." : route.tab === "receipts" ? "Signed receipt metadata. Command and path details omitted." : "Recorded execution summary")
+        ] : []),
         h.pre.class("overflow-auto text-xs p-3").children(JSON.stringify(data.item,null,2))
       );
     }

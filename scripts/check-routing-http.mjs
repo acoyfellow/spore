@@ -9,7 +9,7 @@ function ssrBody(html) {
   assert.ok(b > root,'missing serialized SSR state');
   return html.slice(root,a < 0 ? b : Math.min(a,b));
 }
-const base = 'http://127.0.0.1:8788';
+const base = 'http://127.0.0.1:' + Number(process.env.ROUTING_TEST_PORT ?? 8788);
 for (const path of ['/app/demo/', '/_/demo/', '/u/leo', '/repo/demo', '/box/demo', '/preview/demo/', '/git/demo.git/info/refs', '/leo/demo?file=README.md','/leo/demo/files','/apps/leo/demo/','/previews/leo/demo/demo--br-sun/','/live/leo/demo/']) {
   const response = await fetch(base + path, {redirect:'manual'});
   assert.equal(response.status,404,path);

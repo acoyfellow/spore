@@ -46,7 +46,8 @@ export type RepoSectionRoute =
   | { readonly kind: "issue"; readonly owner: string; readonly name: string; readonly id: string }
   | { readonly kind: "releases"; readonly owner: string; readonly name: string }
   | { readonly kind: "release"; readonly owner: string; readonly name: string; readonly tag: string }
-  | { readonly kind: "snapshots" | "runs" | "traces" | "proofs"; readonly owner: string; readonly name: string; readonly id: string | null }
+  | { readonly kind: "runs"; readonly owner: string; readonly name: string; readonly id: string | null; readonly tab?: "logs" | "receipts" }
+  | { readonly kind: "snapshots" | "traces" | "proofs"; readonly owner: string; readonly name: string; readonly id: string | null }
   | { readonly kind: "replay"; readonly owner: string; readonly name: string; readonly id: string | null; readonly step: number | null };
 
 export function parseRepoSection(pathname: string, search?: string): RepoSectionRoute | null;

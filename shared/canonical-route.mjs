@@ -296,6 +296,10 @@ export function parseRepoSection(pathname, search = "") {
   try {rest = raw.map(decodeURIComponent);} catch {return null;}
   if (rest.some(part => !part.split('/').every(validSegment))) {return null;}
   if (!['commits','compare','releases'].includes(section) && rest.some(part => part.includes('/'))) {return null;}
+  if (section === 'runs' && rest.length > 1) {
+    if (rest.length !== 2 || !['logs','receipts'].includes(rest[1])) {return null;}
+    return {kind:'runs',owner,name,id:rest[0],tab:rest[1]};
+  }
   if (section !== 'pulls' && rest.length > 1) {return null;}
   const sp = new URLSearchParams(String(search || "").startsWith("?") ? String(search).slice(1) : String(search || ""));
 
@@ -358,6 +362,7 @@ export function repoSectionPath(desc) {
     case "issue": return `${base}/issues/${encodeURIComponent(desc.id)}`;
     case "releases": return `${base}/releases`;
     case "release": return `${base}/releases/${encodeRef(desc.tag)}`;
+    case "runs": return desc.id ? `${base}/runs/${encodeURIComponent(desc.id)}${desc.tab ? '/'+desc.tab : ''}` : `${base}/runs`;
     case "replay": {
       const p = desc.id ? `${base}/replay/${encodeURIComponent(desc.id)}` : `${base}/replay`;
       return desc.step !== null && desc.step !== undefined ? `${p}?step=${desc.step}` : p;

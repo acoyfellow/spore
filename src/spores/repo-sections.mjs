@@ -170,7 +170,22 @@ export async function loadRepoSectionData({ env, box, route, loadProofBundle }) 
     if (route.id && !item) {return {status:404,data:null};}
     return {status:200,data:{...base,snapshots,item}};
   }
-  if (["traces","replay","runs"].includes(kind)) {
+  if (kind === 'runs' || (kind === 'replay' && /^r\d+-[0-9a-f]{64}$/.test(route.id))) {
+    const result = await readDoJson(env,box,`/_run-history?box=${encodeURIComponent(box)}&id=${encodeURIComponent(route.id ?? '')}`);
+    if (!result) {return {status:503,data:null};}
+    if (!route.id) {return Array.isArray(result.runs) ? {status:200,data:{...base,runs:result.runs}} : {status:503,data:null};}
+    const item = result.item;
+    if (!item || item.id !== route.id) {return {status:404,data:null};}
+    if (kind === 'replay') {
+      const stepIndex = route.step ?? 0;
+      if (stepIndex >= item.logs.length) {return {status:404,data:null};}
+      return {status:200,data:{...base,traces:item.logs,stepIndex}};
+    }
+    const {index,ts,exitCode} = item;
+    const detail = route.tab === 'logs' ? {logs:item.logs} : route.tab === 'receipts' ? item.receipt : {index,ts,exitCode};
+    return {status:200,data:{...base,item:detail}};
+  }
+  if (["traces","replay"].includes(kind)) {
     const result = await readDoJson(env,box,`/traces?box=${encodeURIComponent(box)}&limit=120`);
     if (!Array.isArray(result?.traces)) {return {status:503,data:null};}
     const rows = result.traces.map(t => ({...t,id:String(t.id ?? t.seq_no ?? t.ts)}));
@@ -187,7 +202,7 @@ export async function loadRepoSectionData({ env, box, route, loadProofBundle }) 
     const traces = kind === 'replay' && item ? item.events : rows;
     const stepIndex = route.step ?? null;
     if (stepIndex !== null && stepIndex >= traces.length) {return {status:404,data:null};}
-    return {status:200,data:{...base,item,traces,runs,stepIndex}};
+    return {status:200,data:{...base,item,traces,stepIndex}};
   }
   if (kind === "proofs") {
     if (route.id && typeof loadProofBundle === "function") {
