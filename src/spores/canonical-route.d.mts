@@ -29,3 +29,6 @@ export function profileTitle(handle: string, tab: ProfileQuery['tab']): string;
 export type WorkspaceView = 'files' | 'preview' | 'terminal' | 'branches' | 'settings';
 export function parseWorkspace(path: string): {owner:string; name:string; workspace:WorkspaceView} | null;
 export function workspacePath(owner:string, name:string, workspace:WorkspaceView): string;
+export function previewPath(owner:string, name:string, id:string): string;
+export function branchPath(owner:string, name:string, id:string, stage?:string): string;
+export function parseBranchPath(path:string): ({owner:string; name:string; parent:string} & ({kind:'previews'; subpath:string} | {kind:'branch'; workspace:'files'|'preview'|'terminal'})) | null;

@@ -1,5 +1,5 @@
 import type { FileRoute } from "../../../src/spores/canonical-route.mjs";
-import { parseWorkspace, buildFileRoute, parseFileRoute, parseCanonicalProfileRoute, profileTitle, profileQuery } from "../../../src/spores/canonical-route.mjs";
+import { parseBranchPath, parseWorkspace, buildFileRoute, parseFileRoute, parseCanonicalProfileRoute, profileTitle, profileQuery } from "../../../src/spores/canonical-route.mjs";
 import { syncCloudtermTheme } from '../term';
 import { DOC_PAGES, docPathFromSlug, docSlugFromPath } from '../docs';
 import type { DocSlug } from '../docs';
@@ -35,6 +35,7 @@ export const parseRoute = (
   owner: string | null;
   filePath: string | null;
   ref?: string;
+  parent?: string;
   workspace?: string;
   fileView?: FileRoute["view"];
   directory?: string;
@@ -152,6 +153,11 @@ export const parseRoute = (
   if (clean.startsWith("/box/")) {
     const name = decodeURIComponent(clean.slice("/box/".length)).replaceAll(/[^a-zA-Z0-9._-]/g, "");
     if (name) {return { page: "repo", docSlug: "install", box: name, tab: "console", lab: null, owner: null, filePath: queryFile };}
+  }
+  const branch = parseBranchPath(pathname);
+  if (branch?.kind === "branch") {
+    return { page:"repo", docSlug:"install", box:branch.name, tab:"console", lab:null,
+      owner:branch.owner, filePath:null, parent:branch.parent, workspace:branch.workspace };
   }
   const workspace = parseWorkspace(pathname);
   if (workspace) {

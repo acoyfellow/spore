@@ -1,3 +1,4 @@
+import { branchPath } from "../../../src/spores/canonical-route.mjs";
 import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
 import { fetchJsonDeduped, invalidateDedupedGet } from "../app/fetch-dedupe";
@@ -178,7 +179,9 @@ export const BranchesPageMount = Mount.make(
             const statusText = statusTextForItem(it);
             const isCurrent = it.box === boxName;
             const row = document.createElement("a");
-            row.href = `/${encodeURIComponent(resolvedHandle)}/${encodeURIComponent(it.box)}`;
+            row.href = it.kind === "branch"
+              ? branchPath(resolvedHandle, payload.parentBox || boxName, it.box)
+              : `/${encodeURIComponent(resolvedHandle)}/${encodeURIComponent(it.box)}`;
             row.className = isCurrent
               ? "grid grid-cols-[36px_minmax(0,1fr)] items-center border-b border-[var(--sp-hairline)] last:border-b-0 bg-[var(--sp-surface)] hover:bg-[var(--sp-hover)] transition-colors no-underline text-inherit"
               : "grid grid-cols-[36px_minmax(0,1fr)] items-center border-b border-[var(--sp-hairline)] last:border-b-0 hover:bg-[var(--sp-hover)] transition-colors no-underline text-inherit";

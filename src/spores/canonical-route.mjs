@@ -239,3 +239,27 @@ export function workspacePath(owner, name, workspace) {
   if (!workspaceViews.has(workspace)) {throw new TypeError('Invalid workspace view');}
   return `/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${workspace}`;
 }
+
+export function previewPath(owner, name, id) {
+  return `/previews/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${encodeURIComponent(id)}/`;
+}
+
+export function branchPath(owner, name, id, stage = '') {
+  return workspacePath(owner, name, 'branches') + '/' + encodeURIComponent(id) + (stage ? '/' + stage : '');
+}
+
+export function parseBranchPath(path) {
+  const parts = path.split('/');
+  if (parts[0] || parts.length < 5) {return null;}
+  const preview = parts[1] === 'previews';
+  if (preview ? parts.length < 6 : parts[3] !== 'branches' || parts.length > 6) {return null;}
+  const owner = preview ? parts[2] : parts[1];
+  const parent = preview ? parts[3] : parts[2];
+  const id = parts[4];
+  const repo = parseCanonicalOwnerRepoRoute(`/${owner}/${parent}`);
+  if (!repo || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(id) || id === parent) {return null;}
+  if (preview) {return { kind:'previews', owner:repo.owner, name:id, parent, subpath:'/'+parts.slice(5).join('/') };}
+  const workspace = parts[5] ?? 'files';
+  if (!['files','preview','terminal'].includes(workspace)) {return null;}
+  return { kind:'branch', owner:repo.owner, name:id, parent, workspace };
+}

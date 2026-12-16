@@ -159,6 +159,7 @@ export const AppProps = Schema.Struct({
   initialTab: BoxTabSchema,
   initialLab: Schema.NullOr(ActiveLabSchema),
   initialWorkspace: Schema.String,
+  initialParent: Schema.String,
   initialSearch: Schema.String,
   initialOwner: Schema.NullOr(Schema.String),
   initialFile: Schema.NullOr(Schema.String),
@@ -327,6 +328,7 @@ export const AppModel = Schema.Struct({
   sketch: Schema.Unknown,
   shell: Schema.Unknown,
   gitPage: Schema.Unknown,
+  branchParent: Schema.String,
   repoOwner: Schema.NullOr(Schema.String),
   homeFeedTab: Schema.Literals(["community", "starred", "official"]),
   homeBoxFilter: Schema.String,
@@ -446,6 +448,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   NavigatedDoc: { slug: DocSlugSchema },
   QuickStarted: {},
   HistoryPopped: {
+    parent: Schema.String,
     workspace: Schema.String,
     search: Schema.String,
     owner: Schema.NullOr(Schema.String),

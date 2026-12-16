@@ -1,4 +1,4 @@
-import { mountPath, workspacePath } from "../../../src/spores/canonical-route.mjs";
+import { branchPath, previewPath, mountPath, workspacePath } from "../../../src/spores/canonical-route.mjs";
 import { Effect, Schema } from "effect";
 import type { Scope } from "effect/Scope";
 import { Component, Mount } from "effect/ui";
@@ -803,17 +803,18 @@ const MODAL_NAV_ITEMS: ReadonlyArray<{ readonly id: SporeSettingsSection; readon
 
 function parseBranchTrail(rawName: string): { parentName: string | null; leafName: string } {
   const clean = String(rawName || "").trim();
-  const m = clean.match(/^(.+?)--((?:pr|issue|branch)-.+)$/);
+  const m = clean.match(/^(.+?)--((?:pr|issue|br|branch)-.+)$/);
   if (!m) {
     return { parentName: null, leafName: clean };
   }
-  const leaf = m[2].startsWith("branch-") ? m[2].slice("branch-".length) : m[2];
+  const leaf = m[2].replace(/^(?:branch|br)-/, "");
   return { parentName: m[1], leafName: leaf || m[2] };
 }
 
 export function renderSporeShellView<M>(
   h: Html.H<M>,
   opts: {
+    readonly branchParent?: string;
     readonly meta: SporeWorkbenchMeta;
     readonly shell: SporeShellState;
     readonly repo: RepoBrowserState;
@@ -837,7 +838,11 @@ export function renderSporeShellView<M>(
 ) {
   const { meta, shell, repo, repoActions, settings } = opts;
   const branchTrail = parseBranchTrail(meta.displayName);
-  const effectiveParent = branchTrail.parentName;
+  const effectiveParent = opts.branchParent || branchTrail.parentName;
+  const appHref = opts.branchParent ? previewPath(meta.ownerHandle, opts.branchParent, meta.boxName) : mountPath(meta.ownerHandle, meta.displayName);
+  const stageHref = (view: "files" | "preview") => opts.branchParent
+    ? branchPath(meta.ownerHandle, opts.branchParent, meta.boxName, view)
+    : workspacePath(meta.ownerHandle, meta.displayName, view);
   const effectiveLeaf = branchTrail.leafName;
   const parentHref = effectiveParent
     ? `/${encodeURIComponent(meta.ownerHandle)}/${encodeURIComponent(effectiveParent)}`
@@ -2032,7 +2037,7 @@ export function renderSporeShellView<M>(
             .class("sp-shell-subnav")
             .children(
               h.a
-                .attr("href", workspacePath(meta.ownerHandle, meta.displayName, "files"))
+                .attr("href", stageHref("files"))
                 .on("click", opts.onShellAction("workspace", "files"), { preventDefault: true })
                 .id("btn-shell-subnav-files")
                 .attr("aria-current", shell.stage.kind === "files" || shell.stage.kind === "file" ? "page" : undefined)
@@ -2043,7 +2048,7 @@ export function renderSporeShellView<M>(
                 ),
               h.div.class("inline-flex items-stretch").children(
                 h.a
-                  .attr("href", workspacePath(meta.ownerHandle, meta.displayName, "preview"))
+                  .attr("href", stageHref("preview"))
                   .on("click", opts.onShellAction("workspace", "preview"), { preventDefault: true })
                   .id("btn-shell-subnav-preview")
                   .attr("aria-current", shell.stage.kind === "display" || shell.stage.kind === "split" ? "page" : undefined)
@@ -2053,11 +2058,11 @@ export function renderSporeShellView<M>(
                   ),
                 !meta.boxName.startsWith("lab-")
                   ? h.a
-                      .attr("href", mountPath(meta.ownerHandle, meta.displayName))
+                      .attr("href", appHref)
                       .attr("target", "_blank")
                       .attr("rel", "noreferrer")
-                      .attr("title", `Open ${mountPath(meta.ownerHandle, meta.displayName)} in new tab`)
-                      .attr("aria-label", `Open ${mountPath(meta.ownerHandle, meta.displayName)} in new tab`)
+                      .attr("title", `Open ${appHref} in new tab`)
+                      .attr("aria-label", `Open ${appHref} in new tab`)
                       .class("hidden lg:inline-flex items-center justify-center min-w-6 min-h-6 px-1.5 text-xs font-mono text-[var(--sp-text-muted)] hover:text-[var(--sp-accent)] transition-colors")
                       .children("↗")
                   : h.span.class("hidden").children("")

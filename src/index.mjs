@@ -110,10 +110,13 @@ import {
   profileTitle,
   parseGitRoute,
   parseWorkspace,
+  parseBranchPath,
+  previewPath,
+  branchPath,
   parseMount,
   mountPath,
 } from "./spores/canonical-route.mjs";
-import { findProfileRepo, profileServiceAccount } from "./spores/route-owner.mjs";
+import { findProfileRepo, profileServiceAccount, resolveBranchRoute } from "./spores/route-owner.mjs";
 import { gitPage, readGitView } from "./spores/git-view.mjs";
 import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
 import { buildTraceAnalyticsReport, runTraceToolsShowcase } from "./trace-tools.mjs";
@@ -5071,7 +5074,7 @@ async function loadProfileView(env, url, rawProfile, viewerEmail, adminGate) {
     return { ok: true, found: true, profile: safeProfile, boxes, starredBoxes };
 }
 
-async function preloadSsrRouteData(request, env, url, identity, extraBoot = null, profileProbe = null) {
+async function preloadSsrRouteData(request, env, url, identity, extraBoot = null, profileProbe = null, authorizedRepo = null) {
   if (!env?.SPORE || extraBoot?.notFound || extraBoot?.gitPage) {return {};}
   const cleanPath = url.pathname.replace(/\/+$/, "") || "/";
   const viewerEmail = identity?.authenticated ? String(identity?.user?.email || "") : "";
@@ -5101,7 +5104,8 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
 
   let repoBox = "";
   const requestedFile = extraBoot?.externalPreview ? url.searchParams.get("file") : null;
-  const ownerRepo = parseWorkspace(cleanPath) || parseCanonicalOwnerRepoRoute(cleanPath);
+  const branch = parseBranchPath(url.pathname);
+  const ownerRepo = branch?.kind === "branch" ? branch : parseWorkspace(cleanPath) || parseCanonicalOwnerRepoRoute(cleanPath);
   if (ownerRepo) {
     if (isCatalogRoute(ownerRepo.owner, ownerRepo.name)) {return extra;}
     repoBox = ownerRepo.name;
@@ -5111,7 +5115,7 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
 
   if (repoBox) {
     try {
-      const target = await resolveAuthorizedBoxTarget(repoBox, request, env, { routeOwner: ownerRepo?.owner });
+      const target = authorizedRepo || await resolveAuthorizedBoxTarget(repoBox, request, env, { routeOwner: ownerRepo?.owner });
       if (target.ok && target.box) {
         const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
         const internalOrigin = ["https:", "", "spore.internal"].join(String.fromCharCode(47));
@@ -5167,9 +5171,9 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
   return extra;
 }
 
-async function buildServerBootPayload(request, env, url, extraBoot = null, profileProbe = null) {
+async function buildServerBootPayload(request, env, url, extraBoot = null, profileProbe = null, authorizedRepo = null) {
   const identity = await resolveIdentity(request, env);
-  const routeRead = preloadSsrRouteData(request, env, url, identity, extraBoot, profileProbe);
+  const routeRead = preloadSsrRouteData(request, env, url, identity, extraBoot, profileProbe, authorizedRepo);
   let resolvedUser = identity.authenticated ? identity.user : null;
   if (resolvedUser?.email && env?.SPORE) {
     try {
@@ -5225,7 +5229,7 @@ async function buildServerBootPayload(request, env, url, extraBoot = null, profi
   return { auth, boxes, boxMeta, boxAccessError, ...routeData };
 }
 
-async function serveHydratedSpaHtml(request, env, url, extraBoot = null, seoOpts = null, profileProbe = null) {
+async function serveHydratedSpaHtml(request, env, url, extraBoot = null, seoOpts = null, profileProbe = null, authorizedRepo = null) {
   const spaReq = new Request(new URL("/", request.url), { method: "GET" });
   const spaRes = await env.ASSETS.fetch(spaReq);
   if (spaRes.status === 404) {return spaRes;}
@@ -5233,7 +5237,7 @@ async function serveHydratedSpaHtml(request, env, url, extraBoot = null, seoOpts
   if (!contentType.includes("text/html")) {return spaRes;}
   const rawHtml = await spaRes.text();
   const html = seoOpts ? applyDynamicSeoToHtml(rawHtml, url.origin, seoOpts) : rawHtml;
-  const basePayload = await buildServerBootPayload(request, env, url, extraBoot, profileProbe);
+  const basePayload = await buildServerBootPayload(request, env, url, extraBoot, profileProbe, authorizedRepo);
   const payload = extraBoot && typeof extraBoot === "object" ? { ...basePayload, ...extraBoot } : basePayload;
   const theme = readThemeCookie(request);
   let ssr = { ok: false, html: "", serializedState: "", failures: 0 };
@@ -6802,15 +6806,15 @@ async function handlePreviewRoutes(request, env, url) {
             kind: "branch",
             number: 0,
             box: b.name,
-            title: b.name.replace(`${parentBox}--branch-`, ""),
+            title: b.name.replace(`${parentBox}--br-`, "").replace(`${parentBox}--branch-`, ""),
             author: ownerHandle,
             verdict: "local-branch",
             lane: "active",
             score: 50,
             updatedAt: b.updatedAt,
             tags: b.labTags || [],
-            workbenchUrl: `${url.origin}/${encodeURIComponent(ownerHandle)}/${encodeURIComponent(b.name)}`,
-            appUrl: url.origin + mountPath(ownerHandle, b.name),
+            workbenchUrl: url.origin + branchPath(ownerHandle, parentBox, b.name),
+            appUrl: url.origin + previewPath(ownerHandle, parentBox, b.name),
           }));
       }
     }
@@ -6914,9 +6918,8 @@ async function handlePreviewRoutes(request, env, url) {
         baseKey,
         copyOnWrite: true,
         zeroContainers: true,
-        workbenchUrl: `${url.origin}/${encodeURIComponent(ownerHandle)}/${encodeURIComponent(childBox)}`,
-        appUrl: `${url.origin}/app/${encodeURIComponent(childBox)}/`,
-        shortUrl: `${url.origin}/_/${encodeURIComponent(childBox)}/`,
+        workbenchUrl: url.origin + branchPath(ownerHandle, sourceBox, childBox),
+        appUrl: url.origin + previewPath(ownerHandle, sourceBox, childBox),
       },
       { status: 201, headers: { "cache-control": "no-store" } }
     );
@@ -7153,16 +7156,19 @@ async function handlePreviewRoutes(request, env, url) {
       headers: { "cache-control": "no-store" },
     });
   }
-  const mount = parseMount(url.pathname);
-  if (mount?.kind === "apps") {
+  const preview = parseBranchPath(url.pathname);
+  const mount = preview?.kind === "previews" ? preview : parseMount(url.pathname);
+  if (mount?.kind === "apps" || mount?.kind === "previews") {
     const { owner, name: box, subpath } = mount;
-    const target = await resolveAuthorizedBoxTarget(box, request, env, { routeOwner: owner });
+    const target = mount.parent
+      ? await resolveBranchRoute(mount, (name, routeOwner) => resolveAuthorizedBoxTarget(name, request, env, { routeOwner }))
+      : await resolveAuthorizedBoxTarget(box, request, env, { routeOwner: owner });
     if (!target.ok) {return new Response("Not found", { status: 404 });}
     const fileMap = await readBoxWorkspaceFileMap(env, target.box, {
       previewSubpath: subpath,
       previewMethod: request.method.toUpperCase(),
     });
-    const appBase = mountPath(owner, box).slice(0, -1);
+    const appBase = (mount.parent ? previewPath(owner, mount.parent, box) : mountPath(owner, box)).slice(0, -1);
     const res = await serveBoxLivePreview({ env, boxName: box, fileMap, request, subpath, appBase });
     const scoutOpt = url.searchParams.get("scout");
     const isHtmlRes = (res.headers.get("content-type") || "").includes("text/html");
@@ -8818,13 +8824,18 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         },
       });
     }
-    const canonicalOwnerRepo = request.method === "GET" && env.ASSETS ? parseWorkspace(url.pathname) || parseCanonicalOwnerRepoRoute(url.pathname) : null;
+    const branchRoute = parseBranchPath(url.pathname);
+    const canonicalOwnerRepo = request.method === "GET" && env.ASSETS
+      ? branchRoute?.kind === "branch" ? branchRoute : parseWorkspace(url.pathname) || parseCanonicalOwnerRepoRoute(url.pathname)
+      : null;
     if (canonicalOwnerRepo) {
       const { owner, name: repoName } = canonicalOwnerRepo;
       const showcase = SHOWCASE_PUBLIC_BOXES.find((entry) => entry.ownerHandle === owner && entry.name === repoName);
       const catalog = !canonicalOwnerRepo.workspace && isCatalogRoute(owner, repoName);
       const target = !catalog && env.SPORE
-        ? await resolveAuthorizedBoxTarget(repoName, request, env, { routeOwner: owner })
+        ? canonicalOwnerRepo.parent
+          ? await resolveBranchRoute(canonicalOwnerRepo, (name, routeOwner) => resolveAuthorizedBoxTarget(name, request, env, { routeOwner }))
+          : await resolveAuthorizedBoxTarget(repoName, request, env, { routeOwner: owner })
         : null;
       const foundVisible = catalog || target?.ok || (!env.SPORE && showcase);
       const resolvedDesc = target?.record?.description || showcase?.description || "";
@@ -8845,7 +8856,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         path: url.pathname,
         isUnclaimed: false,
       });
-      const hydrated = await serveHydratedSpaHtml(request, env, url, null, seoOpts);
+      const hydrated = await serveHydratedSpaHtml(request, env, url, null, seoOpts, null, target);
       if (hydrated.status !== 404) {return hydrated;}
     }
     const canonicalProfile = request.method === "GET" && env.ASSETS ? parseCanonicalProfileRoute(url.pathname) : null;

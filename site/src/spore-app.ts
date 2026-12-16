@@ -1,4 +1,4 @@
-import { workspacePath, mountPath, profilePath, profileQuery, profileTitle } from "../../src/spores/canonical-route.mjs";
+import { branchPath, previewPath, workspacePath, mountPath, profilePath, profileQuery, profileTitle } from "../../src/spores/canonical-route.mjs";
 import { UnclaimedBannerMount } from "./spores/connect-and-claim";
 import { Html } from "effect/ui/html";
 import { renderDocs } from './docs';
@@ -350,6 +350,7 @@ export const SporeApp = Html.component({
         $.props.initialLab ? resolveLabBoxName($.props.initialLab) : $.props.initialBox || ""
       ),
       repoOwner: $.props.initialOwner,
+      branchParent: $.props.initialParent,
       gitPage: boot?.gitPage ?? null,
       homeFeedTab: "official",
       homeBoxFilter: "",
@@ -634,7 +635,7 @@ export const SporeApp = Html.component({
           RunWaveActionCmd.make({ action: "repo.load", arg: name, waveHub: nextHub, activeBox: name })
         );
       },
-      HistoryPopped: ({ page, docSlug, box, tab, lab, search, owner, workspace }) => {
+      HistoryPopped: ({ page, docSlug, box, tab, lab, search, owner, workspace, parent }) => {
         const current = $.model.waveHub as WaveHubState;
         const restored = page === "profile" ? { ...current, profile: { ...current.profile, ...profileQuery(search) } } : current;
         const boxes = $.model.boxes as ReadonlyArray<SavedBox>;
@@ -642,6 +643,7 @@ export const SporeApp = Html.component({
         const next = $.set({
           ...$.model,
           page,
+          branchParent: parent,
           repoOwner: owner,
           waveHub: restored,
           shell: page === "repo" ? reduceSporeShellState($.model.shell as SporeShellState, "workspace", workspace) : $.model.shell,
@@ -2597,6 +2599,7 @@ export const SporeApp = Html.component({
           page: "repo",
           box,
           boxMeta: found,
+          branchParent: "",
           repoOwner: resolvedOwner,
           shell: resetSporeShellForBox(box, $.model.shell as SporeShellState),
           switcherOpen: false,
@@ -2655,7 +2658,9 @@ export const SporeApp = Html.component({
         if ($.model.page === "repo" && activeBox) {
           if ($.model.repoOwner && typeof window !== "undefined" && (action === "workspace" || action === "toggle-terminal" || action === "toggle-settings" || (action === "close-overlay" && location.pathname.endsWith("/settings")))) {
             const view = action === "workspace" ? arg : nextShell.terminal.open ? "terminal" : nextShell.overlay.kind === "modal" ? "settings" : nextShell.stage.kind === "display" ? "preview" : nextShell.stage.kind === "branches" ? "branches" : "files";
-            const href = workspacePath($.model.repoOwner, activeBox, view as Parameters<typeof workspacePath>[2]);
+            const href = $.model.branchParent && ["files","preview","terminal"].includes(view)
+              ? branchPath($.model.repoOwner, $.model.branchParent, activeBox, view)
+              : workspacePath($.model.repoOwner, activeBox, view as Parameters<typeof workspacePath>[2]);
             if (location.pathname !== href) {history.pushState({}, "", href);}
           } else if (cleanWants) {
             syncRepoFileUrl($.model.repoOwner, activeBox, cleanWants);
@@ -2869,6 +2874,7 @@ export const SporeApp = Html.component({
             waveHub: nextRepoHub,
             page: "repo",
             box: p.target,
+            branchParent: "",
             repoOwner: resolvedOwner,
             shell: resetSporeShellForBox(p.target, $.model.shell as SporeShellState),
             sessionEpoch: $.model.sessionEpoch + 1,
@@ -3341,6 +3347,7 @@ export const SporeApp = Html.component({
                       summary,
                       badge: isExternalPreview ? "Unclaimed Preview" : isAutoImport ? "Temp Preview · 24h" : "Live",
                     },
+                    branchParent: typed.branchParent,
                     shell: typed.shell,
                     repo: typed.waveHub.repo,
                     repoActions,
@@ -3373,7 +3380,7 @@ export const SporeApp = Html.component({
                     },
                     displayNode: h.iframe
                       .key(`app-${activeBox}-${typed.shell.displayRev}`)
-                      .attr("src", `${mountPath(displayOwner, displayRepo)}?rev=${typed.shell.displayRev}&scout=1`)
+                      .attr("src", `${typed.branchParent ? previewPath(displayOwner, typed.branchParent, activeBox) : mountPath(displayOwner, displayRepo)}?rev=${typed.shell.displayRev}&scout=1`)
                       .attr("title", `Live app for ${activeBox}`)
                       .class("h-full w-full border-0 bg-[var(--sp-base)] block")
                       .children(""),
@@ -3620,6 +3627,7 @@ export function buildInitialAppProps(opts: {
     route: initialRoute,
     props: {
       initialTheme: opts.theme,
+      initialParent: initialRoute.parent || "",
       initialWorkspace: initialRoute.workspace || "",
       initialSearch: opts.search,
       initialPage: initialRoute.page,
