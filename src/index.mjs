@@ -2054,7 +2054,7 @@ export class LinuxBox extends DurableObject {
     }
     if (url.pathname === "/rail/ws") {
       if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") {
-        return Response.json({ ok: false, error: "WebSocket upgrade required on /live/:box/__rail_ws" }, { status: 426 });
+        return Response.json({ ok: false, error: "WebSocket upgrade required on /live/:owner/:repo/__rail_ws" }, { status: 426 });
       }
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
@@ -7450,33 +7450,6 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
     return createKernel3dStream({ env, box, signal: request.signal });
   }
 
-  const liveWsMatch = url.pathname.match(/^\/live\/([^/]+)\/__rail_ws$/);
-  if (liveWsMatch && request.method === "GET") {
-    const box = splitBoxRef(decodeURIComponent(liveWsMatch[1]));
-    if (!box || !env?.SPORE) {
-      return Response.json({ ok: false, error: "box is required" }, { status: 400 });
-    }
-    const store = await loadBoxRailStore(env, box);
-    const active = store.getLiveRelease(box);
-    const stub = env.SPORE.get(env.SPORE.idFromName(box));
-    const version = resolveDeployVersion(env);
-    const wsUrl = `https:${String.fromCharCode(47, 47)}spore.internal/rail/ws?box=${encodeURIComponent(box)}&releaseId=${encodeURIComponent(String(active?.id ?? 0))}&version=${encodeURIComponent(version)}`;
-    return stub.fetch(new Request(wsUrl, { method: "GET", headers: request.headers }));
-  }
-
-  const liveEventsMatch = url.pathname.match(/^\/live\/([^/]+)\/__rail_events$/);
-  if (liveEventsMatch && request.method === "GET") {
-    const box = splitBoxRef(decodeURIComponent(liveEventsMatch[1]));
-    const store = await loadBoxRailStore(env, box);
-    const active = store.getLiveRelease(box);
-    return createRailEventStream({
-      boxName: box,
-      releaseId: active?.id ?? 0,
-      version: resolveDeployVersion(env),
-      signal: request.signal,
-    });
-  }
-
   const live = parseMount(url.pathname);
   if (live?.kind === "live") {
     const { owner, name, subpath } = live;
@@ -7492,6 +7465,14 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
         { status: 404 },
       );
     }
+    if (request.method === "GET" && subpath === "/__rail_ws") {
+      const wsUrl = new URL("https://spore.internal/rail/ws");
+      wsUrl.search = new URLSearchParams({box,releaseId:String(active.id),version:resolveDeployVersion(env)}).toString();
+      return env.SPORE.get(env.SPORE.idFromName(box)).fetch(new Request(wsUrl,request));
+    }
+    if (request.method === "GET" && subpath === "/__rail_events") {
+      return createRailEventStream({boxName:name,releaseId:active.id,version:resolveDeployVersion(env),signal:request.signal});
+    }
     const res = isolatePreview(await serveBoxLivePreview({ env, owner, boxName: name, fileMap: active.fileMap || {}, request, subpath, appBase, origin: url.origin }));
     const headers = new Headers(res.headers);
     if (res.status === 101) {return res;}
@@ -7503,7 +7484,7 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
       headers.set("x-spore-preview-bridge-nonce", bridgeNonce);
       let html = injectPreviewClaimsBridge(
         injectRailLiveReloadHtml(await res.text(), {
-          boxName: box,
+          owner, boxName: name,
           releaseId: active.id,
           version: resolveDeployVersion(env),
         }),

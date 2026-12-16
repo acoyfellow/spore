@@ -1,3 +1,5 @@
+import {injectRailLiveReloadHtml} from "../src/hot-reload.mjs";
+const liveHtml = injectRailLiveReloadHtml("<body></body>",{owner:"team",boxName:"demo",releaseId:1});
 export const spec = {
   id: "rail-deploy-gate",
   maxStates: 2500,
@@ -66,6 +68,9 @@ export const spec = {
   },
 
   invariants: {
+    LiveReloadUsesScopedMount(s) {
+      return s.liveId === null || ["ws","events"].every(kind=>liveHtml.includes(`/live/team/demo/__rail_${kind}`));
+    },
     RejectedNeverBecomesLive(s) {
       if (s.liveId === null) {
         return true;

@@ -45,10 +45,10 @@
     },
     "rail-deploy-gate": {
       "spec": "specs/rail-deploy-gate.spec.mjs",
-      "specSha256": "d32619be82dffa9557f4967d6b4bb355dae606b5f93ba708ce5d910da4ba0333",
+      "specSha256": "45553607dfac921e0a5591cc0fe81852bff31ebae6eaf4d9ba62ef6a6e5dbe0a",
       "ownerFiles": {
         "src/box-preview.mjs": "d8dfdc70f441a77548c6cced819687e8f5c7a0842cb11b9531b27317488a0121",
-        "src/hot-reload.mjs": "47377cdc0e716e2e9987a92a544b2a51ace4809fca5c4cfc742ec7f939a5a352",
+        "src/hot-reload.mjs": "d9d6bdb42f9f36eb8ba3d40a3beade5e08b55839e17c91d7d62f6a81a6733e83",
         "src/rail-gate.mjs": "cd1c79bb03ecee59365356b0da48bc3c71d05151e766e2a34badf3da231a1f16",
         "src/rail-triad.mjs": "49b40607e31964be203dcf6ed95f50128fe7231d5a65960cc2a41bf342aa2495"
       }

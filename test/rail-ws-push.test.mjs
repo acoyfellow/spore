@@ -83,17 +83,17 @@ test("close and error listeners remove clients", () => {
 
 test("injected script wires ws first with SSE fallback, idempotent", () => {
   const html = "<html><body>hi</body></html>";
-  const out = injectRailLiveReloadHtml(html, { boxName: "demo", releaseId: "r1" });
+  const out = injectRailLiveReloadHtml(html, { owner: "team", boxName: "demo", releaseId: "r1" });
   const script = /<script data-spore-rail-live="1">([\s\S]*?)<\/script>/.exec(out)[1];
   assert.doesNotThrow(() => new Function(script));
-  assert.ok(script.indexOf("/live/demo/__rail_ws") !== -1);
-  assert.ok(script.indexOf("/live/demo/__rail_events") !== -1);
+  assert.ok(script.indexOf("/live/team/demo/__rail_ws") !== -1);
+  assert.ok(script.indexOf("/live/team/demo/__rail_events") !== -1);
   assert.ok(script.indexOf("new WebSocket") < script.indexOf("new EventSource"));
-  assert.equal(injectRailLiveReloadHtml(out, { boxName: "demo", releaseId: "r2" }), out);
+  assert.equal(injectRailLiveReloadHtml(out, { owner: "team", boxName: "demo", releaseId: "r2" }), out);
 });
 
 test("script executes: ws message reloads on new release, falls back on close", () => {
-  const out = injectRailLiveReloadHtml("<body></body>", { boxName: "demo", releaseId: "r1" });
+  const out = injectRailLiveReloadHtml("<body></body>", { owner: "team", boxName: "demo", releaseId: "r1" });
   const script = /<script data-spore-rail-live="1">([\s\S]*?)<\/script>/.exec(out)[1];
   const sockets = [];
   const sources = [];
@@ -128,7 +128,7 @@ test("script executes: ws message reloads on new release, falls back on close", 
       (fn) => fn(),
     );
   run();
-  assert.equal(sockets[0].url, "wss:" + String.fromCharCode(47, 47) + "h.dev/live/demo/__rail_ws");
+  assert.equal(sockets[0].url, "wss:" + String.fromCharCode(47, 47) + "h.dev/live/team/demo/__rail_ws");
   sockets[0].l.message({ data: JSON.stringify({ type: "rail", releaseId: "r1" }) });
   assert.equal(reloads, 0);
   sockets[0].l.message({ data: "garbage" });
@@ -138,11 +138,11 @@ test("script executes: ws message reloads on new release, falls back on close", 
   sockets[0].l.close();
   sockets[0].l.error();
   assert.equal(sources.length, 1);
-  assert.equal(sources[0].url, "/live/demo/__rail_events");
+  assert.equal(sources[0].url, "/live/team/demo/__rail_events");
 });
 
 test("escapes malicious boxName and releaseId", () => {
-  const out = injectRailLiveReloadHtml("<body></body>", {
+  const out = injectRailLiveReloadHtml("<body></body>", { owner: "team",
     boxName: "</script><img onerror=x>",
     releaseId: '"</script><script>alert(1)</script>',
   });

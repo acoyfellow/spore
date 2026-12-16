@@ -1,3 +1,4 @@
+import {mountPath} from "../shared/canonical-route.mjs";
 import { sanitizeBoxName as normalizeBoxName } from "./core/primitives.mjs";
 
 const VERSION_HEADER = "x-spore-version";
@@ -40,9 +41,9 @@ function lastMatchIndex(source, pattern) {
   return index;
 }
 
-function railScript({ boxName, releaseId }) {
+function railScript({ owner, boxName, releaseId }) {
   const box = normalizeBoxName(boxName);
-  const base = "/live/" + encodeURIComponent(box);
+  const base = mountPath(owner,box,"live").slice(0,-1);
   return [
     '<script data-spore-rail-live="1">',
     "(function(){",
@@ -160,13 +161,14 @@ export function stampVersionHeader(response, version) {
   return new Response(body, { status: response.status, statusText: response.statusText, headers });
 }
 
-export function injectRailLiveReloadHtml(html, { boxName, releaseId } = {}) {
+export function injectRailLiveReloadHtml(html, { owner, boxName, releaseId } = {}) {
+  if (!owner) {return html;}
   if (typeof html !== "string") {return html;}
   if (html.indexOf(RAIL_SCRIPT_MARKER) !== -1) {return html;}
   const hasBody = /<body/i.test(html);
   const hasHtmlClose = /<\/html/i.test(html);
   if (!hasBody && !hasHtmlClose) {return html;}
-  const script = railScript({ boxName, releaseId });
+  const script = railScript({ owner, boxName, releaseId });
   const bodyClose = lastMatchIndex(html, "</body");
   if (bodyClose !== -1) {return html.slice(0, bodyClose) + script + html.slice(bodyClose);}
   const htmlClose = lastMatchIndex(html, "</html");
@@ -228,6 +230,7 @@ export function createRailEventStream({ boxName, releaseId, version, signal } = 
     status: 200,
     headers: {
       "content-type": SSE_CONTENT_TYPE,
+      "access-control-allow-origin": "*",
       "cache-control": "no-store",
       connection: "keep-alive",
       "x-spore-version": normalizeVersion(version),

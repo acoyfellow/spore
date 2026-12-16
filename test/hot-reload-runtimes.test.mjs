@@ -58,29 +58,29 @@ test("stampVersionHeader preserves 101 upgrades and no-body statuses", () => {
 
 test("injectRailLiveReloadHtml injects once before </body> and is idempotent", () => {
   const html = "<html><body><p>hi</p></BODY></html>";
-  const once = injectRailLiveReloadHtml(html, { boxName: "my box", releaseId: "r1", version: "v" });
+  const once = injectRailLiveReloadHtml(html, { owner: "team", boxName: "my box", releaseId: "r1", version: "v" });
   assert.ok(once.indexOf("<script") < once.indexOf("</BODY>"));
   assert.ok(once.startsWith("<html><body><p>hi</p><script"));
-  assert.equal(injectRailLiveReloadHtml(once, { boxName: "my box", releaseId: "r2" }), once);
+  assert.equal(injectRailLiveReloadHtml(once, { owner: "team", boxName: "my box", releaseId: "r2" }), once);
   const script = once.match(/<script[^>]*>([\s\S]*)<\/script>/)[1];
   assert.doesNotThrow(() => new Function(script));
-  assert.ok(script.includes("/live/my%20box/__rail_events"));
+  assert.ok(script.includes("/live/team/my%20box/__rail_events"));
 });
 
 test("injectRailLiveReloadHtml ignores non-HTML and appends when no closers", () => {
-  assert.equal(injectRailLiveReloadHtml('{"a":1}', { boxName: "b" }), '{"a":1}');
-  assert.equal(injectRailLiveReloadHtml("plain text", { boxName: "b" }), "plain text");
+  assert.equal(injectRailLiveReloadHtml('{"a":1}', { owner: "team", boxName: "b" }), '{"a":1}');
+  assert.equal(injectRailLiveReloadHtml("plain text", { owner: "team", boxName: "b" }), "plain text");
   const bytes = new Uint8Array(2);
-  assert.equal(injectRailLiveReloadHtml(bytes, { boxName: "b" }), bytes);
-  const open = injectRailLiveReloadHtml("<body>x", { boxName: "b", releaseId: "1" });
+  assert.equal(injectRailLiveReloadHtml(bytes, { owner: "team", boxName: "b" }), bytes);
+  const open = injectRailLiveReloadHtml("<body>x", { owner: "team", boxName: "b", releaseId: "1" });
   assert.ok(open.endsWith("</script>"));
-  const closeOnly = injectRailLiveReloadHtml("x</html>", { boxName: "b" });
+  const closeOnly = injectRailLiveReloadHtml("x</html>", { owner: "team", boxName: "b" });
   assert.ok(closeOnly.endsWith("</script></html>"));
 });
 
 test("injectRailLiveReloadHtml escapes malicious box names and release ids", () => {
   const evil = '</script><img src=x onerror=alert(1)>"\';';
-  const out = injectRailLiveReloadHtml("<body></body>", { boxName: evil, releaseId: evil });
+  const out = injectRailLiveReloadHtml("<body></body>", { owner: "team", boxName: evil, releaseId: evil });
   const closers = out.match(/<\/script>/gi) ?? [];
   assert.equal(closers.length, 1);
   assert.equal(out.includes("<img"), false);
