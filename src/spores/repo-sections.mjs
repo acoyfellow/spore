@@ -42,6 +42,7 @@ async function readGitCommitList(env, box, ref = "HEAD", limit = 30) {
   const startOid = resolveRefOid(status,ref);
   if (!startOid) {return ref === 'HEAD' && !status.refs.length ? [] : null;}
   const history = await historyPack(env,box,startOid);
+  if (history === null) {return null;}
   if (!history) {throw new Error('History unavailable');}
   const {objects,sha} = history;
   const commits = [];
@@ -72,6 +73,7 @@ async function readGitCommitDetail(env, box, sha) {
   const target = FULL_OID.test(sha) ? sha : status.headOid;
   if (!target) {return null;}
   const history = await historyPack(env,box,target);
+  if (history === null) {return null;}
   if (!history) {throw new Error('History unavailable');}
   const {objects} = history;
   if (!FULL_OID.test(sha)) {
@@ -263,9 +265,9 @@ function ancestry(objects, tip) {
 
 async function historyPack(env,box,sha) {
   const packed = await fetchGitEngineRepoPack(env,box,sha);
-  if (!packed.ok) {return null;}
+  if (!packed.ok) {return packed.status === 404 ? null : undefined;}
   const pack = extractPackFromUploadPackResponse(packed.bytes);
-  if (!pack) {return null;}
+  if (!pack) {return undefined;}
   const objects = await unpackPackfile(pack);
   if (objects.get(sha)?.type === 'tag') {
     sha = /^object ([a-f0-9]{40})\n/.exec(new TextDecoder().decode(objects.get(sha).content))?.[1];
@@ -285,6 +287,7 @@ async function compareRefs(env,box,base,baseRef,headRef) {
     if (!FULL_OID.test(a) || !FULL_OID.test(b)) {return missing;}
     const leftPack = historyPack(env,box,a);
     const [left,right] = await Promise.all([leftPack,a === b ? leftPack : historyPack(env,box,b)]);
+    if (left === null || right === null) {return missing;}
     if (!left || !right) {return unavailable;}
     const baseOid = left.sha, headOid = right.sha;
     const l = ancestry(left.objects,baseOid), r = ancestry(right.objects,headOid);

@@ -2956,11 +2956,11 @@ export const SporeApp = Html.component({
             : view === "blame" && snapshot.blame
               ? h.table.class("mt-4 w-full font-mono text-xs border-collapse").children(
                   h.tbody.children(...snapshot.blame.map((row) =>
-                    h.tr.key(String(row.line)).class("border-b border-[var(--sp-hairline)]").children(
+                    h.tr.key(String(row.line)).id(`L${row.line}`).class("border-b border-[var(--sp-hairline)]").children(
                       h.td.class("py-1 pr-3 text-[var(--sp-text-muted)] whitespace-nowrap").children(
                         h.a.attr("href", `/${owner}/${name}/commit/${row.sha}`).children(row.sha.slice(0, 7))
                       ),
-                      h.td.class("py-1 pr-3 text-[var(--sp-text-muted)] text-right select-none").children(String(row.line)),
+                      h.td.class("py-1 pr-3 text-[var(--sp-text-muted)] text-right select-none").children(h.a.attr("href",`#L${row.line}`).attr("aria-label",`Line ${row.line}`).children(String(row.line))),
                       h.td.class("py-1 whitespace-pre-wrap break-all").children(row.text)
                     )
                   ))

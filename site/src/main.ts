@@ -58,12 +58,21 @@ if (rootEl && !breakoutIfNestedInSameOriginIframe()) {
     document.title = `${filePath || name} @ ${ref} · ${owner}/${name} · Spore`;
     const highlightLines = () => {
       const match = /^#L([1-9]\d*)(?:-L([1-9]\d*))?$/.exec(location.hash);
-      const text = rootEl.querySelector("pre")?.firstChild;
-      if (!match || !(text instanceof Text)) {return;}
-      const lines = text.data.split("\n");
+      if (!match) {return;}
       const start = Number(match[1]);
       const end = Number(match[2] ?? match[1]);
-      if (end < start || end > lines.length) {return;}
+      if (end < start) {return;}
+      if (bootPayload.gitPage?.route.view === 'blame') {
+        const rows = rootEl.querySelectorAll('tbody tr');
+        if (end > rows.length) {return;}
+        rows.forEach((row,i)=>row.classList.toggle('bg-amber-200/30',i+1>=start && i+1<=end));
+        rows[start-1]?.scrollIntoView({block:'center'});
+        return;
+      }
+      const text = rootEl.querySelector("pre")?.firstChild;
+      if (!(text instanceof Text)) {return;}
+      const lines = text.data.split("\n");
+      if (end > lines.length) {return;}
       const range = document.createRange();
       range.setStart(text, start === 1 ? 0 : lines.slice(0, start - 1).join("\n").length + 1);
       range.setEnd(text, lines.slice(0, end).join("\n").length);

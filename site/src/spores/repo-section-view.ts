@@ -9,7 +9,7 @@ export interface RepoSectionBootData {
   readonly name: string;
   readonly kind: string;
   readonly commits?: ReadonlyArray<{ readonly sha: string; readonly shortSha: string; readonly author: string; readonly message: string; readonly parents: ReadonlyArray<string> }>;
-  readonly commit?: { readonly sha: string; readonly shortSha: string; readonly author: string; readonly message: string; readonly changed: ReadonlyArray<{ readonly path: string; readonly status: string; readonly size: number }> };
+  readonly commit?: { readonly parents: ReadonlyArray<string>; readonly sha: string; readonly shortSha: string; readonly author: string; readonly message: string; readonly changed: ReadonlyArray<{ readonly path: string; readonly status: string; readonly size: number }> };
   readonly changed?: ReadonlyArray<{path:string;status:string;size:number}>;
   readonly comparisonError?: string;
   readonly mergeBase?: string;
@@ -94,12 +94,12 @@ export function renderRepoSectionView<M>(
       const c = data.commit;
       return h.section.class("flex flex-col gap-4").children(
         h.h1.class("text-lg font-semibold").children(c.message || c.shortSha),
-        h.div.class("text-xs font-mono text-[var(--sp-text-muted)]").children(`${c.sha} · ${c.author}`),
+        h.div.class("text-xs font-mono break-all text-[var(--sp-text-muted)]").children(`${c.sha} · ${c.author}`),
         h.h2.class("text-sm font-semibold mt-2").children(`Changed files (${c.changed.length})`),
         h.ul.class("divide-y divide-[var(--sp-hairline)] border border-[var(--sp-hairline)] rounded font-mono text-xs").children(
           ...c.changed.map((f) =>
             h.li.key(f.path).class("p-2.5 flex items-center justify-between gap-2").children(
-              h.a.attr("href", `${base}/blob/${c.sha}/${f.path.split("/").map(encodeURIComponent).join("/")}`).class("hover:underline break-all").children(f.path),
+              h.a.attr("href", buildFileRoute({owner,name,view:"blob",ref:f.status === "deleted" ? c.parents[0] : c.sha,filePath:f.path})).class("hover:underline break-all").children(f.path),
               h.span.class("text-[var(--sp-text-muted)]").children(`${f.status} · ${f.size} B`)
             )
           )
@@ -110,7 +110,7 @@ export function renderRepoSectionView<M>(
     const comparison = (tab:string) => {
       if (data.comparisonError) {return h.p.children(data.comparisonError);}
       const changed = data.changed ?? [], commits = data.commits ?? [];
-      return h.section.class("grid gap-3 break-words").children(
+      return h.section.class("grid min-w-0 gap-3 break-all").children(
         h.p.class("font-mono text-xs").children(`Base ${data.baseOid?.slice(0,8)} · merge base ${data.mergeBase?.slice(0,8)} · head ${data.headOid?.slice(0,8)}`),
         ...(tab === "checks" ? [h.h2.children("Git checks"),
           h.p.children(`Shared ancestor: ${data.mergeBase}`),
