@@ -1,3 +1,4 @@
+import { attachDraft } from "./app/git-draft";
 import "./app.css";
 import { Effect, Layer } from "effect";
 import type { Renderer } from "effect/ui";
@@ -92,4 +93,5 @@ if (rootEl && !breakoutIfNestedInSameOriginIframe()) {
     ? HtmlHydrate.hydrate(SporeApp, props, rootEl, ssrState!)
     : BrowserHost.mount(SporeApp, props, rootEl);
   Effect.runFork(Layer.launch(layer));
+  if (bootPayload?.gitPage?.route.view === "edit") {requestAnimationFrame(()=>attachDraft(rootEl,bootPayload));}
 }

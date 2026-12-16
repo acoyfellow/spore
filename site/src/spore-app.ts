@@ -502,7 +502,7 @@ export const SporeApp = Html.component({
       }
       const hub = markWaveBusy(initialWaveHub, "profile.load", $.props.initialBox);
       const next = base.set({ ...base.model, waveHub: hub });
-      const cmd = RunWaveActionCmd.make({ action: "profile.load", arg: $.props.initialBox, waveHub: hub, activeBox: null });
+      const cmd = RunWaveActionCmd.make({ owner: $.props.initialOwner, action: "profile.load", arg: $.props.initialBox, waveHub: hub, activeBox: null });
       return hydratedAuth ? next.run(cmd) : next.run(LoadAuthAndBoxesCmd.make({}), cmd);
     }
     if ($.props.initialPage === "repo" && $.props.initialBox) {
@@ -515,7 +515,7 @@ export const SporeApp = Html.component({
         const hub = needsOpen ? markWaveBusy(initialWaveHub, "repo.open", initialFile) : initialWaveHub;
         const next = base.set({ ...base.model, waveHub: hub, shell: nextShell });
         const openCmd = needsOpen
-          ? RunWaveActionCmd.make({ action: "repo.open", arg: initialFile, waveHub: hub, activeBox: $.props.initialBox })
+          ? RunWaveActionCmd.make({ owner: $.props.initialOwner, action: "repo.open", arg: initialFile, waveHub: hub, activeBox: $.props.initialBox })
           : null;
         if (hydratedAuth) {
           return openCmd ? next.run(openCmd) : next;
@@ -528,9 +528,9 @@ export const SporeApp = Html.component({
         ? markWaveBusy(markWaveBusy(initialWaveHub, "repo.load", $.props.initialBox), "repo.open", initialFile)
         : markWaveBusy(initialWaveHub, "repo.load", $.props.initialBox);
       const next = base.set({ ...base.model, waveHub: hub, shell: nextShell });
-      const cmd = RunWaveActionCmd.make({ action: "repo.load", arg: $.props.initialBox, waveHub: hub, activeBox: $.props.initialBox });
+      const cmd = RunWaveActionCmd.make({ owner: $.props.initialOwner, action: "repo.load", arg: $.props.initialBox, waveHub: hub, activeBox: $.props.initialBox });
       const openCmd = initialFile
-        ? RunWaveActionCmd.make({ action: "repo.open", arg: initialFile, waveHub: hub, activeBox: $.props.initialBox })
+        ? RunWaveActionCmd.make({ owner: $.props.initialOwner, action: "repo.open", arg: initialFile, waveHub: hub, activeBox: $.props.initialBox })
         : null;
       if (hydratedAuth) {
         return openCmd
@@ -636,7 +636,7 @@ export const SporeApp = Html.component({
         }).run(
           CreateBoxServerCmd.make({ name, image: "blank", runtime: "linux-do", visibility: "private" }),
           PushUrl.make({ page: "repo", docSlug: "install", box: name, owner: ownerHandle }),
-          RunWaveActionCmd.make({ action: "repo.load", arg: name, waveHub: nextHub, activeBox: name })
+          RunWaveActionCmd.make({ owner: ownerHandle, action: "repo.load", arg: name, waveHub: nextHub, activeBox: name })
         );
       },
       HistoryPopped: ({ page, docSlug, box, tab, lab, search, owner, workspace, parent }) => {
@@ -775,7 +775,7 @@ export const SporeApp = Html.component({
         }).run(
           PushUrl.make({ page: "repo", docSlug: "install", box: name, owner: ownerHandle }),
           LoadBoxMetaCmd.make({ box: name }),
-          RunWaveActionCmd.make({ action: "repo.load", arg: name, waveHub: nextHub, activeBox: name })
+          RunWaveActionCmd.make({ owner: ownerHandle, action: "repo.load", arg: name, waveHub: nextHub, activeBox: name })
         );
       },
       LaunchedFromDocs: ({ id, cmd }) => {
@@ -891,7 +891,7 @@ export const SporeApp = Html.component({
             addonRepo: f.addonRepo,
             addonWarm: f.addonWarm,
           }),
-          RunWaveActionCmd.make({ action: "repo.load", arg: cleanName, waveHub: nextHub, activeBox: cleanName }),
+          RunWaveActionCmd.make({ owner: ownerHandle, action: "repo.load", arg: cleanName, waveHub: nextHub, activeBox: cleanName }),
           LoadBoxStatusCmd.make({ box: cleanName })
         );
       },
@@ -2637,7 +2637,7 @@ export const SporeApp = Html.component({
         }).run(
           PushUrl.make({ page: "repo", docSlug: "install", box, owner: resolvedOwner }),
           LoadBoxMetaCmd.make({ box }),
-          RunWaveActionCmd.make({ action: "repo.load", arg: box, waveHub: nextHub, activeBox: box })
+          RunWaveActionCmd.make({ owner: resolvedOwner, action: "repo.load", arg: box, waveHub: nextHub, activeBox: box })
         );
       },
       SporeLiveEventReceived: ({ box, eventType }) => {
@@ -2652,7 +2652,7 @@ export const SporeApp = Html.component({
           const bumped = reduceSporeShellState(curShell, "display-bump");
           const curHub = $.model.waveHub as WaveHubState;
           return $.set({ ...$.model, shell: bumped }).run(
-            RunWaveActionCmd.make({ action: "repo.load", arg: box, waveHub: curHub, activeBox: box })
+            RunWaveActionCmd.make({ owner: $.model.repoOwner, action: "repo.load", arg: box, waveHub: curHub, activeBox: box })
           );
         }
         return $;
@@ -2702,7 +2702,7 @@ export const SporeApp = Html.component({
         if (cleanWants && activeBox && (cleanSelected !== cleanWants || curHub.repo.fileContent === null)) {
           const busyHub = markWaveBusy(curHub, "repo.open", cleanWants);
           return $.set({ ...$.model, shell: nextShell, waveHub: busyHub }).run(
-            RunWaveActionCmd.make({ action: "repo.open", arg: cleanWants, waveHub: busyHub, activeBox })
+            RunWaveActionCmd.make({ owner: $.model.repoOwner, action: "repo.open", arg: cleanWants, waveHub: busyHub, activeBox })
           );
         }
         return $.set({ ...$.model, shell: nextShell });
@@ -2843,7 +2843,7 @@ export const SporeApp = Html.component({
       WaveActionTriggered: ({ action, arg }) => {
         const nextHub = markWaveBusy($.model.waveHub as WaveHubState, action, arg);
         return $.set({ ...$.model, waveHub: nextHub }).run(
-          RunWaveActionCmd.make({ action, arg, waveHub: nextHub, activeBox: $.model.box })
+          RunWaveActionCmd.make({ owner: $.model.repoOwner, action, arg, waveHub: nextHub, activeBox: $.model.box })
         );
       },
       WaveActionDone: ({ action, arg, payload }) => {
@@ -2912,13 +2912,13 @@ export const SporeApp = Html.component({
           return authUser
             ? nextState.run(
                 PushUrl.make({ page: "repo", docSlug: "install", box: p.target, owner: resolvedOwner }),
-                RunWaveActionCmd.make({ action: "repo.load", arg: p.target, waveHub: nextRepoHub, activeBox: p.target }),
+                RunWaveActionCmd.make({ owner: resolvedOwner, action: "repo.load", arg: p.target, waveHub: nextRepoHub, activeBox: p.target }),
                 LoadBoxMetaCmd.make({ box: p.target }),
                 LoadAuthAndBoxesCmd.make({})
               )
             : nextState.run(
                 PushUrl.make({ page: "repo", docSlug: "install", box: p.target, owner: resolvedOwner }),
-                RunWaveActionCmd.make({ action: "repo.load", arg: p.target, waveHub: nextRepoHub, activeBox: p.target })
+                RunWaveActionCmd.make({ owner: resolvedOwner, action: "repo.load", arg: p.target, waveHub: nextRepoHub, activeBox: p.target })
               );
         }
         return $.set({ ...$.model, waveHub: nextHub });
@@ -2933,8 +2933,6 @@ export const SporeApp = Html.component({
     const snapshot = typed.gitPage as ServerBootPayload["gitPage"];
     if (snapshot && typed.page === "repo") {
       const { owner, name, ref, filePath, view } = snapshot.route;
-      const draftKey = `spore:draft:${owner}/${name}/${ref}/${filePath}`;
-      const savedDraft = typeof localStorage !== "undefined" ? localStorage.getItem(draftKey) : null;
       return h.main.class("max-w-6xl mx-auto p-5 min-w-0").children(
         h.nav.class("flex flex-wrap gap-4 text-sm mb-5").children(
           h.a.attr("href", `/${owner}/${name}`).children(`${owner}/${name}`),
@@ -2970,34 +2968,12 @@ export const SporeApp = Html.component({
                     h.textarea
                       .id("git-edit-draft")
                       .class("w-full min-h-[360px] p-3 font-mono text-sm border border-[var(--sp-hairline)] rounded bg-[var(--sp-recessed)]")
-                      .prop("value", savedDraft ?? snapshot.content)
-                      .on("input", (v) => {
-                        try { localStorage.setItem(draftKey, v.value); } catch {}
-                        return AppMessage.WaveFieldChanged({ field: "noop", value: "" });
-                      }),
+                      .attr("aria-label", `Edit ${filePath}`)
+                      .prop("value", snapshot.content),
+                    h.p.id("draft-status").attr("role","status").children(`Saving replaces ${owner}/${name}'s workspace file, not the Git revision.`),
                     h.div.class("flex gap-2").children(
-                      h.button.attr("type", "button").class("sp-btn sp-btn-primary sp-btn-sm")
-                        .on("click", () => {
-                          const el = document.getElementById("git-edit-draft") as HTMLTextAreaElement | null;
-                          const body = el ? el.value : (savedDraft ?? snapshot.content ?? "");
-                          fetch(`/api/files/${filePath.split("/").map(encodeURIComponent).join("/")}?box=${encodeURIComponent(name)}`, {
-                            method: "PUT",
-                            headers: { "content-type": "text/plain; charset=utf-8" },
-                            body,
-                          }).then((r) => {
-                            if (r.ok) { try { localStorage.removeItem(draftKey); } catch {} }
-                          }).catch(() => {});
-                          return AppMessage.WaveFieldChanged({ field: "noop", value: "" });
-                        })
-                        .children("Save to workspace"),
-                      h.button.attr("type", "button").class("sp-btn sp-btn-secondary sp-btn-sm")
-                        .on("click", () => {
-                          try { localStorage.removeItem(draftKey); } catch {}
-                          const el = document.getElementById("git-edit-draft") as HTMLTextAreaElement | null;
-                          if (el) { el.value = snapshot.content ?? ""; }
-                          return AppMessage.WaveFieldChanged({ field: "noop", value: "" });
-                        })
-                        .children("Discard draft")
+                      h.button.id("save-draft").attr("type", "button").class("sp-btn sp-btn-primary sp-btn-sm").children("Save to workspace"),
+                      h.button.id("discard-draft").attr("type", "button").class("sp-btn sp-btn-secondary sp-btn-sm").children("Discard draft")
                     )
                   )
                 : h.pre.class("mt-4 p-4 overflow-auto text-sm").children(snapshot.content)

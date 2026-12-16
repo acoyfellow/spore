@@ -11,14 +11,16 @@ const origin = 'http://localhost';
 const oid = 'a'.repeat(40);
 const bytes = new TextEncoder().encode('Earlier revision · 雪\nsecond\nthird');
 const blob = { owner:'leo', name:'demo', ref:'topic/docs', view:'blob', filePath:'docs/a #.md' };
+const edit = {...blob,view:'edit'};
+const otherEdit = {...edit,ref:'topic',filePath:'docs/'+blob.filePath};
 const tree = { ...blob, view:'tree', filePath:'docs' };
 const fixtures = new Map();
-for (const [route, result] of [[blob, {oid,bytes}], [tree, {oid, entries:[{name:'a #.md',view:'blob',href:buildFileRoute(blob)}]}]]) {
+for (const [route, result] of [[edit,{oid,bytes}],[otherEdit,{oid,bytes}],[blob, {oid,bytes}], [tree, {oid, entries:[{name:'a #.md',view:'blob',href:buildFileRoute(blob)}]}]]) {
   const pathname = buildFileRoute(route);
   const bootPayload = {gitPage:gitPage(route,result)};
   const ssr = await renderSporeSsr({pathname,bootPayload});
   assert.ok(ssr.ok && !ssr.failures);
-  assert.ok(ssr.html.includes(route.view === 'tree' ? 'a #.md' : 'Earlier revision'));
+  assert.ok(ssr.html.includes(route.view === 'tree' ? 'a #.md' : route.view === 'edit' ? 'git-edit-draft' : 'Earlier revision'));
   fixtures.set(pathname,template.replace('<div id="root"></div>',()=>`<div id="root">${ssr.html}</div><script id="spore-boot" type="application/json">${JSON.stringify(bootPayload)}</script><script id="spore-ssr-state" type="application/json">${ssr.serializedState}</script>`));
 }
 const search = '?tab=repositories&q=alpha&sort=name&visibility=public';
@@ -43,10 +45,15 @@ try {
   for (const width of [390,1280]) {
     const page = await browser.newPage({viewport:{width,height:800},serviceWorkers:'block'});
     const errors = [], reads = [];
+    const writes = [];
     let scripts = 0, branches = 0, previews = 0;
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*', async request => {
       const path = new URL(request.request().url()).pathname;
+      if (request.request().method() === 'PUT') {
+        writes.push([request.request().url(),request.request().postData()]);
+        return request.fulfill({status:writes.length === 1 ? 403 : 200,json:{ok:writes.length > 1}});
+      }
       if (path === '/api/boxes/demo/branches') {
         branches++;
         return request.fulfill({json:{ok:true,ownerHandle:'leo',totalBranches:1,items:[{box:'demo--br-sun',kind:'branch',title:'Sunrise',lane:'active',number:0,score:50}]}});
@@ -81,6 +88,23 @@ try {
     await page.waitForFunction(() => window.getSelection()?.toString() === 'second\nthird',null,{timeout:3000});
     assert.match(await page.title(), /topic\/docs/);
     page.setDefaultTimeout(2500);
+    const editor = page.locator('#git-edit-draft');
+    const openEdit = async route=>{
+      await page.goto(origin+buildFileRoute(route),{waitUntil:'networkidle'});
+      return editor.inputValue();
+    };
+    assert.equal(await openEdit(edit),new TextDecoder().decode(bytes));
+    await editor.fill('unsaved 雪');
+    assert.equal(await openEdit(otherEdit),new TextDecoder().decode(bytes));
+    assert.equal(await openEdit(edit),'unsaved 雪');
+    assert.deepEqual(writes,[]);
+    await page.locator('#save-draft').click();
+    await page.getByText('Workspace save failed.',{exact:false}).waitFor();
+    assert.equal(await openEdit(edit),'unsaved 雪');
+    await page.locator('#save-draft').click();
+    await page.getByText('Saved to workspace.',{exact:false}).waitFor();
+    assert.deepEqual(writes,Array(2).fill([origin+'/api/files/docs/a%20%23.md?box=demo&owner=leo','unsaved 雪']));
+    assert.equal(await openEdit(edit),new TextDecoder().decode(bytes));
     await page.goto(origin+'/leo'+search);
     await page.waitForLoadState('networkidle');
     const input = page.locator('#profile-repo-search');

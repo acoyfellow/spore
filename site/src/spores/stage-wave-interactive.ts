@@ -576,8 +576,10 @@ export async function runWaveActionAsync(
   action: string,
   arg: string,
   st: WaveHubState,
-  activeBox: string | null
+  activeBox: string | null,
+  owner?: string | null
 ): Promise<Record<string, unknown>> {
+  const repoQuery = (box:string) => `?box=${encodeURIComponent(box)}` + (owner && !box.startsWith("ext--") ? `&owner=${encodeURIComponent(owner)}` : "");
   const jsonPost = (url: string, body: Record<string, unknown>) =>
     fetchJsonSafe(url, {
       method: "POST",
@@ -844,15 +846,15 @@ export async function runWaveActionAsync(
     case "repo.load": {
       const box = arg || st.repo.box || activeBox || "default";
       const now = Date.now();
-      const cached = repoLoadRecentCache.get(box);
+      const cached = repoLoadRecentCache.get(repoQuery(box));
       if (cached && now - cached.ts < 2600) {
         return cached.result;
       }
-      const inflight = repoLoadInflightCache.get(box);
+      const inflight = repoLoadInflightCache.get(repoQuery(box));
       if (inflight) {
         return inflight;
       }
-      const q = `?box=${encodeURIComponent(box)}`;
+      const q = repoQuery(box);
       const work = (async () => {
         const [filesRes, histRes] = await Promise.all([
           fetch(`/api/files${q}`).then((r) => r.json()).catch(() => ({ ok: false, files: [] })),
@@ -881,21 +883,21 @@ export async function runWaveActionAsync(
           history: Array.isArray(histRes?.steps) ? histRes.steps : [],
           currentStep: Number(histRes?.currentStep || 0),
         };
-        repoLoadRecentCache.set(box, { ts: Date.now(), result: out });
+        repoLoadRecentCache.set(repoQuery(box), { ts: Date.now(), result: out });
         return out;
       })();
-      repoLoadInflightCache.set(box, work);
+      repoLoadInflightCache.set(repoQuery(box), work);
       try {
         return await work;
       } finally {
-        repoLoadInflightCache.delete(box);
+        repoLoadInflightCache.delete(repoQuery(box));
       }
     }
     case "repo.open": {
       const box = st.repo.box || activeBox || "default";
       const path = arg.replace(/^\/+/, "");
       const encPath = path.split("/").map(encodeURIComponent).join("/");
-      const res = await fetch(`/api/files/${encPath}?box=${encodeURIComponent(box)}`).catch(() => null);
+      const res = await fetch(`/api/files/${encPath}${repoQuery(box)}`).catch(() => null);
       if (!res || !res.ok) {
         return { ok: false, error: `Failed to read ${path} (${res?.status ?? "network"})` };
       }
@@ -907,13 +909,13 @@ export async function runWaveActionAsync(
       if (!path) {return { ok: false, error: "No file selected" };}
       const encPath = path.split("/").map(encodeURIComponent).join("/");
       invalidateDedupedGet(`/api/files/${encPath}`);
-      const res = await fetch(`/api/files/${encPath}?box=${encodeURIComponent(box)}`, {
+      const res = await fetch(`/api/files/${encPath}${repoQuery(box)}`, {
         method: "PUT",
         body: st.repo.draftContent,
       }).catch(() => null);
       if (!res || !res.ok) {return { ok: false, error: `Failed to save ${path}` };}
-      const filesRes = await fetch(`/api/files?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
-      const histRes = await fetch(`/api/history?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      const filesRes = await fetch(`/api/files${repoQuery(box)}`).then((r) => r.json()).catch(() => ({}));
+      const histRes = await fetch(`/api/history${repoQuery(box)}`).then((r) => r.json()).catch(() => ({}));
       return {
         ok: true,
         path,
@@ -929,13 +931,13 @@ export async function runWaveActionAsync(
       if (!path) {return { ok: false, error: "Enter a file path first" };}
       const initial = "";
       const encPath = path.split("/").map(encodeURIComponent).join("/");
-      const res = await fetch(`/api/files/${encPath}?box=${encodeURIComponent(box)}`, {
+      const res = await fetch(`/api/files/${encPath}${repoQuery(box)}`, {
         method: "PUT",
         body: initial,
       }).catch(() => null);
       if (!res || !res.ok) {return { ok: false, error: `Failed to create ${path}` };}
-      const filesRes = await fetch(`/api/files?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
-      const histRes = await fetch(`/api/history?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      const filesRes = await fetch(`/api/files${repoQuery(box)}`).then((r) => r.json()).catch(() => ({}));
+      const histRes = await fetch(`/api/history${repoQuery(box)}`).then((r) => r.json()).catch(() => ({}));
       return {
         ok: true,
         path,
@@ -954,15 +956,15 @@ export async function runWaveActionAsync(
       if (fromPath === toPath) {return { ok: true, fromPath, path: toPath, content: st.repo.fileContent ?? "", files: st.repo.files, history: st.repo.history, currentStep: st.repo.currentStep };}
       const encFrom = fromPath.split("/").map(encodeURIComponent).join("/");
       const encTo = toPath.split("/").map(encodeURIComponent).join("/");
-      const readRes = await fetch(`/api/files/${encFrom}?box=${encodeURIComponent(box)}`).catch(() => null);
+      const readRes = await fetch(`/api/files/${encFrom}${repoQuery(box)}`).catch(() => null);
       if (!readRes || !readRes.ok) {return { ok: false, error: `Failed to read ${fromPath}` };}
       const content = await readRes.text();
-      const putRes = await fetch(`/api/files/${encTo}?box=${encodeURIComponent(box)}`, { method: "PUT", body: content }).catch(() => null);
+      const putRes = await fetch(`/api/files/${encTo}${repoQuery(box)}`, { method: "PUT", body: content }).catch(() => null);
       if (!putRes || !putRes.ok) {return { ok: false, error: `Failed to write ${toPath}` };}
-      const delRes = await fetch(`/api/files/${encFrom}?box=${encodeURIComponent(box)}`, { method: "DELETE" }).catch(() => null);
+      const delRes = await fetch(`/api/files/${encFrom}${repoQuery(box)}`, { method: "DELETE" }).catch(() => null);
       if (!delRes || !delRes.ok) {return { ok: false, error: `Wrote ${toPath}, but failed to remove ${fromPath}` };}
-      const filesRes = await fetch(`/api/files?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
-      const histRes = await fetch(`/api/history?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      const filesRes = await fetch(`/api/files${repoQuery(box)}`).then((r) => r.json()).catch(() => ({}));
+      const histRes = await fetch(`/api/history${repoQuery(box)}`).then((r) => r.json()).catch(() => ({}));
       return {
         ok: true,
         fromPath,
@@ -978,7 +980,7 @@ export async function runWaveActionAsync(
       const fromPath = arg.trim().replace(/^\/+/, "");
       if (!fromPath) {return { ok: false, error: "No file selected" };}
       const encFrom = fromPath.split("/").map(encodeURIComponent).join("/");
-      const readRes = await fetch(`/api/files/${encFrom}?box=${encodeURIComponent(box)}`).catch(() => null);
+      const readRes = await fetch(`/api/files/${encFrom}${repoQuery(box)}`).catch(() => null);
       if (!readRes || !readRes.ok) {return { ok: false, error: `Failed to read ${fromPath}` };}
       const content = await readRes.text();
       const existing = new Set(st.repo.files.map((f) => f.path.replace(/^\/+/, "")));
@@ -995,10 +997,10 @@ export async function runWaveActionAsync(
         n += 1;
       }
       const encCopy = copyPath.split("/").map(encodeURIComponent).join("/");
-      const putRes = await fetch(`/api/files/${encCopy}?box=${encodeURIComponent(box)}`, { method: "PUT", body: content }).catch(() => null);
+      const putRes = await fetch(`/api/files/${encCopy}${repoQuery(box)}`, { method: "PUT", body: content }).catch(() => null);
       if (!putRes || !putRes.ok) {return { ok: false, error: `Failed to duplicate ${fromPath}` };}
-      const filesRes = await fetch(`/api/files?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
-      const histRes = await fetch(`/api/history?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      const filesRes = await fetch(`/api/files${repoQuery(box)}`).then((r) => r.json()).catch(() => ({}));
+      const histRes = await fetch(`/api/history${repoQuery(box)}`).then((r) => r.json()).catch(() => ({}));
       return {
         ok: true,
         path: copyPath,
@@ -1013,10 +1015,10 @@ export async function runWaveActionAsync(
       const path = arg.trim().replace(/^\/+/, "");
       if (!path) {return { ok: false, error: "No file selected" };}
       const encPath = path.split("/").map(encodeURIComponent).join("/");
-      const delRes = await fetch(`/api/files/${encPath}?box=${encodeURIComponent(box)}`, { method: "DELETE" }).catch(() => null);
+      const delRes = await fetch(`/api/files/${encPath}${repoQuery(box)}`, { method: "DELETE" }).catch(() => null);
       if (!delRes || !delRes.ok) {return { ok: false, error: `Failed to delete ${path}` };}
-      const filesRes = await fetch(`/api/files?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
-      const histRes = await fetch(`/api/history?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      const filesRes = await fetch(`/api/files${repoQuery(box)}`).then((r) => r.json()).catch(() => ({}));
+      const histRes = await fetch(`/api/history${repoQuery(box)}`).then((r) => r.json()).catch(() => ({}));
       return {
         ok: true,
         deletedPath: path,
@@ -1028,10 +1030,10 @@ export async function runWaveActionAsync(
     case "repo.rewind": {
       const box = st.repo.box || activeBox || "default";
       const step = Number.parseInt(arg, 10);
-      const rw = await jsonPost(`/api/rewind?box=${encodeURIComponent(box)}`, { step });
+      const rw = await jsonPost(`/api/rewind${repoQuery(box)}`, { step });
       if (!rw?.ok) {return rw;}
-      const filesRes = await fetch(`/api/files?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
-      const histRes = await fetch(`/api/history?box=${encodeURIComponent(box)}`).then((r) => r.json()).catch(() => ({}));
+      const filesRes = await fetch(`/api/files${repoQuery(box)}`).then((r) => r.json()).catch(() => ({}));
+      const histRes = await fetch(`/api/history${repoQuery(box)}`).then((r) => r.json()).catch(() => ({}));
       return {
         ok: true,
         step,

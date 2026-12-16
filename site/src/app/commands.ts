@@ -1624,12 +1624,13 @@ export const RunWaveActionCmd = Command.make(
       action: Schema.String,
       arg: Schema.String,
       waveHub: Schema.Unknown,
+      owner: Schema.optional(Schema.NullOr(Schema.String)),
       activeBox: Schema.NullOr(Schema.String),
     },
   },
-  ({ action, arg, waveHub, activeBox }) =>
+  ({ action, arg, waveHub, activeBox, owner }) =>
     Effect.promise(async () => {
-      const payload = await runWaveActionAsync(action, arg, waveHub as WaveHubState, activeBox);
+      const payload = await runWaveActionAsync(action, arg, waveHub as WaveHubState, activeBox, owner);
       return AppMessage.WaveActionDone({ action, arg, payload });
     })
 );

@@ -10596,7 +10596,12 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         return new Response("Not found", { status: 404 });
       }
       const rawBoxParam = String(url.searchParams.get("box") || "").trim().toLowerCase();
-      const requireWrite = innerPath.startsWith("/files/") && request.method !== "GET" && request.method !== "HEAD";
+      const scopedFile = innerPath === "/files" || innerPath.startsWith("/files/") || innerPath === "/history" || innerPath === "/rewind";
+      const routeOwner = scopedFile && url.searchParams.has("owner") ? url.searchParams.get("owner") : null;
+      if (routeOwner !== null && (url.searchParams.getAll("owner").length !== 1 || url.searchParams.getAll("box").length !== 1 || !parseCanonicalOwnerRepoRoute(`/${routeOwner}/${rawBoxParam}`))) {
+        return new Response("Not found", {status:404});
+      }
+      const requireWrite = (innerPath.startsWith("/files/") || innerPath === "/rewind") && request.method !== "GET" && request.method !== "HEAD";
       const requireManage =
         (innerPath === "/exec" && rawBoxParam === "spore") ||
         (innerPath === "/reset" && url.searchParams.get("wipe") === "1") ||
@@ -10612,7 +10617,9 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         requireManage,
         requireWrite,
         action: proxyAction,
+        routeOwner: routeOwner?.toLowerCase() || "",
       });
+      if (routeOwner && target.ok && !target.record && !target.showcaseOwner) {return new Response("Not found", {status:404});}
       if (!target.ok) {
         return Response.json(target, { status: target.status || 401 });
       }
