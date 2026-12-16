@@ -2,6 +2,16 @@
 
 All notable changes to **spore** (`acoyfellow/spore`), grouped by date.
 
+## 2026-12-15
+
+[Demo guide and measured results](docs/DEMO-2026-12-15.md) · Eastern time
+
+- `09c41ac` Triad: three Durable Objects verify a live C99 repair before switching banks. Crucible: nine experiments across Waves 1–3, Axis X receipts, and a narrow-screen Spin Blueprint fix. Seven cleared their gates; two did not.
+- `01e3f3b`, `60ffefc`, `36a4898` Separate anonymous and public execution memory, isolate browser contexts, bind boot snapshots to the kernel, strengthen startup checks, and extend workerd coverage.
+- `72dd0dc` Add the Veklet compiler and four-way comparison, sparse boot snapshots, binary caching, faster copies and batched guest execution.
+- `0cee6d6` Serve Effect UI HTML before client hydration.
+- `f670df5`, `36a4898` Add optional main-branch mirroring via GitHub workflow dispatch or signed webhook and update the sync workflow.
+
 ## 2026-12-10
 - `0231763` fix(eject): prioritize GIT_ENGINE full-history clone before REST file import
 - `887472c` feat(git-engine): wire optional persistent GIT_ENGINE service binding and Alchemy Domain Z3 model
