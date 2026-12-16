@@ -1,3 +1,4 @@
+import {archiveTrace,initTraceHistory} from "./spores/trace-history.mjs";
 export const TRACE_SCHEMA_VER = "v2";
 export const TRACE_DATASET = "spore_events";
 
@@ -155,11 +156,12 @@ export class BoxTracer {
           payload TEXT NOT NULL
         )
       `);
+      this.seqNo=initTraceHistory(this.sql);
       const rows = this.sql
         .exec(`SELECT seq, payload FROM __spore_traces__ ORDER BY seq DESC LIMIT 120`)
         .toArray();
       if (rows.length > 0) {
-        this.seqNo = Number(rows[0].seq || 0);
+        this.seqNo = Math.max(this.seqNo,Number(rows[0].seq || 0));
         this.ring = rows
           .reverse()
           .map((r) => {
@@ -244,8 +246,10 @@ export class BoxTracer {
 
     if (this.sql) {
       try {
+        archiveTrace(this.sql,entry,fields);
         this.sql.exec(
-          `INSERT INTO __spore_traces__ (ts, kind, payload) VALUES (?, ?, ?)`,
+          `INSERT INTO __spore_traces__ (seq, ts, kind, payload) VALUES (?, ?, ?, ?)`,
+          entry.seq_no,
           entry.ts,
           entry.kind,
           JSON.stringify(entry)
@@ -255,7 +259,9 @@ export class BoxTracer {
             `DELETE FROM __spore_traces__ WHERE seq NOT IN (SELECT seq FROM __spore_traces__ ORDER BY seq DESC LIMIT 300)`
           );
         }
-      } catch {}
+      } catch {
+        this.archiveUnavailable=true;
+      }
     }
 
     const ae = this.env?.ANALYTICS;

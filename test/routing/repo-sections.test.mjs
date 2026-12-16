@@ -43,7 +43,7 @@ test("loadRepoSectionData is strictly read-only and never executes or restores o
           const u = new URL(req.url);
           calls.push(`${req.method} ${u.pathname}${u.search}`);
           assert.equal(req.method, "GET");
-          if (u.pathname === "/traces") {
+          if (u.pathname === "/_trace-history") {
             return Response.json({ ok: true, traces: [{ id: "t1", run_id:"t1", cmd: "echo 1" }, { id: "t2", run_id:"t1", cmd: "echo 2" }] });
           }
           if (u.pathname === "/snapshot/list") {

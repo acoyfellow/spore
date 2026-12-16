@@ -237,6 +237,10 @@ export function renderRepoSectionView<M>(
     if ((route.kind === "snapshots" || route.kind === "runs" || route.kind === "traces") && data.item) {
       return h.section.children(
         h.h1.class("break-all").children(`${route.kind} · ${route.id}`),
+        ...(route.kind === "traces" && typeof data.item.receiptRun === "string" ? [
+          h.a.class("underline").attr("href",repoSectionPath({kind:"runs",owner,name,id:data.item.receiptRun,tab:"receipts"})).children("Inspect signed execution receipt"),
+          h.p.children("The trace records the outcome after any gate checks. The receipt describes execution before those checks.")
+        ] : []),
         ...(route.kind === "runs" ? [
           h.nav.attr("aria-label","Run inspection").class("flex flex-wrap gap-3 my-4").children(
             ...([undefined,"logs","receipts"] as const).map(tab=>h.a.attr("href",repoSectionPath({...route,tab})).class(route.tab === tab ? "font-bold underline" : "underline").children(tab ?? "overview")),

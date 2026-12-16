@@ -1,3 +1,4 @@
+import {readTraceHistory} from "./spores/trace-history.mjs";
 import { privateModules } from "./spores/private-modules.mjs";
 import { isolatePreview } from "./spores/preview-policy.mjs";
 import { readRepoProof } from "./spores/repo-proofs.mjs";
@@ -2290,6 +2291,14 @@ export class LinuxBox extends DurableObject {
     if (url.pathname === "/_repo-proof" && request.method === "GET") {
       return Response.json(await readRepoProof(this.ctx.storage.sql,url.searchParams.get("hash")));
     }
+    if (url.pathname === "/_trace-history" && request.method === "GET") {
+      try {
+        if (!this.tracer.archiveUnavailable) {
+          return Response.json(readTraceHistory(this.ctx.storage.sql,url.searchParams.get("id"),url.searchParams.get("mode")==="replay"));
+        }
+      } catch { /* Never substitute an unrelated ring entry on archive failure. */ }
+      return Response.json({ok:false},{status:503});
+    }
     if (url.pathname === "/_run-history" && request.method === "GET") {
       return Response.json(readRunHistory(this.ctx.storage.sql,url.searchParams.get("id")));
     }
@@ -4302,9 +4311,10 @@ export class LinuxBox extends DurableObject {
         }
         const execWallMs = Date.now() - execStart;
         this.tracer.setBoxId(this.boxName);
-        this.tracer.record("exec", {
+        const recordExec = (outcome) => this.tracer.record("exec", {
+          receipt:result.receipt,
           cmd,
-          verdict: result.blocked ? "deny" : Number(result.exitCode ?? 0) === 0 ? "ok" : "fail",
+          verdict: outcome || (result.blocked ? "deny" : Number(result.exitCode ?? 0) === 0 ? "ok" : "fail"),
           taintLabels: this.kwWarden?.tainted ? "tainted" : "clean",
           errnoClass: classifyErrno({
             code: result.exitCode ?? 0,
@@ -4319,6 +4329,7 @@ export class LinuxBox extends DurableObject {
           bitboardHex: this.kwWarden?.bitboard?.snapshot?.()?.hex || "",
         });
         if (result.blocked) {
+          recordExec();
           return Response.json(result, {
             status: 403,
             headers: {
@@ -4356,6 +4367,7 @@ export class LinuxBox extends DurableObject {
                 await this.vm.exec("/bin/sh", ["-c", "echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true"]).catch(() => {});
               }
             }
+            recordExec("rolled_back");
             return Response.json(
               {
                 ...result,
@@ -4374,6 +4386,7 @@ export class LinuxBox extends DurableObject {
               }
             );
           }
+          recordExec();
           return Response.json(
             {
               ...result,
@@ -4391,6 +4404,7 @@ export class LinuxBox extends DurableObject {
             }
           );
         }
+        recordExec(shadow ? "shadow" : undefined);
         return Response.json(
           {
             ...result,

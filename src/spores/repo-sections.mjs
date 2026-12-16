@@ -188,25 +188,19 @@ export async function loadRepoSectionData({ env, box, route }) {
     return {status:200,data:{...base,item:detail}};
   }
   if (["traces","replay"].includes(kind)) {
-    const result = await readDoJson(env,box,`/traces?box=${encodeURIComponent(box)}&limit=120`);
+    const result = await readDoJson(env,box,`/_trace-history?box=${encodeURIComponent(box)}&mode=${kind}&id=${encodeURIComponent(route.id ?? "")}`);
     if (!Array.isArray(result?.traces)) {return {status:503,data:null};}
     // Keep command shapes, actor metadata and internal box identifiers out of SSR.
-    const rows = result.traces.map(t => ({id:String(t.id ?? t.seq_no ?? t.ts),kind:t.kind,run_id:t.run_id,
+    const rows = result.traces.map(t => ({id:t.id,...(t.receiptRun ? {receiptRun:t.receiptRun} : {}),kind:t.kind,run_id:t.run_id,
       ts:t.ts,seq_no:t.seq_no,verdict:t.verdict,exit_code:t.exit_code,wall_ms:t.wall_ms,syscall_count:t.syscall_count}));
     if (kind === 'traces') {
       if (!route.id) {return {status:200,data:{...base,traces:rows.slice(-60).reverse()}};}
       const item = rows.find(row=>row.id===route.id);
       return item ? {status:200,data:{...base,item}} : {status:404,data:null};
     }
-    const groups = new Map();
-    for (const row of rows) {
-      if (!row.run_id && !["exec","run"].includes(row.kind)) {continue;}
-      const id = String(row.run_id || row.id);
-      if (!groups.has(id)) {groups.set(id,[]);}
-      groups.get(id).push(row);
-    }
-    const traces = route.id ? groups.get(route.id) : rows;
-    if (!traces) {return {status:404,data:null};}
+    const traces = !route.id ? rows : rows.filter(row=>/^\d+$/.test(route.id)
+      ? row.id===route.id && ["exec","run"].includes(row.kind) : row.run_id===route.id);
+    if (route.id && !traces.length) {return {status:404,data:null};}
     const stepIndex = route.step ?? null;
     if (stepIndex !== null && stepIndex >= traces.length) {return {status:404,data:null};}
     return {status:200,data:{...base,traces,stepIndex}};
