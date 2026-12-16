@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MemoryFs } from "../vendor/web.mjs";
 import { renderBenchHtml, parallelReadback } from "../src/bench-page.mjs";
-import { handleMcpRequest, MCP_TOOLS, PREVIEW_MCP_TOOLS } from "../src/mcp.mjs";
+import { forkWorkspace, handleMcpRequest, MCP_TOOLS, PREVIEW_MCP_TOOLS } from "../src/mcp.mjs";
 import { WorkspaceStore } from "../src/workspace-store.mjs";
 
 function createRichFakeSql() {
@@ -251,11 +251,13 @@ test("handleMcpRequest serves initialize, tools/list, and tools/call cleanly", a
   assert.equal(callBody.result.isError, false);
   assert.match(callBody.result.content[0].text, /"shadow": true/);
 
-  const forkRes = await handleMcpRequest(
-    new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "fork", arguments: { to: "beta", cmd: "ls" } } }) }),
-    fakeEnv,
-    url,
-  );
+  const forkRequest=()=>new Request(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:4,method:'tools/call',params:{name:'fork',arguments:{to:'beta',cmd:'ls'}}})});
+  const denied=await handleMcpRequest(forkRequest(),fakeEnv,url);
+  assert.equal((await denied.json()).result.isError,true);
+  assert.equal(calls.some(c=>c.path==='/_export'||c.path==='/_import'),false);
+  const forkRes=await handleMcpRequest(forkRequest(),fakeEnv,url,{
+    onFork:async ({to,cmd})=>({status:200,body:await forkWorkspace(fakeEnv,'alpha',[{box:to,cmd}])}),
+  });
   const forkBody = await forkRes.json();
   assert.equal(forkBody.result.isError, false);
   assert.match(forkBody.result.content[0].text, /"box": "beta"/);

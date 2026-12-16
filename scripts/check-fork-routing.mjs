@@ -78,4 +78,27 @@ try {
   const sum=await maple.request.get(base+'/api/files/sum.txt?box=batch-0&owner=maple');
   assert.equal(await sum.text(),'42\n');assert.equal(await content('orchard','cedar'),'cedar orchard content');
   console.log('signed-in MCP write and exec readback');
+  const forkRpc=async (query,to,compact=false)=>{
+    const op={name:'fork',arguments:{to,cmd:'cat /workspace/README.md'}};
+    const params=compact?{name:'call_tool',arguments:op}:op;
+    const res=await maple.request.post(base+'/mcp?box=orchard'+query,{data:{jsonrpc:'2.0',id:2,method:'tools/call',params}});
+    return {status:res.status(),...await res.json()};
+  };
+  assert.equal((await forkRpc('&owner=maple&owner=cedar','bad')).status,400);
+  assert.equal((await forkRpc('&owner=cedar','denied-reader')).status,403);
+  assert.equal((await forkRpc('','missing-owner')).result.isError,true);
+  assert.equal((await forkRpc('&owner=maple','batch-0',true)).result.isError,true);
+  assert.equal(await content('batch-0'),'cedar orchard content');
+  for(const compact of [false,true]) {
+    const to=compact?'compact-copy':'full-copy';
+    const {result}=await forkRpc('&owner=maple',to,compact);
+    assert.equal(result.isError,false,JSON.stringify(result));
+    const body=result.structuredContent;
+    assert.equal(body.target,to);assert.equal(body.ownerHandle,'maple');
+    assert.equal(body.forks[0].exec.stdout,'maple orchard content');
+    assert.equal(await content(to),'maple orchard content');
+    const dest=await meta(to);assert.equal(dest.visibility,'private');assert.equal(dest.forkedFrom,'maple/orchard');
+  }
+  assert.equal((await meta('orchard')).forks,3);assert.equal((await meta('orchard','cedar')).forks,7);
+  console.log('MCP full and compact private forks, exact counts 3/7, existing target unchanged');
 } finally {await browser.close();}

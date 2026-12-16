@@ -1,3 +1,4 @@
+import {validReservation} from "../src/spores/fork.mjs";
 export const spec = {
   id: "workspace-core-loop",
   maxStates: 2500,
@@ -93,6 +94,10 @@ export const spec = {
   },
 
   invariants: {
+    ForkCommandsKeepDestinationOrder() {
+      const valid=boxes=>validReservation(['a','b'],boxes,'u','u--src');
+      return valid(['u--a','u--b']) && !valid(['u--b','u--a']) && !valid(['u--a','v--b']) && !valid(['u--a','u--b','u--c']);
+    },
     PrunedRewindPreservesWorkspace(s) {
       return !s.wipedByPrunedRewind;
     },

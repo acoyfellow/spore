@@ -282,7 +282,7 @@ async function fetchOutOfRealmPreviewSnapshot(env, box, route = "/") {
   };
 }
 
-async function invokeUnderlyingTool(env, box, toolName, args) {
+async function invokeUnderlyingTool(env, box, toolName, args, onFork) {
   if (toolName === "preview_state" || toolName === "preview_wait_settled" || toolName === "preview_claim") {
     const route = String(args?.route || "/");
     const { evaluationRealm, snapshot, hostRamStatus } = await fetchOutOfRealmPreviewSnapshot(env, box, route);
@@ -384,7 +384,7 @@ async function invokeUnderlyingTool(env, box, toolName, args) {
       },
     };
   }
-  const layer = makeSporeBoxLayer({ env, box });
+  const layer = makeSporeBoxLayer({ env, box, onFork });
   try {
     const result = await Effect.runPromise(runSporeOperation(toolName, args).pipe(Effect.provide(layer)));
     const isError =
@@ -627,7 +627,7 @@ export async function handleMcpRequest(request, env, url, authContext = null) {
           };
         }
       }
-      const invoked = await invokeUnderlyingTool(env, box, targetToolName, targetArgs);
+      const invoked = await invokeUnderlyingTool(env, box, targetToolName, targetArgs, authContext?.onFork);
       if (invoked.ok && actor) {
         invoked.result = attachActorToToolResult(invoked.result, actor);
         if (typeof authContext?.onToolAudit === "function") {

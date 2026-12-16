@@ -33,48 +33,52 @@ function callBoxEffect(stub, path, init) {
   });
 }
 
+export async function exportWorkspace(env,sourceBox) {
+  const sourceStub = env.SPORE.get(env.SPORE.idFromName(sourceBox));
+  const exported = await callStubJson(sourceStub, "/_export", { method: "GET", headers:{"x-spore-box":sourceBox} });
+  if (!exported.ok || !Array.isArray(exported.body?.entries)) {
+    throw new Error(`Failed to export source box ${sourceBox}`);
+  }
+  return exported.body;
+}
+
+export async function importWorkspace(env,sourceBox,bundle,item) {
+  const targetBox = sanitizeBoxName(item.box);
+  const targetStub = env.SPORE.get(env.SPORE.idFromName(targetBox));
+  const hasCmd = typeof item.cmd === "string" && item.cmd.trim().length > 0;
+  const imported = await callStubJson(targetStub, "/_import", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-spore-box":targetBox },
+    body: JSON.stringify({
+      bundle,
+      source: sourceBox,
+      fresh:item.fresh===true,
+      ...(hasCmd
+        ? {
+            cmd: item.cmd,
+            shadow: Boolean(item.shadow),
+            timeoutMs: item.timeoutMs,
+          }
+        : {}),
+    }),
+  });
+  if (!imported.ok || imported.body?.ok!==true || !Number.isInteger(imported.body.step)) {
+    throw new Error('Workspace import failed');
+  }
+  const execResult=imported.body.exec;
+  if (hasCmd && !execResult) {throw new Error('Missing fork command result');}
+  return {
+    box: targetBox,
+    imported: imported.body,
+    ...(execResult ? { exec: execResult } : {}),
+  };
+}
+
 export function forkWorkspaceEffect(env, sourceBox, targets) {
   return Effect.tryPromise({
     try: async () => {
-      const sourceStub = env.SPORE.get(env.SPORE.idFromName(sourceBox));
-      const exported = await callStubJson(sourceStub, "/_export", { method: "GET", headers:{"x-spore-box":sourceBox} });
-      if (!exported.ok || !Array.isArray(exported.body?.entries)) {
-        throw new Error(`Failed to export source box ${sourceBox}`);
-      }
-      const bundle = exported.body;
-      const results = await Promise.all(
-        targets.map(async (item) => {
-          const targetBox = sanitizeBoxName(item.box);
-          const targetStub = env.SPORE.get(env.SPORE.idFromName(targetBox));
-          const hasCmd = typeof item.cmd === "string" && item.cmd.trim().length > 0;
-          const imported = await callStubJson(targetStub, "/_import", {
-            method: "POST",
-            headers: { "content-type": "application/json", "x-spore-box":targetBox },
-            body: JSON.stringify({
-              bundle,
-              source: sourceBox,
-              fresh:item.fresh===true,
-              ...(hasCmd
-                ? {
-                    cmd: item.cmd,
-                    shadow: Boolean(item.shadow),
-                    timeoutMs: item.timeoutMs,
-                  }
-                : {}),
-            }),
-          });
-          if (!imported.ok || imported.body?.ok!==true || !Number.isInteger(imported.body.step)) {
-            throw new Error('Workspace import failed');
-          }
-          const execResult=imported.body.exec;
-          if (hasCmd && !execResult) {throw new Error('Missing fork command result');}
-          return {
-            box: targetBox,
-            imported: imported.body,
-            ...(execResult ? { exec: execResult } : {}),
-          };
-        })
-      );
+      const bundle=await exportWorkspace(env,sourceBox);
+      const results=await Promise.all(targets.map(item=>importWorkspace(env,sourceBox,bundle,item)));
       return { ok: true, source: sourceBox, sourceStep: bundle.step ?? 0, forks: results };
     },
     catch: (err) =>
@@ -86,7 +90,7 @@ export function forkWorkspaceEffect(env, sourceBox, targets) {
   });
 }
 
-export function makeSporeBoxLayer({ env, box }) {
+export function makeSporeBoxLayer({ env, box, onFork }) {
   const safeBox = sanitizeBoxName(box);
   const stub = env.SPORE.get(env.SPORE.idFromName(safeBox));
 
@@ -169,10 +173,12 @@ export function makeSporeBoxLayer({ env, box }) {
         body: JSON.stringify({ step }),
       }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
 
-    fork: ({ to, cmd }) =>
-      forkWorkspaceEffect(env, safeBox, [{ box: to, cmd }]).pipe(
-        Effect.map((body) => ({ status: 200, body }))
-      ),
+    fork: ({ to, cmd }) => typeof onFork==='function'
+      ? Effect.tryPromise({
+          try:()=>onFork({to,cmd}),
+          catch:()=>new SporeError({code:'FORK_FAILED',status:503,message:'Fork unavailable'}),
+        })
+      : Effect.succeed({status:403,body:{ok:false,error:'Registered fork service required'}}),
 
     race: (input) =>
       Effect.tryPromise({

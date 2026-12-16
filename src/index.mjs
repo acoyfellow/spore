@@ -1,4 +1,5 @@
-import {forkNames} from "./spores/fork.mjs";
+import {exportWorkspace,importWorkspace} from "./core/live.mjs";
+import {forkBatch,forkNames} from "./spores/fork.mjs";
 import {socialKey} from "./spores/social-key.mjs";
 import {readPolicy,storePolicy} from "./spores/pull-policy.mjs";
 import {checkExecutionGate} from "./spores/exec-gate.mjs";
@@ -5785,6 +5786,42 @@ function scheduleTrunkSyncDispatch(env, ctx, payload) {
   }
 }
 
+async function registeredFork(request,env,url,body,expectedDo) {
+  const fail=(status,error)=>({status,body:{ok:false,error}});
+  const identity=await resolveIdentity(request,env);
+  if (!identity?.authenticated || !identity.user?.email) {return fail(401,'Sign in to fork');}
+  const source=url.searchParams.get('box');
+  const owner=repositoryOwner(url,source);
+  const external=isExternalPreviewBoxName(source) && !url.searchParams.has('owner');
+  if (url.searchParams.getAll('box').length!==1 || (!external && !owner)) {return fail(400,'Exact source required');}
+  const targets=body?.targets ?? [{box:body?.to,cmd:body?.cmd,shadow:body?.shadow,timeoutMs:body?.timeoutMs}];
+  if (body?.targets && body.to!==undefined) {return fail(400,'Choose 1–10 distinct canonical fork names');}
+  try {
+    let sourceKey='',sourceDo=source;
+    if (external) {
+      if (expectedDo) {return fail(400,"Registered source owner required");}
+      const meta=await readExternalPreviewMeta(env,source);
+      if (!meta || meta.expired || meta.boxName!==source) {return fail(404,'Preview unavailable');}
+    } else {
+      const resolved=await resolveAuthorizedBoxTarget(source,request,env,{routeOwner:owner});
+      if (!resolved.ok || (resolved.record ? resolved.record.name!==source : resolved.showcaseOwner!==owner)) {return fail(404,'Source unavailable');}
+      sourceDo=resolved.box;
+      sourceKey=socialKey(resolved.record || {ownerHandle:owner,name:source});
+    }
+    if (expectedDo && sourceDo!==expectedDo) {return fail(409,'Source changed');}
+    return await forkBatch({source,sourceDo,targets,prefix:await ownerScopeHash(identity.user.email.toLowerCase()),
+      load:box=>exportWorkspace(env,box),
+      reserve:names=>callBoxRegistry(env,'reserve-forks',{identity,targets:names.map(box=>({box}))}),
+      copy:(box,bundle,item)=>importWorkspace(env,box,bundle,item),
+      record:async(doName,actorHandle)=>{
+        if (!sourceKey) {return;}
+        const event=await callBoxRegistryRoute(env,'POST','/fork-event',{sourceBox:sourceKey,targetBox:socialKey({doName}),actorHandle});
+        if (!event.ok || !event.data?.ok) {throw new Error('Fork record unavailable');}
+      },
+    });
+  } catch {return fail(503,'Fork unavailable. Inspect destinations before retrying.');}
+}
+
 function repositoryOwner(url,name) {
   const owners=url.searchParams.getAll("owner");
   const route=owners.length===1 && parseCanonicalOwnerRepoRoute(`/${owners[0]}/${name}`);
@@ -9099,7 +9136,11 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         return new Response(res.body, { status: res.status, headers });
       }
       const mcpBox = sanitizeBoxName(url.searchParams.get("box"));
-      const resolveMcpTarget = (boxName, options) => resolveAuthorizedBoxTarget(boxName, request, env, options);
+      const routeOwner=repositoryOwner(url,mcpBox);
+      if (url.searchParams.has('owner') && (!routeOwner || url.searchParams.getAll('box').length!==1)) {
+        return Response.json({ok:false,error:'Exact source required'},{status:400});
+      }
+      const resolveMcpTarget = (boxName, options) => resolveAuthorizedBoxTarget(boxName, request, env, {...options,routeOwner:routeOwner || ''});
       const mcpRoute = await resolveAuthenticatedMcpBox({ rawBox: mcpBox, resolveTarget: resolveMcpTarget });
       if (!mcpRoute.ok) {
         return Response.json(
@@ -9117,6 +9158,8 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         identity,
         actor,
         crewToolsEnabled: true,
+        onFork:routeOwner && identity?.authenticated && identity.authMode!=='crew-passport'
+          ? input=>registeredFork(request,env,url,input,mcpRoute.doName) : undefined,
         authorizeTool: async (_toolName, action) => {
           const toolTarget = await resolveMcpTarget(mcpBox, mcpToolTargetOptions(action));
           if (!toolTarget?.ok) {
@@ -10553,44 +10596,8 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       });
     }
     if (url.pathname === "/api/fork" && request.method === "POST") {
-      const fail=(status,error)=>Response.json({ok:false,error},{status});
-      const identity=await resolveIdentity(request,env);
-      if (!identity?.authenticated || !identity.user?.email) {return fail(401,'Sign in to fork');}
-      const source=url.searchParams.get('box');
-      const owner=repositoryOwner(url,source);
-      const external=isExternalPreviewBoxName(source) && !url.searchParams.has('owner');
-      if (url.searchParams.getAll('box').length!==1 || (!external && !owner)) {return fail(400,'Exact source required');}
-      const body=await request.json().catch(()=>null);
-      const targets=body?.targets ?? [{box:body?.to,cmd:body?.cmd,shadow:body?.shadow,timeoutMs:body?.timeoutMs}];
-      const names=forkNames(targets);
-      if (!names || (body?.targets && body.to!==undefined)) {return fail(400,'Choose 1–10 distinct canonical fork names');}
-      try {
-        let sourceKey='',sourceDo=source;
-        if (external) {
-          const meta=await readExternalPreviewMeta(env,source);
-          if (!meta || meta.expired || meta.boxName!==source) {return fail(404,'Preview unavailable');}
-        } else {
-          const resolved=await resolveAuthorizedBoxTarget(source,request,env,{routeOwner:owner});
-          if (!resolved.ok || (resolved.record ? resolved.record.name!==source : resolved.showcaseOwner!==owner)) {return fail(404,'Source unavailable');}
-          sourceDo=resolved.box;
-          sourceKey=socialKey(resolved.record || {ownerHandle:owner,name:source});
-        }
-        const reservation=await callBoxRegistry(env,'reserve-forks',{identity,targets:names.map(box=>({box}))});
-        if (reservation.status!==201) {return fail(reservation.status===409?409:503,reservation.data.error || 'Reservation failed');}
-        const {ownerHandle,boxes}=reservation.data;
-        const prefix=await ownerScopeHash(identity.user.email.toLowerCase());
-        if (!ownerHandle || names.some((name,i)=>boxes?.[i]!==`${prefix}--${name}` || boxes[i]===sourceDo)) {return fail(503,'Invalid reservation');}
-        const forked=await forkWorkspace(env,sourceDo,targets.map(({cmd,shadow,timeoutMs},i)=>({cmd,shadow,timeoutMs,box:boxes[i],fresh:true})));
-        if (sourceKey) {
-          for (const doName of boxes) {
-            const event=await callBoxRegistryRoute(env,'POST','/fork-event',{sourceBox:sourceKey,targetBox:socialKey({doName}),actorHandle:ownerHandle});
-            if (!event.data?.ok) {return fail(503,'Imported but could not record fork');}
-          }
-        }
-        return Response.json({...forked,source,ownerHandle,target:names[0],forks:forked.forks.map((row,i)=>({...row,box:names[i]}))});
-      } catch {
-        return fail(503,'Fork incomplete. Check private destinations before retrying.');
-      }
+      const result=await registeredFork(request,env,url,await request.json().catch(()=>null));
+      return Response.json(result.body,{status:result.status});
     }
     if (url.pathname.startsWith("/api/")) {
       const innerPath = url.pathname.slice(4);

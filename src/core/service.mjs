@@ -107,7 +107,7 @@ export const SPORE_OPERATIONS = [
   },
   {
     name: "fork",
-    description: "Clone this box's /workspace into a new Durable Object box and optionally run a command there.",
+    description: "Signed-in owner: specify ?owner=HANDLE&box=NAME and copy the workspace to a new private repository, optionally running a command there.",
     method: "fork",
     schema: ForkInput,
   },
