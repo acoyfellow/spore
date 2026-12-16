@@ -10,6 +10,7 @@ assert.ok(html.includes(`href="/auth/login?next=${encodeURIComponent(profile)}"`
 const manifest=await (await fetch(base+'/manifest.webmanifest')).json();
 assert.equal(manifest.scope,'/');
 assert.equal(manifest.display,'standalone');
+assert.deepEqual(manifest.shortcuts.map(item=>item.url).sort(),["/demo","/docs","/explore","/new"]);
 for(const {url} of manifest.shortcuts) {
   assert.ok(url.startsWith('/') && !url.startsWith('//'));
   const res=await fetch(base+url,{redirect:'manual'});

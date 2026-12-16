@@ -319,8 +319,9 @@ export function parseRepoSection(pathname, search = "") {
     if (rest.length === 0) {return { kind: "compare", owner, name, base: "HEAD", head: "" };}
     const spec = rest.join("/");
     const idx = spec.indexOf("...");
-    const [base, head] = idx >= 0 ? [spec.slice(0, idx), spec.slice(idx + 3)] : [spec, "HEAD"];
-    if (idx < 1 || !base.split('/').every(validSegment) || !head.split('/').every(validSegment) || head.includes('...')) {return null;}
+    if (idx < 1) {return null;}
+    const base = spec.slice(0, idx), head = spec.slice(idx + 3);
+    if (!base.split('/').every(validSegment) || !head.split('/').every(validSegment) || head.includes('...')) {return null;}
     return { kind: "compare", owner, name, base, head };
   }
   if (section === "pulls") {

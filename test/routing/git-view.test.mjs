@@ -68,9 +68,11 @@ test('snapshot text keeps empty files, excludes binary, malformed and oversized 
   const route = { owner:'leo',name:'demo',ref:'feature/docs',view:'blob',filePath:'docs/a #.md' };
   const page = bytes => gitPage(route, { oid:old,bytes });
   assert.equal(page(new Uint8Array()).content,'');
+  assert.ok(page(new Uint8Array()).editUrl);
   assert.equal(page(new Uint8Array(131072).fill(65)).content.length,131072);
   for (const bytes of [Uint8Array.of(0),Uint8Array.of(255),new Uint8Array(131073).fill(65)]) {
     assert.equal(page(bytes).content,null);
+    assert.equal(page(bytes).editUrl,null);assert.equal(page(bytes).blameUrl,null);
     assert.equal(page(bytes).download,`/leo/demo/raw/${old}/docs/a%20%23.md`);
   }
 });

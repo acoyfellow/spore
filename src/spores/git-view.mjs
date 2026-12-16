@@ -68,7 +68,7 @@ export function gitPage(route, result) {
     permanent: buildFileRoute({ ...route, ref: result.oid }),
     download: result.bytes ? buildFileRoute({ ...route, view: 'raw', ref: result.oid }) : null,
     blobUrl: result.bytes ? buildFileRoute({ ...route, view: 'blob' }) : null,
-    editUrl: result.bytes ? buildFileRoute({ ...route, view: 'edit' }) : null,
-    blameUrl: result.bytes ? buildFileRoute({ ...route, view: 'blame' }) : null,
+    editUrl: content !== null ? buildFileRoute({ ...route, view: 'edit' }) : null,
+    blameUrl: content !== null ? buildFileRoute({ ...route, view: 'blame' }) : null,
   };
 }

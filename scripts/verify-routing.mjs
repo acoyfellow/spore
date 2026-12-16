@@ -1,3 +1,4 @@
+import {plan,completeMatrix} from "./routing-plan.mjs";
 // Run on a clean checkout. All dev servers and fixture writes stay on loopback.
 import {spawn,execFileSync} from 'node:child_process';
 import {once} from 'node:events';
@@ -19,7 +20,7 @@ function cleanHead(expected) {
 const sha=cleanHead();
 mkdirSync('.git/mission',{recursive:true});
 const dir=mkdtempSync('.git/mission/matrix-');
-const receipts={sha,tree:git('rev-parse','HEAD^{tree}'),complete:false,checks:[]};
+const receipts={sha,tree:git('rev-parse','HEAD^{tree}'),complete:false,planned:plan.map(([label])=>label),checks:[]};
 const persist=()=>writeFileSync(dir+'/receipt.json',JSON.stringify(receipts,null,2));
 const digest=file=>createHash('sha256').update(readFileSync(file)).digest('hex');
 function artifacts(){
@@ -122,9 +123,7 @@ async function run(label,entry){
     persist();console.log(JSON.stringify(result));
   }
 }
-for(const [label,entry] of [['check-routing-hydration'],['check-routing-http','default'],['check-vite-routing','vite'],
-  ['check-branch-routing','branch'],['check-pwa-routing','branch'],['check-profile-intent','branch'],['check-profile-history','branch'],['check-owner-routing','branch'],['check-social-routing','branch'],['check-fork-routing','branch'],['check-watch-routing','branch'],['check-workspace-drafts','branch'],['check-private-routing','branch'],
-  ['check-section-routing','section'],['check-git-routing','git'],['measure-profile-routing','branch']]){
+for(const [label,entry] of plan){
   assertUnchanged();
   await run(label,entry);
 }
@@ -132,6 +131,6 @@ assertUnchanged();
 for(const check of receipts.checks){
   if(check.sha256 && digest(`${dir}/${check.label}.log`)!==check.sha256) {throw new Error('Log changed: '+check.label);}
 }
-receipts.complete=receipts.checks.length===15 && receipts.checks.every(c=>c.ok && c.code===0 && c.sha256);
+receipts.complete=completeMatrix(receipts.checks);
 persist();
 if(!receipts.complete) {process.exitCode=1;}

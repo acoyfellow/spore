@@ -57,6 +57,7 @@ try {
     if(canonical.has(path)) {assert.ok(doc.includes(`<link rel="canonical" href="${repo}commit/${canonical.get(path)}">`),path);}
     const html=ssrBody(doc);
     assert.ok(html.includes(text),path+' SSR '+text);
+    if(path.endsWith("image.bin") || path.endsWith("large.txt")) {assert.doesNotMatch(html,/>Edit<|>Blame<|Save to workspace/);}
     assert.equal(calls.length-before,2,path+' expected one status and one pack');
     if(path===pr+'/checks') {assert.ok(html.includes('Shared ancestor: '+original));}
     if(path==='commit/'+feature) {assert.ok(html.includes(`/blob/${original}/old.txt`));}

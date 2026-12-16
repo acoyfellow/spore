@@ -41,6 +41,8 @@ try {
     assert.equal(changed.status(),200);
     await open(files,'README.md','draft A');
     assert.ok(await save.isDisabled());assert.equal(await editor.isEditable(),false);
+    await open(files,"README.md","draft A");
+    assert.ok(await save.isDisabled());assert.equal(await editor.isEditable(),false);
     await page.locator('#accept-workspace-draft').click();
     assert.ok(await editor.isEditable());assert.equal(writes.length,1);
     const gate=Promise.withResolvers();
