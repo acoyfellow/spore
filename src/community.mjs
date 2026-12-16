@@ -741,8 +741,8 @@ export class CommunityStore {
         stars,
         forks,
         starredByViewer: viewerStars.has(name),
-        gitCloneUrl: `${base}/git/${name}.git`,
-        profileUrl: ownerHandle ? `/u/${ownerHandle}` : "",
+        gitCloneUrl: ownerHandle ? `${base}/${encodeURIComponent(ownerHandle)}/${encodeURIComponent(name)}.git` : "",
+        profileUrl: ownerHandle ? `/${encodeURIComponent(ownerHandle)}` : "",
       });
     }
 

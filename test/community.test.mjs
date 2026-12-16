@@ -256,8 +256,8 @@ test("buildFeed enriches public boxes with social stats and URLs", () => {
   assert.equal(alpha.forks, 0);
   assert.equal(alpha.starredByViewer, true);
   assert.equal(alpha.ownerHandle, "alice");
-  assert.equal(alpha.gitCloneUrl, `${ORIGIN}/git/alpha.git`);
-  assert.equal(alpha.profileUrl, "/u/alice");
+  assert.equal(alpha.gitCloneUrl, `${ORIGIN}/alice/alpha.git`);
+  assert.equal(alpha.profileUrl, "/alice");
   assert.equal(alpha.image, "dev");
 
   const beta = byName.get("beta");
@@ -265,7 +265,7 @@ test("buildFeed enriches public boxes with social stats and URLs", () => {
   assert.equal(beta.forks, 2);
   assert.equal(beta.starredByViewer, false);
   assert.equal(beta.ownerHandle, "bob");
-  assert.equal(beta.gitCloneUrl, `${ORIGIN}/git/beta.git`);
+  assert.equal(beta.gitCloneUrl, `${ORIGIN}/bob/beta.git`);
 
   const gamma = byName.get("gamma");
   assert.equal(gamma.ownerHandle, "");
@@ -307,7 +307,7 @@ test("buildFeed tolerates junk input and missing origin", () => {
   assert.deepEqual(empty, { ok: true, items: [], total: 0 });
   const junk = store.buildFeed({ publicBoxes: [null, 42, {}, { name: "" }, BOXES[0]] });
   assert.equal(junk.total, 1);
-  assert.equal(junk.items[0].gitCloneUrl, "/git/alpha.git");
+  assert.equal(junk.items[0].gitCloneUrl, "/alice/alpha.git");
   const notArray = store.buildFeed({ publicBoxes: "nope" });
   assert.equal(notArray.total, 0);
 });
@@ -353,8 +353,8 @@ test("buildFeed shows the spore showcase when the public box list is empty", () 
     const expectedEmail = officialNames.has(box.name) ? "spore@customer0.dev" : "acoyfellow@customer0.dev";
     assert.equal(item.ownerEmail, expectedEmail);
     assert.equal(item.ownerHandle, expectedHandle);
-    assert.equal(item.profileUrl, `/u/${expectedHandle}`);
-    assert.equal(item.gitCloneUrl, `${ORIGIN}/git/${box.name}.git`);
+    assert.equal(item.profileUrl, `/${expectedHandle}`);
+    assert.equal(item.gitCloneUrl, `${ORIGIN}/${expectedHandle}/${box.name}.git`);
     assert.equal(item.image, box.image);
     assert.deepEqual(item.tags, box.tags);
     assert.equal(item.description, box.description);

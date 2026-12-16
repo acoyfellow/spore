@@ -1,3 +1,4 @@
+import { mountPath } from "../../../src/spores/canonical-route.mjs";
 import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
 import { fetchJsonDeduped, invalidateDedupedGet } from "../app/fetch-dedupe";
@@ -54,7 +55,7 @@ export function buildAgentInstructionText(opts: {
       `Connect MCP ${mcpUrl} to read files and run commands. Changes won't be saved.`,
     ].join("\n");
   }
-  const cloneUrl = `${origin}/git/${encodeURIComponent(box)}.git`;
+  const cloneUrl = `${pageUrl}.git`;
   return [
     `This project is on Spore: ${pageUrl}`,
     `Connect the MCP server ${mcpUrl} (or clone ${cloneUrl}).`,
@@ -693,11 +694,11 @@ export const RepoMetaRailMount = Mount.make(
           liveSec.append(liveHead);
 
           const appLink = document.createElement("a");
-          appLink.href = `/app/${encodeURIComponent(boxName)}/`;
+          appLink.href = mountPath(args.ownerHandle, args.displayName);
           appLink.target = "_blank";
           appLink.rel = "noopener noreferrer";
           appLink.className = "inline-flex items-center min-h-6 text-[12px] font-mono text-[var(--sp-accent)] hover:underline truncate";
-          appLink.textContent = `/app/${boxName}/ ↗`;
+          appLink.textContent = `${mountPath(args.ownerHandle, args.displayName)} ↗`;
           liveSec.append(appLink);
 
           if (args.previewMode) {

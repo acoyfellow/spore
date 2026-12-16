@@ -100,11 +100,14 @@ import { ANALYTICS_SCHEMA, getAnalyticsSummary, recordSporeEvent } from "./analy
 import { buildAdminOverview, checkAdminAccess, readRegistryAdminSnapshot } from "./admin.mjs";
 import { runVerifiedPipeline } from "./verified-run.mjs";
 import {
+  CANONICAL_LAB_IDS,
   buildFileRoute,
   parseFileRoute,
   parseCanonicalOwnerRepoRoute,
   parseCanonicalProfileRoute,
-  RESERVED_OWNERS,
+  parseGitRoute,
+  parseMount,
+  mountPath,
 } from "./spores/canonical-route.mjs";
 import { findProfileRepo, profileServiceAccount } from "./spores/route-owner.mjs";
 import { gitPage, readGitView } from "./spores/git-view.mjs";
@@ -4915,7 +4918,9 @@ async function resolveAuthorizedBoxTarget(
       }
       return { ok: true, box: reg.data.record.doName, record: reg.data.record, identity, actor };
     }
-    if (routeOwner) {return { ok: false, status: 404, code: "NOT_FOUND" };}
+    if (routeOwner && !SHOWCASE_PUBLIC_BOXES.some((entry) => entry.ownerHandle === routeOwner && entry.name === cleanRaw)) {
+      return { ok: false, status: 404, code: "NOT_FOUND" };
+    }
     if (/^u-[0-9a-f]{8,32}--/i.test(cleanRaw)) {
       if (!identity?.authenticated || !identity?.user) {
         return {
@@ -4941,7 +4946,7 @@ async function resolveAuthorizedBoxTarget(
   }
   const showcaseMatch = cleanRaw
     ? SHOWCASE_PUBLIC_BOXES.find(
-        (entry) => entry.name.toLowerCase() === cleanRaw.toLowerCase() && entry.ownerHandle === "acoyfellow"
+        (entry) => entry.name.toLowerCase() === cleanRaw.toLowerCase() && entry.ownerHandle === (routeOwner || "acoyfellow")
       ) || null
     : null;
   if (showcaseMatch) {
@@ -5025,6 +5030,10 @@ function readThemeCookie(request) {
   return m ? m[1] : "light";
 }
 
+function isCatalogRoute(owner, name) {
+  return (owner === "acoyfellow" || owner === "spore") && CANONICAL_LAB_IDS.has(name);
+}
+
 async function preloadSsrRouteData(request, env, url, identity, extraBoot = null) {
   if (!env?.SPORE || extraBoot?.notFound || extraBoot?.gitPage) {return {};}
   const cleanPath = url.pathname.replace(/\/+$/, "") || "/";
@@ -5087,19 +5096,15 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
   const requestedFile = extraBoot?.externalPreview ? url.searchParams.get("file") : null;
   const ownerRepo = parseCanonicalOwnerRepoRoute(cleanPath);
   if (ownerRepo) {
-    const { owner, name: rawSlug } = ownerRepo;
-    repoBox = isBuiltinPublicBox(rawSlug)
-      ? rawSlug
-      : (owner === "spore" || owner === "acoyfellow") && isBuiltinPublicBox(`lab-${rawSlug}`)
-        ? `lab-${rawSlug}`
-        : rawSlug;
+    if (isCatalogRoute(ownerRepo.owner, ownerRepo.name)) {return extra;}
+    repoBox = ownerRepo.name;
   } else if (extraBoot?.externalPreview?.boxName) {
     repoBox = String(extraBoot.externalPreview.boxName);
   }
 
   if (repoBox) {
     try {
-      const target = await resolveAuthorizedBoxTarget(repoBox, request, env);
+      const target = await resolveAuthorizedBoxTarget(repoBox, request, env, { routeOwner: ownerRepo?.owner });
       if (target.ok && target.box) {
         const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
         const internalOrigin = ["https:", "", "spore.internal"].join(String.fromCharCode(47));
@@ -6214,33 +6219,9 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     }
     return Response.json({ ok: true, box: target.box, written }, { headers: { "cache-control": "no-store" } });
   }
-  const gitMatch = url.pathname.match(/^\/git\/([^/]+)\/(info\/refs|git-upload-pack|git-receive-pack)$/);
-  const ownerRepoGitMatch = gitMatch
-    ? null
-    : url.pathname.match(/^\/([a-z0-9-]+)\/([^/]+)\/(info\/refs|git-upload-pack|git-receive-pack)$/i);
-  let box;
-  let action;
-  if (gitMatch) {
-    box = splitBoxRef(decodeURIComponent(gitMatch[1]));
-    action = gitMatch[2];
-  } else if (ownerRepoGitMatch) {
-    const owner = ownerRepoGitMatch[1].toLowerCase();
-    if (RESERVED_OWNERS.has(owner)) {
-      return null;
-    }
-    const repoSlug = splitBoxRef(decodeURIComponent(ownerRepoGitMatch[2]));
-    action = ownerRepoGitMatch[3];
-    if (isBuiltinPublicBox(repoSlug)) {
-      box = repoSlug;
-    } else if ((owner === "spore" || owner === "acoyfellow") && isBuiltinPublicBox(`lab-${repoSlug}`)) {
-      box = `lab-${repoSlug}`;
-    } else {
-      box = repoSlug;
-    }
-  } else {
-    return null;
-  }
-  if (!box) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
+  const gitRoute = parseGitRoute(url.pathname);
+  if (!gitRoute) {return null;}
+  const { name: box, action, owner: pushOwnerHandle } = gitRoute;
   const service = action === "info/refs" ? String(url.searchParams.get("service") || "").trim() : "";
   const isWrite = action === "git-receive-pack" || (action === "info/refs" && service === "git-receive-pack");
   if (isWrite && isExternalPreviewBoxName(box)) {
@@ -6254,7 +6235,8 @@ async function handleGitRoutes(request, env, url, ctx = null) {
   }
   const target = await resolveAuthorizedBoxTarget(box, request, env, {
     requireManage: isWrite,
-    action: isWrite ? "git_push" : "",
+    routeOwner: pushOwnerHandle,
+    action: isWrite ? "git_push" : "git_read",
   });
   if (!target.ok) {
     return gitAuthErrorResponse({
@@ -6292,11 +6274,6 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     }
   }
   const resolvedBox = target.box;
-  const pushOwnerHandle =
-    ownerRepoGitMatch?.[1]?.toLowerCase() ||
-    target.showcaseOwner ||
-    deriveDefaultHandle(target.record?.ownerEmail || target.identity?.email || "") ||
-    "acoyfellow";
   if (hasGitEngine(env)) {
     const engineProxy = await proxyGitEngineSmartHttp({
       env,
@@ -7197,22 +7174,16 @@ async function handlePreviewRoutes(request, env, url) {
       headers: { "cache-control": "no-store" },
     });
   }
-  const appOrPreviewMatch = url.pathname.match(new RegExp("^/(app|_|preview)/([^/]+)(/.*)?$"));
-  if (
-    appOrPreviewMatch &&
-    ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].includes(request.method.toUpperCase())
-  ) {
-    const routeKind = appOrPreviewMatch[1];
-    const box = splitBoxRef(decodeURIComponent(appOrPreviewMatch[2]));
-    const subpath = appOrPreviewMatch[3] || "/";
-    if (!box) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
-    const target = await resolveAuthorizedBoxTarget(box, request, env);
-    if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+  const mount = parseMount(url.pathname);
+  if (mount?.kind === "apps") {
+    const { owner, name: box, subpath } = mount;
+    const target = await resolveAuthorizedBoxTarget(box, request, env, { routeOwner: owner });
+    if (!target.ok) {return new Response("Not found", { status: 404 });}
     const fileMap = await readBoxWorkspaceFileMap(env, target.box, {
       previewSubpath: subpath,
       previewMethod: request.method.toUpperCase(),
     });
-    const appBase = `/${routeKind}/${encodeURIComponent(box)}`;
+    const appBase = mountPath(owner, box).slice(0, -1);
     const res = await serveBoxLivePreview({ env, boxName: box, fileMap, request, subpath, appBase });
     const scoutOpt = url.searchParams.get("scout");
     const isHtmlRes = (res.headers.get("content-type") || "").includes("text/html");
@@ -7468,13 +7439,13 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
     });
   }
 
-  const liveMatch = url.pathname.match(/^\/live\/([^/]+)(\/.*)?$/);
-  if (liveMatch && (request.method === "GET" || request.method === "POST" || request.method === "HEAD")) {
-    const box = splitBoxRef(decodeURIComponent(liveMatch[1]));
-    const subpath = liveMatch[2] || "/";
-    if (!box) {
-      return Response.json({ ok: false, error: "box is required" }, { status: 400 });
-    }
+  const live = parseMount(url.pathname);
+  if (live?.kind === "live") {
+    const { owner, name, subpath } = live;
+    const target = await resolveAuthorizedBoxTarget(name, request, env, { routeOwner: owner });
+    if (!target.ok) {return new Response("Not found", { status: 404 });}
+    const box = target.box;
+    const appBase = mountPath(owner, name, "live").slice(0, -1);
     const store = await loadBoxRailStore(env, box);
     const active = store.getLiveRelease(box);
     if (!active) {
@@ -7483,7 +7454,7 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
         { status: 404 },
       );
     }
-    const res = await serveBoxLivePreview({ env, boxName: box, fileMap: active.fileMap || {}, request, subpath, origin: url.origin });
+    const res = await serveBoxLivePreview({ env, boxName: box, fileMap: active.fileMap || {}, request, subpath, appBase, origin: url.origin });
     const headers = new Headers(res.headers);
     headers.set("x-spore-rail-release", String(active.id));
     headers.set("x-spore-rail-receipt", String(active.receiptHash || ""));
@@ -7510,8 +7481,12 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
 
   const releasesMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/(releases|release|rollback)$/);
   if (releasesMatch) {
-    const box = splitBoxRef(decodeURIComponent(releasesMatch[1]));
+    const rawName = splitBoxRef(decodeURIComponent(releasesMatch[1]));
     const op = releasesMatch[2];
+    if (!rawName) {return new Response("Not found", { status: 404 });}
+    const releaseTarget = await resolveAuthorizedBoxTarget(rawName, request, env, { requireManage: op !== "releases" });
+    if (!releaseTarget.ok) {return new Response("Not found", { status: 404 });}
+    const box = releaseTarget.box;
     if (!box) {
       return Response.json({ ok: false, error: "box is required" }, { status: 400 });
     }
@@ -8843,7 +8818,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       const target = await resolveAuthorizedBoxTarget(fileRoute.name, request, env, {
         routeOwner: fileRoute.owner, action: "git_read",
       });
-      const result = target.ok && target.record
+      const result = target.ok && (target.record || target.showcaseOwner)
         ? await readGitView(env, target.box, fileRoute).catch(() => ({ status: 503 }))
         : { status: 404 };
       if (fileRoute.view !== "raw") {
@@ -8867,37 +8842,15 @@ async function handleSporeWorkerFetch(request, env, ctx) {
     }
     const canonicalOwnerRepo = request.method === "GET" && env.ASSETS ? parseCanonicalOwnerRepoRoute(url.pathname) : null;
     if (canonicalOwnerRepo) {
-      const { owner, name: repoName, isLab } = canonicalOwnerRepo;
-      const isNativeSystemOwner = owner === "spore" || owner === "acoyfellow";
-      let resolvedBoxName = repoName;
-      let resolvedDesc = "";
-      let foundVisible = false;
-      if (isNativeSystemOwner) {
-        if (isLab || isBuiltinPublicBox(repoName)) {
-          foundVisible = true;
-        } else if (env?.SPORE) {
-          const identity = await resolveIdentity(request, env);
-          const boxProbe = await callBoxRegistry(env, "get", { name: repoName, identity }).catch(() => null);
-          if (boxProbe?.data?.found && boxProbe.data.box && canReadBox(boxProbe.data.box, identity)) {
-            foundVisible = true;
-            resolvedBoxName = boxProbe.data.box.doName || repoName;
-            resolvedDesc = boxProbe.data.box.description || "";
-          }
-        }
-      } else if (env?.SPORE) {
-        try {
-          const identity = await resolveIdentity(request, env);
-          const prof = await callBoxRegistryRoute(env, "GET", `/profile?handle=${encodeURIComponent(owner)}`);
-          if (prof.data?.found && prof.data?.profile) {
-            const boxProbe = await callBoxRegistry(env, "get", { name: repoName, identity });
-            if (boxProbe.data?.found && boxProbe.data.box && canReadBox(boxProbe.data.box, identity)) {
-              foundVisible = true;
-              resolvedBoxName = boxProbe.data.box.doName || repoName;
-              resolvedDesc = boxProbe.data.box.description || "";
-            }
-          }
-        } catch {}
-      }
+      const { owner, name: repoName } = canonicalOwnerRepo;
+      const showcase = SHOWCASE_PUBLIC_BOXES.find((entry) => entry.ownerHandle === owner && entry.name === repoName);
+      const catalog = isCatalogRoute(owner, repoName);
+      const target = !catalog && env.SPORE
+        ? await resolveAuthorizedBoxTarget(repoName, request, env, { routeOwner: owner })
+        : null;
+      const foundVisible = catalog || target?.ok || (!env.SPORE && showcase);
+      const resolvedDesc = target?.record?.description || showcase?.description || "";
+      const resolvedBoxName = target?.box || repoName;
       if (!foundVisible) {
         const accept = request.headers.get("accept") || "";
         if (accept.includes("application/json")) {
@@ -8905,9 +8858,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         }
         return serveNotFound(request, env, url, { owner, repo: repoName });
       }
-      const cover = isNativeSystemOwner
-        ? repoCoverSeo(url.origin, SHOWCASE_PUBLIC_BOXES.find((item) => item.name === repoName))
-        : null;
+      const cover = showcase ? repoCoverSeo(url.origin, showcase) : null;
       const seoOpts = cover || buildSporePlayerSeo({
         origin: url.origin,
         boxName: resolvedBoxName,

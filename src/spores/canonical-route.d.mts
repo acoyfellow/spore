@@ -13,3 +13,7 @@ export function buildFileRoute(route: FileRoute): string;
 export function parseCanonicalProfileRoute(pathname: string): {handle: string} | null;
 export function parseCanonicalOwnerRepoRoute(pathname: string): {owner: string; name: string; isLab: boolean} | null;
 export function parseCanonicalRepoBlobRoute(pathname: string): Omit<FileRoute, 'view'> & {isLab: boolean} | null;
+export type MountKind = 'apps' | 'live';
+export function parseMount(path: string): {kind: MountKind; owner: string; name: string; subpath: string} | null;
+export function mountPath(owner: string, name: string, kind?: MountKind): string;
+export function parseGitRoute(path: string): {owner: string; name: string; action: 'info/refs' | 'git-upload-pack' | 'git-receive-pack'} | null;

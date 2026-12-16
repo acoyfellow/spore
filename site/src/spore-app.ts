@@ -1,3 +1,4 @@
+import { mountPath } from "../../src/spores/canonical-route.mjs";
 import { UnclaimedBannerMount } from "./spores/connect-and-claim";
 import { Html } from "effect/ui/html";
 import { renderDocs } from './docs';
@@ -3350,7 +3351,7 @@ export const SporeApp = Html.component({
                     },
                     displayNode: h.iframe
                       .key(`app-${activeBox}-${typed.shell.displayRev}`)
-                      .attr("src", `/app/${encodeURIComponent(activeBox)}/?rev=${typed.shell.displayRev}&scout=1`)
+                      .attr("src", `${mountPath(displayOwner, displayRepo)}?rev=${typed.shell.displayRev}&scout=1`)
                       .attr("title", `Live app for ${activeBox}`)
                       .class("h-full w-full border-0 bg-[var(--sp-base)] block")
                       .children(""),

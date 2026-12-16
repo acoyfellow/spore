@@ -1,3 +1,4 @@
+import { mountPath } from "../../../src/spores/canonical-route.mjs";
 import { Effect, Schema } from "effect";
 import type { Scope } from "effect/Scope";
 import { Component, Mount } from "effect/ui";
@@ -835,8 +836,8 @@ export function renderSporeShellView<M>(
     typeof window !== "undefined"
       ? window.location.origin
       : "https:" + String.fromCharCode(47, 47) + "spore.customer0.dev";
-  const cloneUrl = `${origin}/git/${encodeURIComponent(meta.boxName)}.git`;
-  const liveUrl = `${origin}/live/${encodeURIComponent(meta.boxName)}/`;
+  const cloneUrl = `${origin}/${encodeURIComponent(meta.ownerHandle)}/${encodeURIComponent(meta.displayName)}.git`;
+  const liveUrl = `${origin}${mountPath(meta.ownerHandle, meta.displayName, "live")}`;
   const mcpUrl = `${origin}/mcp?box=${encodeURIComponent(meta.boxName)}`;
   const canonicalPath = `/${meta.ownerHandle}/${meta.displayName}`;
   const tree = buildNestedTree(repo.files);
@@ -2042,11 +2043,11 @@ export function renderSporeShellView<M>(
                   ),
                 !meta.boxName.startsWith("lab-")
                   ? h.a
-                      .attr("href", `/app/${encodeURIComponent(meta.boxName)}/`)
+                      .attr("href", mountPath(meta.ownerHandle, meta.displayName))
                       .attr("target", "_blank")
                       .attr("rel", "noreferrer")
-                      .attr("title", `Open /app/${meta.boxName}/ in new tab`)
-                      .attr("aria-label", `Open /app/${meta.boxName}/ in new tab`)
+                      .attr("title", `Open ${mountPath(meta.ownerHandle, meta.displayName)} in new tab`)
+                      .attr("aria-label", `Open ${mountPath(meta.ownerHandle, meta.displayName)} in new tab`)
                       .class("hidden lg:inline-flex items-center justify-center min-w-6 min-h-6 px-1.5 text-xs font-mono text-[var(--sp-text-muted)] hover:text-[var(--sp-accent)] transition-colors")
                       .children("↗")
                   : h.span.class("hidden").children("")

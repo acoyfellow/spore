@@ -44,7 +44,7 @@ export const spec = {
     if (!s.repoRoute) {
       out.push({
         action: "open_profile_repo",
-        next: { ...s, repoRoute: { owner: "team", name: "sample", href: "/team/sample", path: cfg.preserveRepoOwner ? "/team/sample" : "/spore/sample" } },
+        next: { ...s, repoRoute: { clone: "/team/sample.git", app: "/apps/team/sample/", owner: "team", name: "sample", href: "/team/sample", path: cfg.preserveRepoOwner ? "/team/sample" : "/spore/sample" } },
       });
     }
     if (s.aliceHandle !== "alpha") {
@@ -98,6 +98,11 @@ export const spec = {
   },
 
   invariants: {
+    SharedDestinationPreservesOwner(s) {
+      const repo = s.repoRoute;
+      if (!repo) {return true;}
+      return repo.clone === `${repo.href}.git` && repo.app === `/apps${repo.href}/`;
+    },
     ProfileCopyPreservesScopeAndSearch(s) {
       const card = s.profileCard;
       if (!card) {return true;}

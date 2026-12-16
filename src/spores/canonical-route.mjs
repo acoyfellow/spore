@@ -177,3 +177,23 @@ export function parseCanonicalRepoBlobRoute(pathname) {
   const { owner, name, ref, filePath } = route;
   return { owner, name, ref, filePath, isLab: owner === "spore" && CANONICAL_LAB_IDS.has(name.toLowerCase()) };
 }
+
+export function parseMount(path) {
+  const parts = path.split('/');
+  const [prefix, kind, owner, name] = parts;
+  if (prefix || parts.length < 5 || !['apps','live'].includes(kind)) {return null;}
+  const repo = parseCanonicalOwnerRepoRoute(`/${owner}/${name}`);
+  if (!repo) {return null;}
+  return { kind, owner: repo.owner, name, subpath: '/' + parts.slice(4).join('/') };
+}
+
+export function mountPath(owner, name, kind = 'apps') {
+  return `/${kind}/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/`;
+}
+
+export function parseGitRoute(path) {
+  const match = /^\/([^/]+)\/([^/]+)\.git\/(info\/refs|git-upload-pack|git-receive-pack)$/.exec(path);
+  if (!match) {return null;}
+  const repo = parseCanonicalOwnerRepoRoute(`/${match[1]}/${match[2]}`);
+  return repo ? { owner: repo.owner, name: repo.name, action: match[3] } : null;
+}

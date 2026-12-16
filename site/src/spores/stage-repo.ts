@@ -1,3 +1,4 @@
+import { mountPath } from "../../../src/spores/canonical-route.mjs";
 import type { View } from "effect/ui";
 import type * as Html from "effect/ui/html/Html";
 import {
@@ -218,7 +219,7 @@ export function renderSporeWorkbenchView<M>(
   const origin =
     typeof location !== "undefined" ? location.origin : "https:" + String.fromCharCode(47, 47) + "spore.customer0.dev";
   const box = meta.boxName || st.box || "default";
-  const cloneUrl = `${origin}/git/${encodeURIComponent(box)}.git`;
+  const cloneUrl = `${origin}/${encodeURIComponent(meta.ownerHandle)}/${encodeURIComponent(meta.displayName)}.git`;
   const readmeEntry = st.files.find((f) => cleanPath(f.path).toLowerCase() === "readme.md");
   const isShowingReadmeBlob =
     readmeEntry !== undefined &&
@@ -277,7 +278,7 @@ export function renderSporeWorkbenchView<M>(
           .on("click", actions.onForkBox(box))
           .children(forkIcon(h), h.span.children("Fork")),
         h.a
-          .attr("href", `/app/${encodeURIComponent(box)}/`)
+          .attr("href", mountPath(meta.ownerHandle, meta.displayName))
           .attr("target", "_blank")
           .attr("rel", "noopener")
           .attr("title", "Open live preview in new tab")
@@ -533,9 +534,9 @@ export function renderSporeWorkbenchView<M>(
   );
 }
 
-export function renderRepoBrowserView<M>(h: Html.H<M>, st: RepoBrowserState, opts: RepoActions<M>) {
+export function renderRepoBrowserView<M>(h: Html.H<M>, st: RepoBrowserState, opts: RepoActions<M>, owner: string) {
   const box = st.box || "default";
-  const previewUrl = `/app/${encodeURIComponent(box)}/`;
+  const previewUrl = mountPath(owner, box);
   const liveRunnerStage = h.div.class("h-full min-h-[540px] flex flex-col").children(
     h.div.class("px-4 py-2.5 border-b border-[var(--sp-hairline)] bg-[var(--sp-canvas)] flex items-center justify-between gap-3 shrink-0").children(
       h.div.class("flex items-center gap-2 min-w-0").children(
@@ -574,7 +575,7 @@ export function renderRepoBrowserView<M>(h: Html.H<M>, st: RepoBrowserState, opt
 
   return renderSporeWorkbenchView(h, {
     meta: {
-      ownerHandle: box.startsWith("lab-") ? "spore" : "community",
+      ownerHandle: owner,
       displayName: box,
       boxName: box,
       title: box,
