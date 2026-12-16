@@ -321,6 +321,31 @@
         "test/preview-claims-lazy-sdk.test.mjs",
         "test/spock-preview-claims.test.mjs"
       ]
+    },
+    {
+      "id": "crucible-forge-decision-cone",
+      "name": "Crucible Custom Hypothesis Spin, Live Forge Materializer & Decision-Cone Safety Judge",
+      "entryPoints": [
+        "POST /api/crucible/spin",
+        "POST /api/crucible/forge",
+        "POST /api/crucible/judge/run",
+        "evaluateDecisionConeCase",
+        "forgeCrucibleWorkspace"
+      ],
+      "stateChanged": [
+        "do:judge",
+        "do:forged-crucible-workspace"
+      ],
+      "ownerFiles": [
+        "src/crucible.mjs",
+        "src/spores/judge-seed-files.mjs"
+      ],
+      "spec": "specs/crucible-forge.spec.mjs",
+      "e2eTest": "test/golden-e2e/crucible-forge.e2e.test.mjs",
+      "unitTests": [
+        "test/crucible-ghost.test.mjs",
+        "test/spock-crucible-judge.test.mjs"
+      ]
     }
   ]
 }

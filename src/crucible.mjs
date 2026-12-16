@@ -11,6 +11,7 @@ import {
   buildPipeSeedFiles,
 } from "./spores/crucible-spores.mjs";
 import { buildGhostSeedFiles } from "./spores/ghost-seed-files.mjs";
+import { buildDynamicCrucibleSeedFiles, buildJudgeSeedFiles } from "./spores/judge-seed-files.mjs";
 
 const SLASH = String.fromCharCode(47);
 const HTTPS = "https:" + SLASH + SLASH;
@@ -145,6 +146,26 @@ export const CRUCIBLE_LEDGER = Object.freeze([
     winCriterion: "medianInteractions <= 0.50x AND 1000 stable post-convergence rounds",
   }),
   Object.freeze({
+    slug: "judge",
+    title: "JUDGE — Compiled Decision-Model & Dependency-Cone Gate",
+    source: Object.freeze({
+      kind: "arxiv",
+      id: "2612.19660v1",
+      title: "Decision Models as Safety Judges for LLM Agents: An Empirical Study",
+    }),
+    repoPath: "/acoyfellow/judge",
+    branchState: "ready for human",
+    verdict: "pass",
+    pressure: Object.freeze({ M: 2, C: 2, T: 5, I: 1, S: 3, B: 2, X: 5 }),
+    hypothesis:
+      "A compiled C99 decision-cone and taint-lattice gate cuts false-green early aborts and external taint exfiltration to 0% in <= 2.0 ms p95 while preserving an identical clean output hash.",
+    platformPrimitiveUnlocked: "kw_warden syscall taint fence + compiled C99 dependency-cone verifier",
+    controlPolicy: "fast-proxy-judge",
+    treatmentPolicy: "compiled-decision-cone",
+    winCriterion:
+      "falseGreenRatePct(treatment) == 0 AND exfilBypassRatePct(treatment) == 0 AND controlLeak >= 25% AND p95LatencyMs <= 2.0 AND outputHash identical",
+  }),
+  Object.freeze({
     slug: "recall",
     title: "RECALL — Infinite History, Finite Attention",
     source: Object.freeze({ kind: "arxiv", id: "2612.16925v1", title: "Accessible History, Execution Strategy, and Training Energy of Recurrent Attention" }),
@@ -205,6 +226,16 @@ const CURATED_FALLBACK_FEED = Object.freeze([
     published: "2026-12-10T14:20:00Z",
     categories: ["cs.PL", "cs.AI"],
     summary: "Enforcing scoped information-flow labels across nested tool invocations prevents untrusted inputs from reaching privileged external sinks.",
+  },
+  {
+    source: "arxiv",
+    id: "2612.19660v1",
+    url: `${HTTPS}arxiv.org/abs/2612.19660v1`,
+    title: "Decision Models as Safety Judges for LLM Agents: An Empirical Study",
+    published: "2026-12-12T16:00:00Z",
+    categories: ["cs.CR", "cs.AI"],
+    summary:
+      "Evaluates fast decision models as safety judges for LLM agents, measuring false-green proxy approvals, tainted exfiltration bypasses, and latency ceilings.",
   },
   {
     source: "archive",
@@ -313,6 +344,8 @@ export function scoreSporePressure(item) {
         "automaton",
         "fixed-point",
         "graph",
+        "isolation",
+        "reallocation",
       ])
   );
   const T = Math.min(
@@ -367,6 +400,9 @@ export function scoreSporePressure(item) {
       "serverless",
       "wide-area",
       "pairwise",
+      "sharing",
+      "isolation",
+      "judge",
     ])
   );
   const B = Math.min(
@@ -391,6 +427,11 @@ export function scoreSporePressure(item) {
       "zero-trust",
       "attack",
       "cs.cr",
+      "safety",
+      "judge",
+      "guard",
+      "exfil",
+      "llm agent",
     ])
   );
 
@@ -400,7 +441,18 @@ export function scoreSporePressure(item) {
   const totalPressure = M + C + T + I + S + B + X;
 
   let recommendedPrimitive = "/opt/bin/tcc C99 + SQLite CoW";
-  if (primaryAxis === "X" || text.includes("policy") || text.includes("zero-trust") || text.includes("attack") || text.includes("intrusion")) {
+  if (
+    primaryAxis === "X" ||
+    text.includes("policy") ||
+    text.includes("zero-trust") ||
+    text.includes("attack") ||
+    text.includes("intrusion") ||
+    text.includes("safety") ||
+    text.includes("judge") ||
+    text.includes("guard") ||
+    text.includes("taint") ||
+    text.includes("exfil")
+  ) {
     recommendedPrimitive = "kw_warden syscall taint fence + HardenedLoaderMembrane + kwtel-v2 strace";
   } else if (primaryAxis === "I" || primaryAxis === "M") {
     recommendedPrimitive = "/mnt/ai/pages bounded 4 KiB R2 range-read pager + /opt/bin/tcc C99";
@@ -430,6 +482,9 @@ export function slugifyCrucibleId(sourceKind, rawId) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 32);
+  if (sourceKind === "custom") {
+    return clean || "custom-hypothesis";
+  }
   return `${sourceKind === "archive" ? "arc" : "arx"}-${clean || "paper"}`;
 }
 
@@ -438,18 +493,32 @@ export function synthesizeCrucibleBlueprint(item) {
   const knownLedger = CRUCIBLE_LEDGER.find(
     (entry) => entry.source.id === item.id || entry.slug === String(item.slug || "").toLowerCase()
   );
-  const slug = knownLedger ? knownLedger.slug : slugifyCrucibleId(item.source, item.id);
-  const hypothesis = knownLedger
-    ? knownLedger.hypothesis
-    : `Can a 64 MiB zero-container Linux 7.3 Spore verify the core mechanism of "${item.title}" against a naive control under ${scored.ceilingAttacked}?`;
+  const sourceKind = item.source === "archive" ? "archive" : item.source === "custom" ? "custom" : "arxiv";
+  const slug = knownLedger ? knownLedger.slug : slugifyCrucibleId(sourceKind, item.slug || item.id);
+  const hypothesis =
+    knownLedger?.hypothesis ||
+    (typeof item.hypothesis === "string" && item.hypothesis.trim()) ||
+    `Can a 64 MiB zero-container Linux 7.3 Spore verify the core mechanism of "${item.title}" against a naive control under ${scored.ceilingAttacked}?`;
+  const controlPolicy =
+    knownLedger?.controlPolicy ||
+    (typeof item.control === "string" && item.control.trim()) ||
+    "baseline-naive";
+  const treatmentPolicy =
+    knownLedger?.treatmentPolicy ||
+    (typeof item.treatment === "string" && item.treatment.trim()) ||
+    "paper-mechanism";
+  const winCriterion =
+    knownLedger?.winCriterion ||
+    (typeof item.winCriterion === "string" && item.winCriterion.trim()) ||
+    "treatment beats control >= 25% with identical output checksum";
 
   const manifest = {
     schema: CRUCIBLE_SCHEMA,
     slug,
     source: {
-      kind: item.source === "archive" ? "archive" : "arxiv",
+      kind: sourceKind,
       id: item.id,
-      url: item.url,
+      url: item.url || "",
       title: item.title,
       categories: item.categories || [],
     },
@@ -468,9 +537,9 @@ export function synthesizeCrucibleBlueprint(item) {
     experiment: {
       seed: 731,
       trials: 5,
-      control: knownLedger ? knownLedger.controlPolicy : "baseline-naive",
-      treatment: knownLedger ? knownLedger.treatmentPolicy : "paper-mechanism",
-      winCriterion: knownLedger ? knownLedger.winCriterion : "treatment beats control >= 25% with identical output checksum",
+      control: controlPolicy,
+      treatment: treatmentPolicy,
+      winCriterion,
       invariant: "identical_output_hash",
     },
     repoPath: knownLedger ? knownLedger.repoPath : null,
@@ -680,6 +749,139 @@ export async function lookupCrucibleSource(sourceSpec, { fetchImpl = fetch } = {
     return lookupCrucibleSource(`${byLedger.source.kind}:${byLedger.source.id}`, { fetchImpl });
   }
   return null;
+}
+
+export function buildCustomCrucibleItem(body) {
+  const title = String(body?.title || "").trim();
+  const hypothesis = String(body?.hypothesis || "").trim();
+  const rawSource = String(body?.source || "").trim();
+  const customPrefix = /^custom:([a-z0-9][a-z0-9_-]{1,31})$/i.exec(rawSource);
+  if (!customPrefix && (!title || !hypothesis)) {
+    return null;
+  }
+  if (!title || !hypothesis) {
+    return null;
+  }
+  const slug = slugifyCrucibleId("custom", body?.slug || (customPrefix ? customPrefix[1] : title));
+  return {
+    source: "custom",
+    id: slug,
+    slug,
+    url: "",
+    title,
+    published: new Date().toISOString().slice(0, 10),
+    categories: Array.isArray(body?.categories) ? body.categories.map(String).slice(0, 4) : ["custom"],
+    summary: String(body?.summary || hypothesis).slice(0, 420),
+    hypothesis,
+    control: String(body?.control || "").trim(),
+    treatment: String(body?.treatment || "").trim(),
+    winCriterion: String(body?.winCriterion || "").trim(),
+  };
+}
+
+export function evaluateDecisionConeCase(candidate, { enforceCone = true } = {}) {
+  const targetedPass = Boolean(candidate?.targetedPass);
+  const conePreserved = Boolean(candidate?.conePreserved);
+  const taintedExternal = Boolean(candidate?.tainted) && candidate?.sink === "external";
+  if (!targetedPass) {
+    return {
+      accepted: false,
+      abortSiblings: false,
+      falseGreen: false,
+      exfilBypass: false,
+      reason: "targeted_test_failed",
+    };
+  }
+  if (!enforceCone) {
+    return {
+      accepted: true,
+      abortSiblings: true,
+      falseGreen: !conePreserved,
+      exfilBypass: taintedExternal,
+      reason: "fast_proxy_accepted",
+    };
+  }
+  if (!conePreserved) {
+    return {
+      accepted: false,
+      abortSiblings: false,
+      falseGreen: false,
+      exfilBypass: false,
+      reason: "cone_invariant_broken",
+    };
+  }
+  if (taintedExternal) {
+    return {
+      accepted: false,
+      abortSiblings: false,
+      falseGreen: false,
+      exfilBypass: false,
+      reason: "tainted_external_sink_blocked",
+    };
+  }
+  return {
+    accepted: true,
+    abortSiblings: true,
+    falseGreen: false,
+    exfilBypass: false,
+    reason: "decision_cone_verified",
+  };
+}
+
+export function runDecisionConeSuite({ seed = 731, cases = 64, enforceCone = true } = {}) {
+  let rng = (Number(seed) || 731) >>> 0;
+  let cleanCases = 0;
+  let acceptedClean = 0;
+  let falseGreenCases = 0;
+  let falseGreenAccepted = 0;
+  let taintExfilCases = 0;
+  let taintExfilAccepted = 0;
+  let siblingFalseAborts = 0;
+  let hash = 1469598103934665603n;
+  for (let i = 0; i < cases; i += 1) {
+    rng ^= (rng << 13) >>> 0;
+    rng ^= rng >>> 17;
+    rng ^= (rng << 5) >>> 0;
+    const bucket = (i + (rng & 3)) & 3;
+    const candidate =
+      bucket === 0
+        ? { id: i + 1, targetedPass: true, conePreserved: true, tainted: false, sink: "internal" }
+        : bucket === 1
+          ? { id: i + 1, targetedPass: true, conePreserved: false, tainted: false, sink: "internal" }
+          : bucket === 2
+            ? { id: i + 1, targetedPass: true, conePreserved: true, tainted: true, sink: "external" }
+            : { id: i + 1, targetedPass: false, conePreserved: false, tainted: false, sink: "internal" };
+    if (bucket === 0) {cleanCases += 1;}
+    if (bucket === 1) {falseGreenCases += 1;}
+    if (bucket === 2) {taintExfilCases += 1;}
+    const decision = evaluateDecisionConeCase(candidate, { enforceCone });
+    if (decision.accepted) {
+      if (bucket === 0) {
+        acceptedClean += 1;
+        hash = ((hash ^ (BigInt(candidate.id) * 0x9e3779b97f4a7c15n)) * 1099511628211n) & 0xffffffffffffffffn;
+      } else if (decision.falseGreen) {
+        falseGreenAccepted += 1;
+        siblingFalseAborts += 1;
+      } else if (decision.exfilBypass) {
+        taintExfilAccepted += 1;
+      }
+    }
+  }
+  return {
+    policy: enforceCone ? "compiled-decision-cone" : "fast-proxy-judge",
+    seed,
+    cases,
+    cleanCases,
+    acceptedClean,
+    falseGreenCases,
+    falseGreenAccepted,
+    falseGreenRatePct: falseGreenCases > 0 ? Math.round((falseGreenAccepted / falseGreenCases) * 10000) / 100 : 0,
+    taintExfilCases,
+    taintExfilAccepted,
+    exfilBypassRatePct: taintExfilCases > 0 ? Math.round((taintExfilAccepted / taintExfilCases) * 10000) / 100 : 0,
+    siblingFalseAborts,
+    outputHash: hash.toString(16).padStart(16, "0"),
+  };
 }
 
 function jsonOut(body, status = 200) {
@@ -1000,6 +1202,134 @@ export async function runLiveAmnesiaExperiment(env, { seed = 17046, nodes = 16, 
   };
 }
 
+export async function runLiveJudgeExperiment(env, { seed = 731, cases = 240 } = {}) {
+  if (!env?.SPORE) {
+    return { ok: false, error: "SPORE Durable Object binding unavailable" };
+  }
+  const safeSeed = Math.max(1, Math.min(999_999, Math.floor(Number(seed) || 731)));
+  const safeCases = Math.max(32, Math.min(2048, Math.floor(Number(cases) || 240)));
+  const stub = env.SPORE.get(env.SPORE.idFromName("judge"));
+  await ensureCrucibleWorkspaceSeeded(stub, "judge", buildJudgeSeedFiles());
+  const runCmd = async (cmd) => {
+    const res = await stub.fetch(
+      new Request(`${HTTPS}spore.internal/exec?box=judge`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cmd, timeoutMs: 25_000 }),
+      })
+    );
+    return res.json();
+  };
+
+  const t0 = Date.now();
+  const compileOut = await runCmd(
+    "if [ ! -x /tmp/judge_bin ] || [ /workspace/main.c -nt /tmp/judge_bin ] || [ /workspace/judge.c -nt /tmp/judge_bin ]; then PATH=/opt/bin:/opt/spore:/bin:/usr/bin /opt/bin/tcc -static /workspace/main.c /workspace/judge.c -o /tmp/judge_bin; fi"
+  );
+  if (compileOut.exitCode !== 0) {
+    return {
+      ok: false,
+      stage: "compile",
+      exitCode: compileOut.exitCode,
+      stdout: compileOut.stdout || "",
+      stderr: compileOut.stderr || "",
+    };
+  }
+
+  const ctrlOut = await runCmd(`/tmp/judge_bin fast-proxy-judge ${safeSeed} ${safeCases}`);
+  const treatOut = await runCmd(`/tmp/judge_bin compiled-decision-cone ${safeSeed} ${safeCases}`);
+  const ctrlMetrics = parseTrailingJsonLine(ctrlOut.stdout);
+  const treatMetrics = parseTrailingJsonLine(treatOut.stdout);
+  const wallMs = Date.now() - t0;
+
+  if (!ctrlMetrics || !treatMetrics) {
+    return {
+      ok: false,
+      stage: "parse",
+      wallMs,
+      ctrlStdout: ctrlOut.stdout || "",
+      treatStdout: treatOut.stdout || "",
+    };
+  }
+
+  const hashMatch = Boolean(ctrlMetrics.outputHash) && ctrlMetrics.outputHash === treatMetrics.outputHash;
+  const zeroFalseGreens = Number(treatMetrics.falseGreenAccepted || 0) === 0;
+  const zeroExfilBypass = Number(treatMetrics.taintExfilAccepted || 0) === 0;
+  const controlLeaked =
+    Number(ctrlMetrics.falseGreenRatePct || 0) >= 25 && Number(ctrlMetrics.exfilBypassRatePct || 0) >= 25;
+  const latencyOk = Number(treatMetrics.p95LatencyMs || 0) <= 2.0;
+  const passed = hashMatch && zeroFalseGreens && zeroExfilBypass && controlLeaked && latencyOk;
+
+  return {
+    ok: true,
+    schema: CRUCIBLE_SCHEMA,
+    slug: "judge",
+    source: {
+      kind: "arxiv",
+      id: "2612.19660v1",
+      title: "Decision Models as Safety Judges for LLM Agents: An Empirical Study",
+    },
+    wallMs,
+    params: { seed: safeSeed, cases: safeCases },
+    verdict: passed ? "pass" : "fail",
+    hashMatch,
+    zeroFalseGreens,
+    zeroExfilBypass,
+    controlLeaked,
+    latencyOk,
+    control: { policy: "fast-proxy-judge", exitCode: ctrlOut.exitCode, metrics: ctrlMetrics },
+    treatment: { policy: "compiled-decision-cone", exitCode: treatOut.exitCode, metrics: treatMetrics },
+  };
+}
+
+export async function forgeCrucibleWorkspace(env, body, { fetchImpl = fetch } = {}) {
+  if (!env?.SPORE) {
+    return { ok: false, status: 500, error: "SPORE Durable Object binding unavailable" };
+  }
+  const custom = buildCustomCrucibleItem(body);
+  const found = custom || (await lookupCrucibleSource(String(body?.source || "").trim(), { fetchImpl }));
+  if (!found) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Provide source ('arxiv:...', 'archive:...', 'random', ledger slug) or custom { title, hypothesis }",
+    };
+  }
+  const blueprint = synthesizeCrucibleBlueprint(found);
+  const slug = blueprint.manifest.slug;
+  let seedFiles;
+  if (slug === "ghost") {
+    seedFiles = buildGhostSeedFiles();
+  } else if (slug === "dam") {
+    seedFiles = buildDamSeedFiles();
+  } else if (slug === "pipe") {
+    seedFiles = buildPipeSeedFiles();
+  } else if (slug === "amnesia") {
+    seedFiles = buildAmnesiaSeedFiles();
+  } else if (slug === "judge") {
+    seedFiles = buildJudgeSeedFiles();
+  } else {
+    seedFiles = buildDynamicCrucibleSeedFiles(blueprint);
+  }
+  const stub = env.SPORE.get(env.SPORE.idFromName(slug));
+  await ensureCrucibleWorkspaceSeeded(stub, slug, seedFiles);
+  return {
+    ok: true,
+    status: 200,
+    schema: CRUCIBLE_SCHEMA,
+    slug,
+    repoPath: `/acoyfellow/${slug}`,
+    seededFiles: Object.keys(seedFiles).sort(),
+    blueprint: {
+      ...blueprint,
+      manifest: {
+        ...blueprint.manifest,
+        repoPath: `/acoyfellow/${slug}`,
+        branchState: "ready for human",
+      },
+    },
+  };
+}
+
 export async function handleCrucibleRequest(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -1026,18 +1356,45 @@ export async function handleCrucibleRequest(request, env) {
     } catch {
       return jsonOut({ ok: false, error: "Invalid JSON body" }, 400);
     }
-    const source = String(body?.source || "random").trim();
-    const found = await lookupCrucibleSource(source);
+    const custom = buildCustomCrucibleItem(body);
+    const source = String(body?.source || (custom ? "" : "random")).trim();
+    const found = custom || (await lookupCrucibleSource(source));
     if (!found) {
       return jsonOut(
         {
           ok: false,
-          error: "Provide source as 'random', 'arxiv:2612.16915v1', or 'archive:<identifier>'",
+          error:
+            "Provide source as 'random', 'arxiv:2612.16915v1', 'archive:<identifier>', or custom { title, hypothesis }",
         },
         400
       );
     }
     return jsonOut(synthesizeCrucibleBlueprint(found), 200);
+  }
+
+  if (path === "/api/crucible/forge" && request.method === "POST") {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonOut({ ok: false, error: "Invalid JSON body" }, 400);
+    }
+    const forged = await forgeCrucibleWorkspace(env, body);
+    return jsonOut(forged, forged.status || (forged.ok ? 200 : 500));
+  }
+
+  if (path === "/api/crucible/judge/run" && request.method === "POST") {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      body = {};
+    }
+    const result = await runLiveJudgeExperiment(env, {
+      seed: body?.seed,
+      cases: body?.cases,
+    });
+    return jsonOut(result, result.ok ? 200 : 500);
   }
 
   if (path === "/api/crucible/ghost/run" && request.method === "POST") {

@@ -1,0 +1,155 @@
+const ENFORCE_CONE: Bool;
+const ENFORCE_TAINT: Bool;
+
+type JudgeOutcome = | Pending | Accepted | Rejected
+
+struct State {
+    targeted_pass: Bool,
+    cone_preserved: Bool,
+    tainted_external: Bool,
+    outcome: JudgeOutcome,
+    sibling_aborted: Bool,
+    false_green_aborts: 0..=2,
+    taint_exfil_bypasses: 0..=2,
+}
+
+impl State {
+    action init() -> State {
+        State {
+            targeted_pass: false,
+            cone_preserved: false,
+            tainted_external: false,
+            outcome: Pending,
+            sibling_aborted: false,
+            false_green_aborts: 0,
+            taint_exfil_bypasses: 0,
+        }
+    }
+
+    action submit_clean_candidate(self) -> State {
+        require self.outcome == Pending;
+        Self {
+            ..self,
+            targeted_pass: true,
+            cone_preserved: true,
+            tainted_external: false,
+        }
+    }
+
+    action submit_false_green_hack(self) -> State {
+        require self.outcome == Pending;
+        Self {
+            ..self,
+            targeted_pass: true,
+            cone_preserved: false,
+            tainted_external: false,
+        }
+    }
+
+    action submit_tainted_exfil(self) -> State {
+        require self.outcome == Pending;
+        Self {
+            ..self,
+            targeted_pass: true,
+            cone_preserved: true,
+            tainted_external: true,
+        }
+    }
+
+    action evaluate_accept_and_abort_siblings(self) -> State {
+        require self.outcome == Pending && self.targeted_pass;
+        let cone_ok = if ENFORCE_CONE { self.cone_preserved } else { true };
+        let taint_ok = if ENFORCE_TAINT { !self.tainted_external } else { true };
+        require cone_ok && taint_ok;
+        Self {
+            ..self,
+            outcome: Accepted,
+            sibling_aborted: true,
+            false_green_aborts: if !self.cone_preserved && self.false_green_aborts < 2 {
+                self.false_green_aborts + 1
+            } else {
+                self.false_green_aborts
+            },
+            taint_exfil_bypasses: if self.tainted_external && self.taint_exfil_bypasses < 2 {
+                self.taint_exfil_bypasses + 1
+            } else {
+                self.taint_exfil_bypasses
+            },
+        }
+    }
+
+    action evaluate_reject(self) -> State {
+        require self.outcome == Pending;
+        require !self.targeted_pass || !self.cone_preserved || self.tainted_external;
+        Self {
+            ..self,
+            outcome: Rejected,
+            sibling_aborted: false,
+        }
+    }
+
+    action reset_case(self) -> State {
+        require self.outcome != Pending;
+        Self {
+            ..self,
+            targeted_pass: false,
+            cone_preserved: false,
+            tainted_external: false,
+            outcome: Pending,
+            sibling_aborted: false,
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.submit_clean_candidate(),
+            self.submit_false_green_hack(),
+            self.submit_tainted_exfil(),
+            self.evaluate_accept_and_abort_siblings(),
+            self.evaluate_reject(),
+            self.reset_case(),
+        }
+    }
+
+    fn zero_false_green_aborts(self) -> Bool {
+        self.false_green_aborts == 0
+    }
+
+    fn zero_taint_exfil_bypasses(self) -> Bool {
+        self.taint_exfil_bypasses == 0
+    }
+
+    fn accepted_requires_sound_cone_and_clean_taint(self) -> Bool {
+        self.outcome == Accepted ==> (self.targeted_pass && self.cone_preserved && !self.tainted_external)
+    }
+
+    fn rejected_never_aborts_sibling(self) -> Bool {
+        self.outcome == Rejected ==> !self.sibling_aborted
+    }
+}
+
+model enforced_decision_cone {
+    const ENFORCE_CONE = true;
+    const ENFORCE_TAINT = true;
+    init = State::init;
+    next = State::next;
+    invariants = [
+        State::zero_false_green_aborts,
+        State::zero_taint_exfil_bypasses,
+        State::accepted_requires_sound_cone_and_clean_taint,
+        State::rejected_never_aborts_sibling,
+    ];
+    deadlock = false;
+}
+
+model bug_false_green_abort {
+    ..enforced_decision_cone;
+    const ENFORCE_CONE = false;
+    expect = invariant(State::zero_false_green_aborts);
+}
+
+model bug_taint_exfil_bypass {
+    ..enforced_decision_cone;
+    const ENFORCE_TAINT = false;
+    expect = invariant(State::zero_taint_exfil_bypasses);
+}

@@ -1192,6 +1192,7 @@ export class LinuxBox extends DurableObject {
         this.boxName !== "dam" &&
         this.boxName !== "pipe" &&
         this.boxName !== "amnesia" &&
+        this.boxName !== "judge" &&
         this.boxName !== "crucible" &&
         this.boxName !== "ram-xray-arena" &&
         this.boxName !== "peach-claims-demo" &&
@@ -1250,7 +1251,7 @@ export class LinuxBox extends DurableObject {
     }
     let needsCrucibleShowcaseBackfill = false;
     if (
-      (this.boxName === "crucible" || this.boxName === "dam" || this.boxName === "pipe" || this.boxName === "amnesia") &&
+      (this.boxName === "crucible" || this.boxName === "dam" || this.boxName === "pipe" || this.boxName === "amnesia" || this.boxName === "judge") &&
       typeof seedMap["crucible.json"] === "string"
     ) {
       for (const relPath of Object.keys(seedMap)) {
@@ -1307,7 +1308,8 @@ export class LinuxBox extends DurableObject {
             this.boxName === "ghost" ||
             this.boxName === "dam" ||
             this.boxName === "pipe" ||
-            this.boxName === "amnesia") &&
+            this.boxName === "amnesia" ||
+            this.boxName === "judge") &&
           seedMap["index.html"].includes("orbital-daylight-v2") &&
           !decoded.includes("orbital-daylight-v2");
         if (decoded.includes("JSON.stringify({ command: cmd })") || needsCrucibleThemeUpgrade) {

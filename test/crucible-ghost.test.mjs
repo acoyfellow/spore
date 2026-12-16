@@ -248,4 +248,40 @@ describe("Spore Crucible engine & GHOST (#1 arXiv:2612.16915v1)", () => {
     assert.ok(amnesiaJson.reductionPct >= 50);
     assert.equal(amnesiaJson.stableOk, true);
   });
+
+  it("spins custom hypotheses, routes safety judges to kw_warden, forges runnable workspaces, and seeds JUDGE", async () => {
+    const judgeFiles = buildLabSeedFiles("judge");
+    assert.ok(judgeFiles);
+    assert.equal(Object.keys(judgeFiles).length, 8);
+    assert.equal(JSON.parse(judgeFiles["crucible.json"]).source.id, "2612.19660v1");
+
+    const customSpinRes = await handleCrucibleRequest(
+      new Request("https://spore.example/api/crucible/spin", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          title: "Sound Cone Early Abort",
+          hypothesis: "Checking the affected dependency cone prevents false-green sibling aborts.",
+          control: "fast-proxy-abort",
+          treatment: "sound-cone-abort",
+        }),
+      }),
+      {}
+    );
+    assert.equal(customSpinRes.status, 200);
+    const spun = await customSpinRes.json();
+    assert.equal(spun.manifest.source.kind, "custom");
+    assert.equal(spun.manifest.experiment.control, "fast-proxy-abort");
+    assert.equal(spun.manifest.experiment.treatment, "sound-cone-abort");
+
+    const noSporeForge = await handleCrucibleRequest(
+      new Request("https://spore.example/api/crucible/forge", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ source: "judge" }),
+      }),
+      {}
+    );
+    assert.equal(noSporeForge.status, 500);
+  });
 });

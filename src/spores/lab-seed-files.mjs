@@ -2,6 +2,7 @@ import { MARIO_FREEZE_DSL, MARIO_POLICY_DSL, buildMarioVmCSource } from "./mario
 import { buildKitchenSinkSeedFiles } from "./kitchen-sink-seed.mjs";
 import { buildBloodSeedFiles } from "./blood-seed-files.mjs";
 import { buildGhostSeedFiles } from "./ghost-seed-files.mjs";
+import { buildJudgeSeedFiles } from "./judge-seed-files.mjs";
 import { buildRamXraySeedFiles } from "./ram-xray-seed-files.mjs";
 import { buildPeachClaimsSeedFiles } from "./peach-claims-seed-files.mjs";
 import { buildTriadSeedFiles } from "./triad-seed-files.mjs";
@@ -636,6 +637,9 @@ export function buildLabSeedFiles(boxName) {
   }
   if (cleanName === "amnesia") {
     return buildAmnesiaSeedFiles();
+  }
+  if (cleanName === "judge") {
+    return buildJudgeSeedFiles();
   }
   if (cleanName === "crucible") {
     return buildCrucibleAppSeedFiles();
