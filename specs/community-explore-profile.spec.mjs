@@ -22,11 +22,25 @@ export const spec = {
       starCount: 0,
       forkCount: 0,
       repoRoute: null,
+      profileCard: null,
     };
   },
 
   actions(s, cfg) {
     const out = [];
+    if (!s.profileCard) {
+      for (const owner of ["acoyfellow", "team"]) {
+        for (const visibility of ["public", "private"]) {
+          const curated = owner === "acoyfellow" && visibility === "public";
+          const description = curated ? "curated" : "original";
+          const search = ["original", description];
+          out.push({
+            action: `render_${owner}_${visibility}_card`,
+            next: { ...s, profileCard: { owner, visibility, description, search } },
+          });
+        }
+      }
+    }
     if (!s.repoRoute) {
       out.push({
         action: "open_profile_repo",
@@ -84,6 +98,12 @@ export const spec = {
   },
 
   invariants: {
+    ProfileCopyPreservesScopeAndSearch(s) {
+      const card = s.profileCard;
+      if (!card) {return true;}
+      const expected = card.owner === "acoyfellow" && card.visibility === "public" ? "curated" : "original";
+      return card.description === expected && card.search.includes("original") && card.search.includes(expected);
+    },
     ProfileLinkMatchesRepoOwner(s) {
       const route = s.repoRoute;
       return !route || (route.href === route.path && route.path === "/" + route.owner + "/" + route.name);
