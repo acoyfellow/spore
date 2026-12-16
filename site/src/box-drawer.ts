@@ -183,7 +183,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
     {
       id: "repo",
       title: "Lazy Git Repo (/repo)",
-      detail: "Mount acoyfellow/spore over 9p without cloning",
+      detail: "Lazy-mount any public GitHub repo over 9p without cloning",
       active: Boolean(p.repoMounted),
       statusText: p.repoMounted ? p.repoMounted : "Off",
     },
@@ -573,7 +573,20 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                                     )
                                     .children(a.statusText)
                                 ),
-                                h.span.class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children(a.detail)
+                                h.span.class("text-[11px] text-[#4e6154] dark:text-[#8aa391]").children(a.detail),
+                                a.id === "repo"
+                                  ? h.input
+                                      .attrs({
+                                        id: "drawer-mount-repo-input",
+                                        type: "text",
+                                        placeholder: "owner/repo or github.com/owner/repo",
+                                        value: p.repoMounted || "",
+                                        "aria-label": "GitHub repository to lazy-mount at /repo",
+                                      })
+                                      .class(
+                                        "mt-1.5 w-full max-w-xs px-2.5 py-1 text-xs font-mono border border-[#cdd7c9] dark:border-[#1e3024] bg-[#f7faf6] dark:bg-[#070b08] text-[#0e1711] dark:text-[#ecfdf2]"
+                                      )
+                                  : h.span.children("")
                               ),
                               h.button
                                 .attr("type", "button")
@@ -582,7 +595,17 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                                   "shrink-0 px-2.5 py-1 text-xs font-semibold border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] dark:hover:border-[#84ff4e] cursor-pointer"
                                 )
                                 .on("click", p.onEnableAddon(a.id))
-                                .children(p.busyAddon === a.id ? "Working…" : a.active ? "Refresh" : "Enable")
+                                .children(
+                                  p.busyAddon === a.id
+                                    ? "Working…"
+                                    : a.id === "repo"
+                                      ? a.active
+                                        ? "Mount"
+                                        : "Mount"
+                                      : a.active
+                                        ? "Refresh"
+                                        : "Enable"
+                                )
                             )
                         )
                       )

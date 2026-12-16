@@ -451,7 +451,38 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
           ]
         ),
 
-        sectionHeading(h, "qs-use", "2. Use it through any door"),
+        sectionHeading(h, "qs-workflow", "2. GitHub repos, /mnt/r2 & main.sh"),
+        h.p.class("text-[var(--sp-text-subtle)] m-0").children(
+          "There are two ways to bring an existing GitHub repository into a Spore, and a clear split between files that run manually in the shell vs. files that drive the live Display:"
+        ),
+        kvTable(
+          h,
+          ["Workflow", "How it works"],
+          [
+            [
+              "Import GitHub repo (/workspace)",
+              "On /new, paste owner/repo or a GitHub URL in the top card and click Import into Private Spore → (or configure visibility & mounts below and click Create Box). Files are imported into /workspace.",
+            ],
+            [
+              "Lazy-mount GitHub repo (/repo)",
+              "Open Settings (⌘K) → Mounts, paste any owner/repo or github.com URL, and click Mount (or call POST /api/repo/mount?box=<name> / MCP mount_repo). Fetches 0 blob bytes until read inside /repo; edits stay copy-on-write.",
+            ],
+            [
+              "main.sh (manual script)",
+              "Starter spores include /workspace/main.sh as a convenience script. It does not auto-run on save or boot — execute it from the terminal (`sh main.sh`) or POST /api/exec.",
+            ],
+            [
+              "Live Vite HMR & Display",
+              "Edit index.html, src/*.ts(x), or worker.js from the browser, git push, terminal, or MCP — Spore transforms ESM/TypeScript on the fly and pushes hot module updates straight to Display (/preview/<name>) over WebSocket, with zero dev-server containers or build queues. worker.js runs in an isolated Worker (env.LOADER).",
+            ],
+            [
+              "/mnt/r2 & /opt/spore",
+              "/mnt/r2 is a persistent read/write 9p mount backed by your Spore’s R2 prefix. /opt/spore lazy-loads static binaries (micropython, rg, esbuild, tcc, semguard, valkey, nats, typst, cadical).",
+            ],
+          ]
+        ),
+
+        sectionHeading(h, "qs-use", "3. Use it through any door"),
         codeBlock(h, p, {
           key: "qs-doors-sh",
           label: "Shell, Git, and MCP against the exact same Spore",
@@ -464,14 +495,14 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
           "note"
         ),
 
-        sectionHeading(h, "qs-code", "3. From code (TypeScript)"),
+        sectionHeading(h, "qs-code", "4. From code (TypeScript)"),
         codeBlock(h, p, {
           key: "qs-ts",
           label: "Create files and run verified commands with fetch()",
           code: `const BASE = "${origin}";\n\nawait fetch(\`\${BASE}/api/files/app.py?box=quickstart\`, {\n  method: "PUT",\n  body: "print(6 * 7)\\n",\n});\n\nconst res = await fetch(\`\${BASE}/api/exec?box=quickstart\`, {\n  method: "POST",\n  headers: { "content-type": "application/json" },\n  body: JSON.stringify({ cmd: "micropython /workspace/app.py" }),\n});\nconst { stdout, exitCode, receipt } = await res.json();\nconsole.log({ stdout, exitCode, receiptHash: receipt.entryHash });`,
         }),
 
-        sectionHeading(h, "qs-selfhost", "4. Self-host your own Private Cell (zero central hub)"),
+        sectionHeading(h, "qs-selfhost", "5. Self-host your own Private Cell (zero central hub)"),
         h.p.class("text-[var(--sp-text-subtle)] m-0").children(
           "You never need to depend on spore.customer0.dev. Fork the repo and deploy straight to your own Cloudflare account so every Durable Object, R2 bucket, Git repo, and session lives inside your perimeter."
         ),
@@ -983,9 +1014,10 @@ const DOC_SIDEBAR_GROUPS: ReadonlyArray<{
 const DOC_ON_THIS_PAGE: Readonly<Record<DocSlug, ReadonlyArray<{ readonly id: string; readonly label: string }>>> = {
   install: [
     { id: "qs-start", label: "1. Start a Spore" },
-    { id: "qs-use", label: "2. Use it through any door" },
-    { id: "qs-code", label: "3. From code (TypeScript)" },
-    { id: "qs-selfhost", label: "4. Self-host Private Cell" },
+    { id: "qs-workflow", label: "2. GitHub repos, /mnt/r2 & main.sh" },
+    { id: "qs-use", label: "3. Use it through any door" },
+    { id: "qs-code", label: "4. From code (TypeScript)" },
+    { id: "qs-selfhost", label: "5. Self-host Private Cell" },
   ],
   concepts: [
     { id: "concepts-vocab", label: "Vocabulary" },

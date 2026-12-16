@@ -158,6 +158,7 @@ import {
   RunV8SidecarCmd,
   EnableAddonCmd,
   ProvisionNewBoxAddonsCmd,
+  ImportGitHubBoxCmd,
   TakeSnapshotCmd,
   RestoreSnapshotCmd,
   LoadAuthAndBoxesCmd,
@@ -814,6 +815,32 @@ export const SporeApp = Html.component({
           return $;
         }
         const f = $.model.createForm as CreateBoxForm;
+        if (typeof document !== "undefined") {
+          const ghRepoEl = document.getElementById("gh-import-repo") as HTMLInputElement | null;
+          const ghRepo = ghRepoEl?.value.trim() || "";
+          if (ghRepo) {
+            const ghSubdir = (document.getElementById("gh-import-subdir") as HTMLInputElement | null)?.value.trim() || "";
+            const ghBox = (document.getElementById("gh-import-box") as HTMLInputElement | null)?.value.trim() || f.name.trim();
+            const ghTokenEl = document.getElementById("gh-import-token") as HTMLInputElement | null;
+            const ghToken = ghTokenEl?.value.trim() || "";
+            if (ghTokenEl) {
+              ghTokenEl.value = "";
+            }
+            return $.run(
+              ImportGitHubBoxCmd.make({
+                repo: ghRepo,
+                subdir: ghSubdir,
+                box: ghBox,
+                visibility: f.visibility,
+                token: ghToken,
+                addonR2: f.addonR2,
+                addonCfDocs: f.addonCfDocs,
+                addonRepo: f.addonRepo,
+                addonWarm: f.addonWarm,
+              })
+            );
+          }
+        }
         const cleanName = f.name.trim().toLowerCase().replaceAll(/[^a-z0-9._-]/g, "") || randomBoxName();
         const img = STARTER_IMAGES.find((i) => i.id === f.image) || STARTER_IMAGES[0];
         const ownerHandle =
