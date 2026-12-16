@@ -33,22 +33,24 @@ function resolveRefOid(status, ref) {
 }
 
 async function readGitCommitList(env, box, ref = "HEAD", limit = 30) {
-  const status = await getGitEngineRepoStatus(env, box).catch(() => ({ ok: false }));
-  if (!status?.ok || !status.exists) {return [];}
-  const startOid = resolveRefOid(status, ref);
-  if (!startOid) {return [];}
-  const packed = await fetchGitEngineRepoPack(env, box, startOid).catch(() => ({ ok: false }));
-  if (!packed?.ok) {return [];}
-  const pack = extractPackFromUploadPackResponse(packed.bytes);
-  if (!pack) {return [];}
-  const objects = await unpackPackfile(pack);
+  const status = await getGitEngineRepoStatus(env,box);
+  if (!status.ok) {
+    if (status.status === 404) {return null;}
+    throw new Error('Git status unavailable');
+  }
+  if (!status.exists) {return null;}
+  const startOid = resolveRefOid(status,ref);
+  if (!startOid) {return ref === 'HEAD' && !status.refs.length ? [] : null;}
+  const history = await historyPack(env,box,startOid);
+  if (!history) {throw new Error('History unavailable');}
+  const {objects,sha} = history;
   const commits = [];
   const seen = new Set();
-  let cur = startOid;
+  let cur = sha;
   while (cur && !seen.has(cur) && commits.length < limit) {
     seen.add(cur);
     const obj = objects.get(cur);
-    if (!obj || obj.type !== "commit") {break;}
+    if (!obj || obj.type !== 'commit') {throw new Error('Incomplete history');}
     const parsed = parseCommitObject(obj.content);
     commits.push({
       sha: cur,
@@ -63,18 +65,25 @@ async function readGitCommitList(env, box, ref = "HEAD", limit = 30) {
 }
 
 async function readGitCommitDetail(env, box, sha) {
-  const status = await getGitEngineRepoStatus(env, box).catch(() => ({ ok: false }));
-  if (!status?.ok || !status.exists) {return null;}
-  const packed = await fetchGitEngineRepoPack(env, box, sha).catch(() => ({ ok: false }));
-  if (!packed?.ok) {return null;}
-  const pack = extractPackFromUploadPackResponse(packed.bytes);
-  if (!pack) {return null;}
-  const objects = await unpackPackfile(pack);
-  const obj = objects.get(sha.toLowerCase());
-  if (!obj || obj.type !== "commit") {return null;}
+  const status = await getGitEngineRepoStatus(env,box);
+  if (!status.ok && status.status !== 404) {throw new Error('Git status unavailable');}
+  if (!status.exists) {return null;}
+  sha = sha.toLowerCase();
+  const target = FULL_OID.test(sha) ? sha : status.headOid;
+  if (!target) {return null;}
+  const history = await historyPack(env,box,target);
+  if (!history) {throw new Error('History unavailable');}
+  const {objects} = history;
+  if (!FULL_OID.test(sha)) {
+    const candidates = [...objects.keys()].filter(key=>key.startsWith(sha) && objects.get(key).type === 'commit');
+    if (candidates.length !== 1) {return null;}
+    sha = candidates[0];
+  }
+  const obj = objects.get(sha);
+  if (obj?.type !== 'commit') {return null;}
   const parsed = parseCommitObject(obj.content);
   const files = extractFilesFromCommit(objects, sha.toLowerCase());
-  const parentFiles = parsed.parents[0] && objects.get(parsed.parents[0])?.type === "commit"
+  const parentFiles = parsed.parents[0]
     ? extractFilesFromCommit(objects, parsed.parents[0])
     : {};
   const changed = changedFiles(parentFiles,files);
@@ -105,11 +114,13 @@ export async function loadRepoSectionData({ env, box, route, loadProofBundle }) 
   };
 
   if (kind === "commits") {
-    const commits = await readGitCommitList(env, box, route.ref, 40);
+    const commits = await readGitCommitList(env, box, route.ref, 40).catch(()=>undefined);
+    if (!commits) {return {status:commits === null ? 404 : 503,data:null};}
     return { status: 200, data: { ...base, commits } };
   }
   if (kind === "commit") {
-    const commit = await readGitCommitDetail(env, box, route.sha);
+    const commit = await readGitCommitDetail(env, box, route.sha).catch(()=>undefined);
+    if (commit === undefined) {return {status:503,data:null};}
     if (!commit) {return { status: 404, data: null };}
     return { status: 200, data: { ...base, commit } };
   }

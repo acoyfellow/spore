@@ -135,3 +135,14 @@ test('compare and pull tabs agree with native Git across diverged branches',asyn
   const route = parseRepoSection('/leo/demo/compare/absent...HEAD');
   assert.equal((await loadRepoSectionData({env,box:'testbox',route})).status,404);
 });
+
+test('commit routes distinguish missing ref, abbreviated SHA, annotated tag and offline engine',async()=>{
+  const {loadRepoSectionData} = await import('../../src/spores/repo-sections.mjs');
+  const {parseRepoSection} = await import('../../shared/canonical-route.mjs');
+  const load = (suffix,bindings=env)=>loadRepoSectionData({env:bindings,box:'testbox',route:parseRepoSection(`/leo/demo/${suffix}`)});
+  git('tag','-a','release/v2','-m','annotated',latest);
+  assert.equal((await load('commits/release%2Fv2')).data.commits[0].sha,latest);
+  assert.equal((await load('commits/missing')).status,404);
+  assert.equal((await load('commit/'+old.slice(0,9))).data.commit.sha,old);
+  for (const path of ['commits','commit/'+latest]) {assert.equal((await load(path,{})).status,503);}
+});
