@@ -34,7 +34,11 @@ async function sample(build,width,i){
   for(const mode of ['cold','warm','prefetch']) {
     api.length=0;
     if(mode==='prefetch') {
+      // Finish the source document's deferred version read before measuring
+      // the destination. Otherwise it can be counted against either page.
+      const ready=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/version');
       await page.goto(url+'?tab=repositories');
+      await (await ready).finished();
       const response=page.waitForResponse(r=>r.url()===url && r.status()===200);
       await page.evaluate(()=>{
         const s=document.createElement('script');s.type='speculationrules';
@@ -52,7 +56,9 @@ async function sample(build,width,i){
     });
     assert.equal(row.text,'garden');assert.deepEqual(errors,[]);
     assert.equal(row.delivery==='navigational-prefetch',mode==='prefetch',JSON.stringify(row));
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))));
     const record={build,width,i,mode,...row,api:[...api]};samples.push(record);console.log(JSON.stringify(record));
+    if(build==='candidate') {assert.deepEqual(api,['GET /api/version'],JSON.stringify(record));}
   }
   await page.close();
 }
