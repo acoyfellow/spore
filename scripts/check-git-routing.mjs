@@ -6,7 +6,7 @@ import {ssrBody} from './ssr-body.mjs';
 const base='http://127.0.0.1:'+Number(process.env.ROUTING_TEST_PORT ?? 8828);
 const repo=base+'/maple/garden/';
 const gitPath=file=>file.split('/').map(encodeURIComponent).join('/');
-const {server,filename,original,feature,trunk,calls,moveHead}=await nativeGit(Number(process.env.FIXTURE_GIT_PORT ?? 8830));
+const {server,filename,original,feature,trunk,calls,moveHead,tagOid}=await nativeGit(Number(process.env.FIXTURE_GIT_PORT ?? 8830));
 const file=gitPath('docs/'+filename),ref='feature%2Fdocs',blob=`blob/${ref}/${file}`;
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
 try {
@@ -46,14 +46,18 @@ try {
   moveHead(feature);assert.equal(await inspect(),html);
   console.log({policy:feature,rejected:changed,restoredHead:true});
   const cases=[['tree/'+ref,'docs/'],['tree/'+ref+'/docs',filename],[blob+'#L2-L3','feature line'],['blob/v1/'+file,'original'],['blob/'+trunk+'/'+file,'trunk line'],['blob/HEAD/image.bin','3 bytes'],['blob/HEAD/large.txt','131073 bytes'],['blame/'+ref+'/'+file+'#L1-L2',original.slice(0,7)],['edit/'+ref+'/'+file,'Save to workspace'],['commits/'+ref,'Change leaves'],['commit/'+feature,'Change leaves'],['compare/trunk...'+ref,'Changed files (2)'],[pr+'/files',filename],[pr+'/commits','Change leaves'],[pr+'/checks','Static policy: passed']];
+  const short=feature.slice(0,9).toUpperCase();
+  cases.push(['compare/'+trunk.slice(0,9)+'...'+short,'Changed files (2)'],['commit/'+short,'Change leaves'],['commit/'+tagOid,'Seed garden'],['blob/nested/'+file,'original'],['blob/'+short+'/'+file,'feature line'],['commits/'+short,'Change leaves']);
+  const canonical=new Map([['commit/'+short,feature],['commit/'+tagOid,original]]);
   for(const [path,text] of cases) {
     const before=calls.length;
     const res=await fetch(repo+path,{redirect:'error'});
     assert.equal(res.status,200,path);
-    const html=ssrBody(await res.text());
+    const doc=await res.text();
+    if(canonical.has(path)) {assert.ok(doc.includes(`<link rel="canonical" href="${repo}commit/${canonical.get(path)}">`),path);}
+    const html=ssrBody(doc);
     assert.ok(html.includes(text),path+' SSR '+text);
-    const expected=path.startsWith('compare/')||path.startsWith(pr+'/')?3:2;
-    assert.equal(calls.length-before,expected,path+' Git requests');
+    assert.equal(calls.length-before,2,path+' expected one status and one pack');
     if(path===pr+'/checks') {assert.ok(html.includes('Shared ancestor: '+original));}
     if(path==='commit/'+feature) {assert.ok(html.includes(`/blob/${original}/old.txt`));}
   }
@@ -78,6 +82,7 @@ try {
       assert.equal(page.url(),repo+path);
       await page.locator('main').filter({hasText:text}).waitFor();
       await page.waitForLoadState('load');
+      if(canonical.has(path)) {assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),repo+'commit/'+canonical.get(path));}
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),path+' overflows');
       if(path.startsWith('blame/')) {await page.waitForFunction(()=>document.querySelectorAll('tr[class*=amber]').length===2);}
       if(path.includes('#L2')) {await page.waitForFunction(()=>getSelection()?.toString()==='feature line\nlast line');}

@@ -23,6 +23,8 @@ export async function nativeGit(port) {
   id(['update-ref','refs/heads/trunk',trunk]);
   id(['update-ref','refs/heads/feature/docs',feature]);
   id(['tag','-a','v1','-m','Annotated release',original]);
+  id(['tag','-a','nested','-m','Nested release','v1']);
+  const tagOid=id(['rev-parse','nested']);
   const policyTree=tree([`100644 blob ${blob('{"maxLatencyMs":-10}')}\trail.json`]);
   const rejected=id(['commit-tree',policyTree,'-p',feature,'-m','Invalid Rail latency budget']);
   id(['update-ref','refs/heads/policy',rejected]);
@@ -37,7 +39,7 @@ export async function nativeGit(port) {
     }
     if(req.url===`/repo/${box}/git-upload-pack` && req.method==='POST') {
       let input='';for await(const chunk of req){input+=chunk;}
-      if(/^0032want [a-f0-9]{40}\n00000009done\n$/.test(input)) {
+      if(/^(?:0032want [a-f0-9]{40}\n){1,256}00000009done\n$/.test(input)) {
         try {return res.end(git(['upload-pack','--stateless-rpc','.'],input));} catch { /* missing object */ }
       }
     }
@@ -49,5 +51,5 @@ export async function nativeGit(port) {
     refs.find(r=>r.refname==='refs/heads/feature/docs').oid=oid;
     return oid;
   };
-  return {server,filename,original,feature,trunk,box,calls,moveHead};
+  return {server,filename,original,feature,trunk,box,calls,moveHead,tagOid};
 }

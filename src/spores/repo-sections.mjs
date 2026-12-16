@@ -1,7 +1,7 @@
 import {inspectPolicy} from "./pull-policy.mjs";
-import { getGitEngineRepoStatus, fetchGitEngineRepoPack } from "../git-engine.mjs";
-import { extractPackFromUploadPackResponse, readRefOid } from "../git-commit.mjs";
-import { unpackPackfile, extractFilesFromCommit } from "../git-smart-http.mjs";
+import { getGitEngineRepoStatus } from "../git-engine.mjs";
+import {historyPack,historyPacks,resolveRefOid} from "./git-history.mjs";
+import { extractFilesFromCommit } from "../git-smart-http.mjs";
 import { repoSectionPath } from "../../shared/canonical-route.mjs";
 
 const INTERNAL_ORIGIN = ["https:", "", "spore.internal"].join("/");
@@ -23,16 +23,6 @@ function parseCommitObject(bytes) {
   return { tree, parents, author, message };
 }
 
-function resolveRefOid(status, ref) {
-  if (!ref || ref === "HEAD") {return status.headOid || null;}
-  if (FULL_OID.test(ref)) {return ref.toLowerCase();}
-  return (
-    readRefOid(status.refs, `refs/heads/${ref}`) ||
-    readRefOid(status.refs, `refs/tags/${ref}`) ||
-    null
-  );
-}
-
 async function readGitCommitList(env, box, ref = "HEAD", limit = 30) {
   const status = await getGitEngineRepoStatus(env,box);
   if (!status.ok) {
@@ -42,7 +32,7 @@ async function readGitCommitList(env, box, ref = "HEAD", limit = 30) {
   if (!status.exists) {return null;}
   const startOid = resolveRefOid(status,ref);
   if (!startOid) {return ref === 'HEAD' && !status.refs.length ? [] : null;}
-  const history = await historyPack(env,box,startOid);
+  const history = await historyPack(env,box,startOid,status);
   if (history === null) {return null;}
   if (!history) {throw new Error('History unavailable');}
   const {objects,sha} = history;
@@ -70,18 +60,12 @@ async function readGitCommitDetail(env, box, sha) {
   const status = await getGitEngineRepoStatus(env,box);
   if (!status.ok && status.status !== 404) {throw new Error('Git status unavailable');}
   if (!status.exists) {return null;}
-  sha = sha.toLowerCase();
-  const target = FULL_OID.test(sha) ? sha : status.headOid;
-  if (!target) {return null;}
-  const history = await historyPack(env,box,target);
+  if (typeof sha!=='string' || !/^[a-f0-9]{7,40}$/i.test(sha)) {return null;}
+  const history=await historyPack(env,box,sha.toLowerCase(),status);
   if (history === null) {return null;}
   if (!history) {throw new Error('History unavailable');}
-  const {objects} = history;
-  if (!FULL_OID.test(sha)) {
-    const candidates = [...objects.keys()].filter(key=>key.startsWith(sha) && objects.get(key).type === 'commit');
-    if (candidates.length !== 1) {return null;}
-    sha = candidates[0];
-  }
+  const {objects}=history;
+  sha=history.sha;
   const obj = objects.get(sha);
   if (obj?.type !== 'commit') {return null;}
   const parsed = parseCommitObject(obj.content);
@@ -125,7 +109,7 @@ export async function loadRepoSectionData({ env, box, route }) {
     const commit = await readGitCommitDetail(env, box, route.sha).catch(()=>undefined);
     if (commit === undefined) {return {status:503,data:null};}
     if (!commit) {return { status: 404, data: null };}
-    return { status: 200, data: { ...base, commit } };
+    return { status: 200, data: { ...base, commit, canonicalPath:repoSectionPath({...route,sha:commit.sha}) } };
   }
   if (kind === "compare") {
     if (!route.head) {return {status:200,data:base};}
@@ -258,19 +242,6 @@ function ancestry(objects, tip) {
   return graph;
 }
 
-async function historyPack(env,box,sha) {
-  const packed = await fetchGitEngineRepoPack(env,box,sha);
-  if (!packed.ok) {return packed.status === 404 ? null : undefined;}
-  const pack = extractPackFromUploadPackResponse(packed.bytes);
-  if (!pack) {return undefined;}
-  const objects = await unpackPackfile(pack);
-  if (objects.get(sha)?.type === 'tag') {
-    sha = /^object ([a-f0-9]{40})\n/.exec(new TextDecoder().decode(objects.get(sha).content))?.[1];
-  }
-  if (objects.get(sha)?.type !== 'commit') {return null;}
-  return {objects,sha};
-}
-
 export async function runPullPolicy(env,box,pull,expected) {
   if (typeof expected!=='string' || !FULL_OID.test(expected)) {return 400;}
   const collab=await readDoJson(env,box,`/collab?box=${encodeURIComponent(box)}&kind=pull&id=${pull}`);
@@ -280,8 +251,8 @@ export async function runPullPolicy(env,box,pull,expected) {
   const status=await getGitEngineRepoStatus(env,box);
   if (!status.ok) {return status.status===404 ? 404 : 503;}
   const oid=resolveRefOid(status,item.headRef);
-  if (!FULL_OID.test(oid)) {return 404;}
-  const head=await historyPack(env,box,oid);
+  if (!oid) {return 404;}
+  const head=await historyPack(env,box,oid,status);
   if (!head) {return head===null ? 404 : 503;}
   if (head.sha!==expected) {return 409;}
   const report=await inspectPolicy(head.sha,extractFilesFromCommit(head.objects,head.sha));
@@ -300,11 +271,10 @@ async function compareRefs(env,box,base,baseRef,headRef) {
     const status = await getGitEngineRepoStatus(env,box);
     if (!status.ok) {return status.status === 404 ? missing : unavailable;}
     const a = resolveRefOid(status,baseRef), b = resolveRefOid(status,headRef);
-    if (!FULL_OID.test(a) || !FULL_OID.test(b)) {return missing;}
-    const leftPack = historyPack(env,box,a);
-    const [left,right] = await Promise.all([leftPack,a === b ? leftPack : historyPack(env,box,b)]);
-    if (left === null || right === null) {return missing;}
-    if (!left || !right) {return unavailable;}
+    if (!a || !b) {return missing;}
+    const pair=await historyPacks(env,box,[a,b],status);
+    if (!pair) {return pair===null ? missing : unavailable;}
+    const [left,right]=pair;
     const baseOid = left.sha, headOid = right.sha;
     if (base.route.kind==='pull' && base.route.tab==='checks') {
       const stored=await readDoJson(env,box,`/_pull-policy?box=${encodeURIComponent(box)}&pull=${base.route.id}&sha=${headOid}`);

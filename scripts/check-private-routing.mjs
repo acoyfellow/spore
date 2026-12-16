@@ -25,7 +25,23 @@ try {
     }
     for(const path of [mount,mount+'src/main.'+ext]) {assert.equal((await fetch(base+path,{redirect:'error'})).status,404);}
   }
+  const outsider=await browser.newContext();
+  assert.equal((await outsider.request.post(base+'/auth/dev-login',{data:{email:'cedar@example.test'},maxRedirects:0})).status(),200);
+  // Cedar owns a private repo of the same name, shared with Maple (not vice versa).
+  const shared='/apps/cedar/orchard/';
+  const sharedFile=await outsider.request.put(base+'/api/files/index.html?box=orchard&owner=cedar',{data:'<!doctype html><html><body><main>Shared cedar garden</main></body></html>',maxRedirects:0});
+  assert.ok(sharedFile.ok());
+  const denied=[...mounts.flatMap(([,mount,workspace,ext])=>[mount,mount+'src/main.'+ext,workspace]),'/live/maple/orchard/','/live/maple/orchard/src/main.js'];
   for(const width of [390,1280]) {
+    const other=await outsider.newPage();await other.setViewportSize({width,height:820});
+    for(const path of denied) {
+      const r=await other.goto(base+path);
+      assert.equal(r.status(),404,path);
+      const body=await r.text();
+      for(const marker of ['private 雪','private release','maple orchard content','hidden content']) {assert.ok(!body.includes(marker),path);}
+    }
+    await other.close();
+    console.log({width,signedInDenials:denied.length});
     const page=await ctx.newPage();await page.setViewportSize({width,height:820});page.setDefaultTimeout(4500);
     const errors=[];
     page.on('request',r=>{if(r.url().includes('/__rail_events')) {errors.push('unexpected private event stream');}});
@@ -51,6 +67,10 @@ try {
       await page.goBack();await check(page);await page.goForward();await check(page.frameLocator(selector));
       console.log({width,box,mount,errors});
     }
+    const sharedResponse=await page.goto(base+shared);
+    assert.equal(sharedResponse.status(),200);
+    await page.getByText('Shared cedar garden',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>self.origin),'null');
     const live=base+'/live/maple/orchard/';
     assert.equal((await fetch(live)).status,404);
     const release=await page.goto(live);assert.equal(release.status(),200);

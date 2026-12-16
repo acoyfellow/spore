@@ -196,7 +196,11 @@ export async function fetchGitEngineRepoPack(env, boxName, wantOid) {
   if (!hasGitEngine(env)) {
     return { ok: false, status: 503, error: "GIT_ENGINE service binding is not configured." };
   }
-  const wantLine = `0032want ${String(wantOid || "").toLowerCase()}\n`;
+  const wants = Array.isArray(wantOid) ? wantOid : [wantOid];
+  if (!wants.length || wants.length > 256 || wants.some(oid => typeof oid !== 'string' || !/^[a-f0-9]{40}$/i.test(oid))) {
+    return {ok:false,status:400,error:'Invalid Git object request'};
+  }
+  const wantLine = wants.map(oid => `0032want ${oid.toLowerCase()}\n`).join('');
   const res = await env.GIT_ENGINE.fetch(
     new Request(encodeRepoPath(boxName, "git-upload-pack"), {
       method: "POST",

@@ -113,7 +113,6 @@ import {
   parseCanonicalOwnerRepoRoute,
   parseCanonicalProfileRoute,
   parseRepoSection,
-  repoSectionPath,
   profileQuery,
   profilePath,
   profileTitle,
@@ -8875,7 +8874,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       }
       return serveHydratedSpaHtml(request, env, url, { repoSection: loaded.data }, {
         title: `${repoSection.owner}/${repoSection.name} · ${repoSection.kind} · Spore`,
-        path: repoSectionPath(repoSection),
+        path: loaded.data.canonicalPath,
       });
     }
 
