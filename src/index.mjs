@@ -114,6 +114,7 @@ import {
   profilePath,
   profileTitle,
   parseGitRoute,
+  gitClonePath,
   parseWorkspace,
   retired,
   parseBranchPath,
@@ -3556,6 +3557,11 @@ export class LinuxBox extends DurableObject {
       const body = await request.json().catch(() => ({}));
       const identity = body.identity || { authenticated: false, user: null };
 
+      if (action === "visible-branches") {
+        const parent = this.boxRegistry.getByDoName(body.parent);
+        const boxes = this.boxRegistry.visibleBranches(parent,identity).map(({name,updatedAt})=>({name,updatedAt}));
+        return Response.json({boxes});
+      }
       if (action === "list") {
         if (!identity.authenticated) {
           return Response.json(
@@ -5813,7 +5819,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
   if (gitStatusMatch && request.method === "GET") {
     const rawBox = splitBoxRef(decodeURIComponent(gitStatusMatch[1]));
     if (!rawBox) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
-    const target = await resolveAuthorizedBoxTarget(rawBox, request, env);
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env,{routeOwner:url.searchParams.get("owner") || ""});
     if (!target.ok) {
       return gitAuthErrorResponse({
         status: target.status || 401,
@@ -5833,7 +5839,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
         ok: Boolean(status.ok || gitEngine.exists),
         gitEngine,
         box: rawBox,
-        cloneUrl: `${url.origin}/${encodeURIComponent(target.ownerHandle || "spore")}/${encodeURIComponent(rawBox)}.git`,
+        cloneUrl: target.ownerHandle ? url.origin+gitClonePath(target.ownerHandle,rawBox) : null,
       },
       { status: status.ok || gitEngine.exists ? 200 : 502, headers: { "cache-control": "no-store" } }
     );
@@ -6798,23 +6804,16 @@ async function handlePreviewRoutes(request, env, url) {
     const target = await resolveAuthorizedBoxTarget(rawBox, request, env, { routeOwner: url.searchParams.get("owner") || undefined });
     if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
     const identity = target.identity || (await resolveIdentity(request, env).catch(() => null));
-    const callerEmail = identity?.authenticated && identity?.user?.email ? identity.user.email : "";
-    let ownerHandle = "spore";
-    if (callerEmail) {
-      const prof = await callBoxRegistryRoute(
-        env,
-        "GET",
-        `/profile?email=${encodeURIComponent(callerEmail)}`
-      ).catch(() => null);
-      ownerHandle = prof?.data?.profile?.handle || deriveDefaultHandle(callerEmail) || "spore";
-    }
+    const ownerHandle = target.ownerHandle;
+    if (!ownerHandle) {return new Response('Not found',{status:404});}
     const isChildBranch = isCowBranchRecord(target.record || { name: rawBox, labTags: [] });
     const derivedParent = isChildBranch
       ? getParentBoxNameFromRecord(target.record || { name: rawBox, labTags: [] })
       : rawBox;
     const parentBox = derivedParent || rawBox;
-    const parentTarget = parentBox === rawBox ? target : await resolveAuthorizedBoxTarget(parentBox, request, env).catch(() => target);
-    const parentRecord = parentTarget?.ok ? parentTarget.record : target.record;
+    const parentTarget = parentBox === rawBox ? target : await resolveAuthorizedBoxTarget(parentBox, request, env,{routeOwner:ownerHandle});
+    if (!parentTarget.ok) {return new Response('Not found',{status:404});}
+    const parentRecord = parentTarget.record;
     let repoSlug = "";
     const checkTags = [
       ...(Array.isArray(parentRecord?.labTags) ? parentRecord.labTags : []),
@@ -6842,29 +6841,15 @@ async function handlePreviewRoutes(request, env, url) {
         board = await loadTriageBoard(env, parsedSlug.owner, parsedSlug.repo).catch(() => null);
       }
     }
-    let localBranches = [];
-    if (identity?.authenticated) {
-      const listRes = await callBoxRegistry(env, "list", { identity, includeBranches: true }).catch(() => null);
-      if (listRes?.ok && Array.isArray(listRes.data?.boxes)) {
-        const boardBoxNames = new Set(Array.isArray(board?.items) ? board.items.map((it) => it.box) : []);
-        localBranches = listRes.data.boxes
-          .filter((b) => isCowBranchRecord(b) && getParentBoxNameFromRecord(b) === parentBox && !boardBoxNames.has(b.name))
-          .map((b) => ({
-            kind: "branch",
-            number: 0,
-            box: b.name,
-            title: b.name.replace(`${parentBox}--br-`, "").replace(`${parentBox}--branch-`, ""),
-            author: ownerHandle,
-            verdict: "local-branch",
-            lane: "active",
-            score: 50,
-            updatedAt: b.updatedAt,
-            tags: b.labTags || [],
-            workbenchUrl: url.origin + branchPath(ownerHandle, parentBox, b.name),
-            appUrl: url.origin + previewPath(ownerHandle, parentBox, b.name),
-          }));
-      }
-    }
+    const listing = await callBoxRegistry(env,"visible-branches",{identity,parent:parentTarget.box});
+    if (!listing.ok || !Array.isArray(listing.data?.boxes)) {return new Response('Branches unavailable',{status:503});}
+    const boardNames = new Set((board?.items ?? []).map(it=>it.box));
+    const localBranches = listing.data.boxes.filter(b=>!boardNames.has(b.name)).map(b=>({
+      kind:"branch",box:b.name,title:b.name.replace(`${parentBox}--br-`,"").replace(`${parentBox}--branch-`,""),
+      verdict:"local-branch",lane:"active",updatedAt:b.updatedAt,
+      workbenchUrl:url.origin+branchPath(ownerHandle,parentBox,b.name),
+      appUrl:url.origin+previewPath(ownerHandle,parentBox,b.name),
+    }));
     const items = [...localBranches, ...(Array.isArray(board?.items) ? board.items : [])];
     return Response.json(
       {
@@ -8459,9 +8444,10 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       const boxParam = decodeURIComponent(url.pathname.slice("/api/boxes/".length)).replace(/\/+$/, "");
       const identity = await resolveIdentity(request, env);
       if (request.method === "GET") {
-        const reg = await callBoxRegistry(env, "get", { name: boxParam, identity });
+        const routeOwner = url.searchParams.get("owner") || "";
+        const reg = await callBoxRegistry(env, "get", { name: boxParam, identity, routeOwner });
         if (!reg.data?.found) {
-          const showcase = SHOWCASE_PUBLIC_BOXES.find((item) => item.name === boxParam);
+          const showcase = SHOWCASE_PUBLIC_BOXES.find((item) => item.name === boxParam && (!routeOwner || routeOwner === item.ownerHandle));
           if (showcase) {
             return Response.json(
               {

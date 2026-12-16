@@ -240,6 +240,11 @@ export function workspacePath(owner, name, workspace) {
   return `/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${workspace}`;
 }
 
+export function previewFor(owner,name,parent) {
+  if (!owner || !name) {return null;}
+  return parent ? previewPath(owner,parent,name) : mountPath(owner,name);
+}
+
 export function previewPath(owner, name, id) {
   return `/previews/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${encodeURIComponent(id)}/`;
 }

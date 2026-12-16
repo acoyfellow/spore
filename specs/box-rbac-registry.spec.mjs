@@ -1,3 +1,4 @@
+import {BoxRegistryStore} from "../src/box-registry.mjs";
 export const spec = {
   id: "box-rbac-registry",
   maxStates: 2000,
@@ -75,6 +76,17 @@ export const spec = {
   },
 
   invariants: {
+    BranchListingRequiresBothPublicToAnonymous(s) {
+      if (!s.exists) {return true;}
+      const registry = new BoxRegistryStore();
+      const parent = {name:"garden",ownerEmail:"alice@example.test",visibility:s.visibility};
+      const child = {...parent,name:"branch",labTags:["cow:branch","parent:garden"]};
+      registry.mem.set("branch",child);
+      registry.mem.set("private",{...child,name:"private",visibility:"private"});
+      registry.mem.set("other",{...child,name:"other",ownerEmail:"other@example.test"});
+      const rows = registry.visibleBranches(parent,null);
+      return s.visibility === "public" ? rows.length === 1 && rows[0].name === "branch" : rows.length === 0;
+    },
     PrivateBoxesHiddenFromOutsiders(s) {
       return !(s.exists && s.visibility === "private" && s.outsiderCanRead);
     },

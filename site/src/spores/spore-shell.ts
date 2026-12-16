@@ -2067,9 +2067,9 @@ export function renderSporeShellView<M>(
                       .children("↗")
                   : h.span.class("hidden").children("")
               ),
-              h.a
+              (opts.branchParent ? h.a.attr("href",workspacePath(meta.ownerHandle,opts.branchParent,"branches")) : h.a
                 .attr("href", workspacePath(meta.ownerHandle, meta.displayName, "branches"))
-                .on("click", opts.onShellAction("workspace", "branches"), { preventDefault: true })
+                .on("click", opts.onShellAction("workspace", "branches"), { preventDefault: true }))
                 .id("btn-shell-branches")
                 .attr("aria-current", shell.stage.kind === "branches" ? "page" : undefined)
                 .attr("title", "Copy-on-Write branches, PRs & issues")
@@ -2111,7 +2111,7 @@ export function renderSporeShellView<M>(
                     .attr("type", "button")
                     .id("btn-shell-star")
                     .key(`star-btn-${meta.boxName}`)
-                    .onMount(StarButtonMount({ boxName: meta.boxName }))
+                    .onMount(StarButtonMount({ boxName: meta.boxName, ownerHandle: meta.ownerHandle }))
                     .class("sp-btn sp-btn-secondary sp-header-action")
                     .children("Star"),
                   h.div

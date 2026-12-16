@@ -52,3 +52,5 @@ export type RepoSectionRoute =
 
 export function parseRepoSection(pathname: string, search?: string): RepoSectionRoute | null;
 export function repoSectionPath(desc: RepoSectionRoute): string;
+
+export function previewFor(owner:string,name:string,parent?:string):string|null;

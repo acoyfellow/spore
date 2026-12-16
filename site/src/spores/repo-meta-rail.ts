@@ -1,4 +1,4 @@
-import { mountPath } from "../../../shared/canonical-route.mjs";
+import { previewFor } from "../../../shared/canonical-route.mjs";
 import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
 import { fetchJsonDeduped, invalidateDedupedGet } from "../app/fetch-dedupe";
@@ -267,8 +267,8 @@ function makeSvgIcon(pathD: string, opts: { filled?: boolean; className?: string
 
 export const StarButtonMount = Mount.make(
   "StarButtonMount",
-  { args: { boxName: Schema.String } },
-  (host: HTMLElement, args: { readonly boxName: string }) =>
+  { args: { boxName: Schema.String, ownerHandle: Schema.String } },
+  (host: HTMLElement, args: { readonly boxName: string; readonly ownerHandle: string }) =>
     Effect.acquireRelease(
       Effect.sync(() => {
         const boxName = String(args.boxName || "").trim();
@@ -320,7 +320,7 @@ export const StarButtonMount = Mount.make(
           starred = !prevStarred;
           stars = Math.max(0, prevStars + (starred ? 1 : -1));
           render();
-          invalidateDedupedGet(`/api/boxes/${encodeURIComponent(boxName)}`);
+          invalidateDedupedGet(`/api/boxes/${encodeURIComponent(boxName)}?owner=${encodeURIComponent(args.ownerHandle)}`);
           void fetch(`/api/boxes/${encodeURIComponent(boxName)}/star`, {
             method: "POST",
             credentials: "same-origin",
@@ -359,7 +359,7 @@ export const StarButtonMount = Mount.make(
         window.addEventListener("spore:box-meta-sync", onSyncEvent);
         render();
 
-        void fetchJsonDeduped<BoxMetaPayload>(`/api/boxes/${encodeURIComponent(boxName)}`, { credentials: "same-origin" })
+        void fetchJsonDeduped<BoxMetaPayload>(`/api/boxes/${encodeURIComponent(boxName)}?owner=${encodeURIComponent(args.ownerHandle)}`, { credentials: "same-origin" })
           .then((res) => (res.ok ? res.data : null))
           .then((data) => {
             if (disposed || !data?.box) {return;}
@@ -486,7 +486,7 @@ export const LatestCommitBarMount = Mount.make(
         void fetchJsonDeduped<{
           ok?: boolean;
           commits?: ReadonlyArray<{ hash?: string; message?: string; author?: { name?: string; timestamp?: number | string } }>;
-        }>(`/api/boxes/${encodeURIComponent(args.boxName)}/git?limit=20`, { credentials: "same-origin" })
+        }>(`/api/boxes/${encodeURIComponent(args.boxName)}/git?limit=20&owner=${encodeURIComponent(args.ownerHandle)}`, { credentials: "same-origin" })
           .then((r) => (r.ok ? r.data : null))
           .then((data) => {
             if (disposed || !data?.ok || !Array.isArray(data.commits) || data.commits.length === 0) {return;}
@@ -686,12 +686,13 @@ export const RepoMetaRailMount = Mount.make(
           liveSec.append(liveHead);
 
           const appLink = document.createElement("a");
-          appLink.href = mountPath(args.ownerHandle, args.displayName);
+          const preview = previewFor(args.ownerHandle,args.displayName,args.parentRepo);
+          if (preview) {appLink.href = preview;}
           appLink.target = "_blank";
           appLink.rel = "noopener noreferrer";
           appLink.className = "inline-flex items-center min-h-6 text-[12px] font-mono text-[var(--sp-accent)] hover:underline truncate";
-          appLink.textContent = `${mountPath(args.ownerHandle, args.displayName)} ↗`;
-          liveSec.append(appLink);
+          appLink.textContent = `${preview} ↗`;
+          if (preview) {liveSec.append(appLink);}
 
           if (args.previewMode) {
             const modeRow = document.createElement("div");
@@ -777,7 +778,7 @@ export const RepoMetaRailMount = Mount.make(
         window.addEventListener("spore:box-meta-sync", onSync);
         render();
 
-        void fetchJsonDeduped<BoxMetaPayload>(`/api/boxes/${encodeURIComponent(boxName)}`, { credentials: "same-origin" })
+        void fetchJsonDeduped<BoxMetaPayload>(`/api/boxes/${encodeURIComponent(boxName)}?owner=${encodeURIComponent(args.ownerHandle)}`, { credentials: "same-origin" })
           .then((res) => (res.ok ? res.data : null))
           .then((data) => {
             if (disposed || !data?.box) {return;}
@@ -793,7 +794,7 @@ export const RepoMetaRailMount = Mount.make(
           })
           .catch(() => undefined);
 
-        void fetchJsonDeduped<GitStatusPayload>(`/api/boxes/${encodeURIComponent(boxName)}/git?limit=20`, { credentials: "same-origin" })
+        void fetchJsonDeduped<GitStatusPayload>(`/api/boxes/${encodeURIComponent(boxName)}/git?limit=20&owner=${encodeURIComponent(args.ownerHandle)}`, { credentials: "same-origin" })
           .then((res) => (res.ok ? res.data : null))
           .then((data) => {
             if (disposed || !data?.ok) {return;}

@@ -10,9 +10,9 @@
     },
     "box-rbac-registry": {
       "spec": "specs/box-rbac-registry.spec.mjs",
-      "specSha256": "b2b2b6992c7aa02222225a86e2872e681fd6b385e412ccc122b37dd0e1f02533",
+      "specSha256": "f579c7f9ca3f050fffd02fdf094b8568eee8e9bc628120a88a84c247d236cd00",
       "ownerFiles": {
-        "src/box-registry.mjs": "d5a0b1b005db5a94a7adbff54618bece003ec2c5a9564bdee01ff30fbb8a78c7"
+        "src/box-registry.mjs": "ce67da56a25d4f0e6d83af1e563d25f2ee2c3b8fdbc71496d2d34a263b0e238d"
       }
     },
     "workspace-core-loop": {

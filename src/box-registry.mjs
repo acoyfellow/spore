@@ -322,6 +322,16 @@ export class BoxRegistryStore {
     return rowToRecord(any[0] || null);
   }
 
+  visibleBranches(parent,identity) {
+    if (!parent || !canReadBox(parent,identity).allow) {return [];}
+    const rows = this.sql
+      ? this.sql.exec("SELECT * FROM box_registry WHERE owner_email = ? ORDER BY updated_at DESC",parent.ownerEmail).toArray().map(rowToRecord)
+      : [...this.mem.values()].filter(r=>r.ownerEmail === parent.ownerEmail);
+    return rows.filter(row=>row.name !== parent.name && canReadBox(row,identity).allow &&
+      row.labTags?.includes('cow:branch') && row.labTags.includes(`parent:${parent.name}`) &&
+      row.labTags.filter(tag=>tag.startsWith('parent:')).length===1);
+  }
+
   listForUser(identity, { includeBranches = false } = {}) {
     if (!identity?.authenticated || !identity?.user) {return [];}
     const email = identity.user.email.toLowerCase();
