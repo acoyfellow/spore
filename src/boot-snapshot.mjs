@@ -21,15 +21,23 @@ export async function gunzipSnapshotMemory(gzipBytes) {
 const SPARSE_BOOT_MAGIC = 0x31304253;
 const SPARSE_PAGE_BYTES = 4096;
 const MAX_SPARSE_BOOT_BYTES = 256 * 1024 * 1024;
-export const GOLDEN_BOOT_R2_KEY = "snapshots/boot0-v1-64m.snap";
+export const PINNED_KERNEL_SHA256 = "f0758ed6280af63246bfb98e0b5c00e929d0873140456c0b86e2262542547647";
 
-export function computeKernelSnapshotKey(kernelSha256) {
-  const clean = String(kernelSha256 || "").trim().toLowerCase().replace(/[^a-f0-9]/g, "");
-  if (clean.length < 12) {return GOLDEN_BOOT_R2_KEY;}
-  return `snapshots/boot0-v2-${clean.slice(0, 16)}.snap`;
+export function buildGoldenBootR2Key(kernelSha256 = PINNED_KERNEL_SHA256) {
+  const clean = String(kernelSha256 || PINNED_KERNEL_SHA256)
+    .toLowerCase()
+    .replaceAll(/[^a-f0-9]/g, "")
+    .slice(0, 16);
+  return `snapshots/boot0-v2-64m-${clean || "unknown"}.snap`;
 }
 
-async function sha256HexBytes(bytes) {
+export const GOLDEN_BOOT_R2_KEY = buildGoldenBootR2Key(PINNED_KERNEL_SHA256);
+
+export function computeKernelSnapshotKey(kernelSha256) {
+  return buildGoldenBootR2Key(kernelSha256);
+}
+
+export async function sha256HexBytes(bytes) {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const copy = new Uint8Array(view.byteLength);
   copy.set(view);
@@ -175,13 +183,41 @@ function decodeEnvelopeBytes(envelopeBytes) {
   return { meta, gz };
 }
 
-export function createGoldenBootSnapshotCache() {
+export async function verifyBootEnvelope(envelopeBytes, expectedKernelSha256 = PINNED_KERNEL_SHA256) {
+  try {
+    const decoded = decodeEnvelopeBytes(envelopeBytes);
+    if (!decoded?.meta?.meta || !decoded.gz?.byteLength) {
+      return { ok: false, reason: "malformed_envelope" };
+    }
+    const envelopeKernelSha = String(decoded.meta.kernelSha256 || "").trim();
+    const wantKernelSha = String(expectedKernelSha256 || "").trim();
+    if (wantKernelSha && envelopeKernelSha !== wantKernelSha) {
+      return { ok: false, reason: "kernel_sha256_mismatch", envelopeKernelSha };
+    }
+    const expectedGzSha = String(decoded.meta.gzSha256 || decoded.meta.payloadSha256 || "").trim();
+    if (!expectedGzSha) {
+      return { ok: false, reason: "missing_payload_sha256" };
+    }
+    const actualGzSha = await sha256HexBytes(decoded.gz);
+    if (actualGzSha !== expectedGzSha) {
+      return { ok: false, reason: "payload_sha256_mismatch", actualGzSha, expectedGzSha };
+    }
+    return { ok: true, decoded, gzSha256: actualGzSha, kernelSha256: envelopeKernelSha };
+  } catch {
+    return { ok: false, reason: "corrupt_envelope" };
+  }
+}
+
+export function createGoldenBootSnapshotCache({ kernelSha256 = PINNED_KERNEL_SHA256 } = {}) {
+  const boundKernelSha256 = String(kernelSha256 || PINNED_KERNEL_SHA256);
   let entry = null;
   let capturing = null;
   let hydratingR2 = null;
   let restores = 0;
   let r2Hits = 0;
   let r2Writes = 0;
+  let rejectedCorrupt = 0;
+  let rejectedKernelMismatch = 0;
 
   return {
     has() {
@@ -195,9 +231,12 @@ export function createGoldenBootSnapshotCache() {
           const { memory, ...meta } = snapshot;
           const packedInfo = packSparseBootMemory(memory);
           const gz = await gzipSnapshotMemory(packedInfo.packed);
+          const gzSha256 = await sha256HexBytes(gz);
           entry = {
             meta,
             gz,
+            gzSha256,
+            kernelSha256: boundKernelSha256,
             sparse: true,
             rawBytes: packedInfo.totalBytes,
             sparseBytes: packedInfo.packed.byteLength,
@@ -212,19 +251,23 @@ export function createGoldenBootSnapshotCache() {
       })();
       return capturing;
     },
-    async persistToR2(bucket, key = GOLDEN_BOOT_R2_KEY, options = {}) {
+    async persistToR2(bucket, key = buildGoldenBootR2Key(boundKernelSha256), options = {}) {
       if (!entry || !bucket || typeof bucket.put !== "function") {return false;}
       try {
-        const payloadSha256 = await sha256HexBytes(entry.gz);
-        const kernelSha256 = typeof options?.kernelSha256 === "string" ? options.kernelSha256.trim() : "";
+        const gzSha256 = entry.gzSha256 || (await sha256HexBytes(entry.gz));
+        const kernelSha =
+          typeof options?.kernelSha256 === "string" && options.kernelSha256.trim()
+            ? options.kernelSha256.trim()
+            : entry.kernelSha256 || boundKernelSha256;
         const envelope = encodeEnvelopeBytes(
           {
             meta: entry.meta,
             rawBytes: entry.rawBytes,
             sparseBytes: entry.sparseBytes,
             nonZeroPages: entry.nonZeroPages,
-            kernelSha256,
-            payloadSha256,
+            kernelSha256: kernelSha,
+            gzSha256,
+            payloadSha256: gzSha256,
           },
           entry.gz
         );
@@ -237,12 +280,15 @@ export function createGoldenBootSnapshotCache() {
         return false;
       }
     },
-    async hydrateFromR2(bucket, key = GOLDEN_BOOT_R2_KEY, options = {}) {
+    async hydrateFromR2(bucket, key = buildGoldenBootR2Key(boundKernelSha256), options = {}) {
       const expectedKernelSha256 =
-        typeof options?.expectedKernelSha256 === "string" ? options.expectedKernelSha256.trim() : "";
+        typeof options?.expectedKernelSha256 === "string" && options.expectedKernelSha256.trim()
+          ? options.expectedKernelSha256.trim()
+          : boundKernelSha256;
       if (entry !== null) {
         if (expectedKernelSha256 && entry.kernelSha256 && entry.kernelSha256 !== expectedKernelSha256) {
           entry = null;
+          rejectedKernelMismatch += 1;
         } else {
           return this.hydrate();
         }
@@ -254,26 +300,22 @@ export function createGoldenBootSnapshotCache() {
             const obj = await bucket.get(key);
             if (!obj) {return false;}
             const raw = new Uint8Array(await obj.arrayBuffer());
-            const decoded = decodeEnvelopeBytes(raw);
-            if (!decoded?.meta?.meta || !decoded.gz?.byteLength) {return false;}
-            const storedKernelSha = String(decoded.meta.kernelSha256 || "").trim();
-            if (expectedKernelSha256 && storedKernelSha !== expectedKernelSha256) {
-              return false;
-            }
-            const storedPayloadSha = String(decoded.meta.payloadSha256 || "").trim();
-            if (storedPayloadSha) {
-              const actualPayloadSha = await sha256HexBytes(decoded.gz);
-              if (actualPayloadSha !== storedPayloadSha) {
-                return false;
+            const verified = await verifyBootEnvelope(raw, expectedKernelSha256);
+            if (!verified.ok) {
+              if (verified.reason === "kernel_sha256_mismatch") {
+                rejectedKernelMismatch += 1;
+              } else {
+                rejectedCorrupt += 1;
               }
-            } else if (expectedKernelSha256) {
               return false;
             }
+            const { decoded, gzSha256, kernelSha256: verifiedKernelSha } = verified;
             entry = {
               meta: decoded.meta.meta,
               gz: decoded.gz,
+              gzSha256,
               sparse: true,
-              kernelSha256: storedKernelSha,
+              kernelSha256: verifiedKernelSha,
               rawBytes: Number(decoded.meta.rawBytes || 0),
               sparseBytes: Number(decoded.meta.sparseBytes || 0),
               nonZeroPages: Number(decoded.meta.nonZeroPages || 0),
@@ -283,6 +325,7 @@ export function createGoldenBootSnapshotCache() {
             r2Hits += 1;
             return true;
           } catch {
+            rejectedCorrupt += 1;
             return false;
           } finally {
             hydratingR2 = null;
@@ -302,6 +345,8 @@ export function createGoldenBootSnapshotCache() {
     stats() {
       return {
         ready: entry !== null,
+        kernelSha256: entry?.kernelSha256 ?? boundKernelSha256,
+        gzSha256: entry?.gzSha256 ?? null,
         rawBytes: entry?.rawBytes ?? 0,
         sparseBytes: entry?.sparseBytes ?? 0,
         nonZeroPages: entry?.nonZeroPages ?? 0,
@@ -309,6 +354,8 @@ export function createGoldenBootSnapshotCache() {
         restores,
         r2Hits,
         r2Writes,
+        rejectedCorrupt,
+        rejectedKernelMismatch,
       };
     },
     clear() {

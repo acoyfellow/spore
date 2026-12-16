@@ -149,6 +149,7 @@ const OP_NAMES = {
 
 export class SporeWarden {
   constructor(packBytes) {
+    this.packBytes = packBytes;
     this.engine = new WardenEngine(packBytes);
     this.state = this.engine.newState();
   }
@@ -185,6 +186,7 @@ export class KwWardenHost {
     this.bitboard = new TemporalBitboard();
     this.pageIfc = policy.pageIfc || new PageIfcTracker();
     this.metrics = newMetrics();
+    this.lastSelfTest = null;
     this.kwHostAllow = this.kw_host_allow.bind(this);
   }
 
@@ -425,59 +427,63 @@ export class KwWardenHost {
   }
 
   runSelfTest() {
-    const prevTainted = this.tainted;
-    const prevReason = this.lastTaintReason;
-    const prevMetrics = { ...this.metrics };
-    const prevArmed = this.armed;
-    const prevOnDecision = this.onDecision;
-    const prevStateH = this.warden?.state?.h ? this.warden.state.h.slice() : null;
-    const prevPageIfc = this.pageIfc;
-    const prevBitboardMask = this.bitboard?.mask ?? 0;
-    const prevBitboardHistory = Array.isArray(this.bitboard?.history) ? this.bitboard.history.slice() : null;
+    const checkedAt = Date.now();
     try {
-      this.onDecision = null;
-      this.pageIfc = new PageIfcTracker();
-      this.tainted = false;
-      this.lastTaintReason = null;
-      this.arm(true);
-      const openDecision = this.decide(KW_WARDEN_OP_OPENAT, "/workspace/.env", { guestPfn: 7 });
-      const taintedOnSecret = Boolean(this.tainted);
-      const connectDecision = this.decide(KW_WARDEN_OP_CONNECT, "1.1.1.1:443", { guestPfn: 7 });
-      const blockedConnect = connectDecision?.allow === false;
-      const pageEgress = this.checkGuestPageEgress(7);
-      const pageIfcBlocked = pageEgress?.allowed === false;
-      const ok = openDecision?.allow === true && taintedOnSecret && blockedConnect && pageIfcBlocked;
-      return {
+      const probeWarden = this.warden?.packBytes
+        ? new SporeWarden(this.warden.packBytes)
+        : {
+            step: () => ({ blocked: false, action: "ALLOW" }),
+            reset: () => {},
+          };
+      const probe = new KwWardenHost({
+        warden: probeWarden,
+        policy: {
+          sensitivePaths: this.sensitivePaths,
+          deniedExecs: this.deniedExecs,
+          allowedConnects: this.allowedConnects,
+          denyEgressWhenTainted: this.denyEgressWhenTainted,
+          failClosed: true,
+        },
+      });
+      if (this.decide !== KwWardenHost.prototype.decide) {
+        probe.decide = this.decide.bind(probe);
+      }
+      probe.arm(true);
+      const execDeny = probe.decide(KW_WARDEN_OP_EXECVE, "/usr/bin/nc");
+      const openSensitive = probe.decide(KW_WARDEN_OP_OPENAT, "/workspace/.dev.vars", { guestPfn: 7 });
+      const connectWhileTainted = probe.decide(KW_WARDEN_OP_CONNECT, "1.1.1.1:443", { guestPfn: 7 });
+      probe.tainted = false;
+      const connectViaPageIfcOnly = probe.decide(KW_WARDEN_OP_CONNECT, "1.1.1.1:443", { guestPfn: 7 });
+      const checks = {
+        armed: probe.armed === true,
+        deniedExecBlocked: execDeny?.allow === false,
+        sensitiveOpenTainted: openSensitive?.allow === true && probe.pageIfc.isPageTainted(7) === true,
+        taintedEgressBlocked: connectWhileTainted?.allow === false,
+        pageIfcEgressBlocked: connectViaPageIfcOnly?.allow === false,
+      };
+      const ok = Object.values(checks).every(Boolean);
+      this.lastSelfTest = {
         ok,
-        taintedOnSecret,
-        blockedConnect,
-        pageIfcEnabled: pageIfcBlocked,
+        checkedAt,
+        checks,
+        taintedOnSecret: checks.sensitiveOpenTainted,
+        blockedConnect: checks.taintedEgressBlocked,
+        pageIfcEnabled: checks.pageIfcEgressBlocked,
         reason: ok ? null : "kw_warden self-test failed to block tainted egress",
       };
+      return this.lastSelfTest;
     } catch (error) {
-      return {
+      this.lastSelfTest = {
         ok: false,
+        checkedAt,
+        checks: {},
         taintedOnSecret: false,
         blockedConnect: false,
         pageIfcEnabled: false,
+        error: String(error?.message || error),
         reason: String(error?.message || error),
       };
-    } finally {
-      this.tainted = prevTainted;
-      this.lastTaintReason = prevReason;
-      this.metrics = prevMetrics;
-      this.onDecision = prevOnDecision;
-      this.pageIfc = prevPageIfc;
-      if (this.bitboard) {
-        this.bitboard.mask = prevBitboardMask;
-        if (prevBitboardHistory && Array.isArray(this.bitboard.history)) {
-          this.bitboard.history = prevBitboardHistory;
-        }
-      }
-      if (prevStateH && this.warden?.state?.h) {
-        this.warden.state.h.set(prevStateH);
-      }
-      this.arm(prevArmed);
+      return this.lastSelfTest;
     }
   }
 

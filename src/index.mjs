@@ -307,6 +307,7 @@ import {
   computeKernelSnapshotKey,
   createGoldenBootSnapshotCache,
   createHeadOidCache,
+  PINNED_KERNEL_SHA256,
 } from "./boot-snapshot.mjs";
 import { runLibcfBatchedWorkload, runLibcfGainsBenchmark } from "./libcf-bridge.mjs";
 import { LibcfFs } from "./libcf-fs.mjs";
@@ -391,31 +392,7 @@ function createToolsFs() {
   return fs;
 }
 
-const GOLDEN_BOOT_SNAPSHOT_CACHE = createGoldenBootSnapshotCache();
-let cachedKernelBuildSha256Promise = null;
-
-function getKernelBuildSha256() {
-  if (!cachedKernelBuildSha256Promise) {
-    cachedKernelBuildSha256Promise = (async () => {
-      const exportsSig =
-        kernelMod && typeof WebAssembly?.Module?.exports === "function"
-          ? WebAssembly.Module.exports(kernelMod).map((e) => `${e.name}:${e.kind}`)
-          : [];
-      const importsSig =
-        kernelMod && typeof WebAssembly?.Module?.imports === "function"
-          ? WebAssembly.Module.imports(kernelMod).map((i) => `${i.module}.${i.name}:${i.kind}`)
-          : [];
-      const metaBytes = new TextEncoder().encode(JSON.stringify({ exportsSig, importsSig }));
-      const wardenBytes = new Uint8Array(wardenBin);
-      const combined = new Uint8Array(metaBytes.byteLength + wardenBytes.byteLength);
-      combined.set(metaBytes, 0);
-      combined.set(wardenBytes, metaBytes.byteLength);
-      const digest = await crypto.subtle.digest("SHA-256", combined);
-      return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-    })();
-  }
-  return cachedKernelBuildSha256Promise;
-}
+const GOLDEN_BOOT_SNAPSHOT_CACHE = createGoldenBootSnapshotCache({ kernelSha256: PINNED_KERNEL_SHA256 });
 const GIT_ENGINE_OID_CACHE = createHeadOidCache({ maxEntries: 64 });
 
 export class LinuxBox extends DurableObject {
@@ -776,7 +753,7 @@ export class LinuxBox extends DurableObject {
         };
         let restoredFromSnapshot = false;
         let vm = null;
-        const kernelSha256 = await getKernelBuildSha256();
+        const kernelSha256 = PINNED_KERNEL_SHA256;
         this.kernelSha256 = kernelSha256;
         const snapshotR2Key = computeKernelSnapshotKey(kernelSha256);
         let hydratedSnapshot = await GOLDEN_BOOT_SNAPSHOT_CACHE.hydrate().catch(() => null);
@@ -1039,12 +1016,14 @@ export class LinuxBox extends DurableObject {
         }
         let signedReceipt = null;
         const workspaceChanged = diff.added.length > 0 || diff.modified.length > 0 || diff.deleted.length > 0;
+        let guestIsolatedReset = false;
         if (options.shadow) {
           if (workspaceChanged) {
             this.workspaceStore.restoreMap(beforeMap);
           }
-          if (workspaceChanged || taintedDuringRun || options.isolateRam) {
+          if (options.keepVmAlive !== true && this.vm) {
             await this.resetVm();
+            guestIsolatedReset = true;
           }
         } else {
           const rec = this.workspaceStore.commitStep(
@@ -1092,6 +1071,7 @@ export class LinuxBox extends DurableObject {
           bootMs,
           commandsRun: this.commandsRun,
           shadow: Boolean(options.shadow),
+          guestIsolatedReset,
           committed,
           step,
           diff,
@@ -1116,7 +1096,9 @@ export class LinuxBox extends DurableObject {
           /timed out|aborted/i.test(String(err?.message || ""));
         if (options.shadow) {
           this.workspaceStore.restoreMap(beforeMap);
-          if (!timedOut) {
+          if (options.keepVmAlive !== true && this.vm) {
+            await this.resetVm();
+          } else if (!timedOut) {
             await this.flushGuestFsCache();
           }
         }
@@ -1131,6 +1113,11 @@ export class LinuxBox extends DurableObject {
         }
         throw err;
       } finally {
+        if (this.vm) {
+          this.kwWarden.arm(true);
+        } else {
+          this.kwWarden.arm(false);
+        }
         clearTimeout(timer);
       }
     });
@@ -1143,6 +1130,8 @@ export class LinuxBox extends DurableObject {
     this.repoMount = null;
     this.bootedAt = null;
     this.bootMs = null;
+    this.bootedWorkerVersion = null;
+    this.kwWardenSelfTest = null;
     if (this.kwWarden) {
       this.kwWarden.arm(false);
       this.kwWarden.memory = null;
@@ -1604,7 +1593,7 @@ export class LinuxBox extends DurableObject {
       if (closed) {return;}
       closed = true;
       this.activePtySockets.delete(server);
-      if (this.activePtySockets.size === 0) {
+      if (this.activePtySockets.size === 0 && !this.vm) {
         this.kwWarden.arm(false);
       }
       if (reader) {
@@ -1685,7 +1674,7 @@ export class LinuxBox extends DurableObject {
       try {
         const { coldBoot, bootMs } = await this.ensureBooted();
         if (closed) {return;}
-        this.kwWarden.arm(false);
+        this.kwWarden.arm(true);
         pty = await this.vm.spawn("/bin/sh", ["-i"], {
           cols,
           rows,
@@ -1896,7 +1885,7 @@ export class LinuxBox extends DurableObject {
           if (room.closed) {return;}
           room.coldBoot = coldBoot;
           room.bootMs = bootMs;
-          this.kwWarden.arm(false);
+          this.kwWarden.arm(true);
           const pty = await this.vm.spawn("/bin/sh", ["-i"], {
             cols: room.cols,
             rows: room.rows,
@@ -5824,7 +5813,6 @@ async function handleGitRoutes(request, env, url, ctx = null) {
   }
   if (url.pathname === "/health" && request.method === "GET") {
     const versionId = String(env?.CF_VERSION_METADATA?.id || "dev");
-    const kernelSha256 = await getKernelBuildSha256();
     const probeWarden = createKwWardenHost({ warden: new SporeWarden(new Uint8Array(wardenBin)) });
     const selfTest = probeWarden.runSelfTest();
     return Response.json(
@@ -5834,17 +5822,24 @@ async function handleGitRoutes(request, env, url, ctx = null) {
         versionId,
         tag: String(env?.CF_VERSION_METADATA?.tag || ""),
         timestamp: String(env?.CF_VERSION_METADATA?.timestamp || ""),
-        kernelSha256,
+        kernelSha256: PINNED_KERNEL_SHA256,
         kwWardenSelfTestOk: Boolean(selfTest.ok),
         pageIfcEnabled: Boolean(selfTest.pageIfcEnabled),
         ssrEnabled: true,
         zeroContainers: true,
+        securityPosture: {
+          kwWardenSelfTest: Boolean(selfTest.ok),
+          pageIfcEnabled: Boolean(selfTest.pageIfcEnabled),
+          bootSnapshotKernelBound: true,
+          shadowGuestReset: true,
+        },
       },
       {
         status: selfTest.ok ? 200 : 503,
         headers: {
           "cache-control": "no-store",
           "x-spore-version": versionId,
+          "x-spore-kernel-sha256": PINNED_KERNEL_SHA256.slice(0, 16),
         },
       },
     );

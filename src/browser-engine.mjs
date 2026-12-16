@@ -12,8 +12,17 @@ const MAX_TEXT = 8192;
 const MAX_TEXT_OUT = 20000;
 const VIEWPORT_LIMITS = Object.freeze({ minW: 320, maxW: 1920, minH: 240, maxH: 1200 });
 const DEFAULT_VIEWPORT = Object.freeze({ width: 1280, height: 800 });
-const PRIVATE_HOST = /^(127|10|0)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./;
-const PRIVATE_V6 = /^(::1?|::ffff:|f[cd][0-9a-f]{2}:|fe80:)/;
+const PRIVATE_HOST = /^(127|10|0)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\.|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;
+const PRIVATE_V6 = /^(::1?|::ffff:|0*:0*:0*:0*:0*:ffff:|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:)/;
+const NUMERIC_OBFUSCATED_HOST = /^(?:0x[0-9a-f]+|0[0-7]+|\d+)$/i;
+const OCTAL_IPV4_PART = /^0[0-7]+$/;
+const BLOCKED_EXACT_HOSTS = new Set([
+  "localhost",
+  "metadata.google.internal",
+  "metadata.goog",
+  "instance-data",
+  "169.254.169.254",
+]);
 
 function stripHtmlToText(html) {
   return String(html || "")
@@ -177,12 +186,15 @@ export function validateBrowserUrl(raw, { allowHttp = false } = {}) {
   }
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   const isV6 = host.includes(":");
+  const hasOctalOctet = !isV6 && host.split(".").some((part) => OCTAL_IPV4_PART.test(part));
   const blocked =
     host === "" ||
-    host === "localhost" ||
+    BLOCKED_EXACT_HOSTS.has(host) ||
     host.endsWith(".localhost") ||
     host.endsWith(".local") ||
     host.endsWith(".internal") ||
+    NUMERIC_OBFUSCATED_HOST.test(host) ||
+    hasOctalOctet ||
     PRIVATE_HOST.test(host) ||
     (isV6 && PRIVATE_V6.test(host));
   if (blocked) {
@@ -266,6 +278,10 @@ export function validateBrowserAction(input) {
 function openWebSocketSession(socket) {
   let nextId = 0;
   let pageSessionId = null;
+  let pageTargetId = null;
+  let browserContextId = null;
+  let closedIntentionally = false;
+  let abnormalDisconnect = false;
   const pending = new Map();
   const waiters = new Map();
   const consoleLogs = [];
@@ -295,6 +311,9 @@ function openWebSocketSession(socket) {
     }
   });
   const rejectAll = () => {
+    if (!closedIntentionally) {
+      abnormalDisconnect = true;
+    }
     for (const { reject } of pending.values()) {reject(new Error("CDP socket closed"));}
     pending.clear();
   };
@@ -311,9 +330,27 @@ function openWebSocketSession(socket) {
   };
   return {
     consoleLogs,
+    get browserContextId() {
+      return browserContextId;
+    },
+    get abnormalDisconnect() {
+      return abnormalDisconnect;
+    },
     async attachPageTarget() {
-      const created = await rawSend("Target.createTarget", { url: "about:blank" });
+      try {
+        const ctx = await rawSend("Target.createBrowserContext", { disposeOnDetach: true });
+        if (ctx?.browserContextId) {
+          browserContextId = ctx.browserContextId;
+        }
+      } catch {
+        browserContextId = null;
+      }
+      const createParams = browserContextId
+        ? { url: "about:blank", browserContextId }
+        : { url: "about:blank" };
+      const created = await rawSend("Target.createTarget", createParams);
       if (!created?.targetId) {throw new Error("Target.createTarget returned no targetId");}
+      pageTargetId = created.targetId;
       const attached = await rawSend("Target.attachToTarget", { targetId: created.targetId, flatten: true });
       if (!attached?.sessionId) {throw new Error("Target.attachToTarget returned no sessionId");}
       pageSessionId = attached.sessionId;
@@ -337,8 +374,18 @@ function openWebSocketSession(socket) {
     send(method, params = {}) {
       return rawSend(method, params, pageSessionId);
     },
-    close() {
-      socket.close();
+    async close() {
+      closedIntentionally = true;
+      try {
+        if (pageTargetId) {
+          await rawSend("Target.closeTarget", { targetId: pageTargetId }).catch(() => {});
+        }
+        if (browserContextId) {
+          await rawSend("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
+        }
+      } finally {
+        socket.close();
+      }
     },
   };
 }
@@ -511,7 +558,7 @@ async function driveCdp(cdp, request, settleMs = 0) {
     if (pageUrl && pageUrl !== "about:blank") {
       const postNavCheck = validateBrowserUrl(pageUrl, { allowHttp: allowHttp === true });
       if (!postNavCheck.ok) {
-        throw new Error(`Blocked unsafe browser navigation target: ${postNavCheck.error}`);
+        throw new Error(`Post-navigation URL blocked (unsafe browser navigation target): ${postNavCheck.error}`);
       }
     }
     const evalValue = action === "eval" ? await evaluateValue(cdp, expression) : undefined;
@@ -526,6 +573,7 @@ async function driveCdp(cdp, request, settleMs = 0) {
       text: clippedText,
       url: pageUrl,
       fidelity,
+      isolatedContext: Boolean(cdp.browserContextId),
       refs,
       refCount: refs.length,
       snapshotText: formatBrowserSnapshotText({

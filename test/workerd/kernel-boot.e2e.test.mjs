@@ -169,6 +169,39 @@ test("real workerd E2E: Linux 7.3 kernel boot, measured bootMs, kw_warden symlin
     assert.equal(snapRestore.data.snapshotIntegrityVerified, true);
     assert.equal(snapRestore.data.ramRestored, false);
     assert.equal(snapRestore.data.verified, false);
+
+    const healthRes = await apiJson(baseUrl, "/health");
+    assert.equal(healthRes.status, 200);
+    assert.equal(healthRes.data.ok, true);
+    assert.equal(typeof healthRes.data.kernelSha256, "string");
+    assert.equal(healthRes.data.kernelSha256.length, 64);
+    assert.equal(healthRes.data.securityPosture.kwWardenSelfTest, true);
+    assert.equal(healthRes.data.securityPosture.shadowGuestReset, true);
+
+    const shadowDetached = await apiJson(baseUrl, `/api/exec?box=${box}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        cmd: "echo pwned > /tmp/vuln188158_pwn && (sleep 30 </dev/null >/dev/null 2>&1 &) && echo shadow-ran",
+        shadow: true,
+      }),
+    });
+    assert.equal(shadowDetached.status, 200);
+    assert.equal(shadowDetached.data.ok, true);
+    assert.equal(shadowDetached.data.guestIsolatedReset, true);
+    assert.match(String(shadowDetached.data.stdout), /shadow-ran/);
+
+    const postShadowCheck = await apiJson(baseUrl, `/api/exec?box=${box}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        cmd: "if [ -e /tmp/vuln188158_pwn ]; then echo TMP_LEAKED; else echo TMP_CLEAN; fi; ps | grep '[s]leep 30' | wc -l",
+      }),
+    });
+    assert.equal(postShadowCheck.status, 200);
+    assert.equal(postShadowCheck.data.ok, true);
+    assert.match(String(postShadowCheck.data.stdout), /TMP_CLEAN/);
+    assert.match(String(postShadowCheck.data.stdout), /\b0\b/);
   } finally {
     const killGroup = (sig) => {
       if (child.pid) {
