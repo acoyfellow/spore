@@ -66,7 +66,7 @@ export const DOC_PAGES: ReadonlyArray<DocPageMeta> = [
     path: "/docs/git",
     label: "Git & Profiles",
     title: "Git Smart HTTP & public profiles",
-    summary: "Clone and push directly to any running Spore over /git/:box.git, browse files in the Workbench, and share at /:username.",
+    summary: "Clone and push directly to any running Spore over /:owner/:repo.git, browse files in the Workbench, and share at /:username.",
   },
   {
     slug: "bindings",
@@ -396,7 +396,7 @@ const buildDocMarkdown = (meta: DocPageMeta, origin: string): string => {
       "",
       "## 2. Clone and push over Git Smart HTTP",
       "```sh",
-      `git clone ${origin}/git/quickstart.git`,
+      `git clone ${origin}/spore/quickstart.git`,
       "```",
       "",
       "## 3. Connect an AI agent (MCP)",
@@ -486,7 +486,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
         codeBlock(h, p, {
           key: "qs-doors-sh",
           label: "Shell, Git, and MCP against the exact same Spore",
-          code: `# 1. Run a command over HTTP\ncurl -sS -X POST "${origin}/api/exec?box=quickstart" \\\n  -H "content-type: application/json" \\\n  -d '{"cmd":"echo hello-spore > /workspace/hello.txt && uname -srm"}'\n\n# 2. Clone that same Spore as a real Git repository\ngit clone ${origin}/git/quickstart.git\n\n# 3. Hand the same Spore to Claude Code or Cursor over MCP\nclaude mcp add --transport http spore "${origin}/mcp?box=quickstart"`,
+          code: `# 1. Run a command over HTTP\ncurl -sS -X POST "${origin}/api/exec?box=quickstart" \\\n  -H "content-type: application/json" \\\n  -d '{"cmd":"echo hello-spore > /workspace/hello.txt && uname -srm"}'\n\n# 2. Clone that same Spore as a real Git repository\ngit clone ${origin}/spore/quickstart.git\n\n# 3. Hand the same Spore to Claude Code or Cursor over MCP\nclaude mcp add --transport http spore "${origin}/mcp?box=quickstart"`,
         }),
         calloutBox(
           h,
@@ -864,13 +864,13 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
       .class("flex flex-col gap-6 text-sm leading-relaxed")
       .children(
         h.p.class("text-[var(--sp-text-subtle)] m-0").children(
-          "Every Spore is a real Git remote. The Worker speaks Git Smart HTTP v1 on /git/<box>.git and reads and writes blobs, trees, and commits directly against /workspace inside DO SQLite."
+          "Every Spore is a real Git remote. The Worker speaks Git Smart HTTP v1 on /<owner>/<repo>.git and reads and writes blobs, trees, and commits directly against /workspace inside DO SQLite."
         ),
         sectionHeading(h, "git-flow", "Clone & push directly to a Durable Object"),
         codeBlock(h, p, {
           key: "git-clone",
           label: "1. Clone a live Spore",
-          code: `git clone ${origin}/git/demo.git\ncd demo\ngit log --oneline`,
+          code: `git clone ${origin}/spore/demo.git\ncd demo\ngit log --oneline`,
         }),
         codeBlock(h, p, {
           key: "git-push",
@@ -882,9 +882,9 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
           h,
           ["Endpoint", "Behavior"],
           [
-            ["GET /git/<box>.git/info/refs", "Advertises refs/heads/main for git-upload-pack and git-receive-pack."],
-            ["POST /git/<box>.git/git-upload-pack", "Builds blobs, trees, and commits from /workspace and streams a PACK v2 archive."],
-            ["POST /git/<box>.git/git-receive-pack", "Validates incoming packfile, unpacks commits straight into /workspace, and pushes live WS updates."],
+            ["GET /<owner>/<repo>.git/info/refs", "Advertises refs/heads/main for git-upload-pack and git-receive-pack."],
+            ["POST /<owner>/<repo>.git/git-upload-pack", "Builds blobs, trees, and commits from /workspace and streams a PACK v2 archive."],
+            ["POST /<owner>/<repo>.git/git-receive-pack", "Validates incoming packfile, unpacks commits straight into /workspace, and pushes live WS updates."],
           ]
         ),
         sectionHeading(h, "git-routes", "Workbench & public profiles"),

@@ -520,7 +520,7 @@ export async function materializeCrossCellProposal({ env, payload }) {
     tags: [`parent:${proposal.targetBox}`, `federation:${proposal.sourceHost}`, `proposal:${proposal.proposalId}`],
     proof,
     receipt,
-    previewUrl: `/app/${encodeURIComponent(branchBox)}/`,
-    workbenchUrl: `/box/${encodeURIComponent(branchBox)}`,
+    previewUrl: `/previews/${encodeURIComponent(proposal.targetOwner || "spore")}/${encodeURIComponent(proposal.targetBox)}/${encodeURIComponent(branchBox)}/`,
+    workbenchUrl: `/${encodeURIComponent(proposal.targetOwner || "spore")}/${encodeURIComponent(proposal.targetBox)}/branches/${encodeURIComponent(branchBox)}`,
   };
 }

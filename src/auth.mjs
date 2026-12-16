@@ -922,12 +922,11 @@ export async function enforcePrivateModeGate(request, env) {
     p.startsWith("/api/") ||
     p === "/api" ||
     p === "/mcp" ||
-    p.startsWith("/git/") ||
+    /^\/[^/]+\/[^/]+\.git(\/|$)/.test(p) ||
     p === "/ws" ||
     p.startsWith("/ws/") ||
-    p.startsWith("/app/") ||
-    p.startsWith("/_/") ||
-    p.startsWith("/preview/") ||
+    p.startsWith("/apps/") ||
+    p.startsWith("/previews/") ||
     p.startsWith("/live/") ||
     p === "/openapi.json";
   if (isApiLike || request.method !== "GET") {

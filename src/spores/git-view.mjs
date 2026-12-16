@@ -61,13 +61,21 @@ function preview(bytes) {
 
 export function gitPage(route, result) {
   const parentPath = route.filePath.split('/').slice(0, -1).join('/');
+  const content = result.bytes ? preview(result.bytes) : null;
+  const blame = route.view === 'blame' && content !== null
+    ? content.split('\n').map((text, idx) => ({ line: idx + 1, sha: result.oid, text }))
+    : null;
   return {
     route, oid: result.oid,
     entries: result.entries ?? null,
-    content: result.bytes ? preview(result.bytes) : null,
+    content,
+    blame,
     size: result.bytes?.length ?? 0,
     parent: buildFileRoute({ ...route, view: 'tree', filePath: parentPath }),
     permanent: buildFileRoute({ ...route, ref: result.oid }),
     download: result.bytes ? buildFileRoute({ ...route, view: 'raw', ref: result.oid }) : null,
+    blobUrl: result.bytes ? buildFileRoute({ ...route, view: 'blob' }) : null,
+    editUrl: result.bytes ? buildFileRoute({ ...route, view: 'edit' }) : null,
+    blameUrl: result.bytes ? buildFileRoute({ ...route, view: 'blame' }) : null,
   };
 }

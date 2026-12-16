@@ -95,7 +95,7 @@ export function buildViteHmrEvent(relPath) {
 }
 
 export function renderViteHmrClientJs({ boxName = "starter-vite", appBase = "" } = {}) {
-  const cleanBase = String(appBase || `/app/${encodeURIComponent(String(boxName))}`).replace(/\/+$/, "");
+  const cleanBase = String(appBase || `/apps/spore/${encodeURIComponent(String(boxName))}`).replace(/\/+$/, "");
   const cleanBox = String(boxName || "starter-vite");
   return [
     `const APP_BASE = ${JSON.stringify(cleanBase)};`,
@@ -283,7 +283,7 @@ export function renderViteHmrClientJs({ boxName = "starter-vite", appBase = "" }
 }
 
 export function injectViteDevHtml({ html = "", appBase = "", boxName = "starter-vite" } = {}) {
-  const cleanBase = String(appBase || `/app/${encodeURIComponent(String(boxName))}`).replace(/\/+$/, "");
+  const cleanBase = String(appBase || `/apps/spore/${encodeURIComponent(String(boxName))}`).replace(/\/+$/, "");
   const clientTag = `<script type="module" src="${cleanBase}/@vite/client"></script>`;
   let out = String(html || '<!doctype html><html><head></head><body><div id="app"></div></body></html>');
   out = out
@@ -339,7 +339,7 @@ export async function transformViteDevModule({
 } = {}) {
   const record = toPlainFileRecord(files);
   const cleanPath = String(modulePath || "").replace(/^\/+/, "");
-  const cleanBase = String(appBase || `/app/${encodeURIComponent(String(boxName))}`).replace(/\/+$/, "");
+  const cleanBase = String(appBase || `/apps/spore/${encodeURIComponent(String(boxName))}`).replace(/\/+$/, "");
   if (env && env.VITE && typeof env.VITE.fetch === "function") {
     try {
       const res = await env.VITE.fetch(

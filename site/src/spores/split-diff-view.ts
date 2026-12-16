@@ -340,8 +340,8 @@ export const SplitDiffMount = Mount.make(
             };
 
             const bust = previewBust > 0 ? "?v=" + previewBust : "";
-            const baseUrl = (diff?.basePreviewUrl || "/app/" + encodeURIComponent(baseBox) + "/") + bust;
-            const headUrl = (diff?.headPreviewUrl || "/app/" + encodeURIComponent(headBox) + "/") + bust;
+            const baseUrl = (diff?.basePreviewUrl || "/apps/spore/" + encodeURIComponent(baseBox) + "/") + bust;
+            const headUrl = (diff?.headPreviewUrl || "/apps/spore/" + encodeURIComponent(headBox) + "/") + bust;
             liveGrid.append(
               makePane("main", baseBox, baseUrl),
               makePane("fork", headBox, headUrl)

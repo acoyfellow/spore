@@ -306,7 +306,7 @@ function resolveMarkdownImageUrl(url: string, boxName?: string): string {
   if (!boxName) {return clean;}
   const rel = clean.replace(/^\.\/+/, "").replace(/^\/+/, "");
   if (!rel || rel.includes("..")) {return clean;}
-  return `/app/${encodeURIComponent(boxName)}/${rel}`;
+  return `/apps/spore/${encodeURIComponent(boxName)}/${rel}`;
 }
 
 export function renderEffectMarkdown<M>(h: Html.H<M>, rawMarkdown: string, boxName?: string) {

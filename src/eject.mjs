@@ -38,9 +38,9 @@ export function buildEjectCommands({ origin, ownerHandle = "spore", boxName = "a
   const cleanOrigin = String(origin || `${HTTPS_PREFIX}spore.customer0.dev`).replace(/\/+$/, "");
   const cleanBox = String(boxName || "app").trim();
   const cleanHandle = String(ownerHandle || "spore").trim() || "spore";
-  const gitUrl = `${cleanOrigin}/git/${encodeURIComponent(cleanBox)}.git`;
+  const gitUrl = `${cleanOrigin}/${encodeURIComponent(cleanHandle)}/${encodeURIComponent(cleanBox)}.git`;
   const repoUrl = `${cleanOrigin}/${encodeURIComponent(cleanHandle)}/${encodeURIComponent(cleanBox)}`;
-  const previewUrl = `${cleanOrigin}/app/${encodeURIComponent(cleanBox)}/`;
+  const previewUrl = `${cleanOrigin}/apps/${encodeURIComponent(cleanHandle)}/${encodeURIComponent(cleanBox)}/`;
   const mcpUrl = `${cleanOrigin}/mcp?box=${encodeURIComponent(cleanBox)}&mode=compact`;
   return {
     gitUrl,

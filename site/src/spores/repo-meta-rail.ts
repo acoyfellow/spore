@@ -47,7 +47,7 @@ export function buildAgentInstructionText(opts: {
     ? `${origin}${opts.canonicalPath}`
     : opts.repoSlug
       ? `${origin}/${opts.repoSlug}`
-      : `${origin}/repo/${encodeURIComponent(box)}`;
+      : `${origin}/spore/${encodeURIComponent(box)}`;
   const mcpUrl = `${origin}/mcp?box=${encodeURIComponent(box)}`;
   if (opts.readOnly) {
     return [

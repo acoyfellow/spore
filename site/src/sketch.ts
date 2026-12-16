@@ -769,7 +769,7 @@ export function renderSketchPage<M>(
     { group: "Controls", label: "Inspect: Network & Access", hint: "Drawer", action: () => opts.onAction("open-inspector", "network") },
     { group: "Controls", label: "Inspect: Settings & Visibility", hint: "Drawer", action: () => opts.onAction("open-inspector", "settings") },
     { group: "Repo", label: "Fork Spore", hint: "Clone to account", action: () => opts.onAction("toast", "Forked spore/mariovm -> @jordan/mariovm") },
-    { group: "Repo", label: "Copy git clone URL", hint: "Git Smart HTTP", action: () => opts.onAction("toast", "Copied git clone https://spore.customer0.dev/git/spore/mariovm.git") },
+    { group: "Repo", label: "Copy git clone URL", hint: "Git Smart HTTP", action: () => opts.onAction("toast", "Copied git clone https://spore.customer0.dev/spore/mariovm.git") },
     { group: "Appearance", label: "Toggle Light / Dark Theme", hint: "Theme", action: () => opts.onToggleTheme() },
   ];
 
@@ -878,7 +878,7 @@ export function renderSketchPage<M>(
             h.button
               .attr("type", "button")
               .class("sp-btn sp-btn-ghost sp-btn-xs hidden md:inline-flex items-center gap-1")
-              .on("click", opts.onAction("toast", "Opened standalone /preview/spore/mariovm"))
+              .on("click", opts.onAction("toast", "Opened standalone /apps/spore/mariovm/"))
               .children(externalIcon(h, "w-3 h-3"), h.span.children("Preview")),
             h.button
               .attr("type", "button")

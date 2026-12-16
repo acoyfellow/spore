@@ -144,7 +144,7 @@ function fmtBytes(bytes: number): string {
 
 export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
   const safeOrigin = typeof location !== "undefined" ? location.origin : "";
-  const cloneUrl = p.gitCloneUrl ?? `${safeOrigin}/git/${encodeURIComponent(p.box)}.git`;
+  const cloneUrl = p.gitCloneUrl ?? `${safeOrigin}/spore/${encodeURIComponent(p.box)}.git`;
   const cloneCommand = `git clone ${cloneUrl}`;
   const traceEntries = p.traces ?? [];
 
@@ -233,7 +233,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                       h.span.class("min-w-0 truncate").children(cloneUrl)
                     ),
                   h.a
-                    .attr("href", `/app/${encodeURIComponent(p.box)}/`)
+                    .attr("href", `/apps/spore/${encodeURIComponent(p.box)}/`)
                     .attr("target", "_blank")
                     .attr("rel", "noopener")
                     .attr("title", "Open the box HTTP preview")
@@ -948,7 +948,7 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                               p.boxMeta.visibility === "public"
                                 ? h.div
                                     .class("p-2 text-[11px] font-mono bg-[#f5f7f3] dark:bg-[#070b08] border border-[#dce3d8] dark:border-[#1e3024] truncate")
-                                    .children(`${safeOrigin}/box/${encodeURIComponent(p.boxMeta.id || p.box)}`)
+                                    .children(`${safeOrigin}/spore/${encodeURIComponent(p.boxMeta.id || p.box)}`)
                                 : h.span.class("hidden").children(""),
                               p.canManage
                                 ? h.div.class("pt-3 border-t border-[#dce3d8] dark:border-[#1e3024] flex flex-col gap-2.5").children(
@@ -1025,14 +1025,14 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                             h.a
                               .attr(
                                 "href",
-                                `/auth/login?scope=${encodeURIComponent("user-details.read r2.read r2.write")}&next=${encodeURIComponent(`/box/${p.box}`)}`
+                                `/auth/login?scope=${encodeURIComponent("user-details.read r2.read r2.write")}&next=${encodeURIComponent(`/spore/${p.box}`)}`
                               )
                               .class("px-2.5 py-1 text-[11px] font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] no-underline")
                               .children("+ Request R2 Scope"),
                             h.a
                               .attr(
                                 "href",
-                                `/auth/login?scope=${encodeURIComponent("user-details.read workers_scripts.write")}&next=${encodeURIComponent(`/box/${p.box}`)}`
+                                `/auth/login?scope=${encodeURIComponent("user-details.read workers_scripts.write")}&next=${encodeURIComponent(`/spore/${p.box}`)}`
                               )
                               .class("px-2.5 py-1 text-[11px] font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] no-underline")
                               .children("+ Request Workers Scope")

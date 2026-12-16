@@ -33,3 +33,5 @@ export function previewPath(owner:string, name:string, id:string): string;
 export function branchPath(owner:string, name:string, id:string, stage?:string): string;
 export function parseBranchPath(path:string): ({owner:string; name:string; parent:string} & ({kind:'previews'; subpath:string} | {kind:'branch'; workspace:'files'|'preview'|'terminal'})) | null;
 export function retired(path:string, search?:string): boolean;
+export function repoPath(owner: string, name: string): string;
+export function gitClonePath(owner: string, name: string): string;

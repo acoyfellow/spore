@@ -149,7 +149,7 @@ export async function runBranchCheckGate({
   const indexHtml = normalized.get("index.html") || normalized.get("public/index.html") || "";
   if (indexHtml) {
     const scout = auditStaticHtmlDeterministic({
-      route: `/app/${encodeURIComponent(String(branchBox))}/`,
+      route: `/apps/spore/${encodeURIComponent(String(branchBox))}/`,
       html: indexHtml,
     });
     const criticalFindings = (scout.findings || []).filter(

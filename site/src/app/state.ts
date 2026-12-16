@@ -216,10 +216,14 @@ export interface ServerBootPayload {
     readonly oid: string;
     readonly entries: ReadonlyArray<{ name: string; view: string; href: string }> | null;
     readonly content: string | null;
+    readonly blame?: ReadonlyArray<{ readonly line: number; readonly sha: string; readonly text: string }> | null;
     readonly size: number;
     readonly parent: string;
     readonly permanent: string;
     readonly download: string | null;
+    readonly blobUrl?: string | null;
+    readonly editUrl?: string | null;
+    readonly blameUrl?: string | null;
   };
   readonly notFound?: NotFoundDetails;
   readonly auth?: AuthState;

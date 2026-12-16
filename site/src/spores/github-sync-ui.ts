@@ -72,7 +72,7 @@ export const GitHubImportMount = Mount.make(
               const dest: string =
                 typeof data.workbenchUrl === "string" && data.workbenchUrl.startsWith("/")
                   ? data.workbenchUrl
-                  : `/box/${encodeURIComponent(String(data.box || "default"))}`;
+                  : `/spore/${encodeURIComponent(String(data.box || "default"))}`;
               window.location.assign(dest);
             } catch (error) {
               setText(statusEl, String(error instanceof Error ? error.message : error));

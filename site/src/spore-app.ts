@@ -2925,12 +2925,17 @@ export const SporeApp = Html.component({
     const typed = model as AppModel;
     const snapshot = typed.gitPage as ServerBootPayload["gitPage"];
     if (snapshot && typed.page === "repo") {
-      const { owner, name, ref, filePath } = snapshot.route;
+      const { owner, name, ref, filePath, view } = snapshot.route;
+      const draftKey = `spore:draft:${owner}/${name}/${ref}/${filePath}`;
+      const savedDraft = typeof localStorage !== "undefined" ? localStorage.getItem(draftKey) : null;
       return h.main.class("max-w-6xl mx-auto p-5 min-w-0").children(
         h.nav.class("flex flex-wrap gap-4 text-sm mb-5").children(
           h.a.attr("href", `/${owner}/${name}`).children(`${owner}/${name}`),
-          h.span.children(`Read only · ${ref}`),
+          h.span.children(`${view === "edit" ? "Edit" : view === "blame" ? "Blame" : "Read only"} · ${ref}`),
           h.a.attr("href", snapshot.permanent).children(`Permalink · ${snapshot.oid.slice(0, 8)}`),
+          ...(snapshot.blobUrl ? [h.a.attr("href", snapshot.blobUrl).children("Blob")] : []),
+          ...(snapshot.editUrl ? [h.a.attr("href", snapshot.editUrl).children("Edit")] : []),
+          ...(snapshot.blameUrl ? [h.a.attr("href", snapshot.blameUrl).children("Blame")] : []),
           ...(snapshot.download ? [h.a.attr("href", snapshot.download).children("Download")] : [])
         ),
         h.h1.class("text-lg font-mono break-all mb-3").children(filePath || "/"),
@@ -2941,7 +2946,54 @@ export const SporeApp = Html.component({
               .children(entry.name + (entry.view === "tree" ? "/" : "")))))
           : snapshot.content === null
             ? h.p.children(`Binary or large file · ${snapshot.size} bytes. Use Download for the original.`)
-            : h.pre.class("mt-4 p-4 overflow-auto text-sm").children(snapshot.content)
+            : view === "blame" && snapshot.blame
+              ? h.table.class("mt-4 w-full font-mono text-xs border-collapse").children(
+                  h.tbody.children(...snapshot.blame.map((row) =>
+                    h.tr.key(String(row.line)).class("border-b border-[var(--sp-hairline)]").children(
+                      h.td.class("py-1 pr-3 text-[var(--sp-text-muted)] whitespace-nowrap").children(
+                        h.a.attr("href", `/${owner}/${name}/commit/${row.sha}`).children(row.sha.slice(0, 7))
+                      ),
+                      h.td.class("py-1 pr-3 text-[var(--sp-text-muted)] text-right select-none").children(String(row.line)),
+                      h.td.class("py-1 whitespace-pre-wrap break-all").children(row.text)
+                    )
+                  ))
+                )
+              : view === "edit"
+                ? h.div.class("mt-4 flex flex-col gap-3").children(
+                    h.textarea
+                      .id("git-edit-draft")
+                      .class("w-full min-h-[360px] p-3 font-mono text-sm border border-[var(--sp-hairline)] rounded bg-[var(--sp-recessed)]")
+                      .prop("value", savedDraft ?? snapshot.content)
+                      .on("input", (v) => {
+                        try { localStorage.setItem(draftKey, v.value); } catch {}
+                        return AppMessage.WaveFieldChanged({ field: "noop", value: "" });
+                      }),
+                    h.div.class("flex gap-2").children(
+                      h.button.attr("type", "button").class("sp-btn sp-btn-primary sp-btn-sm")
+                        .on("click", () => {
+                          const el = document.getElementById("git-edit-draft") as HTMLTextAreaElement | null;
+                          const body = el ? el.value : (savedDraft ?? snapshot.content ?? "");
+                          fetch(`/api/files/${filePath.split("/").map(encodeURIComponent).join("/")}?box=${encodeURIComponent(name)}`, {
+                            method: "PUT",
+                            headers: { "content-type": "text/plain; charset=utf-8" },
+                            body,
+                          }).then((r) => {
+                            if (r.ok) { try { localStorage.removeItem(draftKey); } catch {} }
+                          }).catch(() => {});
+                          return AppMessage.WaveFieldChanged({ field: "noop", value: "" });
+                        })
+                        .children("Save to workspace"),
+                      h.button.attr("type", "button").class("sp-btn sp-btn-secondary sp-btn-sm")
+                        .on("click", () => {
+                          try { localStorage.removeItem(draftKey); } catch {}
+                          const el = document.getElementById("git-edit-draft") as HTMLTextAreaElement | null;
+                          if (el) { el.value = snapshot.content ?? ""; }
+                          return AppMessage.WaveFieldChanged({ field: "noop", value: "" });
+                        })
+                        .children("Discard draft")
+                    )
+                  )
+                : h.pre.class("mt-4 p-4 overflow-auto text-sm").children(snapshot.content)
       );
     }
     const sharedNav = {

@@ -5328,7 +5328,7 @@ async function handleSporeEmbedRoute(request, env, url, rawBox) {
       boxName: resolvedBox,
       title: resolvedBox,
       subtitle: target.record?.description || `Live interactive terminal for ${resolvedBox}`,
-      repoUrl: `/repo/${encodeURIComponent(resolvedBox)}`,
+      repoUrl: `/${encodeURIComponent(target.ownerHandle || "spore")}/${encodeURIComponent(resolvedBox)}`,
     });
     return new Response(html, {
       status: 200,
@@ -5343,14 +5343,15 @@ async function handleSporeEmbedRoute(request, env, url, rawBox) {
   const title = extMeta ? `${extMeta.host}/${extMeta.repoPath}` : showcaseFast ? `${showcaseFast.ownerHandle}/${boxName}` : boxName;
   const subtitle = extMeta?.description || showcaseFast?.description || target.record?.description ||
     (!listing ? "Preview unavailable. Open the repository to try again." : fileNames.length ? `Spore workspace (${fileNames.length} files)` : "No files to preview yet.");
-  const repoUrl = extMeta?.canonicalPath || `/repo/${encodeURIComponent(boxName)}`;
+  const embedOwner = target.ownerHandle || "spore";
+  const repoUrl = extMeta?.canonicalPath || `/${encodeURIComponent(embedOwner)}/${encodeURIComponent(boxName)}`;
   const html = renderSporeEmbedPlayerHtml({
     origin: url.origin,
     boxName,
     title,
     subtitle,
     repoUrl,
-    appUrl: `/app/${encodeURIComponent(boxName)}/`,
+    appUrl: `/apps/${encodeURIComponent(embedOwner)}/${encodeURIComponent(boxName)}/`,
     hasWebPreview,
     isUnclaimed: Boolean(extMeta),
     sourceUrl: extMeta?.canonicalUrl || "",
@@ -5761,7 +5762,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
         ok: Boolean(status.ok || gitEngine.exists),
         gitEngine,
         box: rawBox,
-        cloneUrl: `${url.origin}/git/${encodeURIComponent(rawBox)}.git`,
+        cloneUrl: `${url.origin}/${encodeURIComponent(target.ownerHandle || "spore")}/${encodeURIComponent(rawBox)}.git`,
       },
       { status: status.ok || gitEngine.exists ? 200 : 502, headers: { "cache-control": "no-store" } }
     );
@@ -7016,7 +7017,7 @@ async function handlePreviewRoutes(request, env, url) {
     let boxName = sanitizeBoxName(requestedBox || derivedSlug);
     let doName = boxName;
     let visibility = body?.visibility === "public" ? "public" : "private";
-    let workbenchUrl = `/box/${encodeURIComponent(boxName)}`;
+    let workbenchUrl = `/${encodeURIComponent(identity?.handle || "spore")}/${encodeURIComponent(boxName)}`;
 
     if (identity?.authenticated && env.SPORE) {
       const reg = await callBoxRegistry(env, "create", {
@@ -7073,8 +7074,8 @@ async function handlePreviewRoutes(request, env, url) {
         box: boxName,
         doName,
         visibility,
-        appUrl: `${url.origin}/app/${encodeURIComponent(boxName)}/`,
-        previewUrl: `${url.origin}/preview/${encodeURIComponent(boxName)}/`,
+        appUrl: `${url.origin}/apps/${encodeURIComponent(identity?.handle || "spore")}/${encodeURIComponent(boxName)}/`,
+        previewUrl: `${url.origin}/apps/${encodeURIComponent(identity?.handle || "spore")}/${encodeURIComponent(boxName)}/`,
         workbenchUrl,
         mode: imported.preview.mode,
         entryPath: imported.preview.entryPath,
@@ -7804,8 +7805,8 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
     const diff = computeWorkspaceDiff({ base: baseRaw, head: headRaw, baseFiles, headFiles });
     return Response.json({
       ...diff,
-      basePreviewUrl: `/app/${encodeURIComponent(baseRaw)}/`,
-      headPreviewUrl: `/app/${encodeURIComponent(headRaw)}/`,
+      basePreviewUrl: `/apps/${encodeURIComponent(baseTarget.ownerHandle || "spore")}/${encodeURIComponent(baseRaw)}/`,
+      headPreviewUrl: `/previews/${encodeURIComponent(baseTarget.ownerHandle || "spore")}/${encodeURIComponent(baseRaw)}/${encodeURIComponent(headRaw)}/`,
     });
   }
 
@@ -8768,7 +8769,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       }
     }
     const fileRoute = request.method === "GET" ? parseFileRoute(url.pathname) : null;
-    if (fileRoute && ["raw", "blob", "tree"].includes(fileRoute.view)) {
+    if (fileRoute && ["raw", "blob", "tree", "edit", "blame"].includes(fileRoute.view)) {
       const target = await resolveAuthorizedBoxTarget(fileRoute.name, request, env, {
         routeOwner: fileRoute.owner, action: "git_read",
       });
@@ -9341,7 +9342,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           fileMap,
           request: new Request(url.toString(), { method: "GET" }),
           subpath: String(body.route || "/"),
-          appBase: `/app/${encodeURIComponent(rawBox)}`,
+          appBase: `/apps/${encodeURIComponent(target.ownerHandle || "spore")}/${encodeURIComponent(rawBox)}`,
         });
         const html = await previewRes.text();
         snapshot = buildStaticPreviewSnapshot({

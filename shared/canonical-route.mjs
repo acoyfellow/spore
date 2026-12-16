@@ -270,3 +270,11 @@ export function retired(path, search = '') {
   if (retiredSegments.has(first)) {return true;}
   return Boolean(search && new URLSearchParams(search).has('file') && parseCanonicalOwnerRepoRoute(path));
 }
+
+export function repoPath(owner, name) {
+  return `/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+}
+
+export function gitClonePath(owner, name) {
+  return `${repoPath(owner, name)}.git`;
+}

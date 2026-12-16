@@ -469,7 +469,7 @@ export function renderAdminPage<M>(
                       h.td.class(`${TD} whitespace-nowrap`).children(
                         h.div.class("flex items-center gap-2").children(
                           h.a
-                            .attr("href", `/repo/${encodeURIComponent(b.name)}`)
+                            .attr("href", `/${encodeURIComponent("spore")}/${encodeURIComponent(b.name)}`)
                             .on("click", () => opts.onOpenRepo(b.name), { preventDefault: true })
                             .class("text-xs text-[var(--sp-accent)] hover:underline no-underline")
                             .children("Repo"),

@@ -873,7 +873,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                 .children(
                   !p.auth.authenticated
                     ? h.a
-                        .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(`/box/${p.box}`)}`)
+                        .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(`/spore/${p.box}`)}`)
                         .id("btn-private-box-signin")
                         .class(
                           "px-4 py-2.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 no-underline"
@@ -993,12 +993,12 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                     .on("click", p.onToggleBoxDisplay())
                     .children("Display"),
                   h.a
-                    .attr("href", `/repo/${encodeURIComponent(p.box)}`)
+                    .attr("href", `/spore/${encodeURIComponent(p.box)}`)
                     .attr("title", "Browse workspace files, git history, and imprint seal on the web")
                     .class("sp-btn sp-btn-secondary sp-btn-xs no-underline")
                     .children("Repo"),
                   h.a
-                    .attr("href", `/app/${encodeURIComponent(p.box)}/`)
+                    .attr("href", `/apps/spore/${encodeURIComponent(p.box)}/`)
                     .attr("target", "_blank")
                     .attr("rel", "noopener")
                     .class("hidden md:inline-flex sp-btn sp-btn-secondary sp-btn-xs no-underline")
@@ -1201,7 +1201,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
             doos: p.doos,
             onRailAction: p.onRailAction,
             onDoOsAction: p.onDoOsAction,
-            gitCloneUrl: `${typeof location !== "undefined" ? location.origin : ""}/git/${p.box}.git`,
+            gitCloneUrl: `${typeof location !== "undefined" ? location.origin : ""}/spore/${p.box}.git`,
             allowlistForm: p.allowlistForm,
             shareEmailInput: p.shareEmailInput,
             shareBusy: p.shareBusy,

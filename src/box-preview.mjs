@@ -135,8 +135,8 @@ export function buildBoxPreviewManifest({ boxName, fileMap, origin = DEFAULT_ORI
     box,
     mode,
     entryPath,
-    previewUrl: `${base}/preview/${box}/`,
-    gitCloneUrl: `${base}/git/${box}.git`,
+    previewUrl: `${base}/apps/spore/${box}/`,
+    gitCloneUrl: `${base}/spore/${box}.git`,
     cfConfigTs: buildPreviewCfConfig(box, entryPath),
     cfPreviewCmd: CF_PREVIEW_CMD,
     zeroContainers: true,
@@ -192,7 +192,7 @@ export async function serveBoxLivePreview({
 
   if (mode === "static-html" && isViteOrTypeScriptWorkspace(workspace)) {
     const key = normalizeRoute(subpath);
-    const resolvedBase = String(appBase || `/app/${encodeURIComponent(box)}`).replace(/\/+$/, "");
+    const resolvedBase = String(appBase || `/apps/spore/${encodeURIComponent(box)}`).replace(/\/+$/, "");
     const moduleCacheControl = box.startsWith("ext--") ? "public, max-age=300" : "no-store";
 
     if (key === "/@vite/client") {
@@ -588,7 +588,7 @@ h2.sec { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:
 function renderMarkdownDocsPreviewHtml({ boxName, workspace, entryPath, origin }) {
   const box = String(boxName || "box");
   const base = trimOrigin(origin);
-  const cloneUrl = `${base}/git/${box}.git`;
+  const cloneUrl = `${base}/spore/${box}.git`;
   const rendered = renderSimpleMarkdownHtml(toText(workspace.get(entryPath)));
   return `<!doctype html>
 <html lang="en">
@@ -642,8 +642,8 @@ function renderExternalViewPreviewHtml({ boxName, targetUrl }) {
 function renderDirectoryPreviewHtml({ boxName, workspace, origin }) {
   const box = String(boxName || "box");
   const base = trimOrigin(origin);
-  const cloneUrl = `${base}/git/${box}.git`;
-  const previewUrl = `${base}/preview/${box}/`;
+  const cloneUrl = `${base}/spore/${box}.git`;
+  const previewUrl = `${base}/apps/spore/${box}/`;
   const files = [...workspace.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const docsFile = findPrimaryDocsFile(workspace);
   const docsBlock = docsFile
