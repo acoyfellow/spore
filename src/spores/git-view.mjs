@@ -1,3 +1,4 @@
+import { blameLines } from './git-blame.mjs';
 import { extractPackFromUploadPackResponse, readRefOid } from '../git-commit.mjs';
 import { getGitEngineRepoStatus, fetchGitEngineRepoPack } from '../git-engine.mjs';
 import { extractFilesFromCommit, unpackPackfile } from '../git-smart-http.mjs';
@@ -50,7 +51,15 @@ export async function readGitView(env, authorizedBox, route) {
     return entries.length || !route.filePath ? { status: 200, oid, entries } : missing;
   }
   if (!Object.hasOwn(files, route.filePath)) {return missing;}
-  return { status: 200, oid, bytes: files[route.filePath] };
+  const bytes = files[route.filePath];
+  if (route.view === 'blame') {
+    const text = preview(bytes);
+    if (text !== null) {
+      try {return {status:200,oid,bytes,blame:blameLines(objects,oid,route.filePath,text,preview)};}
+      catch {return unavailable;}
+    }
+  }
+  return { status: 200, oid, bytes };
 }
 
 function preview(bytes) {
@@ -62,9 +71,7 @@ function preview(bytes) {
 export function gitPage(route, result) {
   const parentPath = route.filePath.split('/').slice(0, -1).join('/');
   const content = result.bytes ? preview(result.bytes) : null;
-  const blame = route.view === 'blame' && content !== null
-    ? content.split('\n').map((text, idx) => ({ line: idx + 1, sha: result.oid, text }))
-    : null;
+  const blame = result.blame ?? null;
   return {
     route, oid: result.oid,
     entries: result.entries ?? null,

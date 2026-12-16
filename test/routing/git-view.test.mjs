@@ -74,3 +74,26 @@ test('snapshot text keeps empty files, excludes binary, malformed and oversized 
     assert.equal(page(bytes).download,`/leo/demo/raw/${old}/docs/a%20%23.md`);
   }
 });
+
+test('blame on a slash branch agrees with git blame across insert, edit, delete and merge',async()=>{
+  const path = 'docs/a #.md';
+  git('checkout','-qb','topic/annotate');
+  save('alpha\nremove\n雪\nomega\n');
+  git('branch','side');
+  save('start\nalpha\n雪\nomega\n');
+  git('checkout','-q','side');
+  save('alpha\nremove\n雪\nomega\nlast\n');
+  git('checkout','-q','topic/annotate');
+  git('merge','--no-edit','side');
+  const expected = git('blame','--line-porcelain','HEAD','--',path).split('\n').filter(s=>/^[a-f0-9]{40} /.test(s)).map(s=>s.slice(0,40));
+  assert.equal(new Set(expected).size,3);
+  const result = await read('topic/annotate','blame');
+  assert.deepEqual(result.blame.map(row=>row.sha),expected);
+  assert.deepEqual(result.blame.map(row=>row.text),['start','alpha','雪','omega','last']);
+  const {gitPage} = await import('../../src/spores/git-view.mjs');
+  const route = {owner:'leo',name:'demo',ref:'topic/annotate',view:'blame',filePath:path};
+  const {renderSporeSsr} = await import('../../vendor/site-ssr.mjs');
+  const rendered = await renderSporeSsr({pathname:'/leo/demo/blame/topic%2Fannotate/docs/a%20%23.md',bootPayload:{gitPage:gitPage(route,result)}});
+  assert.equal(rendered.failures,0);
+  for (const hash of expected) {assert.ok(rendered.html.includes(`/leo/demo/commit/${hash}`));}
+});
