@@ -1719,10 +1719,10 @@ export function renderSporeShellView<M>(
         copyRow("live-url", "Live Rail Preview", liveUrl),
         copyRow("ws-events", "Durable Object Live Events WebSocket", `${origin.replace(/^http/, "ws")}/ws/events?box=${encodeURIComponent(meta.boxName)}&owner=${encodeURIComponent(meta.ownerHandle)}`),
         h.div
-          .key(`trunk-mirror-${meta.boxName}`)
+          .key(`trunk-mirror-${meta.ownerHandle}/${meta.boxName}`)
           .attr("data-box", meta.boxName)
           .class("mt-2 p-3 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-2")
-          .onMount(TrunkMirrorMount({ boxName: meta.boxName }))
+          .onMount(TrunkMirrorMount({ boxName: meta.boxName,ownerHandle:meta.ownerHandle }))
           .children(
             h.div.class("flex items-center justify-between gap-2").children(
               h.span.class("text-xs font-semibold text-[var(--sp-text)]").children("Mirror Trunk to GitHub (Webhook)"),
@@ -2126,9 +2126,10 @@ export function renderSporeShellView<M>(
                     .class("sp-btn sp-btn-secondary sp-header-action")
                     .children("Star"),
                   h.div
-                    .key(`watch-pop-${meta.boxName}`)
+                    .key(`watch-pop-${meta.ownerHandle}/${meta.boxName}`)
                     .onMount(
                       WatchPopoverMount({
+                        ownerHandle: meta.ownerHandle,
                         boxName: meta.boxName,
                         displayName: meta.displayName,
                       })

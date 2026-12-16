@@ -173,14 +173,15 @@ export function extractMatchingBranchUpdate(refUpdates, branch = "main") {
 }
 
 export function buildGithubMirrorWorkflowYaml({
-  owner = "acoyfellow",
-  repo = "blue",
+  owner,
+  repo,
   sporeOrigin = `${HTTPS_PREFIX}spore.customer0.dev`,
   branch = "main",
 }) {
   const cleanOrigin = String(sporeOrigin || `${HTTPS_PREFIX}spore.customer0.dev`).replace(/\/+$/, "");
-  const cleanOwner = String(owner || "acoyfellow").trim();
-  const cleanRepo = String(repo || "blue").trim();
+  const cleanOwner = String(owner || "").trim();
+  const cleanRepo = String(repo || "").trim();
+  if (!cleanOwner || !cleanRepo) {throw new Error("Mirror repository required");}
   const cleanBranch = isSafeBranchName(branch) ? branch : "main";
   const gitUrl = `${cleanOrigin}${SLASH}${encodeURIComponent(cleanOwner)}${SLASH}${encodeURIComponent(cleanRepo)}.git`;
   return [
@@ -426,8 +427,8 @@ export class TrunkSyncStore {
 
 export async function dispatchTrunkSync({
   store,
-  boxName = "box",
-  ownerHandle = "acoyfellow",
+  boxName,
+  ownerHandle,
   sporeOrigin = `${HTTPS_PREFIX}spore.customer0.dev`,
   trigger = "git-push",
   refUpdates = null,
@@ -435,6 +436,7 @@ export async function dispatchTrunkSync({
   denyHostsEnv = "",
   fetchImpl = fetch,
 }) {
+  if (!ownerHandle || !boxName) {return {ok:false,error:"Mirror repository required"};}
   const config = store.getInternalConfig();
   if (!config || !config.enabled) {
     return { ok: true, skipped: true, reason: "Trunk sync is not enabled for this box." };

@@ -68,6 +68,7 @@ export const WatchPopoverMount = Mount.make(
   "WatchPopoverMount",
   {
     args: {
+      ownerHandle: Schema.String,
       boxName: Schema.String,
       displayName: Schema.String,
     },
@@ -75,6 +76,7 @@ export const WatchPopoverMount = Mount.make(
   (
     host: HTMLElement,
     args: {
+      readonly ownerHandle: string;
       readonly boxName: string;
       readonly displayName: string;
     }
@@ -82,6 +84,7 @@ export const WatchPopoverMount = Mount.make(
     Effect.acquireRelease(
       Effect.sync(() => {
         let disposed = false;
+        const subscriptionUrl=`/api/boxes/${encodeURIComponent(args.boxName)}/subscribe?owner=${encodeURIComponent(args.ownerHandle)}`;
         let subOpen = false;
         let subscribed = false;
         let subBusy = false;
@@ -112,7 +115,7 @@ export const WatchPopoverMount = Mount.make(
         const loadSubscriptionStatus = () => {
           if (subBusy || statusLoaded) {return;}
           subBusy = true;
-          void fetch(`/api/boxes/${encodeURIComponent(args.boxName)}/subscribe`, { credentials: "same-origin" })
+          void fetch(subscriptionUrl, { credentials: "same-origin" })
             .then((r) => (r.ok ? r.json() : null))
             .then((data: { subscribed?: boolean; subscriptions?: Array<{ endpoint?: string; events?: string[] }> } | null) => {
               if (disposed || !data) {return;}
@@ -145,7 +148,7 @@ export const WatchPopoverMount = Mount.make(
           render();
           try {
             if (subscribed) {
-              const delRes = await fetch(`/api/boxes/${encodeURIComponent(args.boxName)}/subscribe`, {
+              const delRes = await fetch(subscriptionUrl, {
                 method: "DELETE",
                 credentials: "same-origin",
                 headers: { "content-type": "application/json" },
@@ -201,7 +204,7 @@ export const WatchPopoverMount = Mount.make(
                 render();
                 return;
               }
-              const postRes = await fetch(`/api/boxes/${encodeURIComponent(args.boxName)}/subscribe`, {
+              const postRes = await fetch(subscriptionUrl, {
                 method: "POST",
                 credentials: "same-origin",
                 headers: { "content-type": "application/json" },

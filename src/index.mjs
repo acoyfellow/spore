@@ -124,7 +124,7 @@ import {
   parseMount,
   mountPath,
 } from "../shared/canonical-route.mjs";
-import { diffPreviewLinks, findProfileRepo, profileServiceAccount, resolveBranchRoute } from "./spores/route-owner.mjs";
+import { diffPreviewLinks, findProfileRepo, profileServiceAccount, resolveBranchRoute, watchTopic } from "./spores/route-owner.mjs";
 import { loadRepoSectionData } from "./spores/repo-sections.mjs";
 import { gitPage, readGitView } from "./spores/git-view.mjs";
 import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
@@ -2107,7 +2107,7 @@ export class LinuxBox extends DurableObject {
       const result = await dispatchTrunkSync({
         store,
         boxName: typeof body.boxName === "string" && body.boxName ? body.boxName : this.boxName,
-        ownerHandle: typeof body.ownerHandle === "string" && body.ownerHandle ? body.ownerHandle : "acoyfellow",
+        ownerHandle: body.ownerHandle,
         sporeOrigin: typeof body.sporeOrigin === "string" ? body.sporeOrigin : "",
         trigger: typeof body.trigger === "string" ? body.trigger : "manual",
         refUpdates: Array.isArray(body.refUpdates) ? body.refUpdates : null,
@@ -5698,7 +5698,7 @@ async function handleNimbusAndDo86Routes(request, env, url) {
 }
 
 function scheduleTrunkSyncDispatch(env, ctx, payload) {
-  if (!env?.SPORE || !payload?.resolvedBox) {return;}
+  if (!env?.SPORE || !payload?.resolvedBox || !payload.ownerHandle) {return;}
   if (!Array.isArray(payload.refUpdates) || payload.refUpdates.length === 0) {return;}
   const task = (async () => {
     try {
@@ -5710,7 +5710,7 @@ function scheduleTrunkSyncDispatch(env, ctx, payload) {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             boxName: payload.displayBox || payload.resolvedBox,
-            ownerHandle: payload.ownerHandle || "acoyfellow",
+            ownerHandle: payload.ownerHandle,
             sporeOrigin: payload.sporeOrigin || "",
             trigger: "git-push",
             refUpdates: payload.refUpdates,
@@ -5725,25 +5725,29 @@ function scheduleTrunkSyncDispatch(env, ctx, payload) {
   }
 }
 
+function repositoryOwner(url,name) {
+  const owners=url.searchParams.getAll("owner");
+  const route=owners.length===1 && parseCanonicalOwnerRepoRoute(`/${owners[0]}/${name}`);
+  return route && route.name===name ? route.owner : null;
+}
+
 async function handleGitRoutes(request, env, url, ctx = null) {
   const nimbusOrDo86 = await handleNimbusAndDo86Routes(request, env, url);
   if (nimbusOrDo86) {return nimbusOrDo86;}
   const trunkSyncMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/trunk-sync(\/trigger)?$/);
   if (trunkSyncMatch) {
-    const rawBox = splitBoxRef(decodeURIComponent(trunkSyncMatch[1]));
+    const rawBox = decodeURIComponent(trunkSyncMatch[1]);
+    const ownerHandle=repositoryOwner(url,rawBox);
+    if (!ownerHandle) {return Response.json({ok:false,error:"Repository owner required"},{status:400});}
     const isTrigger = Boolean(trunkSyncMatch[2]);
     if (!rawBox) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
     const target = await resolveAuthorizedBoxTarget(rawBox, request, env, {
       requireManage: true,
-      action: "trunk_sync_manage",
+      action: "trunk_sync_manage",routeOwner:ownerHandle,
     });
     if (!target.ok) {
       return Response.json(target, { status: target.status || 401, headers: { "cache-control": "no-store" } });
     }
-    const ownerHandle =
-      target.showcaseOwner ||
-      deriveDefaultHandle(target.record?.ownerEmail || target.identity?.email || "") ||
-      "acoyfellow";
     const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
     const internalBase = ["https:", "", "spore.internal"].join(String.fromCharCode(47));
     if (isTrigger && request.method === "POST") {
@@ -5966,11 +5970,10 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     });
     if (result.ok && result.promoted) {
       await callRegistrySubRoute(env, "POST", "/_registry/push/dispatch", {
-        box: target.box,
+        doName: target.box,
         eventType: "deploy",
         title: `Deployed ${target.box}`,
         body: `Promoted version ${String(result.versionId || "").slice(0, 12)} live.`,
-        url: `/acoyfellow/${encodeURIComponent(target.box)}`,
       }).catch(() => {});
     }
     return Response.json(result, {
@@ -6043,11 +6046,10 @@ async function handleGitRoutes(request, env, url, ctx = null) {
       const scopedBoxes = Array.isArray(revokedAgent.scopes?.boxes) ? revokedAgent.scopes.boxes.filter((b) => b && !b.includes("*")) : [];
       for (const boxName of scopedBoxes.slice(0, 5)) {
         await callRegistrySubRoute(env, "POST", "/_registry/push/dispatch", {
-          box: boxName,
+          box: boxName,repositoryEmail:revokedAgent.ownerEmail || identity.user.email,
           eventType: "revoked",
           title: `Passport revoked: ${revokedAgent.displayName}`,
           body: `${identity.user.email} revoked ${revokedAgent.displayName} (${revokedAgent.role}).`,
-          url: `/${encodeURIComponent(deriveDefaultHandle(identity.user.email) || "acoyfellow")}/${encodeURIComponent(boxName)}`,
         }).catch(() => {});
       }
     }
@@ -6122,21 +6124,19 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     });
     if (res.data?.ok && res.data?.verdict) {
       const v = res.data.verdict;
-      const boxPath = `/acoyfellow/${encodeURIComponent(rawBox)}`;
+      const repositoryEmail=identity.agent.ownerEmail;
       await callRegistrySubRoute(env, "POST", "/_registry/push/dispatch", {
-        box: rawBox.toLowerCase(),
+        box: rawBox.toLowerCase(),repositoryEmail,
         eventType: "verdict",
         title: `${v.displayName} ${v.decision} on ${rawBox}`,
         body: `Verified ${v.decision} on ${v.fullSha.slice(0, 12)} (key ${v.keyId}).`,
-        url: boxPath,
       }).catch(() => {});
       if (res.data.mergeGate?.readyForOwner) {
         await callRegistrySubRoute(env, "POST", "/_registry/push/dispatch", {
-          box: rawBox.toLowerCase(),
+          box: rawBox.toLowerCase(),repositoryEmail,
           eventType: "merge_ready",
           title: `Merge ready: ${rawBox}`,
           body: `${res.data.mergeGate.agreeAgents.map((a) => a.displayName).join(" + ")} agreed on ${v.fullSha.slice(0, 12)}. Waiting for owner approval.`,
-          url: boxPath,
         }).catch(() => {});
       }
     }
@@ -6205,51 +6205,31 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     return Response.json(res.data, { status: res.status || 200, headers: { "cache-control": "no-store" } });
   }
   const boxSubMatch = new RegExp(`^${crewSlash}api${crewSlash}boxes${crewSlash}([^${crewSlash}]+)${crewSlash}subscribe$`).exec(url.pathname);
-  if (boxSubMatch && request.method === "GET") {
-    const rawBox = decodeURIComponent(boxSubMatch[1]).toLowerCase();
-    const identity = await resolveIdentityWithCrew(request, env);
-    if (!isHumanOwnerOrAdmin(identity)) {
-      return Response.json({ ok: true, subscribed: false, requiresSignIn: true, subscriptions: [], deliveries: [] });
+  if (boxSubMatch) {
+    const name=decodeURIComponent(boxSubMatch[1]);
+    const owner=repositoryOwner(url,name);
+    if (!owner) {return Response.json({ok:false,error:"Repository owner required"},{status:400});}
+    const target=await resolveAuthorizedBoxTarget(name,request,env,{routeOwner:owner});
+    const box=target.ok && target.record?.name===name && watchTopic(target.record);
+    if (!box) {return new Response("Not found",{status:404});}
+    if (!isHumanOwnerOrAdmin(target.identity)) {
+      return Response.json({ok:false,error:"Sign in to manage notifications."},{status:401});
     }
-    const res = await callRegistrySubRoute(
-      env,
-      "GET",
-      `/_registry/push/subscriptions?box=${encodeURIComponent(rawBox)}&ownerEmail=${encodeURIComponent(identity.user.email)}`
-    );
-    return Response.json(res.data, { status: res.status || 200, headers: { "cache-control": "no-store" } });
-  }
-  if (boxSubMatch && request.method === "POST") {
-    const rawBox = decodeURIComponent(boxSubMatch[1]).toLowerCase();
-    const identity = await resolveIdentityWithCrew(request, env);
-    if (!isHumanOwnerOrAdmin(identity)) {
-      return Response.json(
-        { ok: false, code: "AUTH_REQUIRED", error: "Sign in to subscribe to repo push notifications.", loginUrl: "/auth/login" },
-        { status: 401 }
-      );
+    const ownerEmail=target.identity.user.email;
+    const headers={"cache-control":"private, no-store"};
+    if (request.method==="GET") {
+      const query=new URLSearchParams({box,ownerEmail});
+      const res=await callRegistrySubRoute(env,"GET",`/_registry/push/subscriptions?${query}`);
+      return Response.json(res.data,{status:res.status,headers});
     }
-    const body = await request.json().catch(() => ({}));
-    const res = await callRegistrySubRoute(env, "POST", "/_registry/push/subscribe", {
-      box: rawBox,
-      ownerEmail: identity.user.email,
-      endpoint: body.endpoint,
-      keys: body.keys || {},
-      events: body.events,
+    if (request.method!=="POST" && request.method!=="DELETE") {return new Response(null,{status:405});}
+    const body=await request.json().catch(()=>null);
+    if (!body?.endpoint) {return Response.json({ok:false,error:"Endpoint required"},{status:400});}
+    const action=request.method==="POST" ? "subscribe" : "unsubscribe";
+    const res=await callRegistrySubRoute(env,"POST",`/_registry/push/${action}`,{
+      box,ownerEmail,endpoint:body.endpoint,keys:body.keys || {},events:body.events,
     });
-    return Response.json(res.data, { status: res.status || 201, headers: { "cache-control": "no-store" } });
-  }
-  if (boxSubMatch && request.method === "DELETE") {
-    const rawBox = decodeURIComponent(boxSubMatch[1]).toLowerCase();
-    const identity = await resolveIdentityWithCrew(request, env);
-    if (!isHumanOwnerOrAdmin(identity)) {
-      return Response.json({ ok: false, code: "AUTH_REQUIRED", error: "Sign in to manage push subscriptions." }, { status: 401 });
-    }
-    const body = await request.json().catch(() => ({}));
-    const res = await callRegistrySubRoute(env, "POST", "/_registry/push/unsubscribe", {
-      box: rawBox,
-      ownerEmail: identity.user.email,
-      endpoint: body.endpoint || url.searchParams.get("endpoint") || "",
-    });
-    return Response.json(res.data, { status: res.status || 200, headers: { "cache-control": "no-store" } });
+    return Response.json({ok:res.data.ok,error:res.data.error},{status:res.status,headers});
   }
   const syncFilesMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/sync-files$/);
   if (syncFilesMatch && request.method === "POST") {
@@ -8494,9 +8474,8 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         }
         return Response.json({ ok: true, box: reg.data.box }, { headers: { "cache-control": "no-store" } });
       }
-      const owners=url.searchParams.getAll("owner");
-      const routeOwner=owners.length===1 ? owners[0].toLowerCase() : "";
-      if (["PATCH","DELETE"].includes(request.method) && (!routeOwner || parseCanonicalOwnerRepoRoute(`/${routeOwner}/${boxParam}`)?.name!==boxParam)) {
+      const routeOwner=repositoryOwner(url,boxParam);
+      if (["PATCH","DELETE"].includes(request.method) && !routeOwner) {
         return Response.json({ok:false,error:"One canonical repository owner is required."},{status:400});
       }
       if (request.method === "PATCH") {

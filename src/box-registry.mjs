@@ -1,3 +1,5 @@
+import {repoPath} from "../shared/canonical-route.mjs";
+import {watchTopic} from "./spores/route-owner.mjs";
 import { ownerScopeHash } from "./auth.mjs";
 import { CellRegistryStore } from "./cell/deployer.mjs";
 import { isValidCellUrl } from "./cell/proxy.mjs";
@@ -1035,20 +1037,24 @@ export async function handleRegistryCrewAndPushRoute({ pathname, request, url, s
   if (pathname === "/_registry/push/subscriptions" && method === "GET") {
     const box = url.searchParams.get("box") || "";
     const ownerEmail = url.searchParams.get("ownerEmail") || "";
-    const subscriptions = push.listSubscriptions({ box, ownerEmail });
-    const deliveries = box ? push.listDeliveries({ box, limit: 20 }) : [];
-    return registryJson({ ok: true, subscribed: subscriptions.length > 0, subscriptions, deliveries });
+    if (!box || !ownerEmail) {return registryJson({ok:false},400);}
+    const subscriptions=push.listSubscriptions({box,ownerEmail}).map(({endpoint,events})=>({endpoint,events}));
+    return registryJson({ok:true,subscribed:subscriptions.length>0,subscriptions});
   }
   if (pathname === "/_registry/push/dispatch" && method === "POST") {
     const body = await readRegistryJson(request);
+    const record=body.doName ? services.boxRegistry.getByDoName(body.doName)
+      : services.boxRegistry.findForOwnerAndName(body.repositoryEmail,body.box);
+    const box=watchTopic(record);
+    const owner=box && services.communityStore.getProfileByEmail(record.ownerEmail)?.handle;
+    if (!owner) {return registryJson({ok:false,sent:0},404);}
     const res = await dispatchRepoPush({
-      store: push,
-      env,
-      box: body.box,
+      store: push,env,box,
+      recipientAllowed:email=>canReadBox(record,{authenticated:true,user:{email}}).allow,
       eventType: body.eventType,
       title: body.title,
       body: body.body,
-      url: body.url,
+      url: repoPath(owner,record.name),
       tag: body.tag,
     });
     return registryJson(res, 200);

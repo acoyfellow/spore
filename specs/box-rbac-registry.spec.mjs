@@ -1,4 +1,5 @@
-import {BoxRegistryStore} from "../src/box-registry.mjs";
+import {watchTopic} from "../src/spores/route-owner.mjs";
+import {BoxRegistryStore,canReadBox} from "../src/box-registry.mjs";
 export const spec = {
   id: "box-rbac-registry",
   maxStates: 2000,
@@ -76,6 +77,13 @@ export const spec = {
   },
 
   invariants: {
+    WatchRequiresCurrentReadAndDistinctOwnerTopic(s) {
+      const viewer={authenticated:true,user:{email:"bob@example.test"}};
+      const box=s.exists ? {name:"app",doName:"u-alice--app",ownerEmail:"alice@example.test",visibility:s.visibility,sharedWith:s.invitedBob?[viewer.user.email]:[]} : null;
+      const other={name:"app",doName:"u-bob--app"};
+      return watchTopic(box)!==watchTopic(other) && !watchTopic({name:"app",doName:"app"}) &&
+        canReadBox(box,viewer).allow===(s.exists && (s.invitedBob || s.visibility==="public"));
+    },
     BranchListingRequiresBothPublicToAnonymous(s) {
       if (!s.exists) {return true;}
       const registry = new BoxRegistryStore();

@@ -432,6 +432,7 @@ export async function dispatchRepoPush({
   body,
   url = "/",
   tag = "",
+  recipientAllowed = () => true,
   fetchImpl = fetch,
   subject = "mailto:notifications@spore.customer0.dev",
   nowMs = Date.now(),
@@ -441,7 +442,7 @@ export async function dispatchRepoPush({
   if (!store || !cleanBox || !PUSH_EVENT_TYPES.includes(cleanEvent)) {
     return { ok: true, sent: 0, deliveries: [] };
   }
-  const subs = store.listSubscriptions({ box: cleanBox }).filter((s) => s.events.includes(cleanEvent));
+  const subs = store.listSubscriptions({ box: cleanBox }).filter((s) => s.events.includes(cleanEvent) && recipientAllowed(s.ownerEmail));
   if (subs.length === 0) {
     return { ok: true, sent: 0, deliveries: [] };
   }

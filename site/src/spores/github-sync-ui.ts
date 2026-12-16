@@ -242,7 +242,7 @@ interface TrunkMirrorPayload {
 
 export const TrunkMirrorMount = Mount.make(
   "TrunkMirrorMount",
-  { args: { boxName: Schema.String } },
+  { args: { boxName: Schema.String, ownerHandle: Schema.String } },
   (node: HTMLElement, args) =>
     Effect.acquireRelease(
       Effect.sync(() => {
@@ -260,7 +260,9 @@ export const TrunkMirrorMount = Mount.make(
         let alive = true;
         let latestYaml = "";
 
-        const apiBase = `/api/boxes/${encodeURIComponent(boxName)}/trunk-sync`;
+        const mirror = `/api/boxes/${encodeURIComponent(boxName)}/trunk-sync`;
+        const query = `?owner=${encodeURIComponent(args.ownerHandle)}`;
+        const apiBase = mirror + query;
 
         const renderState = (data: TrunkMirrorPayload) => {
           if (typeof data.workflowYaml === "string" && data.workflowYaml) {
@@ -360,7 +362,7 @@ export const TrunkMirrorMount = Mount.make(
             if (triggerBtn) {triggerBtn.disabled = true;}
             setText(outEl, "Dispatching GitHub pull workflow…");
             try {
-              const res = await fetch(`${apiBase}/trigger`, {
+              const res = await fetch(`${mirror}/trigger${query}`, {
                 method: "POST",
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify({}),

@@ -39,3 +39,11 @@ export async function diffPreviewLinks(base,head) {
   }
   return {basePreviewUrl,headPreviewUrl};
 }
+
+// Registry records are authoritative. A bare repository name is never a topic.
+export function watchTopic(record) {
+  const name=record?.doName;
+  if (typeof name!=='string' || !name || name===record.name || name!==name.toLowerCase()) {return null;}
+  for (const ch of name) {if (!ch.trim()) {return null;}}
+  return name;
+}
