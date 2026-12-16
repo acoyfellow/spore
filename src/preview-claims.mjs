@@ -13,6 +13,7 @@ export const PREVIEW_CLAIM_KINDS = Object.freeze([
   "zero_duplicate_fetches",
   "ram_clean",
   "title_contains",
+  "scrollable_container",
 ]);
 
 export const BRANCH_LIFECYCLE_STATES = Object.freeze(["building", "ready_for_human", "killed"]);
@@ -167,6 +168,7 @@ else if(c.kind==="zero_console_errors"){actual=String(snap.diagnostics.consoleEr
 else if(c.kind==="zero_duplicate_fetches"){actual=String(snap.diagnostics.duplicateFetches);ok=snap.diagnostics.duplicateFetches===0;}
 else if(c.kind==="title_contains"){actual=snap.navigation.title;ok=snap.navigation.title.includes(String(c.text||""));}
 else if(c.kind==="ram_clean"){actual=String(snap.ramClean&&!snap.ramFrozen);ok=snap.ramClean===true&&!snap.ramFrozen;}
+else if(c.kind==="scrollable_container"){var sel=String(c.selector||"");var el=sel?document.querySelector(sel):null;var axis=String(c.axis||"y");if(!el){actual="missing:"+sel;ok=false;}else{var st=getComputedStyle(el);var maxY=Math.max(0,el.scrollHeight-el.clientHeight);var maxX=Math.max(0,el.scrollWidth-el.clientWidth);var canY=maxY>0&&(st.overflowY==="auto"||st.overflowY==="scroll");var canX=maxX>0&&(st.overflowX==="auto"||st.overflowX==="scroll");var prevTop=el.scrollTop;var movedY=0;if(canY){el.scrollTop=Math.min(maxY,prevTop+Math.max(1,Number(c.minScrollDeltaPx||1)));movedY=el.scrollTop-prevTop;el.scrollTop=prevTop;}actual="maxY="+maxY+",maxX="+maxX+",movedY="+movedY;ok=axis==="x"?canX:(axis==="both"?canY&&canX&&movedY>0:canY&&movedY>0);}}
 if(!ok)allPassed=false;
 results.push({index:i,kind:String(c.kind||"unknown"),ok:ok,actual:actual});
 }
@@ -410,6 +412,28 @@ export async function evaluatePreviewClaims(claims, snapshot, opts = {}) {
       claimed = "ram_clean=true";
       actual = `ramClean=${ramClean} ramFrozen=${ramFrozen}`;
       ok = ramClean && !ramFrozen;
+    } else if (kind === "scrollable_container") {
+      const selector = String(raw.selector || "").trim();
+      const axis = String(raw.axis || "y").trim().toLowerCase();
+      const minDelta = Math.max(1, Number(raw.minScrollDeltaPx ?? 1));
+      const checksMap = layout.scrollChecks && typeof layout.scrollChecks === "object" ? layout.scrollChecks : {};
+      const entry = selector ? checksMap[selector] : null;
+      claimed = `scrollable(${selector},axis=${axis},minDelta>=${minDelta}px)`;
+      if (!entry || entry.found !== true) {
+        actual = `missing:${selector}`;
+        ok = false;
+      } else {
+        const overflowY = String(entry.overflowY || "");
+        const overflowX = String(entry.overflowX || "");
+        const maxY = Number(entry.maxScrollY ?? Math.max(0, Number(entry.scrollHeight || 0) - Number(entry.clientHeight || 0)));
+        const maxX = Number(entry.maxScrollX ?? Math.max(0, Number(entry.scrollWidth || 0) - Number(entry.clientWidth || 0)));
+        const movedY = Number(entry.wheelMovedY ?? maxY);
+        const movedX = Number(entry.wheelMovedX ?? maxX);
+        const okY = maxY > 0 && (overflowY === "auto" || overflowY === "scroll") && movedY >= Math.min(minDelta, maxY);
+        const okX = maxX > 0 && (overflowX === "auto" || overflowX === "scroll") && movedX >= Math.min(minDelta, maxX);
+        ok = axis === "x" ? okX : axis === "both" ? okY && okX : okY;
+        actual = `maxY=${maxY}px(moved=${movedY}px,${overflowY}),maxX=${maxX}px(moved=${movedX}px,${overflowX})`;
+      }
     } else {
       claimed = `unknown_kind(${kind})`;
       actual = "unsupported_claim_kind";

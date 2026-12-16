@@ -49,7 +49,7 @@
       "ownerFiles": {
         "src/box-preview.mjs": "d8dfdc70f441a77548c6cced819687e8f5c7a0842cb11b9531b27317488a0121",
         "src/hot-reload.mjs": "d9d6bdb42f9f36eb8ba3d40a3beade5e08b55839e17c91d7d62f6a81a6733e83",
-        "src/rail-gate.mjs": "cd1c79bb03ecee59365356b0da48bc3c71d05151e766e2a34badf3da231a1f16",
+        "src/rail-gate.mjs": "27e7eac6edd838aafe1350b0ab9229d9937e4df0b9a0cd20ee17f53f7fdb3292",
         "src/rail-triad.mjs": "49b40607e31964be203dcf6ed95f50128fe7231d5a65960cc2a41bf342aa2495"
       }
     },
@@ -92,7 +92,7 @@
       "specSha256": "81ba9d4bdb272b2b8f218385cb5a7d6398c7f55581e38bc5efa0b4389632781c",
       "ownerFiles": {
         "src/lazy-sdk-pager.mjs": "7908511e28501798f033fe92847090e43d46fc74c54b01840fdf1cd426bc1ae8",
-        "src/preview-claims.mjs": "1fcdf49e4c909ab31098120fb29d6f6ac6d51628777af222b1792fdd7f3e9597"
+        "src/preview-claims.mjs": "df388bc1026a28420461e7e3ed71f8efe849c759bd62840a6407a3f65c349316"
       }
     },
     "crucible-forge-decision-cone": {

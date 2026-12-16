@@ -1,6 +1,7 @@
 import { detectPreviewEntrypoint, serveBoxLivePreview } from "./box-preview.mjs";
 import { getDefaultWardenBitproof } from "./bitproof-model.mjs";
 import { sha256Hex } from "./core/primitives.mjs";
+import { verifyBuildImprintSeal, verifyMonotonicDeployCas } from "./deploy-cas.mjs";
 import { runTriadReleaseGate } from "./rail-triad.mjs";
 import { auditStaticHtmlDeterministic } from "./scout-engine.mjs";
 
@@ -415,11 +416,42 @@ function stableProbes(probes) {
   return probes.map(({ path, status, ok }) => ({ path, status, ok }));
 }
 
-export async function runRailReleasePipeline({ env, boxName, commitOid, fileMap, store, origin, runExec, enableTriad = false }) {
-  const reject = (stage, error, checkReport = null, probeReport = null, triadReport = null) => {
+export async function runRailReleasePipeline({
+  env,
+  boxName,
+  commitOid,
+  fileMap,
+  store,
+  origin,
+  runExec,
+  enableTriad = false,
+  expectedLiveReleaseId = null,
+  expectedSourceImprintSha = "",
+  buildImprintManifest = null,
+}) {
+  const reject = (stage, error, checkReport = null, probeReport = null, triadReport = null, extra = {}) => {
     store.recordRejected({ boxName, commitOid, fileMap, checkReport, probeReport, reason: `${stage}: ${error}` });
-    return { ok: false, stage, error, triadReport, activeRelease: store.getLiveRelease(boxName) };
+    return { ok: false, stage, error, triadReport, activeRelease: store.getLiveRelease(boxName), ...extra };
   };
+  if (expectedLiveReleaseId !== null && expectedLiveReleaseId !== undefined) {
+    const live = store.getLiveRelease(boxName);
+    const cas = await verifyMonotonicDeployCas({
+      liveReleaseId: live ? live.id : null,
+      expectedLiveReleaseId,
+    });
+    if (!cas.ok) {
+      return reject("cas", cas.error, null, null, null, { status: cas.status, code: cas.code });
+    }
+  }
+  if (expectedSourceImprintSha || buildImprintManifest) {
+    const seal = verifyBuildImprintSeal({
+      expectedSourceImprintSha,
+      distImprintManifest: buildImprintManifest,
+    });
+    if (!seal.ok) {
+      return reject("imprint", seal.error, null, null, null, { status: seal.status, code: seal.code });
+    }
+  }
   const parsed = parseRailConfig(fileMap);
   if (!parsed.ok) {return reject("config", parsed.error);}
   const railConfig = parsed.config;
