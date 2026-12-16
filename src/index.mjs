@@ -950,6 +950,7 @@ export class LinuxBox extends DurableObject {
           kwWardenArmed: Boolean(this.kwWarden?.armed),
           kwWardenSelfTestOk: Boolean(this.kwWardenSelfTest?.ok),
           pageIfcEnabled: Boolean(this.kwWarden?.pageIfc),
+          ramIsolated: Boolean(options.isolateRam),
           kernelSha256: this.kernelSha256 || "",
           workerVersionId: this.bootedWorkerVersion || resolveDeployVersion(this.env),
         };
@@ -1076,6 +1077,9 @@ export class LinuxBox extends DurableObject {
             afterTreeHash,
             ...(proofs ? { proofs } : {}),
           });
+          if (options.isolateRam || taintedDuringRun) {
+            await this.resetVm();
+          }
         }
         return {
           ok: true,
@@ -4194,6 +4198,7 @@ export class LinuxBox extends DurableObject {
             env: body.env,
             timeoutMs: effectiveTimeoutMs,
             shadow: effectiveShadow,
+            isolateRam: Boolean(body.isolateRam),
             capabilities: capSpec,
             strace: Boolean(body.strace),
             envelope: body.envelope,
@@ -10599,9 +10604,14 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         forwardHeaders.set("x-spore-git-trailers", buildGitAgentTrailers({ agent: target.identity.agent, cellHost: url.hostname }));
       }
       let forwardBody = request.method === "GET" || request.method === "HEAD" ? undefined : request.body;
-      if (innerPath === "/exec" && request.method === "POST" && target.forceShadow) {
+      const isAnonymousCaller = !target.identity?.user && !target.identity?.agent;
+      if (innerPath === "/exec" && request.method === "POST" && (target.forceShadow || isAnonymousCaller)) {
         const execPayload = await request.json().catch(() => ({}));
-        forwardBody = JSON.stringify({ ...execPayload, shadow: true });
+        forwardBody = JSON.stringify({
+          ...execPayload,
+          ...(target.forceShadow ? { shadow: true } : {}),
+          isolateRam: true,
+        });
         forwardHeaders.set("content-type", "application/json");
         forwardHeaders.delete("content-length");
       }
