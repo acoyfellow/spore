@@ -82,7 +82,7 @@ export interface SporeShellState {
   readonly collapsedDirs: ReadonlyArray<string>;
   readonly wsConnected: boolean;
   readonly previewMounted?: boolean;
-  readonly filesStage?: {readonly kind:"file";readonly path:string} | {readonly kind:"files";readonly dir:string};
+  readonly filesStage?: {readonly kind:"file";readonly path:string} | {readonly kind:"files";readonly dir:string} | null;
   readonly displayRev: number;
   readonly terminal: {
     readonly mounted?: boolean;
@@ -194,8 +194,8 @@ export function reduceSporeShellState(
 ): SporeShellState {
   if (action === "workspace" || action === "initial-workspace") {
     const terminal = { ...st.terminal, open: arg === "terminal", mounted: st.terminal.mounted || arg === "terminal" };
-    const filesStage = action === "initial-workspace" ? undefined : st.stage.kind === "file" || st.stage.kind === "files" ? st.stage
-      : st.stage.kind === "split" ? {kind:"file" as const,path:st.stage.path} : st.filesStage;
+    const filesStage = action === "initial-workspace" ? null : st.stage.kind === "file" || st.stage.kind === "files" ? st.stage
+      : st.stage.kind === "split" ? {kind:"file" as const,path:st.stage.path} : st.filesStage ?? null;
     const stage: SporeShellStage = arg === "branches" ? { kind: "branches" }
       : arg === "preview" || (!arg && st.activeBox.startsWith("lab-")) ? { kind: "display" } : filesStage ?? { kind: "files", dir: "" };
     return { ...st, terminal, stage, filesStage, previewMounted: st.previewMounted || stage.kind === "display" || st.stage.kind === "display", explorerDrawerOpen: false,

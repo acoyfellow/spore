@@ -1,203 +1,90 @@
-import { parseRepoSection } from "../shared/canonical-route.mjs";
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { chromium } from 'playwright-core';
-import { renderSporeSsr } from '../vendor/site-ssr.mjs';
-import { gitPage } from '../src/spores/git-view.mjs';
-import { buildFileRoute } from '../shared/canonical-route.mjs';
-
-const template = readFileSync('site/dist/index.html', 'utf8');
-const origin = 'http://localhost';
-const oid = 'a'.repeat(40);
-const bytes = new TextEncoder().encode('Earlier revision · 雪\nsecond\nthird');
-const blob = { owner:'leo', name:'demo', ref:'topic/docs', view:'blob', filePath:'docs/a #.md' };
-const edit = {...blob,view:'edit'};
-const otherEdit = {...edit,ref:'topic',filePath:'docs/'+blob.filePath};
-const tree = { ...blob, view:'tree', filePath:'docs' };
-const fixtures = new Map();
-for (const [route, result] of [[edit,{oid,bytes}],[otherEdit,{oid,bytes}],[blob, {oid,bytes}], [tree, {oid, entries:[{name:'a #.md',view:'blob',href:buildFileRoute(blob)}]}]]) {
-  const pathname = buildFileRoute(route);
-  const bootPayload = {gitPage:gitPage(route,result)};
-  const ssr = await renderSporeSsr({pathname,bootPayload});
-  assert.ok(ssr.ok && !ssr.failures);
-  assert.ok(ssr.html.includes(route.view === 'tree' ? 'a #.md' : route.view === 'edit' ? 'git-edit-draft' : 'Earlier revision'));
-  fixtures.set(pathname,template.replace('<div id="root"></div>',()=>`<div id="root">${ssr.html}</div><script id="spore-boot" type="application/json">${JSON.stringify(bootPayload)}</script><script id="spore-ssr-state" type="application/json">${ssr.serializedState}</script>`));
-}
-const search = '?tab=repositories&q=alpha&sort=name&visibility=public';
-const profile = {profile:{handle:'leo',displayName:'Leo'}, boxes:['alpha','beta'].map(name=>({name,ownerHandle:'leo',image:'blank',visibility:'public',description:name+' projects'})),starredBoxes:[]};
-const payload = {auth:{loaded:true,authenticated:false,user:null},profile};
-const rendered = await renderSporeSsr({pathname:'/leo',search,bootPayload:payload});
-assert.ok(rendered.ok && !rendered.failures);
-assert.ok(rendered.html.includes('alpha projects') && !rendered.html.includes('beta projects'));
-async function profileHtml(query) {
-  const ssr = await renderSporeSsr({pathname:'/leo',search:query,bootPayload:payload});
-  return template.replace('<div id="root"></div>',()=>`<div id="root">${ssr.html}</div><script id="spore-boot" type="application/json">${JSON.stringify(payload)}</script><script id="spore-ssr-state" type="application/json">${ssr.serializedState}</script>`);
-}
-const repoBoot = {auth:payload.auth,repo:{ok:true,box:'demo',files:[]}};
-for (const view of ['files','branches','preview','branches/demo--br-sun','branches/demo--br-sun/preview']) {
-  const pathname = '/leo/demo/'+view;
-  const workspaceBoot = view.startsWith("branches/") ? {...repoBoot,repo:{...repoBoot.repo,box:"demo--br-sun"}} : repoBoot;
-  const ssr = await renderSporeSsr({pathname,bootPayload:workspaceBoot});
-  fixtures.set(pathname,template.replace('<div id="root"></div>',()=>`<div id="root">${ssr.html}</div><script id="spore-boot" type="application/json">${JSON.stringify(workspaceBoot)}</script><script id="spore-ssr-state" type="application/json">${ssr.serializedState}</script>`));
-}
-const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
-try {
-  for (const width of [390,1280]) {
-    const page = await browser.newPage({viewport:{width,height:800},serviceWorkers:'block'});
-    const errors = [], reads = [];
-    const writes = [];
-    let scripts = 0, branches = 0, previews = 0;
-    page.on('pageerror',e=>errors.push(e.message));
-    await page.route('**/*', async request => {
-      const path = new URL(request.request().url()).pathname;
-      if (request.request().method() === 'PUT') {
-        writes.push([request.request().url(),request.request().postData()]);
-        return request.fulfill({status:writes.length === 1 ? 403 : 200,json:{ok:writes.length > 1}});
-      }
-      if (path === '/api/boxes/demo/branches') {
-        branches++;
-        return request.fulfill({json:{ok:true,ownerHandle:'leo',totalBranches:1,items:[{box:'demo--br-sun',kind:'branch',title:'Sunrise',lane:'active',number:0,score:50}]}});
-      }
-      if (path === '/previews/leo/demo/demo--br-sun/') {
-        return request.fulfill({contentType:'text/html',body:'<p>Sunrise preview</p>'});
-      }
-      if (path === '/apps/leo/demo/') {
-        previews++;
-        return request.fulfill({contentType:'text/html',body:'<p>Preview</p>'});
-      }
-      if (path === '/leo') {return request.fulfill({contentType:'text/html',body:await profileHtml(new URL(request.request().url()).search)});}
-      if (fixtures.has(path)) {return request.fulfill({contentType:'text/html',body:fixtures.get(path)});}
-      if (/^\/assets\/[\w.-]+$/.test(path)) {
-        if (path.endsWith('.js')) {scripts++;}
-        return request.fulfill({path:`site/dist${path}`});
-      }
-      if (/^\/api\/(files|boxes|exec|repo|profile)/.test(path)) {reads.push(path);}
-      return request.abort();
-    });
-    await page.goto(origin+buildFileRoute(tree));
-    await page.getByText('a #.md',{exact:true}).click({timeout:3000});
-    await page.reload();
-    await page.waitForLoadState('networkidle');
-    assert.equal(await page.locator('pre').textContent({timeout:2000}), 'Earlier revision · 雪\nsecond\nthird');
-    assert.equal(await page.locator('body').evaluate(el=>el.scrollWidth),width);
-    await page.goBack();
-    assert.equal(page.url(),origin+buildFileRoute(tree));
-    await page.goForward();
-    assert.equal(page.url(),origin+buildFileRoute(blob));
-    await page.goto(origin+buildFileRoute(blob)+'#L2-L3');
-    await page.waitForFunction(() => window.getSelection()?.toString() === 'second\nthird',null,{timeout:3000});
-    assert.match(await page.title(), /topic\/docs/);
-    page.setDefaultTimeout(2500);
-    const editor = page.locator('#git-edit-draft');
-    const openEdit = async route=>{
-      await page.goto(origin+buildFileRoute(route),{waitUntil:'networkidle'});
-      return editor.inputValue();
-    };
-    assert.equal(await openEdit(edit),new TextDecoder().decode(bytes));
-    await editor.fill('unsaved 雪');
-    assert.equal(await openEdit(otherEdit),new TextDecoder().decode(bytes));
-    assert.equal(await openEdit(edit),'unsaved 雪');
-    assert.deepEqual(writes,[]);
-    await page.locator('#save-draft').click();
-    await page.getByText('Workspace save failed.',{exact:false}).waitFor();
-    assert.equal(await openEdit(edit),'unsaved 雪');
-    await page.locator('#save-draft').click();
-    await page.getByText('Saved to workspace.',{exact:false}).waitFor();
-    assert.deepEqual(writes,Array(2).fill([origin+'/api/files/docs/a%20%23.md?box=demo&owner=leo','unsaved 雪']));
-    assert.equal(await openEdit(edit),new TextDecoder().decode(bytes));
-    await page.goto(origin+'/leo'+search);
-    await page.waitForLoadState('networkidle');
-    const input = page.locator('#profile-repo-search');
-    assert.equal(await input.inputValue(),'alpha');
-    await input.fill('beta');
-    await page.waitForURL('**/leo?tab=repositories&q=beta&sort=name&visibility=public');
-    await page.locator('#profile-repo-sort').selectOption('stars');
-    await page.waitForURL('**/leo?tab=repositories&q=beta&sort=stars&visibility=public');
-    await page.locator('[data-profile-tab=starred]').click();
-    await page.waitForURL('**/leo?tab=starred&q=beta&sort=stars&visibility=public');
-    await page.goBack();
-    assert.equal(await input.inputValue(),'beta');
-    await page.goBack();
-    await page.waitForFunction(()=>document.querySelector('#profile-repo-sort')?.value === 'name');
-    await page.goForward();
-    await page.waitForFunction(()=>document.querySelector('#profile-repo-sort')?.value === 'stars');
-    await page.reload();
-    await page.waitForLoadState('networkidle');
-    assert.equal(await input.inputValue(),'beta');
-    assert.equal(await page.locator('#profile-repo-sort').inputValue(),'stars');
-    assert.equal(await page.getByText('beta projects',{exact:true}).count(),1);
-    assert.deepEqual(reads,[]);
-    await page.goto(origin+'/leo/demo/files');
-    await page.waitForLoadState('networkidle');
-    assert.equal(branches,0);
-    assert.equal(previews,0);
-    await page.locator('#btn-shell-subnav-preview').click();
-    await page.waitForURL('**/leo/demo/preview');
-    await page.locator('#btn-shell-branches').click();
-    await page.waitForURL('**/leo/demo/branches');
-    await page.locator('#branches-page-list a').first().waitFor();
-    assert.equal(branches,1);
-    const childPath = '/leo/demo/branches/demo--br-sun';
-    assert.equal(await page.locator('#branches-page-list a').first().getAttribute('href'),childPath);
-    await page.goBack();
-    await page.locator('iframe[title="Live app for demo"]').waitFor();
-    assert.equal(previews,1);
-    assert.deepEqual(errors,[]);
-    assert.deepEqual(reads.sort(),["/api/boxes/demo","/api/boxes/demo/git","/api/boxes/demo/subscribe"]);
-    await page.goto(origin+childPath);
-    await page.waitForLoadState('networkidle');
-    await page.locator('#btn-shell-subnav-preview').click();
-    await page.waitForURL(origin+childPath+'/preview');
-    await page.frameLocator('iframe[title="Live app for demo--br-sun"]').getByText('Sunrise preview').waitFor();
-    await page.reload();
-    await page.frameLocator('iframe[title="Live app for demo--br-sun"]').getByText('Sunrise preview').waitFor();
-    await page.goBack();
-    assert.equal(page.url(),origin+childPath);
-    assert.deepEqual(errors,[]);
-    assert.ok(scripts>0);
-    console.log({width,fixture:'git, profile, workspace',previews,branches,scripts,errors,reads});
-    await page.close();
+// Run after site:build. All dev servers and fixture writes stay on loopback.
+import {spawn,execFileSync} from 'node:child_process';
+import {once} from 'node:events';
+import {createServer} from 'node:net';
+import {accessSync,closeSync,constants,mkdirSync,mkdtempSync,openSync,readFileSync,writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
+import {chromium} from 'playwright-core';
+const env={...process.env,CHROMIUM_PATH:process.env.CHROMIUM_PATH||chromium.executablePath(),
+  CLOUDFLARE_ACCOUNT_ID:'29db7c74093386544fed8046ef083a4b',WRANGLER_SEND_METRICS:'false',CI:'1'};
+accessSync(env.CHROMIUM_PATH,constants.X_OK);
+const head=()=>execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+mkdirSync('.git/mission',{recursive:true});
+const dir=mkdtempSync('.git/mission/matrix-');
+const receipts={sha:head(),checks:[]};
+console.log(dir,receipts.sha);
+const active=new Set(),used=new Set();
+async function freePort(){
+  for(;;){
+    const server=createServer();server.listen(0,'127.0.0.1');await once(server,'listening');
+    const {port}=server.address();server.close();await once(server,'close');
+    if(!used.has(port)){used.add(port);return port;}
   }
-
-  // Section fixture smoke coverage only. Not a latency benchmark.
-  const sectionFixtures = [
-    ["/leo/demo/commits", { route: parseRepoSection("/leo/demo/commits"), canonicalPath: "/leo/demo/commits", owner: "leo", name: "demo", kind: "commits", commits: [{ sha: oid, shortSha: oid.slice(0, 7), author: "Leo", message: "Initial commit", parents: [] }] }],
-    ["/leo/demo/pulls", { route: parseRepoSection("/leo/demo/pulls"), canonicalPath: "/leo/demo/pulls", owner: "leo", name: "demo", kind: "pulls", items: [{ id: 1, title: "Add canonical routing", status: "open" }] }],
-    ["/leo/demo/snapshots", { route: parseRepoSection("/leo/demo/snapshots"), canonicalPath: "/leo/demo/snapshots", owner: "leo", name: "demo", kind: "snapshots", snapshots: [{ id: "snap-1", ts: "2026-12-16T00:00:00Z" }] }],
-    ["/leo/demo/replay/t1?step=1", { route: parseRepoSection("/leo/demo/replay/t1", "?step=1"), canonicalPath: "/leo/demo/replay/t1?step=1", owner: "leo", name: "demo", kind: "replay", traces: [{ id: "t1", cmd: "echo 1" }, { id: "t2", cmd: "echo 2" }], stepIndex: 1 }],
-  ];
-  for (const [secUrl, secData] of sectionFixtures) {
-    const u = new URL(origin + secUrl);
-    const ssr = await renderSporeSsr({ pathname: u.pathname, search: u.search, bootPayload: { repoSection: secData } });
-    assert.ok(ssr.ok && !ssr.failures, secUrl);
-    fixtures.set(secUrl, template.replace("<div id=\"root\"></div>", () => `<div id="root">${ssr.html}</div><script id="spore-boot" type="application/json">${JSON.stringify({ repoSection: secData })}</script><script id="spore-ssr-state" type="application/json">${ssr.serializedState}</script>`));
+}
+function signal(proc,sig){
+  if(!proc.pid){return;}
+  try {process.kill(-proc.pid,sig);} catch(e){if(e.code!=='ESRCH'){throw e;}}
+}
+for(const sig of ['SIGTERM','SIGINT']){process.once(sig,()=>{
+  for(const child of active){signal(child,'SIGTERM');}
+  process.exit(sig==='SIGINT'?130:143);
+});}
+function launch(label,bin,args,vars){
+  const file=`${dir}/${label}.log`,fd=openSync(file,'wx');
+  const child=spawn(bin,args,{env:{...env,...vars},detached:true,stdio:['ignore',fd,fd]});
+  closeSync(fd);active.add(child);
+  const exited=once(child,'exit').then(([code,reason])=>({code,reason}),e=>({code:null,reason:e.message}));
+  return {child,file,exited};
+}
+async function stop({child,exited}){
+  signal(child,'SIGTERM');
+  await Promise.race([exited,delay(3000,null,{ref:false})]);
+  signal(child,'SIGKILL');active.delete(child);
+}
+async function ready(proc,port){
+  const deadline=Date.now()+90000;
+  while(Date.now()<deadline){
+    if(proc.child.exitCode!==null||proc.child.signalCode||!proc.child.pid){break;}
+    if(readFileSync(proc.file,'utf8').includes(`Ready on http://127.0.0.1:${port}`)){return;}
+    await delay(150);
   }
-
-  for (const width of [390,1280]) {
-    const page = await browser.newPage({viewport:{width,height:820}});
-    const errors = [];
-    const unexpected = [];
-    let versionReads = 0;
-    page.on('pageerror',error=>errors.push(error.message));
-    await page.route('**/*', route=>{
-      const u = new URL(route.request().url());
-      const key = u.pathname + u.search;
-      if (key === "/api/version" && route.request().method() === "GET") {versionReads++; return route.fulfill({json:{version:"fixture"}});}
-      if (fixtures.has(key)) {return route.fulfill({contentType:'text/html',body:fixtures.get(key)});}
-      if (u.pathname.startsWith('/assets/')) {return route.fulfill({path:'site/dist'+u.pathname});}
-      if (u.pathname.startsWith('/api/') || route.request().method() !== 'GET') {unexpected.push(key);}
-      return route.fulfill({status:404,body:''});
-    });
-    const markers = ['Initial commit','Add canonical routing','snap-1','echo 2'];
-    for (const [i,[path]] of sectionFixtures.entries()) {
-      await page.goto(origin+path,{waitUntil:'networkidle'});
-      assert.ok((await page.locator('main').innerText()).includes(markers[i]),path);
-      assert.equal(page.url(), origin+path);
+  throw new Error('No Wrangler readiness: '+proc.file+'\n'+readFileSync(proc.file,'utf8').slice(-750));
+}
+async function run(label,entry){
+  const started=Date.now(),procs=[];
+  const result={label,ok:false};
+  const start=(...args)=>{const p=launch(...args);procs.push(p);return p;};
+  try {
+    const vars={};
+    if(entry){
+      const port=await freePort();vars.ROUTING_TEST_PORT=String(port);
+      const args=['dev',...(entry==='default'?[]:[`test/workerd/${entry}-fixture.mjs`]),'--local','--ip','127.0.0.1','--port',String(port),'--inspector-port','0','--persist-to',`${dir}/${label}-storage`,'--show-interactive-dev-session=false'];
+      if(entry==='git'){vars.FIXTURE_GIT_PORT=String(await freePort());args.push('--var','FIXTURE_GIT_PORT:'+vars.FIXTURE_GIT_PORT);}
+      await ready(start(label+'-dev','node_modules/.bin/wrangler',args,vars),port);
+      if(label==='measure-profile-routing'){
+        vars.BASELINE_PORT=String(await freePort());
+        await ready(start('baseline','bash',['scripts/serve-routing-baseline.sh'],vars),vars.BASELINE_PORT);
+      }
     }
-    assert.deepEqual(errors,[]);
-    assert.deepEqual(unexpected,[]);
-    assert.ok(versionReads <= markers.length);
-    console.log({width,sections:markers.length,versionReads,errors,unexpected});
-    await page.close();
+    const check=start(label,process.execPath,[`scripts/${label}.mjs`],vars);
+    const outcome=await Promise.race([check.exited,delay(240000,{code:null,reason:'timeout'},{ref:false})]);
+    Object.assign(result,outcome);
+    const log=readFileSync(check.file);
+    result.sha256=createHash('sha256').update(log).digest('hex');
+    if(outcome.code!==0){throw new Error(log.toString().slice(-1200));}
+    if(procs.slice(0,-1).some(p=>p.child.exitCode!==null||p.child.signalCode)){throw new Error('Worker exited early');}
+    result.ok=true;
+  } catch(e){result.error=e.message;process.exitCode=1;}
+  finally {
+    await Promise.all(procs.map(stop));
+    result.ms=Date.now()-started;receipts.checks.push(result);
+    writeFileSync(dir+'/receipt.json',JSON.stringify(receipts,null,2));console.log(JSON.stringify(result));
   }
-} finally {await browser.close();}
+}
+for(const [label,entry] of [['check-routing-hydration'],['check-routing-http','default'],['check-vite-routing','vite'],
+  ['check-branch-routing','branch'],['check-pwa-routing','branch'],['check-profile-intent','branch'],
+  ['check-section-routing','section'],['check-git-routing','git'],['measure-profile-routing','branch']]){
+  await run(label,entry);
+}
+if(head()!==receipts.sha){throw new Error('HEAD changed during verification');}

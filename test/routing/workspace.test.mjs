@@ -13,6 +13,10 @@ for (const workspace of ['files','preview','branches','terminal','settings']) {
     const bootPayload = {auth:{loaded:true,authenticated:false,user:null},repo:{ok:true,box:'demo',files:[]}};
     const result = await renderSporeSsr({pathname,bootPayload});
     assert.equal(result.failures,0);
+    const shell=JSON.parse(result.serializedState)["/SporeApp"]?.shell;
+    assert.equal(shell?.activeBox,"demo",pathname+" must serialize owner workspace state");
+    assert.equal(shell.terminal.open,workspace==="terminal");
+    assert.equal(shell.stage.kind,workspace==="preview"?"display":workspace==="branches"?"branches":"files");
     assert.match(result.html,/href="\/leo\/demo\/branches"/);
     assert.equal(result.html.includes('shell-branches-page'),workspace === 'branches');
     assert.equal(result.html.includes('src="/apps/leo/demo/'),workspace === 'preview');

@@ -39,6 +39,9 @@ for(const stage of ['','files','preview','terminal']) {
     const bootPayload = {auth:{loaded:true,authenticated:false,user:null},repo:{ok:true,box:id,files:[]}};
     const result = await renderSporeSsr({pathname,bootPayload});
     assert.equal(result.failures,0);
+    const shell=JSON.parse(result.serializedState)["/SporeApp"]?.shell;
+    assert.equal(shell?.activeBox,id,pathname+" must serialize branch state");
+    assert.equal(shell.terminal.open,stage==="terminal");
     assert.ok(result.html.includes(`href="${root}/files"`));
     assert.ok(result.html.includes(`href="${root}/preview"`));
     assert.equal(result.html.includes(`src="${preview}?`),stage === 'preview');
