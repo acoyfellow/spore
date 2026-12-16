@@ -1,3 +1,4 @@
+import { loginHref } from "./app/login-link";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { appShell, sharedTopBar } from './chrome';
@@ -873,7 +874,7 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                 .children(
                   !p.auth.authenticated
                     ? h.a
-                        .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(`/spore/${p.box}`)}`)
+                        .attr("href", loginHref(p.auth.loginUrl))
                         .id("btn-private-box-signin")
                         .class(
                           "px-4 py-2.5 text-xs font-semibold bg-[#15803d] dark:bg-[#84ff4e] text-white dark:text-[#070b08] hover:opacity-90 no-underline"

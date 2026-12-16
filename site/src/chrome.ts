@@ -1,3 +1,4 @@
+import { loginHref } from "./app/login-link";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { sporeFace } from "./spore-face";
@@ -95,6 +96,7 @@ export const themeIconButton = <M>(h: Html.H<M>, onToggle: M) =>
 export interface TopBarProps<M> {
   readonly activeBox: string | null;
   readonly statusMeta?: string | null;
+  readonly loginReturn?: string;
   readonly auth: AuthState;
   readonly boxes: ReadonlyArray<SavedBox>;
   readonly switcherOpen: boolean;
@@ -317,7 +319,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                               .class("text-xs text-[var(--sp-text-subtle)] leading-relaxed m-0")
                               .children("Save private Linux boxes to your account and toggle public sharing whenever you want."),
                             h.a
-                              .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(typeof location !== "undefined" ? location.pathname + location.search : "/")}`)
+                              .attr("href", loginHref(p.auth.loginUrl, "", typeof location === "undefined" ? { pathname: p.loginReturn || "/", search: "", hash: "" } : location))
                               .id("btn-dropdown-cf-oauth")
                               .class("sp-btn sp-btn-primary w-full no-underline")
                               .children("Continue with Cloudflare →"),
@@ -451,7 +453,7 @@ export const sharedTopBar = <M>(h: Html.H<M>, p: TopBarProps<M>) => {
                     .children(h.path.attrs({ d: "M8 3.25v9.5M3.25 8h9.5" }))
                 )
             : h.a
-                .attr("href", `${p.auth.loginUrl}?next=${encodeURIComponent(typeof location !== "undefined" ? location.pathname + location.search : "/")}`)
+                .attr("href", loginHref(p.auth.loginUrl, "", typeof location === "undefined" ? { pathname: p.loginReturn || "/", search: "", hash: "" } : location))
                 .id("btn-header-signin")
                 .class("sp-btn sp-btn-primary sp-btn-sm no-underline")
                 .children("Sign in")

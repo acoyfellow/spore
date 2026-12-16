@@ -1,3 +1,4 @@
+import { syncLoginLinks } from "./app/login-link";
 import { attachDraft } from "./app/git-draft";
 import "./app.css";
 import { Effect, Layer } from "effect";
@@ -76,9 +77,15 @@ if (rootEl && !breakoutIfNestedInSameOriginIframe()) {
   } else {
     syncDocumentTitle(initialRoute.page, initialRoute.docSlug, initialRoute.box, initialRoute.lab);
   }
+  syncLoginLinks();
+  window.addEventListener('hashchange',syncLoginLinks);
+  window.addEventListener('popstate',syncLoginLinks);
+  document.addEventListener('click',event=>{
+    if (event.target instanceof Element && event.target.closest('#btn-header-signin, #btn-dropdown-cf-oauth')) {syncLoginLinks();}
+  },true);
   startProdHotReloadWatcher({
     onNewVersion: ({ from, to }) => {
-      saveReloadState({ path: location.pathname + location.search, from, to, ts: Date.now() });
+      saveReloadState({ path: location.pathname + location.search + location.hash, from, to, ts: Date.now() });
       const banner = document.createElement("div");
       banner.id = "spore-hot-reload-toast";
       banner.className =

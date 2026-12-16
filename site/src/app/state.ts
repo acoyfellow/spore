@@ -162,6 +162,7 @@ export const AppProps = Schema.Struct({
   initialWorkspace: Schema.String,
   initialParent: Schema.String,
   initialSearch: Schema.String,
+  initialPath: Schema.String,
   initialOwner: Schema.NullOr(Schema.String),
   initialFile: Schema.NullOr(Schema.String),
   initialBoot: Schema.Unknown,
@@ -333,6 +334,7 @@ export const AppModel = Schema.Struct({
   demo: Schema.Unknown,
   sketch: Schema.Unknown,
   shell: Schema.Unknown,
+  loginReturn: Schema.String,
   repoSection: Schema.Unknown,
   gitPage: Schema.Unknown,
   branchParent: Schema.String,
@@ -442,6 +444,7 @@ export type AppModel = Omit<
   readonly demo: DemoPageState;
   readonly sketch: SketchState;
   readonly shell: SporeShellState;
+  readonly loginReturn: string;
   readonly repoOwner: string | null;
   readonly homeFeedTab: HomeFeedTab;
   readonly homeBoxFilter: string;

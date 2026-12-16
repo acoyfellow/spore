@@ -354,6 +354,7 @@ export const SporeApp = Html.component({
       ),
       repoOwner: $.props.initialOwner,
       branchParent: $.props.initialParent,
+      loginReturn: $.props.initialPath + $.props.initialSearch,
       repoSection: boot?.repoSection ?? null,
       gitPage: boot?.gitPage ?? null,
       homeFeedTab: "official",
@@ -2981,6 +2982,7 @@ export const SporeApp = Html.component({
       );
     }
     const sharedNav = {
+      loginReturn: typed.loginReturn,
       auth: typed.auth,
       boxes: typed.boxes,
       switcherOpen: typed.switcherOpen,
@@ -3693,6 +3695,7 @@ export function buildInitialAppProps(opts: {
       initialParent: initialRoute.parent || "",
       initialWorkspace: initialRoute.workspace || "",
       initialSearch: opts.search,
+      initialPath: opts.pathname,
       initialPage: initialRoute.page,
       initialDoc: initialRoute.docSlug,
       initialBox: extPreviewBox || autoImportBox || initialRoute.box,

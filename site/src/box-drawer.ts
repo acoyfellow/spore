@@ -1,3 +1,4 @@
+import { loginHref } from "./app/login-link";
 import type { Html } from "effect/ui/html";
 import { StickyScrollMount } from "./chat-scroll";
 import type { SavedBox } from "./chrome";
@@ -1025,14 +1026,14 @@ export function renderBoxDrawer<M>(h: Html.H<M>, p: BoxDrawerProps<M>) {
                             h.a
                               .attr(
                                 "href",
-                                `/auth/login?scope=${encodeURIComponent("user-details.read r2.read r2.write")}&next=${encodeURIComponent(`/spore/${p.box}`)}`
+                                loginHref("/auth/login", "user-details.read r2.read r2.write")
                               )
                               .class("px-2.5 py-1 text-[11px] font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] no-underline")
                               .children("+ Request R2 Scope"),
                             h.a
                               .attr(
                                 "href",
-                                `/auth/login?scope=${encodeURIComponent("user-details.read workers_scripts.write")}&next=${encodeURIComponent(`/spore/${p.box}`)}`
+                                loginHref("/auth/login", "user-details.read workers_scripts.write")
                               )
                               .class("px-2.5 py-1 text-[11px] font-mono border border-[#cdd7c9] dark:border-[#1e3024] hover:border-[#16a34a] no-underline")
                               .children("+ Request Workers Scope")
