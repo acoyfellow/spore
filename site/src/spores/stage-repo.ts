@@ -313,7 +313,7 @@ export function renderSporeWorkbenchView<M>(
 
     h.div.class("rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)] p-3 flex flex-col gap-2 text-xs").children(
       h.div.class("flex items-center justify-between gap-2").children(
-        h.span.class("font-medium text-[var(--sp-text)]").children("Git & front doors"),
+        h.span.class("font-medium text-[var(--sp-text)]").children("Connect"),
         h.button
           .attr("type", "button")
           .class("text-[11px] font-mono text-[var(--sp-accent)] hover:underline cursor-pointer")

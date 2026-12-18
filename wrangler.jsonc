@@ -47,6 +47,36 @@
   "browser": {
     "binding": "BROWSER"
   },
+  "queues": {
+    "producers": [
+      {
+        "binding": "SPORE_QUEUE",
+        "queue": "spore-jobs"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "spore-jobs",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 3,
+        "dead_letter_queue": "spore-jobs-dlq"
+      }
+    ]
+  },
+  "vectorize": [
+    {
+      "binding": "SPORE_VEC",
+      "index_name": "spore-mem"
+    }
+  ],
+  "workflows": [
+    {
+      "name": "spore-run-workflow",
+      "binding": "SPORE_WORKFLOW",
+      "class_name": "SporeRunWorkflow"
+    }
+  ],
   "services": [
     {
       "binding": "SCOUT",
@@ -71,6 +101,10 @@
     {
       "binding": "DO86",
       "service": "spore-do86"
+    },
+    {
+      "binding": "SECRET_BROKER",
+      "service": "spore-secret-broker"
     }
   ],
   "version_metadata": {

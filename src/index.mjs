@@ -9,7 +9,7 @@ import { privateModules } from "./spores/private-modules.mjs";
 import { isolatePreview } from "./spores/preview-policy.mjs";
 import { readRepoProof } from "./spores/repo-proofs.mjs";
 import { readRunHistory } from "./spores/run-history.mjs";
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, WorkflowEntrypoint } from "cloudflare:workers";
 import kernelMod from "../vendor/unkernel.wasm";
 import amberDqWasm from "../vendor/amber/dq.wasm";
 import jqBin from "../vendor/bin/jq.bin";
@@ -8240,10 +8240,68 @@ async function handleControlPlaneRoutes(request, env, url, ctx = null) {
   );
 }
 
+export class SporeRunWorkflow extends WorkflowEntrypoint {
+  async run(event, step) {
+    const payload = event?.payload && typeof event.payload === "object" ? event.payload : {};
+    const box = sanitizeBoxName(payload.box || "lab-workflows");
+    const cmd = typeof payload.cmd === "string" && payload.cmd.trim() ? payload.cmd.trim().slice(0, 512) : "uname -s -m && ls -la /workspace";
+    const validated = await step.do("validate-input", async () => ({
+      box,
+      cmd,
+      startedAt: new Date().toISOString(),
+    }));
+    const execResult = await step.do("exec-in-spore", async () => {
+      if (!this.env?.SPORE) {
+        return { ok: false, exitCode: 1, stdout: "", stderr: "SPORE Durable Object binding unavailable" };
+      }
+      const stub = this.env.SPORE.get(this.env.SPORE.idFromName(validated.box));
+      const res = await stub.fetch(
+        new Request(`https://spore.internal/exec?box=${encodeURIComponent(validated.box)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ cmd: validated.cmd, timeoutMs: 15_000, shadow: true, fs: "ro", net: false }),
+        })
+      );
+      const data = await res.json().catch(() => ({}));
+      return {
+        ok: Boolean(data.ok),
+        exitCode: Number(data.exitCode ?? (res.ok ? 0 : 1)),
+        stdout: String(data.stdout || "").slice(0, 4096),
+        stderr: String(data.stderr || "").slice(0, 2048),
+      };
+    });
+    return {
+      ok: execResult.ok,
+      box: validated.box,
+      cmd: validated.cmd,
+      startedAt: validated.startedAt,
+      finishedAt: new Date().toISOString(),
+      result: execResult,
+    };
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const res = await handleSporeWorkerFetch(request, env, ctx);
     return stampVersionHeader(res, resolveDeployVersion(env));
+  },
+  async queue(batch, env) {
+    for (const msg of batch.messages) {
+      try {
+        const body = msg.body && typeof msg.body === "object" ? msg.body : {};
+        if (body.kind === "vectorize-upsert" && env?.SPORE_VEC && env?.AI && typeof body.text === "string" && typeof body.id === "string") {
+          const emb = await env.AI.run("@cf/baai/bge-small-en-v1.5", { text: [body.text.slice(0, 2000)] });
+          const vec = emb?.data?.[0];
+          if (Array.isArray(vec) && vec.length === 384) {
+            await env.SPORE_VEC.upsert([{ id: body.id.slice(0, 64), values: vec, metadata: body.metadata || {} }]);
+          }
+        }
+        msg.ack();
+      } catch {
+        msg.retry();
+      }
+    }
   },
 };
 
@@ -8935,6 +8993,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           "/docs/git",
           "/docs/cell",
           "/docs/bindings",
+          "/docs/languages",
           "/docs/limits",
           "/docs/gvx",
         ].includes(url.pathname.replace(/\/+$/, ""))) &&
@@ -8970,6 +9029,127 @@ async function handleSporeWorkerFetch(request, env, ctx) {
     const ogPosterMatch = request.method === "GET" ? /^\/og\/spore\/([^/]+)\.png$/.exec(url.pathname) : null;
     if (ogPosterMatch) {
       return handleSporeOgPosterRoute(request, env, url, ogPosterMatch[1]);
+    }
+    if (url.pathname === "/api/bindings" && request.method === "GET") {
+      const bindings = {
+        SPORE: Boolean(env.SPORE),
+        SPORE_BINS: Boolean(env.SPORE_BINS),
+        ARTIFACTS: Boolean(env.ARTIFACTS),
+        ANALYTICS: Boolean(env.ANALYTICS),
+        AI: Boolean(env.AI),
+        LOADER: Boolean(env.LOADER),
+        BROWSER: Boolean(env.BROWSER),
+        SPORE_QUEUE: Boolean(env.SPORE_QUEUE),
+        SPORE_VEC: Boolean(env.SPORE_VEC),
+        SPORE_WORKFLOW: Boolean(env.SPORE_WORKFLOW),
+        SECRET_BROKER: Boolean(env.SECRET_BROKER),
+        SCOUT: Boolean(env.SCOUT),
+        LIBCF: Boolean(env.LIBCF),
+        VITE: Boolean(env.VITE),
+        GIT_ENGINE: Boolean(env.GIT_ENGINE),
+        NIMBUS: Boolean(env.NIMBUS),
+        DO86: Boolean(env.DO86),
+        ASSETS: Boolean(env.ASSETS),
+        CF_VERSION_METADATA: Boolean(env.CF_VERSION_METADATA),
+      };
+      const boundCount = Object.values(bindings).filter(Boolean).length;
+      return Response.json(
+        { ok: true, boundCount, total: Object.keys(bindings).length, bindings },
+        { headers: { "cache-control": "no-store" } }
+      );
+    }
+    if (url.pathname === "/api/search/semantic" && request.method === "POST") {
+      if (!env.SPORE_VEC || !env.AI) {
+        return Response.json({ ok: false, error: "Vectorize or Workers AI binding not configured" }, { status: 503 });
+      }
+      const body = await request.json().catch(() => ({}));
+      const query = String(body.query || "").trim().slice(0, 1000);
+      const topK = Math.min(Math.max(Number(body.topK || 8), 1), 20);
+      if (!query) {
+        return Response.json({ ok: false, error: "query is required" }, { status: 400 });
+      }
+      const emb = await env.AI.run("@cf/baai/bge-small-en-v1.5", { text: [query] });
+      const vec = emb?.data?.[0];
+      if (!Array.isArray(vec) || vec.length !== 384) {
+        return Response.json({ ok: false, error: "embedding failed" }, { status: 502 });
+      }
+      const res = await env.SPORE_VEC.query(vec, { topK, returnMetadata: "all" });
+      return Response.json({ ok: true, engine: "@cf/baai/bge-small-en-v1.5", index: "spore-mem", matches: res.matches || [] });
+    }
+    if (url.pathname === "/api/search/semantic/index" && request.method === "POST") {
+      const idn = await resolveIdentityWithCrew(request, env);
+      if (!idn.authenticated) {
+        return Response.json({ ok: false, error: "Authentication required" }, { status: 401 });
+      }
+      if (!env.SPORE_VEC || !env.AI) {
+        return Response.json({ ok: false, error: "Vectorize or Workers AI binding not configured" }, { status: 503 });
+      }
+      const body = await request.json().catch(() => ({}));
+      const items = Array.isArray(body.items) ? body.items.slice(0, 50) : [];
+      if (items.length === 0) {
+        return Response.json({ ok: false, error: "items[] required" }, { status: 400 });
+      }
+      const texts = items.map((it) => String(it.text || `${it.id || ""} ${it.description || ""}`).trim().slice(0, 1500));
+      const emb = await env.AI.run("@cf/baai/bge-small-en-v1.5", { text: texts });
+      const rows = [];
+      for (let i = 0; i < items.length; i++) {
+        const vec = emb?.data?.[i];
+        const rawId = String(items[i]?.id || `doc-${i}`).slice(0, 64);
+        if (Array.isArray(vec) && vec.length === 384) {
+          rows.push({ id: rawId, values: vec, metadata: items[i]?.metadata || {} });
+        }
+      }
+      if (rows.length > 0) {
+        await env.SPORE_VEC.upsert(rows);
+      }
+      return Response.json({ ok: true, indexed: rows.length, index: "spore-mem" });
+    }
+    if (url.pathname === "/api/workflows/run" && request.method === "POST") {
+      const idn = await resolveIdentityWithCrew(request, env);
+      if (!idn.authenticated) {
+        return Response.json({ ok: false, error: "Authentication required" }, { status: 401 });
+      }
+      if (!env.SPORE_WORKFLOW) {
+        return Response.json({ ok: false, error: "SPORE_WORKFLOW binding not configured" }, { status: 503 });
+      }
+      const body = await request.json().catch(() => ({}));
+      const box = sanitizeBoxName(body.box || "lab-workflows");
+      const cmd = typeof body.cmd === "string" && body.cmd.trim() ? body.cmd.trim().slice(0, 512) : "uname -s -m && ls -la /workspace";
+      const instance = await env.SPORE_WORKFLOW.create({ params: { box, cmd } });
+      const status = await instance.status().catch(() => ({ status: "queued" }));
+      return Response.json({ ok: true, id: instance.id, workflow: "spore-run-workflow", status }, { status: 202 });
+    }
+    const wfMatch = request.method === "GET" ? /^\/api\/workflows\/([a-zA-Z0-9_-]{4,80})$/.exec(url.pathname) : null;
+    if (wfMatch) {
+      if (!env.SPORE_WORKFLOW) {
+        return Response.json({ ok: false, error: "SPORE_WORKFLOW binding not configured" }, { status: 503 });
+      }
+      try {
+        const instance = await env.SPORE_WORKFLOW.get(wfMatch[1]);
+        const status = await instance.status();
+        return Response.json({ ok: true, id: wfMatch[1], status });
+      } catch (err) {
+        return Response.json({ ok: false, error: String(err?.message || err) }, { status: 404 });
+      }
+    }
+    if (url.pathname === "/api/queue/enqueue" && request.method === "POST") {
+      const idn = await resolveIdentityWithCrew(request, env);
+      if (!idn.authenticated) {
+        return Response.json({ ok: false, error: "Authentication required" }, { status: 401 });
+      }
+      if (!env.SPORE_QUEUE) {
+        return Response.json({ ok: false, error: "SPORE_QUEUE binding not configured" }, { status: 503 });
+      }
+      const body = await request.json().catch(() => ({}));
+      const msg = {
+        kind: typeof body.kind === "string" ? body.kind.slice(0, 40) : "noop",
+        id: typeof body.id === "string" ? body.id.slice(0, 64) : undefined,
+        text: typeof body.text === "string" ? body.text.slice(0, 2000) : undefined,
+        metadata: body.metadata && typeof body.metadata === "object" ? body.metadata : undefined,
+        enqueuedAt: new Date().toISOString(),
+      };
+      await env.SPORE_QUEUE.send(msg);
+      return Response.json({ ok: true, queue: "spore-jobs", enqueued: msg }, { status: 202 });
     }
     if (url.pathname === "/api/import" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));

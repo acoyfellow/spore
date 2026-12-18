@@ -75,10 +75,17 @@ async function runReplay(stub, box) {
 export async function runQueuesLab({ env, action = "demo", box = "lab-queues" }) {
   const t0 = Date.now();
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
+  const queueBound = Boolean(env?.SPORE_QUEUE && typeof env.SPORE_QUEUE.send === "function");
   if (action === "replay") {
     const out = await runReplay(stub, box);
-    return { ...out, wallMs: Date.now() - t0, zeroContainers: true };
+    if (queueBound && out.ok) {
+      await env.SPORE_QUEUE.send({ kind: "noop", box, action: "replay", ts: Date.now() }).catch(() => {});
+    }
+    return { ...out, queueBound, wallMs: Date.now() - t0, zeroContainers: true };
   }
   const { queue, dlq } = await runDemo(stub, box);
-  return { ok: true, queue, dlq, wokenBox: box, wallMs: Date.now() - t0, zeroContainers: true };
+  if (queueBound) {
+    await env.SPORE_QUEUE.send({ kind: "noop", box, action: "demo", jobs: queue.length, dlq: dlq.length, ts: Date.now() }).catch(() => {});
+  }
+  return { ok: true, queue, dlq, queueBound, wokenBox: box, wallMs: Date.now() - t0, zeroContainers: true };
 }

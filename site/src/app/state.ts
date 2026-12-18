@@ -145,6 +145,7 @@ export const DocSlugSchema = Schema.Literals([
   "git",
   "cell",
   "bindings",
+  "languages",
   "limits",
   "gvx",
 ]);

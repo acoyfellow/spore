@@ -1586,7 +1586,7 @@ export function renderSporeShellView<M>(
     { group: "Layout", label: shell.explorer === "tree" ? "Hide Explorer" : "Show Explorer", hint: "⌘B", action: () => opts.onShellAction("toggle-explorer") },
     { group: "Layout", label: shell.terminal.open ? "Hide Terminal dock" : "Open Terminal dock", hint: "⌃`", action: () => opts.onShellAction("toggle-terminal") },
     { group: "Settings", label: "General & visibility", hint: currentVis, action: () => opts.onShellAction("open-modal", "general") },
-    { group: "Settings", label: "Git & Front Doors", hint: "clone · MCP · WS", action: () => opts.onShellAction("open-modal", "doors") },
+    { group: "Settings", label: "Connect (Git · MCP · WS)", hint: "clone · MCP · WS", action: () => opts.onShellAction("open-modal", "doors") },
     { group: "Settings", label: "Collaborators", hint: "Invite", action: () => opts.onShellAction("open-modal", "collaborators") },
     { group: "Settings", label: "History & Rewind", hint: `step #${repo.currentStep}`, action: () => opts.onShellAction("open-modal", "history") },
     { group: "Settings", label: "Snapshots & RAM", hint: "DO SQLite", action: () => opts.onShellAction("open-modal", "snapshots") },

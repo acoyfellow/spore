@@ -176,6 +176,20 @@ async function persistIndex(env, box) {
       );
     } catch {}
   }
+  if (env?.SPORE_VEC && typeof env.SPORE_VEC.upsert === "function") {
+    try {
+      const vectors = [...docs.values()]
+        .filter((d) => Array.isArray(d.vector) && d.vector.length === 384)
+        .map((d) => ({
+          id: `${box}:${d.slug}`.slice(0, 64),
+          values: d.vector,
+          metadata: { box, slug: d.slug, title: String(d.title || d.slug).slice(0, 120), path: d.path || "" },
+        }));
+      if (vectors.length > 0) {
+        await env.SPORE_VEC.upsert(vectors);
+      }
+    } catch {}
+  }
 }
 
 function snippetOf(body) {

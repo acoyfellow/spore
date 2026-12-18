@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";
 import type { Html } from "effect/ui/html";
+import languageLabSpecs from "../../shared/language-lab.json";
 
 export type DocSlug =
   | "install"
@@ -14,6 +15,7 @@ export type DocSlug =
   | "network"
   | "snapshots"
   | "swarms"
+  | "languages"
   | "limits"
   | "gvx";
 
@@ -38,7 +40,7 @@ export const DOC_PAGES: ReadonlyArray<DocPageMeta> = [
     path: "/docs/concepts",
     label: "Concepts",
     title: "Core concepts",
-    summary: "Every Spore term defined once: Spore, the five doors, Private Cell, snapshots, and kernel taint enforcement.",
+    summary: "Every Spore term defined once: Spore, how you connect, Private Cell, snapshots, and kernel taint enforcement.",
   },
   {
     slug: "cell",
@@ -102,6 +104,13 @@ export const DOC_PAGES: ReadonlyArray<DocPageMeta> = [
     label: "Swarms & Forks",
     title: "Parallel Durable Object swarms",
     summary: "Fork 1–8 isolated child Durable Objects in parallel, pinpoint first syscall divergence, and keep the cleanest run.",
+  },
+  {
+    slug: "languages",
+    path: "/docs/languages",
+    label: "Languages",
+    title: "Languages & polyglot runtimes",
+    summary: "Every language and binary staged inside Linux 7.3 aarch64 right now, how to invoke it, and honest status for experimental runners.",
   },
   {
     slug: "limits",
@@ -486,7 +495,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
           ]
         ),
 
-        sectionHeading(h, "qs-use", "3. Use it through any door"),
+        sectionHeading(h, "qs-use", "3. Connect from anywhere"),
         codeBlock(h, p, {
           key: "qs-doors-sh",
           label: "Shell, Git, and MCP against the exact same Spore",
@@ -948,6 +957,43 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
       );
   }
 
+  if (p.slug === "languages") {
+    const readyRows: ReadonlyArray<readonly [string, string]> = [
+      ["C99 (tcc)", "/opt/bin/tcc -static main.c -o /tmp/app && /tmp/app · Native aarch64 static ELF (musl, omit -lm)"],
+      ["JavaScript", "qjs -e 'console.log(42)' · QuickJS ES2023 inside Linux 7.3"],
+      ["Lua", "lua -e 'print(42)' · Static aarch64 Lua 5.4"],
+      ["Janet", "janet -e '(print (+ 40 2))' · Static aarch64 Lisp/Janet"],
+      ["MicroPython", "micropython -c 'print(42)' · Static aarch64 Python subset"],
+      ["Rust / Go", "hello-rs · hello-go · Prebuilt static aarch64 ELF probes"],
+      ["AtomVM / Elixir", "atomvm /opt/spore/hello.avm · BEAM bytecode VM on aarch64"],
+      ["SQLite / jq", "sqlite3 · jq · Bundled static aarch64 CLI tools"],
+    ];
+    const labRows: ReadonlyArray<readonly [string, string]> = languageLabSpecs.map((spec) => [
+      `${spec.name} (.${spec.extension}) · ${spec.target} [${spec.phase}]`,
+      spec.detail,
+    ]);
+    return h.div
+      .class("flex flex-col gap-6 text-sm leading-relaxed")
+      .children(
+        h.p.class("text-[var(--sp-text-subtle)] m-0").children(
+          "Every Spore boots Linux 7.3 aarch64 with static binaries staged lazily from R2 under /opt/bin and /opt/spore. No containers, no cold image pulls."
+        ),
+        sectionHeading(h, "lang-ready", "Ready today in every Spore"),
+        kvTable(h, ["Runtime", "Command & notes"], readyRows),
+        sectionHeading(h, "lang-lab", "Language lab & experimental targets"),
+        h.p.class("text-xs text-[var(--sp-text-subtle)] m-0").children(
+          "Tracked in shared/language-lab.json. Unavailable or verify-only targets fail closed instead of pretending to run."
+        ),
+        kvTable(h, ["Language · target [status]", "Honest detail"], labRows),
+        sectionHeading(h, "lang-example", "Run a polyglot check from HTTP"),
+        codeBlock(h, p, {
+          key: "lang-exec-cmd",
+          label: "Compile C99 and run Lua in one Spore",
+          code: `curl -sS -X POST "${origin}/api/exec?box=demo" \\\n  -H "content-type: application/json" \\\n  -d '{"cmd":"lua -e '\''print(\\\"hi from lua\\\")'\'' && tcc -v"}'`,
+        })
+      );
+  }
+
   if (p.slug === "bindings") {
     return h.div
       .class("flex flex-col gap-6 text-sm leading-relaxed")
@@ -1011,16 +1057,16 @@ const DOC_SIDEBAR_GROUPS: ReadonlyArray<{
   readonly slugs: ReadonlyArray<DocSlug>;
 }> = [
   { title: "Get started", slugs: ["install", "concepts", "cell"] },
-  { title: "Five Doors", slugs: ["mcp", "api", "git", "bindings"] },
+  { title: "Connect", slugs: ["mcp", "api", "git", "bindings"] },
   { title: "Operations", slugs: ["storage", "network", "snapshots", "swarms"] },
-  { title: "Reference", slugs: ["limits", "gvx"] },
+  { title: "Reference", slugs: ["languages", "limits", "gvx"] },
 ];
 
 const DOC_ON_THIS_PAGE: Readonly<Record<DocSlug, ReadonlyArray<{ readonly id: string; readonly label: string }>>> = {
   install: [
     { id: "qs-start", label: "1. Start a Spore" },
     { id: "qs-workflow", label: "2. GitHub repos, /mnt/r2 & main.sh" },
-    { id: "qs-use", label: "3. Use it through any door" },
+    { id: "qs-use", label: "3. Connect from anywhere" },
     { id: "qs-code", label: "4. From code (TypeScript)" },
     { id: "qs-selfhost", label: "5. Self-host Private Cell" },
   ],
@@ -1067,6 +1113,11 @@ const DOC_ON_THIS_PAGE: Readonly<Record<DocSlug, ReadonlyArray<{ readonly id: st
     { id: "swarm-fanout", label: "Parallel child DOs" },
     { id: "swarm-fork", label: "Fork a Spore" },
   ],
+  languages: [
+    { id: "lang-ready", label: "Ready today" },
+    { id: "lang-lab", label: "Experimental targets" },
+    { id: "lang-example", label: "Run via HTTP" },
+  ],
   limits: [
     { id: "limits-table", label: "Runtime & platform limits" },
     { id: "limits-errors", label: "Common errors & fixes" },
@@ -1078,35 +1129,37 @@ const DOC_ON_THIS_PAGE: Readonly<Record<DocSlug, ReadonlyArray<{ readonly id: st
 };
 
 const DOC_RELATED_LABS: Readonly<Record<DocSlug, ReadonlyArray<{ readonly label: string; readonly href: string }>>> = {
-  install: [{ label: "Mario Bytecode VM", href: "/spore/mariovm" }, { label: "World 3D Rewind", href: "/spore/world3d" }],
-  concepts: [{ label: "Time-Travel Circuit", href: "/spore/circuit" }, { label: "Kernel 3D", href: "/spore/kernel3d" }],
+  install: [{ label: "Mario Bytecode VM", href: "/acoyfellow/mariovm" }, { label: "World 3D Rewind", href: "/acoyfellow/world3d" }],
+  concepts: [{ label: "Time-Travel Circuit", href: "/acoyfellow/circuit" }, { label: "Kernel 3D", href: "/acoyfellow/kernel3d" }],
   cell: [{ label: "Private Cell Configurator", href: "/cell" }, { label: "Offline OPFS", href: "/offline" }],
-  mcp: [{ label: "Agent Firewall", href: "/spore/policy-circuit" }, { label: "Tool Passports", href: "/spore/passport" }],
-  api: [{ label: "Kernel 3D", href: "/spore/kernel3d" }, { label: "Bug Finder Oracle", href: "/spore/divergence" }],
-  git: [{ label: "Explore Spores", href: "/explore" }, { label: "AI Gateway Cache", href: "/spore/aigw" }],
-  bindings: [{ label: "Workflows", href: "/spore/workflows" }, { label: "Vectorize MemFS", href: "/spore/memfs" }],
-  storage: [{ label: "Swarm 3D Map", href: "/spore/swarm3d" }, { label: "Power-Failure Journal", href: "/spore/fault" }],
-  network: [{ label: "Agent Firewall", href: "/spore/policy-circuit" }, { label: "Heist-OS CTF", href: "/spore/heist-os" }],
-  snapshots: [{ label: "World 3D Rewind", href: "/spore/world3d" }, { label: "Universes 3D", href: "/spore/universes" }],
-  swarms: [{ label: "Swarm 3D Map", href: "/spore/swarm3d" }, { label: "Heisenbug Roulette", href: "/spore/heisen" }],
-  limits: [{ label: "Killjoy Crash Test", href: "/spore/killjoy" }, { label: "Local gvx Bridge", href: "/docs/gvx" }],
-  gvx: [{ label: "Kernel 3D", href: "/spore/kernel3d" }, { label: "Gaussian Splat 3D", href: "/spore/splat" }],
+  mcp: [{ label: "Agent Firewall", href: "/acoyfellow/policy-circuit" }, { label: "Tool Passports", href: "/acoyfellow/passport" }],
+  api: [{ label: "Kernel 3D", href: "/acoyfellow/kernel3d" }, { label: "Bug Finder Oracle", href: "/acoyfellow/divergence" }],
+  git: [{ label: "Explore Spores", href: "/explore" }, { label: "AI Gateway Cache", href: "/acoyfellow/lab-aigw" }],
+  bindings: [{ label: "Workflows", href: "/acoyfellow/lab-workflows" }, { label: "Vectorize MemFS", href: "/acoyfellow/lab-memfs" }],
+  storage: [{ label: "Swarm 3D Map", href: "/acoyfellow/swarm3d" }, { label: "Power-Failure Journal", href: "/acoyfellow/fault" }],
+  network: [{ label: "Agent Firewall", href: "/acoyfellow/policy-circuit" }, { label: "Heist-OS CTF", href: "/acoyfellow/lab-heist-os" }],
+  snapshots: [{ label: "World 3D Rewind", href: "/acoyfellow/world3d" }, { label: "Universes 3D", href: "/acoyfellow/universes" }],
+  swarms: [{ label: "Swarm 3D Map", href: "/acoyfellow/swarm3d" }, { label: "Heisenbug Roulette", href: "/acoyfellow/heisen" }],
+  languages: [{ label: "Polyglot 11-Language Lab", href: "/acoyfellow/polyglot" }, { label: "Blood CLI Suite", href: "/acoyfellow/blood" }],
+  limits: [{ label: "Killjoy Crash Test", href: "/acoyfellow/killjoy" }, { label: "Local gvx Bridge", href: "/docs/gvx" }],
+  gvx: [{ label: "Kernel 3D", href: "/acoyfellow/kernel3d" }, { label: "Gaussian Splat 3D", href: "/acoyfellow/splat" }],
 };
 
 const DOC_NEXT_CARDS: Readonly<Record<DocSlug, ReadonlyArray<DocSlug>>> = {
   install: ["concepts", "mcp", "git", "cell"],
-  concepts: ["mcp", "git", "network", "limits"],
+  concepts: ["mcp", "git", "network", "languages"],
   cell: ["network", "storage", "limits", "api"],
   mcp: ["network", "bindings", "swarms", "limits"],
   api: ["mcp", "git", "snapshots", "limits"],
   git: ["install", "snapshots", "swarms", "cell"],
-  bindings: ["storage", "network", "mcp", "limits"],
+  bindings: ["storage", "network", "mcp", "languages"],
   storage: ["snapshots", "bindings", "cell", "limits"],
   network: ["mcp", "limits", "concepts", "cell"],
   snapshots: ["swarms", "storage", "limits", "concepts"],
   swarms: ["snapshots", "network", "limits", "api"],
-  limits: ["gvx", "network", "storage", "cell"],
-  gvx: ["limits", "api", "swarms", "install"],
+  languages: ["limits", "bindings", "api", "gvx"],
+  limits: ["gvx", "languages", "network", "storage"],
+  gvx: ["limits", "languages", "api", "swarms"],
 };
 
 export const renderDocs = <M>(h: Html.H<M>, p: DocsProps<M>) => {
