@@ -8,6 +8,7 @@ import {
   ForkInput,
   HistoryInput,
   ListFilesInput,
+  LanguageExecInput,
   ListSporesInput,
   McpfsMountInput,
   McpfsPassportInput,
@@ -80,6 +81,10 @@ export const SPORE_OPERATIONS = [
     description: "Inspect copy-on-write edits made inside /repo along with lazy 9p fetch statistics.",
     method: "repoDiff",
     schema: RepoDiffInput,
+  },
+  {
+    name:'language_exec',method:'languageExec',schema:LanguageExecInput,
+    description:'Check/run/test/bench .ultra, check a workspace Zero .hex leaf, or run/test/bench .js, .lua, .py in the ARM64 guest. Test and bench require expected stdout excluding one final newline. Bench checks all five shadow runs.',
   },
   {
     name: "list_spores",

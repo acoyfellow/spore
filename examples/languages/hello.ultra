@@ -1,0 +1,6 @@
+extern "libc"
+ext puts (s:str) -> i32
+
+io main ()
+  _ = puts "hello from ultra on spore"
+  0

@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {languageExec,languagePlan} from '../src/language-exec.mjs';
+import {classifyMcpToolAction} from '../src/mcp.mjs';
+
+test('language_exec requires exec access and accepts only valid workspace paths',()=>{
+  assert.equal(classifyMcpToolAction('language_exec'),'exec');
+  for(const path of ['../a.py','x;echo.js','$(id).lua','/x/../a.hex','x%2fy.py','a.js\n','a.bin']) {
+    assert.throws(()=>languagePlan({path,action:'run'}));
+  }
+});
+test('zero cannot claim execution or succeed with incomplete output',async()=>{
+  assert.throws(()=>languagePlan({path:'a.hex',action:'run'}));
+  for(const stdout of ['{','{}','{"ok":true,"code":"verified"}']) {
+    const {body}=await languageExec({path:'sum.hex',action:'check'},async req=>{
+      assert.equal(req.cmd,'/opt/spore/zero verify-leaf --file /workspace/sum.hex --json');
+      assert.equal(req.shadow,true);
+      return {status:200,body:{exitCode:0,stdout}};
+    });
+    assert.equal(body.executed,false);assert.equal(body.ok,stdout.length>2);
+  }
+});
+test('bench checks every sample and stops on first mismatch',async()=>{
+  for(const limit of [2,6]) {
+    let i=0;
+    const {body}=await languageExec({path:'/sum.js',expected:'294',action:'bench'},async req=>{
+      assert.equal(req.shadow,true);
+      return {status:200,body:{exitCode:0,stdout:++i<limit?'294\n':'295\n',execMs:7}};
+    });
+    assert.equal(body.ok,limit===6);assert.equal(i,Math.min(5,limit));assert.equal(body.samples.length,limit-1);
+  }
+});

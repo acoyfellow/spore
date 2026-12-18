@@ -7,9 +7,9 @@ import { parseWsFrame } from "../src/doors/ws-ssh.mjs";
 import { handleMcpRequest, MCP_TOOLS, PREVIEW_MCP_TOOLS } from "../src/mcp.mjs";
 
 describe("Effect v4 SporeBox core & front doors", () => {
-  it("exposes all 29 operations with generated JSON schemas in MCP and OpenAPI", () => {
-    assert.equal(SPORE_OPERATIONS.length, 29);
-    assert.equal(MCP_TOOLS.length, 29);
+  it("exposes all 30 operations with generated JSON schemas in MCP and OpenAPI", () => {
+    assert.equal(SPORE_OPERATIONS.length, 30);
+    assert.equal(MCP_TOOLS.length, 30);
     const defs = getOperationDefinitions();
     const names = new Set(defs.map((d) => d.name));
     for (const expected of [
@@ -21,6 +21,7 @@ describe("Effect v4 SporeBox core & front doors", () => {
       "mount_repo",
       "repo_diff",
       "list_spores",
+      "language_exec",
       "bins_status",
       "history",
       "rewind",
@@ -67,7 +68,7 @@ describe("Effect v4 SporeBox core & front doors", () => {
     assert.ok(spec.paths["/api/browser"]);
 
     const discovery = buildDoorsDiscovery("https://spore.customer0.dev");
-    assert.equal(discovery.doors.mcp.tools, 29);
+    assert.equal(discovery.doors.mcp.tools, 30);
     assert.equal(discovery.doors.ws_ssh.url, "wss://spore.customer0.dev/ws?box=demo");
   });
 
@@ -135,7 +136,7 @@ describe("Effect v4 SporeBox core & front doors", () => {
     });
   });
 
-  it("serves all 25 tools via MCP and routes new tools through the same core", async () => {
+  it("serves all core tools via MCP and routes new tools through the same core", async () => {
     const fakeEnv = {
       SPORE: {
         idFromName: (name) => name,

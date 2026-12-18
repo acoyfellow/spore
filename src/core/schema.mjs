@@ -65,6 +65,12 @@ export const MountRepoInput = Schema.Struct({
 
 export const RepoDiffInput = Schema.Struct({});
 
+export const LanguageExecInput = Schema.Struct({
+  path: Schema.String,
+  action: Schema.Literals(['check','run','test','bench']),
+  stdin: Schema.optionalKey(Schema.String),
+  expected: Schema.optionalKey(Schema.String),
+});
 export const ListSporesInput = Schema.Struct({});
 
 export const BinsStatusInput = Schema.Struct({});

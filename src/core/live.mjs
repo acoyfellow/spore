@@ -1,3 +1,4 @@
+import {languageExec} from "../language-exec.mjs";
 import { Effect, Layer } from "effect";
 import { buildPlan9BrowserFiles, runCdpBrowserAction } from "../browser-engine.mjs";
 import { runForkRace } from "../fork-judge.mjs";
@@ -150,6 +151,10 @@ export function makeSporeBoxLayer({ env, box, onFork }) {
         Effect.map((r) => ({ status: r.status, body: r.body }))
       ),
 
+    languageExec: input=>Effect.tryPromise({
+      try:()=>languageExec(input,body=>callStubJson(stub,'/exec',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})),
+      catch:err=>new SporeError({code:'LANGUAGE_FAILED',status:500,message:String(err?.message||err)}),
+    }),
     listSpores: () =>
       Effect.succeed({
         status: 200,

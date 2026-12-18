@@ -29,6 +29,7 @@ export const DEFAULT_BIN_NAMES = [
   "bgrep",
   "bfd",
   "bdu",
+  "ultra",
   "zero",
   "bjq",
   "bawk",
@@ -68,7 +69,7 @@ export class BinLazyFs {
       if (!name) {continue;}
       this.entries.set(name, {
         name,
-        size: name === "zero" ? ZERO.size : Number(item.size || 0),
+        size: name === "ultra" ? 5766208 : name === "zero" ? ZERO.size : Number(item.size || 0),
         mode: Number(item.mode || (name.endsWith(".tar.gz") ? 0o644 : 0o755)),
         key: item.key || name,
         sha256: item.sha256 || null,
@@ -284,6 +285,14 @@ export function createSporeBinsFs({
   return new BinLazyFs({
     entries,
     fetchBinary: async (name, meta) => {
+      if (name === "ultra") {
+        const obj = await bucket?.get?.("ultra");
+        if (!obj || obj.size!==5766208) {throw fsErr("ENOENT","Missing pinned ARM64 Ultra");}
+        const bytes = new Uint8Array(await obj.arrayBuffer());
+        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+        if (Array.from(digest,b=>b.toString(16).padStart(2,"0")).join("")!=="f364063776237da0c5e9d72204661c5087e691be29fc1567155d8e1aec2ddd71") {throw fsErr("EIO","Ultra checksum mismatch");}
+        return bytes;
+      }
       if (name === "zero") {return loadZero({bucket,fetchImpl,allowRelease:releaseBaseUrl===DEFAULT_SPORE_RELEASE_BASE});}
       const key = meta?.key || name;
       if (sharedCache) {
