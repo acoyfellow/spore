@@ -985,6 +985,21 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
           "Tracked in shared/language-lab.json. Unavailable or verify-only targets fail closed instead of pretending to run."
         ),
         kvTable(h, ["Language · target [status]", "Honest detail"], labRows),
+        sectionHeading(h, "lang-mcp", "Run workspace files via MCP"),
+        h.p.children("Connect to the box MCP URL. Save hello.ultra with write_file, then invoke language_exec. A bench checks stdout on all five shadow runs. Build checks compilation but discards the guest executable. Use check for .hex: verification is not execution."),
+        codeBlock(h, p, {
+          key: "lang-ultra-source",label: "hello.ultra",
+          code: `extern "libc"
+ext puts (s:str) -> i32
+
+io main ()
+  _ = puts "hello from ultra on spore"
+  0`,
+        }),
+        codeBlock(h, p, {
+          key: "lang-ultra-mcp",label: "tools/call parameters",
+          code: JSON.stringify({name:"language_exec",arguments:{path:"hello.ultra",action:"bench",expected:"hello from ultra on spore"}},null,2),
+        }),
         sectionHeading(h, "lang-example", "Run a polyglot check from HTTP"),
         codeBlock(h, p, {
           key: "lang-exec-cmd",
@@ -1116,6 +1131,7 @@ const DOC_ON_THIS_PAGE: Readonly<Record<DocSlug, ReadonlyArray<{ readonly id: st
   languages: [
     { id: "lang-ready", label: "Ready today" },
     { id: "lang-lab", label: "Experimental targets" },
+    { id: "lang-mcp", label: "Run via MCP" },
     { id: "lang-example", label: "Run via HTTP" },
   ],
   limits: [
