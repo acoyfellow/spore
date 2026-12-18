@@ -151,6 +151,7 @@ What you can run inside this Spore:
   - /repo       -> lazy 9p mount of any public GitHub repo via mount_repo (0 clone)
   - /mnt/r2     -> optional persistent read/write R2 mount
   - /mnt/mcp    -> Plan 9 mcpfs mount (browse & call MCP servers as plain files, including /mnt/mcp/peer)
+  - /mnt/net    -> Plan 9 dual-plane multiplayer transport (read/write UDP datagrams at /mnt/net/dgram & TCP streams at /mnt/net/stream)
   - /opt/spore  -> lazy R2 static binaries (call warm_bins to pre-warm eagerly)
 
 Safety & isolation rules:
@@ -232,6 +233,9 @@ const REST_ROUTES = [
   ["GET/POST", "/mnt/oracle/first-divergence", "Pinpoint first circuit or kwtel syscall divergence & verify replay grounding"],
   ["GET", "/ws/pty?box=NAME", "Live interactive PTY WebSocket for the Workbench terminal dock"],
   ["GET", "/ws/events?box=NAME", "Live Durable Object push events (files, history, preview updates)"],
+  ["GET", "/ws/mp/:room?box=NAME", "Hibernatable WebSocket TCP stream + WebRTC SDP/ICE signalling for unreliable UDP DataChannels"],
+  ["POST", "/api/mp/:room/dgram?box=NAME", "HTTP/3 non-HoL 14-byte binary/JSON datagram burst into DO room & Linux /mnt/net/dgram"],
+  ["POST", "/api/mp/ice", "Cloudflare STUN / optional Realtime TURN ICE server configuration for WebRTC UDP"],
   ["POST", "/api/reset?box=NAME&wipe=1", "Reboot VM (and optionally wipe /workspace)"],
   ["POST", "/api/scout?box=NAME", "Run zero-inference deterministic frontend QA (Grade A-F, runtime, overflow, WCAG 2.2 AA) on the live preview"],
   ["GET", "/openapi.json", "Full machine-generated OpenAPI 3.1 schema"],
@@ -763,6 +767,7 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
               ["/repo", "Lazy GitHub 9p", "Mount any public repo with 0 clone; edits stay in a copy-on-write overlay."],
               ["/mnt/r2", "Writable R2 9p", "Direct read/write mount under boxes/<box>/ in your R2 bucket for large files & artifacts."],
               ["/mnt/mcp", "Plan 9 mcpfs 9p", "Mount remote HTTPS MCP servers (plus built-in sibling /mnt/mcp/peer) as plain files; host injects tokens & enforces taint cutoff."],
+              ["/mnt/net", "Plan 9 multiplayer 9p", "Read/write unreliable UDP datagrams (/mnt/net/dgram) & reliable WS TCP streams (/mnt/net/stream) directly from Linux 7.3 guests."],
             ].map(([mnt, kind, desc]) =>
               h.div
                 .key(mnt)

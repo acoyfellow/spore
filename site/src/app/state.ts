@@ -67,7 +67,7 @@ export const PageKind = Schema.Literals(["home", "box", "new", "labs", "docs", "
 export type PageKind = typeof PageKind.Type;
 
 export const BoxTabSchema = Schema.Literals(["console", "resources", "settings"]);
-export const StarterImageSchema = Schema.Literals(["blank", "dev", "data", "mcp"]);
+export const StarterImageSchema = Schema.Literals(["blank", "dev", "data", "mcp", "multiplayer"]);
 export const ActiveLabSchema = Schema.Literals([
   "gui",
   "thesis",

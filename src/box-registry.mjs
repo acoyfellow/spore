@@ -13,7 +13,7 @@ import { PushSubscriptionStore, dispatchRepoPush } from "./push-notifications.mj
 export { sanitizeRegistryBoxName };
 
 export const VALID_VISIBILITIES = new Set(["private", "public"]);
-export const VALID_IMAGES = new Set(["blank", "dev", "data", "mcp"]);
+export const VALID_IMAGES = new Set(["blank", "dev", "data", "mcp", "multiplayer"]);
 export const ANON_OWNER_EMAIL = "anon@spore.local";
 export const ANON_OWNER_SUB = "anon";
 export const ANON_BOX_TTL_MS = 7 * 24 * 60 * 60 * 1000;

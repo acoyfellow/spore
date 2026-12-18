@@ -12,7 +12,7 @@
       "spec": "specs/box-rbac-registry.spec.mjs",
       "specSha256": "b413067e2c4aa2aad031ac54a567531c96941de13217a3ca29073a78c3d9e3e6",
       "ownerFiles": {
-        "src/box-registry.mjs": "45a76edf899a19dada9aaaa0a8d9e1fb6da9b7e6e66f5f1b4a54815f5af13093"
+        "src/box-registry.mjs": "fb2380d8bb9df8266c944013d21136c665f511737550610705f9398bb0de1569"
       }
     },
     "workspace-core-loop": {
@@ -60,7 +60,7 @@
         "site/src/spores/stage-community.ts": "a2b5e88b5b8980146c843f484e1b80fb6000bdc8da8c0ab05902ab2c603c26d8",
         "site/src/spores/stage-profile.ts": "5653c112ad1771bf0c1bf892239ef33a6a5bdee39d199d14db7eaeed4c6fddfc",
         "site/src/spores/stage-repo.ts": "1db6b6e97b1427c8766c2864d16aa26346022908b60eea9cf6c73fd15431a4b7",
-        "src/community.mjs": "d81b3618144eecb04a93a9504e34176031d2a5bc06f845a95b8ccbd0f20cb313"
+        "src/community.mjs": "e04da4278ae23448272b788758a164f1d41c3fcd411614388d86142cc1574451"
       }
     },
     "cell-onboarding-admin": {

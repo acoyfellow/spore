@@ -81,6 +81,7 @@ const descriptions = new Map<string, string>([
   ["splat", "Edit C code and watch a 3D cloud of points redraw as soon as the new code compiles."],
   ["split", "Disconnect part of a three-machine cluster and watch what happens when the machines disagree."],
   ["spore", "The code behind Spore. Each Git repo comes with a live preview and a computer you can use in your browser."],
+  ["sporenet", "Open two tabs to exchange unordered WebRTC UDP datagrams, reliable Hibernatable WS TCP streams, and live C99 /mnt/net ticks inside Linux 7.3."],
   ["swarm3d", "Walk through a 3D map of your files, running programs, and neighboring machines."],
   ["swarmfs", "Browse other running machines as folders and exchange files with them."],
   ["synth", "Change one line of C and hear the difference as a synthesizer turns math into sound."],

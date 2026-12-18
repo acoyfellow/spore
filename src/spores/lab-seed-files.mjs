@@ -10,6 +10,7 @@ import { buildWasmAirgapSeedFiles } from "./wasm-airgap-seed-files.mjs";
 import { buildZeroSecretBrokerSeedFiles } from "./zero-secret-broker-seed-files.mjs";
 import { buildJsgHandleLabSeedFiles } from "./jsg-handle-lab-seed-files.mjs";
 import { buildNdayPatchRadarSeedFiles } from "./nday-patch-radar-seed-files.mjs";
+import { buildSporeNetSeedFiles } from "./sporenet-seed-files.mjs";
 import {
   buildAmnesiaSeedFiles,
   buildCrucibleAppSeedFiles,
@@ -668,6 +669,9 @@ export function buildLabSeedFiles(boxName) {
   }
   if (cleanName === "nday-patch-radar") {
     return buildNdayPatchRadarSeedFiles();
+  }
+  if (cleanName === "sporenet") {
+    return buildSporeNetSeedFiles();
   }
   const labId = normalizeLabId(boxName);
   if (!labId) {return null;}
