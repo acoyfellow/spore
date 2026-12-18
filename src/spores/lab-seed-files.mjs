@@ -6,6 +6,10 @@ import { buildJudgeSeedFiles } from "./judge-seed-files.mjs";
 import { buildRamXraySeedFiles } from "./ram-xray-seed-files.mjs";
 import { buildPeachClaimsSeedFiles } from "./peach-claims-seed-files.mjs";
 import { buildTriadSeedFiles } from "./triad-seed-files.mjs";
+import { buildWasmAirgapSeedFiles } from "./wasm-airgap-seed-files.mjs";
+import { buildZeroSecretBrokerSeedFiles } from "./zero-secret-broker-seed-files.mjs";
+import { buildJsgHandleLabSeedFiles } from "./jsg-handle-lab-seed-files.mjs";
+import { buildNdayPatchRadarSeedFiles } from "./nday-patch-radar-seed-files.mjs";
 import {
   buildAmnesiaSeedFiles,
   buildCrucibleAppSeedFiles,
@@ -652,6 +656,18 @@ export function buildLabSeedFiles(boxName) {
   }
   if (cleanName === "triad") {
     return buildTriadSeedFiles();
+  }
+  if (cleanName === "wasm-airgap-sandbox") {
+    return buildWasmAirgapSeedFiles();
+  }
+  if (cleanName === "zero-secret-broker") {
+    return buildZeroSecretBrokerSeedFiles();
+  }
+  if (cleanName === "jsg-handle-lab") {
+    return buildJsgHandleLabSeedFiles();
+  }
+  if (cleanName === "nday-patch-radar") {
+    return buildNdayPatchRadarSeedFiles();
   }
   const labId = normalizeLabId(boxName);
   if (!labId) {return null;}

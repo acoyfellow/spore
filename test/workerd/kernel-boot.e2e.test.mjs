@@ -5,6 +5,7 @@ import net from "node:net";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { verifyPatchGapReceipt } from "../../src/nday-radar.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../..");
@@ -207,6 +208,79 @@ test("real workerd E2E: Linux 7.3 kernel boot, measured bootMs, kw_warden symlin
     assert.equal(postShadowCheck.data.ok, true);
     assert.match(String(postShadowCheck.data.stdout), /TMP_CLEAN/);
     assert.match(String(postShadowCheck.data.stdout), /\b0\b/);
+
+    const airgapProbe = await apiJson(baseUrl, `/api/hacktron/airgap/exec?box=${box}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        code: [
+          "const xs = [3, 1, 2];",
+          "xs.sort((a, b) => a - b);",
+          "console.log(JSON.stringify({",
+          "  sorted: xs.join(','),",
+          "  hasWasm: typeof WebAssembly !== 'undefined',",
+          "  hasUrlSearchParams: typeof URLSearchParams !== 'undefined',",
+          "  hasByteLengthStrategy: typeof ByteLengthQueuingStrategy !== 'undefined',",
+          "  hasBlob: typeof Blob !== 'undefined',",
+          "  hasWebSocket: typeof WebSocket !== 'undefined'",
+          "}));",
+        ].join("\n"),
+      }),
+    });
+    assert.equal(airgapProbe.status, 200, JSON.stringify(airgapProbe.data));
+    assert.equal(airgapProbe.data.ok, true);
+    assert.equal(airgapProbe.data.exitCode, 0);
+    assert.equal(airgapProbe.data.airgapPosture.v8JitExposed, false);
+    assert.equal(airgapProbe.data.airgapPosture.jsgBindingsExposed, false);
+    assert.equal(airgapProbe.data.airgapPosture.dynamicWasmAllowed, false);
+    assert.equal(airgapProbe.data.guestIsolatedReset, true);
+    const guestProbeJson = JSON.parse(String(airgapProbe.data.stdout).trim());
+    assert.equal(guestProbeJson.sorted, "1,2,3");
+    assert.equal(guestProbeJson.hasWasm, false);
+    assert.equal(guestProbeJson.hasUrlSearchParams, false);
+    assert.equal(guestProbeJson.hasByteLengthStrategy, false);
+    assert.equal(guestProbeJson.hasBlob, false);
+    assert.equal(guestProbeJson.hasWebSocket, false);
+
+    const brokerAudit = await apiJson(baseUrl, "/api/hacktron/broker/audit");
+    assert.equal(brokerAudit.status, 200);
+    assert.equal(brokerAudit.data.ok, true);
+    assert.equal(brokerAudit.data.zeroSecretsInExecutionHeap, true);
+
+    const brokerDemo = await apiJson(baseUrl, "/api/hacktron/broker/demo", { method: "POST" });
+    assert.equal(brokerDemo.status, 200);
+    assert.equal(brokerDemo.data.ok, true);
+    assert.equal(brokerDemo.data.secretNeverReturned, true);
+    assert.equal(brokerDemo.data.scenarios.taintedIfcRejected.code, "IFC_TAINT_BLOCKED");
+    assert.equal(brokerDemo.data.scenarios.replayRejected.code, "PASSPORT_REPLAY_DETECTED");
+
+    const jsgPatched = await apiJson(baseUrl, `/api/hacktron/jsg-lab/run?box=${box}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ patched: true, zeroSecretHeap: true }),
+    });
+    assert.equal(jsgPatched.status, 200);
+    assert.equal(jsgPatched.data.trapped, true);
+    assert.equal(jsgPatched.data.trapCode, "TRAP_HANDLE_TAG_OR_GEN_MISMATCH");
+    assert.equal(jsgPatched.data.leakedBytes, 0);
+    assert.match(jsgPatched.data.proofDigest, /^[0-9a-f]{64}$/);
+
+    const radarScan = await apiJson(baseUrl, `/api/hacktron/nday-radar/scan?box=${box}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        runShadowProbes: true,
+        deployedRuntime: { name: "workers-v8-m151", version: "151", builtAt: "2026-08-01T00:00:00.000Z" },
+        nowIso: "2026-08-18T12:00:00.000Z",
+      }),
+    });
+    assert.equal(radarScan.status, 200);
+    assert.equal(radarScan.data.ok, true);
+    assert.equal(radarScan.data.scannedCount, 4);
+    for (const receipt of radarScan.data.receipts) {
+      const check = await verifyPatchGapReceipt(receipt);
+      assert.equal(check.ok, true);
+    }
   } finally {
     const killGroup = (sig) => {
       if (child.pid) {
