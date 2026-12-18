@@ -228,22 +228,10 @@ export function renderCommunityFeedView<M>(
         h.div.class("flex flex-col gap-1.5 min-w-0").children(
           h.h1.class("m-0 text-xl sm:text-2xl font-semibold tracking-tight text-[var(--sp-text)]").children("Explore"),
           h.p.class("m-0 text-sm text-[var(--sp-text-subtle)] max-w-2xl leading-relaxed").children(
-            "Every spore is a live repository and Durable Object runtime. Open any spore to inspect files, fork, or attach a terminal."
+            "Every spore is a live repository and Linux workspace. Open any spore to inspect files, fork, or attach a terminal."
           )
         ),
         h.div.class("flex items-center gap-2 shrink-0").children(
-          h.a
-            .attr("href", "/spore")
-            .class("sp-btn sp-btn-ghost sp-btn-sm font-mono no-underline")
-            .on(
-              "click",
-              (ev) => {
-                if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                return opts.onOpenProfile("spore");
-              },
-              { preventDefault: true }
-            )
-            .children("@spore"),
           h.a
             .attr("href", "/acoyfellow")
             .id("btn-explore-acoyfellow-labs")
@@ -256,7 +244,7 @@ export function renderCommunityFeedView<M>(
               },
               { preventDefault: true }
             )
-            .children(`@acoyfellow (${LAB_CATALOG.length} labs)`)
+            .children("@acoyfellow")
         )
       ),
       h.div.class("sp-page-header-tabs").children(

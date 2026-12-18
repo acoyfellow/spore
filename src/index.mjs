@@ -232,7 +232,7 @@ import {
   verifyAccountDeleteChallenge,
   verifyDeleteConfirmation,
 } from "./account-delete.mjs";
-import { deriveDefaultHandle, SHOWCASE_PUBLIC_BOXES, stripProfileEmail } from "./community.mjs";
+import { deriveDefaultHandle, resolveLegacySporeRedirect, SHOWCASE_PUBLIC_BOXES, stripProfileEmail } from "./community.mjs";
 import {
   ANON_OWNER_SUB,
   BoxRegistryStore,
@@ -8874,11 +8874,10 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         return hydrated;
       }
     }
-    if (url.pathname.startsWith("/spore/") && request.method === "GET" && env.ASSETS) {
-      const slug = decodeURIComponent(url.pathname.slice("/spore/".length)).replace(/\/+$/, "");
-      if (SPORES.some((s) => s.id === slug)) {
-        const hydrated = await serveHydratedSpaHtml(request, env, url);
-        if (hydrated.status !== 404) {return hydrated;}
+    if (request.method === "GET" || request.method === "HEAD") {
+      const legacySporeTarget = resolveLegacySporeRedirect(url);
+      if (legacySporeTarget) {
+        return Response.redirect(legacySporeTarget, 301);
       }
     }
     const embedMatch = request.method === "GET" ? /^\/embed\/([^/]+)\/?$/.exec(url.pathname) : null;

@@ -129,13 +129,32 @@ function renderFeaturedSporeCard<M>(
   item: LabCatalogEntry,
   opts: {
     onOpenProfile: (handle: string) => M;
-    onOpenLab: (id: ActiveLabId) => M;
+    onOpenRepo: (boxName: string, owner?: string) => M;
   }
 ) {
+  const legacyAlias: Record<string, string> = {
+    aigw: "lab-aigw",
+    cell: "lab-cell",
+    detonate: "lab-detonate",
+    grounding: "lab-grounding",
+    "heist-os": "lab-heist-os",
+    iceberg: "lab-iceberg",
+    ifcverify: "lab-ifcverify",
+    llmfs: "lab-llmfs",
+    mailfs: "lab-mailfs",
+    memfs: "lab-memfs",
+    nats: "lab-nats",
+    queues: "lab-queues",
+    savetree: "lab-savetree-root",
+    "train-do": "lab-train-do",
+    tui: "lab-tui-live",
+    workflows: "lab-workflows",
+  };
+  const repoSlug = legacyAlias[item.id] || item.id;
   return h.article
     .key(`home-spore-${item.id}`)
     .attr("data-scout-entity", `spore:${item.id}`)
-    .attr("data-scout-href", `/spore/${encodeURIComponent(item.id)}`)
+    .attr("data-scout-href", `/acoyfellow/${encodeURIComponent(repoSlug)}`)
     .class(
       "group relative sp-surface p-5 hover:border-[var(--sp-control-hover)] hover:bg-[var(--sp-hover)]/40 transition-colors flex flex-col justify-between gap-4 cursor-pointer"
     )
@@ -147,11 +166,11 @@ function renderFeaturedSporeCard<M>(
             h.button
               .attr("type", "button")
               .class("relative z-10 inline-flex items-center min-h-6 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer shrink-0")
-              .on("click", opts.onOpenProfile("spore"))
-              .children("spore"),
+              .on("click", opts.onOpenProfile("acoyfellow"))
+              .children("acoyfellow"),
             h.span.class("text-[var(--sp-control)] shrink-0").children("/"),
             h.a
-              .attr("href", `/spore/${encodeURIComponent(item.id)}`)
+              .attr("href", `/acoyfellow/${encodeURIComponent(repoSlug)}`)
               .class(
                 "inline-flex items-center min-h-6 font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
               )
@@ -159,11 +178,11 @@ function renderFeaturedSporeCard<M>(
                 "click",
                 (ev) => {
                   if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                  return opts.onOpenLab(item.id);
+                  return opts.onOpenRepo(repoSlug, "acoyfellow");
                 },
                 { preventDefault: true }
               )
-              .children(item.id)
+              .children(repoSlug)
           ),
           h.span
             .class("shrink-0 px-2 py-0.5 rounded-full text-[10.5px] font-mono border border-[var(--sp-hairline)] bg-[var(--sp-surface)] text-[var(--sp-text-subtle)]")
@@ -296,7 +315,7 @@ function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
           ...featured.map((item) =>
             renderFeaturedSporeCard(h, item, {
               onOpenProfile: p.onOpenProfile,
-              onOpenLab: p.onOpenLab,
+              onOpenRepo: p.onOpenRepo,
             })
           )
         )
@@ -333,13 +352,13 @@ function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
             )
           ),
         h.a
-          .attr("href", "/spore/aigw")
+          .attr("href", "/acoyfellow/lab-aigw")
           .class("group sp-surface p-5 no-underline hover:border-[var(--sp-control-hover)] hover:bg-[var(--sp-hover)]/40 transition-colors flex flex-col justify-between gap-3")
           .on(
             "click",
             (ev) => {
               if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-              return p.onOpenLab("aigw");
+              return p.onOpenRepo("lab-aigw", "acoyfellow");
             },
             { preventDefault: true }
           )
@@ -658,7 +677,7 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
               ...officialFeatured.map((item) =>
                 renderFeaturedSporeCard(h, item, {
                   onOpenProfile: p.onOpenProfile,
-                  onOpenLab: p.onOpenLab,
+                  onOpenRepo: p.onOpenRepo,
                 })
               )
             )

@@ -6,6 +6,7 @@ import {
   DEFAULT_SPORE_PROFILE,
   SHOWCASE_PUBLIC_BOXES,
   deriveDefaultHandle,
+  resolveLegacySporeRedirect,
   sanitizeHandle,
 } from "../src/community.mjs";
 
@@ -348,12 +349,11 @@ test("buildFeed shows the spore showcase when the public box list is empty", () 
   assert.equal(feed.ok, true);
   assert.equal(feed.total, SHOWCASE_PUBLIC_BOXES.length);
   const byName = new Map(feed.items.map((item) => [item.name, item]));
-  const officialNames = new Set(["starter-vite", "lab-kitchen-sink", "lab-memfs", "lab-engram"]);
   for (const box of SHOWCASE_PUBLIC_BOXES) {
     const item = byName.get(box.name);
     assert.ok(item, `showcase box ${box.name} is missing`);
-    const expectedHandle = officialNames.has(box.name) ? "spore" : "acoyfellow";
-    const expectedEmail = officialNames.has(box.name) ? "spore@customer0.dev" : "acoyfellow@customer0.dev";
+    const expectedHandle = "acoyfellow";
+    const expectedEmail = "acoyfellow@customer0.dev";
     assert.equal(item.ownerEmail, expectedEmail);
     assert.equal(item.ownerHandle, expectedHandle);
     assert.equal(item.profileUrl, `/${expectedHandle}`);
@@ -366,7 +366,7 @@ test("buildFeed shows the spore showcase when the public box list is empty", () 
     assert.equal(item.starredByViewer, false);
   }
 
-  store.toggleStar({ boxName: "catalog:spore/lab-memfs", userEmail: "alice@example.com" });
+  store.toggleStar({ boxName: "catalog:acoyfellow/lab-memfs", userEmail: "alice@example.com" });
   store.recordFork({ sourceBox: "catalog:acoyfellow/lab-aigw", targetBox: "alice-aigw", actorHandle: "alice" });
   const live = store.buildFeed({ publicBoxes: [], viewerEmail: "alice@example.com", origin: ORIGIN });
   const memfs = live.items.find((item) => item.name === "lab-memfs");
@@ -381,7 +381,7 @@ test("buildFeed shows the spore showcase when the public box list is empty", () 
   assert.equal(merged.total, BOXES.length + SHOWCASE_PUBLIC_BOXES.length);
 
   const deduped = store.buildFeed({
-    publicBoxes: [{ name: "lab-memfs", ownerHandle:"spore", ownerEmail: "spore@customer0.dev" }],
+    publicBoxes: [{ name: "lab-memfs", ownerHandle:"acoyfellow", ownerEmail: "acoyfellow@customer0.dev" }],
     includeShowcase: true,
     origin: ORIGIN,
   });
@@ -398,4 +398,20 @@ test("buildFeed reads stars and forks for boxes added after seeding", () => {
   const gamma = after.items.find((item) => item.name === "gamma");
   assert.equal(gamma.stars, 2);
   assert.equal(gamma.starredByViewer, true);
+});
+
+test("legacy /spore and /spore/:slug routes resolve to real /acoyfellow repos", () => {
+  const cases = [
+    ["/spore", `${ORIGIN}/acoyfellow`],
+    ["/spore/", `${ORIGIN}/acoyfellow`],
+    ["/spore/heisen", `${ORIGIN}/acoyfellow/heisen`],
+    ["/spore/aigw", `${ORIGIN}/acoyfellow/lab-aigw`],
+    ["/spore/savetree", `${ORIGIN}/acoyfellow/lab-savetree-root`],
+    ["/spore/tui", `${ORIGIN}/acoyfellow/lab-tui-live`],
+    ["/spore/memfs.git", `${ORIGIN}/acoyfellow/lab-memfs.git`],
+    ["/acoyfellow/spore", null],
+  ];
+  for (const [path, expected] of cases) {
+    assert.equal(resolveLegacySporeRedirect(new URL(`${ORIGIN}${path}`)), expected, `${path}`);
+  }
 });

@@ -132,10 +132,6 @@ export const siteFooter = <M>(h: Html.H<M>) =>
                 .class("inline-flex items-center min-h-6 hover:text-[var(--sp-text)] no-underline transition-colors")
                 .children("Explore"),
               h.a
-                .attr("href", "/spore")
-                .class("inline-flex items-center min-h-6 hover:text-[var(--sp-text)] no-underline transition-colors")
-                .children("@spore"),
-              h.a
                 .attr("href", "/docs")
                 .class("inline-flex items-center min-h-6 hover:text-[var(--sp-text)] no-underline transition-colors")
                 .children("Docs"),

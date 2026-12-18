@@ -4,7 +4,6 @@ import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";
 import type * as Html from "effect/ui/html/Html";
 import type { ActiveLabId } from "../droplet";
-import { LAB_CATALOG, OFFICIAL_STARTER_IDS } from "../labs-catalog";
 import { sporeFace } from "../spore-face";
 import { repoPath } from "../app/repo-path";
 import {
@@ -214,12 +213,6 @@ export function renderPublicProfileView<M>(
   const handleLower = profile.handle.toLowerCase();
   const isSporeAccount = handleLower === "spore";
   const isAcoyfellowAccount = handleLower === "acoyfellow";
-  const originalSummaries = new Map(LAB_CATALOG.map((lab) => [lab.id, lab.summary]));
-  const profileLabsPool = isSporeAccount
-    ? LAB_CATALOG.filter((item) => OFFICIAL_STARTER_IDS.has(item.id))
-    : isAcoyfellowAccount
-      ? LAB_CATALOG.map((item) => ({ ...item, summary: profileDescription(item.id) ?? item.summary }))
-      : [];
   const ownerMode = profile.isOwnProfile && !st.previewPublic;
   const visibleBoxes = ownerMode
     ? profile.boxes
@@ -232,7 +225,7 @@ export function renderPublicProfileView<M>(
     : visibleBoxes;
   const totalStars = allVisibleBoxes.reduce((acc, b) => acc + (b.stars || 0), 0);
   const totalForks = allVisibleBoxes.reduce((acc, b) => acc + (b.forks || 0), 0);
-  const totalRepos = allVisibleBoxes.length + profileLabsPool.length;
+  const totalRepos = allVisibleBoxes.length;
   const favorites=ownerMode ? profile.starredBoxes : profile.starredBoxes.filter(b=>b.visibility==="public");
   const totalStarred = favorites.length;
   const pinnedSet = new Set(profile.pinned || []);
@@ -254,25 +247,6 @@ export function renderPublicProfileView<M>(
       const tb = Date.parse(b.updatedAt || b.createdAt || "") || 0;
       return tb - ta || a.name.localeCompare(b.name);
     });
-
-  const filteredLabs = profileLabsPool.length > 0 && st.visibilityFilter !== "private"
-    ? profileLabsPool.filter((item) => {
-        if (!needle) {return true;}
-        return [item.id, item.title, item.shortTitle, item.summary, originalSummaries.get(item.id), ...item.tags]
-          .join(" ")
-          .toLowerCase()
-          .includes(needle);
-      })
-        .slice()
-        .sort((a, b) => {
-          if (st.sort === "name") {return a.id.localeCompare(b.id);}
-          return a.featuredRank - b.featuredRank;
-        })
-    : [];
-
-  const pinnedLabs = profileLabsPool.length > 0
-    ? [...profileLabsPool].sort((a, b) => a.featuredRank - b.featuredRank).slice(0, 6)
-    : [];
 
   const overviewBoxes = (() => {
     const pinnedFirst = allVisibleBoxes.filter((b) => pinnedSet.has(b.name));
@@ -785,7 +759,7 @@ export function renderPublicProfileView<M>(
     h.section.class("flex flex-col gap-3").children(
       h.div.class("flex items-center justify-between gap-3").children(
         h.h2.class("text-sm font-semibold text-[var(--sp-text)] m-0").children(
-          isSporeAccount ? "Official starters" : isAcoyfellowAccount ? "Pinned experiments" : pinnedSet.size > 0 ? "Pinned" : "Popular repositories"
+          pinnedSet.size > 0 ? "Pinned" : "Popular repositories"
         ),
         totalRepos > 0
           ? h.button
@@ -795,105 +769,32 @@ export function renderPublicProfileView<M>(
               .children(`All ${totalRepos}`, arrowRightIcon(h, "w-3 h-3"))
           : h.span.class("hidden").children("")
       ),
-      pinnedLabs.length > 0
-        ? h.div.class("grid grid-cols-1 md:grid-cols-2 gap-3.5").children(
-            ...pinnedLabs.map((item) =>
-              h.article
-                .key(item.id)
-                .class("group relative rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] p-4 flex flex-col justify-between gap-3 hover:border-[var(--sp-control-hover)] hover:bg-[var(--sp-hover)]/40 transition-colors cursor-pointer")
-                .children(
-                  h.div.class("flex flex-col gap-1.5").children(
-                    h.div.class("flex items-center justify-between gap-2").children(
-                      h.a
-                        .attr("href", `/${encodeURIComponent(profile.handle)}/${item.id}`)
-                        .class("inline-flex items-center gap-1.5 inline-flex items-center min-h-6 font-mono text-sm font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0")
-                        .on(
-                          "click",
-                          (ev) => {
-                            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                            return opts.onOpenLab(item.id);
-                          },
-                          { preventDefault: true }
-                        )
-                        .children(repoIcon(h), item.id),
-                      h.span
-                        .class("px-2 py-0.5 rounded-full text-[10px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-muted)] shrink-0")
-                        .children("Public")
-                    ),
-                    h.p.class("text-xs text-[var(--sp-text-subtle)] m-0 leading-relaxed line-clamp-2").children(item.summary)
-                  ),
-                  h.div.class("flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--sp-text-muted)]").children(
-                    h.span.class("inline-flex items-center gap-1.5 truncate").children(
-                      h.span.class("w-2 h-2 rounded-full bg-[var(--sp-accent-dot)] shrink-0").children(""),
-                      h.span.class("truncate").children(item.tags[0] || "linux-do")
-                    ),
-                    h.span.class("opacity-40 group-hover:opacity-100 group-hover:text-[var(--sp-text)] transition-opacity").children(
-                      arrowRightIcon(h, "w-3 h-3")
-                    )
-                  )
-                )
-            )
-          )
-        : overviewBoxes.length === 0
-          ? h.div
-              .class("rounded-xl border border-dashed border-[var(--sp-control)] p-8 flex flex-col items-center justify-center gap-3 text-center")
-              .children(
-                h.p.class("text-sm text-[var(--sp-text-subtle)] m-0").children(
-                  ownerMode
-                    ? "You don't have any repositories yet. Create a spore to get a live Linux/V8 workspace and Git repo."
-                    : `@${profile.handle} doesn't have any public repositories yet.`
-                ),
+      overviewBoxes.length === 0
+        ? h.div
+            .class("rounded-xl border border-dashed border-[var(--sp-control)] p-8 flex flex-col items-center justify-center gap-3 text-center")
+            .children(
+              h.p.class("text-sm text-[var(--sp-text-subtle)] m-0").children(
                 ownerMode
-                  ? h.div.class("flex items-center gap-2").children(
-                      h.button
-                        .attr("type", "button")
-                        .class("sp-btn sp-btn-primary sp-btn-xs")
-                        .on("click", opts.onNewBox())
-                        .children(plusIcon(h, "w-3 h-3"), "New spore"),
-                      h.button
-                        .attr("type", "button")
-                        .class("sp-btn sp-btn-secondary sp-btn-xs")
-                        .on("click", opts.onBackToExplore())
-                        .children("Explore")
-                    )
-                  : h.span.class("hidden").children("")
-              )
-          : h.div.class("grid grid-cols-1 md:grid-cols-2 gap-3.5").children(...overviewBoxes.map(renderBoxCard))
-    ),
-
-    allVisibleBoxes.length > 0 && (isSporeAccount || isAcoyfellowAccount)
-      ? h.section.class("flex flex-col gap-3").children(
-          h.div.class("flex items-center justify-between gap-3").children(
-            h.h2.class("text-sm font-semibold text-[var(--sp-text)] m-0").children("Public Durable Object repositories"),
-            h.span.class("text-xs font-mono text-[var(--sp-text-muted)]").children(`${allVisibleBoxes.length} live`)
-          ),
-          h.div.class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] divide-y divide-[var(--sp-hairline)]").children(
-            ...allVisibleBoxes.map((b) =>
-              h.div
-                .key(b.name)
-                .class("group relative p-4 flex items-center justify-between gap-3 hover:bg-[var(--sp-hover)]/40 transition-colors cursor-pointer")
-                .children(
-                  h.div.class("flex flex-col gap-1 min-w-0").children(
-                    h.div.class("flex items-center gap-2 flex-wrap").children(
-                      repoIcon(h),
-                      repoLink(b)
-                        .class("inline-flex items-center min-h-6 font-mono text-sm font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
-                        .children(b.name),
-                      h.span
-                        .class("px-2 py-0.5 rounded-full text-[10px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-muted)]")
-                        .children("Public"),
-                      h.span.class("text-[11px] font-mono text-[var(--sp-text-muted)]").children(runtimeFromBox(b))
-                    ),
-                    b.description
-                      ? h.p.class("text-xs text-[var(--sp-text-subtle)] m-0").children(b.description)
-                      : h.span.class("hidden").children("")
-                  ),
-                  starButton(b)
-                )
+                  ? "You don't have any repositories yet. Create a spore to get a live Linux workspace and Git repo."
+                  : `@${profile.handle} doesn't have any public repositories yet.`
+              ),
+              ownerMode
+                ? h.div.class("flex items-center gap-2").children(
+                    h.button
+                      .attr("type", "button")
+                      .class("sp-btn sp-btn-primary sp-btn-xs")
+                      .on("click", opts.onNewBox())
+                      .children(plusIcon(h, "w-3 h-3"), "New spore"),
+                    h.button
+                      .attr("type", "button")
+                      .class("sp-btn sp-btn-secondary sp-btn-xs")
+                      .on("click", opts.onBackToExplore())
+                      .children("Explore")
+                  )
+                : h.span.class("hidden").children("")
             )
-          )
-        )
-      : h.span.class("hidden").children("")
+        : h.div.class("grid grid-cols-1 md:grid-cols-2 gap-3.5").children(...overviewBoxes.map(renderBoxCard))
+    )
   );
 
   const repositoriesPanel = h.div.class("flex flex-col gap-4").children(
@@ -938,7 +839,7 @@ export function renderPublicProfileView<M>(
           )
       )
     ),
-    filteredBoxes.length === 0 && filteredLabs.length === 0
+    filteredBoxes.length === 0
       ? h.div
           .class("rounded-xl border border-dashed border-[var(--sp-control)] p-8 text-center text-sm text-[var(--sp-text-subtle)]")
           .children(
@@ -1014,46 +915,7 @@ export function renderPublicProfileView<M>(
                     starButton(b)
                   )
                 );
-            }),
-            ...filteredLabs.map((item) =>
-              h.article
-                .key(`lab-${item.id}`)
-                .class("group relative p-4 sm:p-5 flex items-center justify-between gap-4 hover:bg-[var(--sp-hover)]/40 transition-colors cursor-pointer")
-                .children(
-                  h.div.class("flex flex-col gap-1.5 min-w-0").children(
-                    h.div.class("flex items-center gap-2 flex-wrap").children(
-                      repoIcon(h),
-                      h.a
-                        .attr("href", `/${encodeURIComponent(profile.handle)}/${item.id}`)
-                        .class("inline-flex items-center min-h-6 font-mono text-[15px] font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
-                        .on(
-                          "click",
-                          (ev) => {
-                            if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                            return opts.onOpenLab(item.id);
-                          },
-                          { preventDefault: true }
-                        )
-                        .children(item.id),
-                      h.span
-                        .class("px-2 py-0.5 rounded-full text-[10px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-muted)]")
-                        .children("Public")
-                    ),
-                    h.p.class("text-xs text-[var(--sp-text-subtle)] m-0 leading-relaxed max-w-2xl").children(item.summary),
-                    h.div.class("flex flex-wrap items-center gap-1.5").children(
-                      ...item.tags.slice(0, 3).map((tag) =>
-                        h.span
-                          .key(tag)
-                          .class("px-1.5 py-0.5 rounded text-[11px] font-mono bg-[var(--sp-subtle)] text-[var(--sp-text-muted)]")
-                          .children(tag)
-                      )
-                    )
-                  ),
-                  h.span.class("text-[var(--sp-text-muted)] opacity-50 group-hover:opacity-100 group-hover:text-[var(--sp-text)] group-hover:translate-x-0.5 transition-all shrink-0").children(
-                    arrowRightIcon(h)
-                  )
-                )
-            )
+            })
           )
   );
 

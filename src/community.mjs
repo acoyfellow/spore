@@ -56,6 +56,47 @@ const SPORE_EMAIL = "spore@customer0.dev";
 const ACOYFELLOW_EMAIL = "acoyfellow@customer0.dev";
 const SPORE_ORIGIN = `${URL_PREFIX_HTTPS}spore.customer0.dev`;
 
+const LEGACY_SPORE_REPO_ALIASES = Object.freeze({
+  aigw: "lab-aigw",
+  cell: "lab-cell",
+  detonate: "lab-detonate",
+  engram: "lab-engram",
+  grounding: "lab-grounding",
+  "heist-os": "lab-heist-os",
+  iceberg: "lab-iceberg",
+  ifcverify: "lab-ifcverify",
+  "kitchen-sink": "lab-kitchen-sink",
+  llmfs: "lab-llmfs",
+  mailfs: "lab-mailfs",
+  memfs: "lab-memfs",
+  nats: "lab-nats",
+  queues: "lab-queues",
+  savetree: "lab-savetree-root",
+  "train-do": "lab-train-do",
+  tui: "lab-tui-live",
+  workflows: "lab-workflows",
+});
+
+export function resolveLegacySporeRedirect(url) {
+  if (url.pathname === "/spore" || url.pathname === "/spore/") {
+    return `${url.origin}/acoyfellow${url.search}`;
+  }
+  if (!url.pathname.startsWith("/spore/")) {return null;}
+  const rest = url.pathname.slice("/spore/".length);
+  const slashIdx = rest.indexOf("/");
+  const rawSlug = decodeURIComponent(slashIdx === -1 ? rest : rest.slice(0, slashIdx)).replace(/\/+$/, "");
+  if (!rawSlug) {return `${url.origin}/acoyfellow${url.search}`;}
+  const suffix = slashIdx === -1 ? "" : rest.slice(slashIdx);
+  const isGitSuffix = rawSlug.endsWith(".git");
+  const cleanSlug = isGitSuffix ? rawSlug.slice(0, -4) : rawSlug;
+  const mapped = Object.hasOwn(LEGACY_SPORE_REPO_ALIASES, cleanSlug)
+    ? LEGACY_SPORE_REPO_ALIASES[cleanSlug]
+    : cleanSlug;
+  if (!mapped) {return null;}
+  const targetRepo = `${encodeURIComponent(mapped)}${isGitSuffix ? ".git" : ""}`;
+  return `${url.origin}/acoyfellow/${targetRepo}${suffix}${url.search}`;
+}
+
 export const OFFICIAL_SPORE_BOX_NAMES = new Set([
   "starter-vite",
   "lab-kitchen-sink",
@@ -167,8 +208,8 @@ export const SHOWCASE_PUBLIC_BOXES = [
   },
   {
     name: "starter-vite",
-    ownerEmail: SPORE_EMAIL,
-    ownerHandle: "spore",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
     image: "dev",
     visibility: "public",
     description:
@@ -177,8 +218,8 @@ export const SHOWCASE_PUBLIC_BOXES = [
   },
   {
     name: "lab-kitchen-sink",
-    ownerEmail: SPORE_EMAIL,
-    ownerHandle: "spore",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
     image: "dev",
     visibility: "public",
     description:
@@ -187,8 +228,8 @@ export const SHOWCASE_PUBLIC_BOXES = [
   },
   {
     name: "lab-memfs",
-    ownerEmail: SPORE_EMAIL,
-    ownerHandle: "spore",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
     image: "dev",
     visibility: "public",
     description:
@@ -233,8 +274,8 @@ export const SHOWCASE_PUBLIC_BOXES = [
   },
   {
     name: "lab-engram",
-    ownerEmail: SPORE_EMAIL,
-    ownerHandle: "spore",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
     image: "dev",
     visibility: "public",
     description: "Query R2-streamed sparse n-gram embedding tables through a bounded 2-4 MiB hot-page LRU in /mnt/ai using a native C99 tcc client.",
