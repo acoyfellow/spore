@@ -196,7 +196,8 @@ describe("Effect v4 SporeBox core & front doors", () => {
       url
     );
     const sporesJson = await sporesRes.json();
-    assert.equal(sporesJson.result.structuredContent.count, 19);
+    assert.equal(sporesJson.result.structuredContent.count, 23);
+    assert.deepEqual(sporesJson.result.structuredContent.spores.filter(s=>s.language).map(s=>s.id), ["blood","ultra","zero","rattle"]);
 
     const binsRes = await handleMcpRequest(
       new Request(url, {

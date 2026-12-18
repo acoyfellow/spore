@@ -1,3 +1,5 @@
+import languages from "../shared/language-lab.json" with {type:"json"};
+import {ZERO_VERIFY} from "./zerolang.mjs";
 async function execBox(env, box, cmd, timeoutMs = 25_000, extraBody = null) {
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
   const res = await stub.fetch(
@@ -193,6 +195,7 @@ const LANG_WARM_BINS = {
   go: ["hello-go"],
   c: ["tcc", "tcc-sysroot.tar.gz"],
   beam: ["atomvm", "beam-demo.avm"],
+  zero: ["zero"],
   blood: ["bgrep", "bfd", "bdu", "bjq", "bawk"],
 };
 
@@ -629,7 +632,16 @@ export async function runPolyglotPing({ env, box = null, langId = "sh" }) {
       ts: Date.now(),
     };
   }
-  const lang = POLYGLOT_LANGUAGES.find((l) => l.id === cleanId) || POLYGLOT_LANGUAGES[0];
+  const custom=languages.find(l=>l.id===cleanId);
+  if(custom?.phase==="unavailable") {
+    return {ok:false,id:cleanId,phase:custom.phase,executed:false,exitCode:null,stderr:custom.detail,code:"RUNNER_UNAVAILABLE"};
+  }
+  const lang = cleanId === "zero" ? {
+    id:"zero", name:"Zerolang · verify only", runtime:"Zero 0.12.0 ARM64 verifier · x86-64 target",
+    binPath:"/opt/spore/zero",source:"SHA-256 pinned release",cmd:ZERO_VERIFY,
+    agentRole:"Verify a constant-return leaf. No x86-64 guest execution or runtime score.",
+  } : POLYGLOT_LANGUAGES.find((l) => l.id === cleanId);
+  if (!lang) {return {ok:false,id:cleanId,executed:false,code:"UNKNOWN_LANGUAGE",stderr:"Unknown language"};}
   const targetBox = box || `polyglot-lang-${lang.id}`;
   const bins = LANG_WARM_BINS[lang.id];
   const res = await execBox(env, targetBox, lang.cmd, 20_000, bins?.length ? { warmBins: bins } : null);
@@ -637,6 +649,7 @@ export async function runPolyglotPing({ env, box = null, langId = "sh" }) {
   return {
     ok: (res?.exitCode ?? -1) === 0,
     id: lang.id,
+    ...(lang.id === "zero" ? { phase:"verify", executed:false } : {}),
     name: lang.name,
     runtime: lang.runtime,
     source: lang.source,

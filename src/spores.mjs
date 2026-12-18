@@ -1,3 +1,5 @@
+import languages from "../shared/language-lab.json" with {type:"json"};
+import {ZERO_VERIFY} from "./zerolang.mjs";
 import canonicalDescriptions from "../shared/spore-descriptions.json" with { type: "json" };
 
 export const SPORE_CATEGORIES = [
@@ -298,6 +300,12 @@ export const SPORES = [
     ready: true,
     starters: ["uname -a", "ls /opt/spore", "qjs -e 'console.log(6 * 7)'", "spore help"],
   },
+  ...languages.map((language,i)=>({
+    id:language.id, index:String(20+i), name:language.name, category:"toolchains", surface:"terminal", featured:false,
+    verb:`Inspect ${language.name} capabilities`, tools:language.id==="blood" ? ["bgrep","bfd","bdu","bjq","bawk"] : [language.id],
+    tagline:language.detail, language, ready:language.phase==="cli",
+    starters:language.id==="zero" ? ["/opt/spore/zero --version",ZERO_VERIFY] : language.id==="blood" ? ["/opt/spore/bjq --version"] : [],
+  })),
 ];
 
 for (const spore of SPORES) {
