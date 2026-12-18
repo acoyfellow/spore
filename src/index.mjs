@@ -3517,6 +3517,7 @@ export class LinuxBox extends DurableObject {
           isLab: Boolean(body.isLab),
           labTags: body.labTags,
           sharedWith: body.sharedWith,
+          description: body.description,
           identity,
         });
         if (!created.ok) {
@@ -8489,6 +8490,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         isLab: Boolean(body.isLab),
         labTags: mergedTags,
         sharedWith: body.sharedWith,
+        description: body.description,
         identity,
       });
       if (reg.ok && !reg.data?.existed && reg.data?.box?.doName && env.SPORE) {

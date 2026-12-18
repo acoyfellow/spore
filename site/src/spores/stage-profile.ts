@@ -226,7 +226,7 @@ export function renderPublicProfileView<M>(
   const originalDescriptions = new Map(visibleBoxes.map((box) => [box.name, box.description]));
   const allVisibleBoxes = isAcoyfellowAccount
     ? visibleBoxes.map((b) => (b.visibility || "public") === "public"
-      ? { ...b, description: profileDescription(b.name, b.description) }
+      ? { ...b, description: b.description || profileDescription(b.name, b.description) }
       : b)
     : visibleBoxes;
   const totalStars = allVisibleBoxes.reduce((acc, b) => acc + (b.stars || 0), 0);

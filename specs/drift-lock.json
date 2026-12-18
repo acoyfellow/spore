@@ -12,7 +12,7 @@
       "spec": "specs/box-rbac-registry.spec.mjs",
       "specSha256": "b2b2b6992c7aa02222225a86e2872e681fd6b385e412ccc122b37dd0e1f02533",
       "ownerFiles": {
-        "src/box-registry.mjs": "d5a0b1b005db5a94a7adbff54618bece003ec2c5a9564bdee01ff30fbb8a78c7"
+        "src/box-registry.mjs": "7a3b82607e341a6ee182b53d4be9b1a810adb03d9536650b1db2560fffa1955a"
       }
     },
     "workspace-core-loop": {
@@ -58,7 +58,7 @@
       "specSha256": "d2c9006abbd8d70c80f2bea4a08414a3b37623b8203292c85309a144494b923f",
       "ownerFiles": {
         "site/src/spores/stage-community.ts": "de3c9ef20d05d7df30445f53d533ba023dd5c96892378fbbaa982885761be8e4",
-        "site/src/spores/stage-profile.ts": "6161c5007d062e1d2acfd3440f2d5d56491ce96bc83a638451b2d72a7a7015a2",
+        "site/src/spores/stage-profile.ts": "31c025000dd27b897bbbbf7e8cd6b7df9d7b7b0e015bf7096b99fef57f03512a",
         "site/src/spores/stage-repo.ts": "f84d8deb41d3c9704379b56f85c17462e36e63874ee2bebf216490d7667655ff",
         "src/community.mjs": "67a5ee41a4c805a31855b364007eda0d598ea76d351a803b9d37f5320c1ed861"
       }

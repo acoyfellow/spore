@@ -100,6 +100,13 @@ function parseJsonArray(raw) {
   }
 }
 
+function normalizeBoxDescription(raw) {
+  return String(raw ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 280);
+}
+
 function rowToRecord(row) {
   if (!row) {return null;}
   return {
@@ -113,6 +120,7 @@ function rowToRecord(row) {
     isLab: Boolean(Number(row.is_lab || 0)),
     labTags: parseJsonArray(row.lab_tags),
     sharedWith: parseJsonArray(row.shared_with),
+    description: normalizeBoxDescription(row.description),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -222,6 +230,7 @@ export function serializeBoxForCaller(record, identity) {
     visibility: record.visibility,
     isLab: record.isLab,
     labTags: record.labTags,
+    description: normalizeBoxDescription(record.description),
     branchCount: Number(record.branchCount || 0),
     sharedWith: manageCheck.allow ? record.sharedWith : [],
     ownerEmail: manageCheck.allow ? record.ownerEmail : undefined,
@@ -249,12 +258,17 @@ export class BoxRegistryStore {
           is_lab INTEGER NOT NULL DEFAULT 0,
           lab_tags TEXT NOT NULL DEFAULT '[]',
           shared_with TEXT NOT NULL DEFAULT '[]',
+          description TEXT NOT NULL DEFAULT '',
           created_at TEXT NOT NULL,
           updated_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_box_registry_owner_email ON box_registry(owner_email);
         CREATE INDEX IF NOT EXISTS idx_box_registry_name ON box_registry(name);
       `);
+      try {
+        this.sql.exec("ALTER TABLE box_registry ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+      } catch {
+      }
     }
   }
 
@@ -374,7 +388,7 @@ export class BoxRegistryStore {
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
-  async createBox({ name, image = "blank", visibility = "private", isLab = false, labTags = [], sharedWith = [], identity }) {
+  async createBox({ name, image = "blank", visibility = "private", isLab = false, labTags = [], sharedWith = [], description = "", identity }) {
     if (!identity?.authenticated || !identity?.user) {
       return { ok: false, status: 401, code: "AUTH_REQUIRED", error: "Sign in with Cloudflare to create a box." };
     }
@@ -401,6 +415,7 @@ export class BoxRegistryStore {
     const now = new Date().toISOString();
     const cleanTags = Array.isArray(labTags) ? labTags.map((t) => String(t).trim()).filter(Boolean).slice(0, 8) : [];
     const cleanShared = normalizeEmailList(sharedWith);
+    const cleanDescription = normalizeBoxDescription(description);
 
     const record = {
       id,
@@ -413,14 +428,15 @@ export class BoxRegistryStore {
       isLab: Boolean(isLab),
       labTags: cleanTags,
       sharedWith: cleanShared,
+      description: cleanDescription,
       createdAt: now,
       updatedAt: now,
     };
 
     if (this.sql) {
       this.sql.exec(
-        `INSERT INTO box_registry (id, name, do_name, owner_sub, owner_email, image, visibility, is_lab, lab_tags, shared_with, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO box_registry (id, name, do_name, owner_sub, owner_email, image, visibility, is_lab, lab_tags, shared_with, description, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         record.id,
         record.name,
         record.doName,
@@ -431,6 +447,7 @@ export class BoxRegistryStore {
         record.isLab ? 1 : 0,
         JSON.stringify(record.labTags),
         JSON.stringify(record.sharedWith),
+        record.description,
         record.createdAt,
         record.updatedAt
       );
@@ -463,6 +480,10 @@ export class BoxRegistryStore {
           : record.labTags
         : record.labTags;
     const nextShared = patch.sharedWith !== undefined ? normalizeEmailList(patch.sharedWith) : record.sharedWith;
+    const nextDescription =
+      patch.description !== undefined
+        ? normalizeBoxDescription(patch.description)
+        : normalizeBoxDescription(record.description);
     const updatedAt = new Date().toISOString();
 
     const updated = {
@@ -471,16 +492,18 @@ export class BoxRegistryStore {
       isLab: nextIsLab,
       labTags: nextTags,
       sharedWith: nextShared,
+      description: nextDescription,
       updatedAt,
     };
 
     if (this.sql) {
       this.sql.exec(
-        `UPDATE box_registry SET visibility = ?, is_lab = ?, lab_tags = ?, shared_with = ?, updated_at = ? WHERE id = ?`,
+        `UPDATE box_registry SET visibility = ?, is_lab = ?, lab_tags = ?, shared_with = ?, description = ?, updated_at = ? WHERE id = ?`,
         updated.visibility,
         updated.isLab ? 1 : 0,
         JSON.stringify(updated.labTags),
         JSON.stringify(updated.sharedWith),
+        updated.description,
         updated.updatedAt,
         updated.id
       );
@@ -660,6 +683,7 @@ export function serializePublicBox(record) {
     visibility: record.visibility,
     isLab: record.isLab,
     labTags: record.labTags,
+    description: normalizeBoxDescription(record.description),
     branchCount: Number(record.branchCount || 0),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
