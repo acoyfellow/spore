@@ -172,7 +172,7 @@ export const parseRoute = (
     return { page: "notFound", docSlug: "install", box: null, tab: "console", lab: null, owner: null, filePath: null };
   }
   const repo = parseCanonicalOwnerRepoRoute(pathname);
-  if (repo && (repo.owner === "spore" || repo.owner === "acoyfellow")) {
+  if (repo && repo.owner === "spore") {
     const {owner, name:slug} = repo;
     if (slug === "regret-button") {
       return { page: "labs", docSlug: "install", box: null, tab: "console", lab: "regret", owner, filePath: null };
