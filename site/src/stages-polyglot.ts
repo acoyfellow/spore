@@ -1,3 +1,4 @@
+import languages from "../../shared/language-lab.json";
 import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -81,6 +82,7 @@ interface LangSpec {
 const LIVE_LANGS: ReadonlyArray<LangSpec> = [
   { id: "libcf", label: "libcf C++23", color: "#f97316", fast: true },
   { id: "libcf-simd", label: "libcf SIMD128", color: "#fb923c", fast: false },
+  { id: "zero", label: "Zero · verify only", color: "#0891b2", fast: false },
   { id: "blood", label: "Blood CLI", color: "#dc1f3a", fast: false },
   { id: "sh", label: "BusyBox sh", color: "#16a34a", fast: true },
   { id: "qjs", label: "QuickJS", color: "#eab308", fast: true },
@@ -153,7 +155,7 @@ const PolyglotLiveChartMount = Mount.make("PolyglotLiveChartMount", { args: {} }
           return LIVE_LANGS.filter((l) => ids.has(l.id));
         }
         if (scope === "fast") {return LIVE_LANGS.filter((l) => l.fast);}
-        if (scope === "all") {return LIVE_LANGS;}
+        if (scope === "all") {return LIVE_LANGS.filter(l=>l.id!=="zero");}
         const found = LIVE_LANGS.find((l) => l.id === scope);
         return found ? [found] : LIVE_LANGS.filter((l) => l.fast);
       };
@@ -162,15 +164,17 @@ const PolyglotLiveChartMount = Mount.make("PolyglotLiveChartMount", { args: {} }
         if (!alive) {return;}
         root.textContent = "";
 
-        const okSamples = samples.filter((s) => s.ok);
+        const verifying = scope === "zero";
+        const phaseSamples = samples.filter(s => (s.id === "zero") === verifying);
+        const okSamples = phaseSamples.filter((s) => s.ok);
         const execSeries = okSamples.map((s) => s.execMs);
         const rttSeries = okSamples.map((s) => s.rttMs);
-        const last = samples[samples.length - 1] || null;
+        const last = phaseSamples[phaseSamples.length - 1] || null;
         const inspected = selectedSample || last;
         const p50Exec = median(execSeries);
         const p50Rtt = median(rttSeries);
         const minExec = execSeries.length > 0 ? Math.min(...execSeries) : 0;
-        const passPct = samples.length > 0 ? Math.round((okSamples.length / samples.length) * 100) : 100;
+        const passPct = phaseSamples.length > 0 ? Math.round((okSamples.length / phaseSamples.length) * 100) : 100;
 
         const wrap = document.createElement("div");
         wrap.className = "flex flex-col gap-4";
@@ -277,6 +281,7 @@ const PolyglotLiveChartMount = Mount.make("PolyglotLiveChartMount", { args: {} }
           }
           btn.addEventListener("click", () => {
             scope = id;
+            selectedSample = null;
             cursor = 0;
             render();
           });
@@ -285,20 +290,35 @@ const PolyglotLiveChartMount = Mount.make("PolyglotLiveChartMount", { args: {} }
 
         chipsRow.append(makeChip("h2h", "Head-to-head: libcf C++23 vs Spore DO"));
         chipsRow.append(makeChip("fast", "Fast 4 (libcf · sh · js · sqlite)"));
-        chipsRow.append(makeChip("all", `All ${LIVE_LANGS.length} runtimes`));
+        chipsRow.append(makeChip("all", `All ${LIVE_LANGS.filter(l=>l.id!=="zero").length} runtimes`));
         for (const lang of LIVE_LANGS) {
           chipsRow.append(makeChip(lang.id, lang.label, lang.color));
         }
         wrap.append(chipsRow);
+        const panel=document.createElement("section");
+        panel.className="grid gap-2 sm:grid-cols-2";
+        panel.setAttribute("aria-label","Experimental language capabilities");
+        for(const lang of languages){
+          const card=document.createElement("div");
+          card.className="rounded-lg border border-[var(--sp-hairline)] p-3 text-xs";
+          const title=document.createElement("strong");
+          title.textContent=`${lang.name} · .${lang.extension} · ${lang.target}`;
+          const detail=document.createElement("p");
+          detail.className="mt-1 text-[var(--sp-text-muted)]";
+          detail.textContent=lang.detail;
+          card.append(title,detail);
+          panel.append(card);
+        }
+        wrap.append(panel);
 
         const kpiGrid = document.createElement("div");
         kpiGrid.className = "grid grid-cols-2 sm:grid-cols-5 gap-2.5";
         const kpis: ReadonlyArray<{ label: string; value: string; hint: string }> = [
-          { label: "Pings", value: String(samples.length), hint: inFlight ? "pinging DO…" : running ? "live" : "ready" },
-          { label: "Last exec", value: last ? `${last.execMs} ms` : "—", hint: last ? last.name : "waiting" },
+          { label: "Pings", value: String(phaseSamples.length), hint: inFlight ? "pinging DO…" : running ? "live" : "ready" },
+          { label: verifying ? "Last verification" : "Last exec", value: last ? `${last.execMs} ms` : "—", hint: last ? last.name : "waiting" },
           { label: "Median p50", value: okSamples.length ? `${p50Exec} ms` : "—", hint: okSamples.length ? `RTT ${p50Rtt} ms` : "execMs" },
           { label: "Fastest", value: okSamples.length ? `${minExec} ms` : "—", hint: "kernel exec" },
-          { label: "Pass rate", value: samples.length ? `${passPct}%` : "—", hint: `${okSamples.length}/${samples.length} ok` },
+          { label: "Pass rate", value: phaseSamples.length ? `${passPct}%` : "—", hint: `${okSamples.length}/${phaseSamples.length} ok` },
         ];
         for (const item of kpis) {
           const card = document.createElement("div");
@@ -329,7 +349,7 @@ const PolyglotLiveChartMount = Mount.make("PolyglotLiveChartMount", { args: {} }
         l1.className = "inline-flex items-center gap-1.5";
         const l1Sw = document.createElement("span");
         l1Sw.className = "w-3 h-0.5 rounded bg-[var(--sp-accent)]";
-        l1.append(l1Sw, document.createTextNode("DO execMs"));
+        l1.append(l1Sw, document.createTextNode(verifying ? "Verifier ms" : "DO execMs"));
 
         const l2 = document.createElement("span");
         l2.className = "inline-flex items-center gap-1.5";
@@ -377,7 +397,7 @@ const PolyglotLiveChartMount = Mount.make("PolyglotLiveChartMount", { args: {} }
         defs.append(grad);
         svg.append(defs);
 
-        const windowSamples = samples.slice(-40);
+        const windowSamples = phaseSamples.slice(-40);
         const maxVal = Math.max(
           50,
           ...windowSamples.map((s) => Math.max(s.execMs, s.rttMs))

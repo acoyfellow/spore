@@ -83,7 +83,7 @@ export const SPORE_OPERATIONS = [
   },
   {
     name: "list_spores",
-    description: "List all 11 available spore stacks, their lazy-loaded toolchains, and verified starter commands.",
+    description: "List Spore stacks, readiness, lazy-loaded toolchains and starter commands.",
     method: "listSpores",
     schema: ListSporesInput,
   },

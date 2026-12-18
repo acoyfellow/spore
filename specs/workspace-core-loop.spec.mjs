@@ -1,3 +1,4 @@
+import {accountHandler} from "../src/mcp-account.mjs";
 import {validReservation} from "../src/spores/fork.mjs";
 export const spec = {
   id: "workspace-core-loop",
@@ -94,6 +95,9 @@ export const spec = {
   },
 
   invariants: {
+    AccountToolsExcludeAnonymousAndScopedCrew() {
+      return !accountHandler({}) && !accountHandler({identity:{authenticated:true,user:{email:"crew@example.test"},authMode:"crew-passport"}});
+    },
     ForkCommandsKeepDestinationOrder() {
       const valid=boxes=>validReservation(['a','b'],boxes,'u','u--src');
       return valid(['u--a','u--b']) && !valid(['u--b','u--a']) && !valid(['u--a','v--b']) && !valid(['u--a','u--b','u--c']);

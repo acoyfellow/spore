@@ -1,3 +1,4 @@
+import {accountHandler} from "./mcp-account.mjs";
 import {exportWorkspace,importWorkspace} from "./core/live.mjs";
 import {forkBatch,forkNames} from "./spores/fork.mjs";
 import {socialKey} from "./spores/social-key.mjs";
@@ -8108,6 +8109,49 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
   return null;
 }
 
+async function createRegisteredSpore(env,identity,body) {
+  const runtime = normalizeRuntimeId(body.runtime);
+  const baseTags = Array.isArray(body.labTags) ? body.labTags.filter(Boolean) : [];
+  const runtimeTag = `runtime:${runtime}`;
+  const mergedTags = baseTags.some((t) => String(t).startsWith("runtime:"))
+    ? baseTags
+    : [...baseTags, runtimeTag];
+  const reg = await callBoxRegistry(env, "create", {
+    name: body.name,
+    image: body.image,
+    visibility: body.visibility || "private",
+    isLab: Boolean(body.isLab),
+    labTags: mergedTags,
+    sharedWith: body.sharedWith,
+    description: body.description,
+    identity,
+  });
+  if (reg.ok && !reg.data?.existed && reg.data?.box?.doName && env.SPORE) {
+    const doName = reg.data.box.doName;
+    const starterFiles = buildRuntimeStarterFiles({
+      name: reg.data.box.name || body.name,
+      runtime,
+      image: reg.data.box.image || body.image || "blank",
+    });
+    const targetStub = env.SPORE.get(env.SPORE.idFromName(doName));
+    const internalOrigin = ["https:", "", "spore.internal"].join("/");
+    for (const [relPath, content] of Object.entries(starterFiles)) {
+      const seeded = await targetStub.fetch(
+        new Request(`${internalOrigin}/files/${encodeURIComponent(relPath)}?box=${encodeURIComponent(doName)}`, {
+          method: "PUT",
+          headers: { "content-type": "text/plain; charset=utf-8", "x-spore-box": doName },
+          body: content,
+        })
+      );
+      if (!seeded.ok) {return Response.json({ok:false,code:"STARTER_WRITE_FAILED",created:true},{status:502});}
+    }
+  }
+  return Response.json(
+    reg.data?.box ? { ...reg.data, box: { ...reg.data.box, runtime } } : reg.data,
+    { status: reg.status }
+  );
+}
+
 async function handleControlPlaneRoutes(request, env, url, ctx = null) {
   return (
     (await handleRailAndOsRoutes(request, env, url, ctx)) ||
@@ -8657,45 +8701,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
     if (url.pathname === "/api/boxes" && request.method === "POST") {
       const identity = await resolveIdentity(request, env);
       const body = await request.json().catch(() => ({}));
-      const runtime = normalizeRuntimeId(body.runtime);
-      const baseTags = Array.isArray(body.labTags) ? body.labTags.filter(Boolean) : [];
-      const runtimeTag = `runtime:${runtime}`;
-      const mergedTags = baseTags.some((t) => String(t).startsWith("runtime:"))
-        ? baseTags
-        : [...baseTags, runtimeTag];
-      const reg = await callBoxRegistry(env, "create", {
-        name: body.name,
-        image: body.image,
-        visibility: body.visibility || "private",
-        isLab: Boolean(body.isLab),
-        labTags: mergedTags,
-        sharedWith: body.sharedWith,
-        description: body.description,
-        identity,
-      });
-      if (reg.ok && !reg.data?.existed && reg.data?.box?.doName && env.SPORE) {
-        const doName = reg.data.box.doName;
-        const starterFiles = buildRuntimeStarterFiles({
-          name: reg.data.box.name || body.name,
-          runtime,
-          image: reg.data.box.image || body.image || "blank",
-        });
-        const targetStub = env.SPORE.get(env.SPORE.idFromName(doName));
-        const internalOrigin = ["https:", "", "spore.internal"].join("/");
-        for (const [relPath, content] of Object.entries(starterFiles)) {
-          await targetStub.fetch(
-            new Request(`${internalOrigin}/files/${encodeURIComponent(relPath)}?box=${encodeURIComponent(doName)}`, {
-              method: "PUT",
-              headers: { "content-type": "text/plain; charset=utf-8", "x-spore-box": doName },
-              body: content,
-            })
-          );
-        }
-      }
-      return Response.json(
-        reg.data?.box ? { ...reg.data, box: { ...reg.data.box, runtime } } : reg.data,
-        { status: reg.status }
-      );
+      return createRegisteredSpore(env,identity,body);
     }
     if (url.pathname.startsWith("/api/boxes/")) {
       const boxParam = decodeURIComponent(url.pathname.slice("/api/boxes/".length)).replace(/\/+$/, "");
@@ -9315,6 +9321,16 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         const headers = new Headers(res.headers);
         headers.set("x-spore-mcp-tier", "public-readonly");
         return new Response(res.body, { status: res.status, headers });
+      }
+      if (!url.searchParams.has('box') && !url.searchParams.has('owner') && identity?.authenticated) {
+        const callerOrigin=request.headers.get("origin");
+        if (callerOrigin && callerOrigin!==url.origin) {return new Response("Invalid origin",{status:403});}
+        const account=accountHandler({identity,origin:url.origin,
+          profile:async (key,value)=>(await callBoxRegistryRoute(env,'GET',`/profile?${key}=${encodeURIComponent(value)}`)).data?.profile,
+          create:async (owner,body)=>(await createRegisteredSpore(env,owner,body)).json(),
+          list:async owner=>(await callBoxRegistry(env,'list',{identity:owner})).data,
+        });
+        if (account) {return handleMcpRequest(request,env,url,{account});}
       }
       const mcpBox = sanitizeBoxName(url.searchParams.get("box"));
       const routeOwner=repositoryOwner(url,mcpBox);

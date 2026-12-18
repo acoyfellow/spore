@@ -1,3 +1,4 @@
+import {ZERO,loadZero} from "./zerolang.mjs";
 export const DEFAULT_SPORE_RELEASE_BASE =
   "https://github.com/acoyfellow/spore/releases/download/spore-bins-v1";
 
@@ -28,6 +29,7 @@ export const DEFAULT_BIN_NAMES = [
   "bgrep",
   "bfd",
   "bdu",
+  "zero",
   "bjq",
   "bawk",
 ];
@@ -66,7 +68,7 @@ export class BinLazyFs {
       if (!name) {continue;}
       this.entries.set(name, {
         name,
-        size: Number(item.size || 0),
+        size: name === "zero" ? ZERO.size : Number(item.size || 0),
         mode: Number(item.mode || (name.endsWith(".tar.gz") ? 0o644 : 0o755)),
         key: item.key || name,
         sha256: item.sha256 || null,
@@ -282,6 +284,7 @@ export function createSporeBinsFs({
   return new BinLazyFs({
     entries,
     fetchBinary: async (name, meta) => {
+      if (name === "zero") {return loadZero({bucket,fetchImpl,allowRelease:releaseBaseUrl===DEFAULT_SPORE_RELEASE_BASE});}
       const key = meta?.key || name;
       if (sharedCache) {
         const hit = readSharedBinCache(key);
