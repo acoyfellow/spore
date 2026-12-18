@@ -420,6 +420,10 @@ if(typeof window.fetch==="function"){
     return origFetch.apply(window,arguments).then(function(res){
       if(res&&res.status>=400){pushRt("network","http-error","HTTP "+res.status+" on "+String(target).slice(0,60),res.status+" "+res.statusText,"Fix the failing endpoint or URL.");}
       return res;
+    }).catch(function(err){
+      var msg=err&&err.message?err.message:String(err||"Failed to fetch");
+      pushRt("network","fetch-network-error","Network/CORS error on "+String(target).slice(0,60),msg,"Check CORS headers, sandbox bridge, or endpoint availability.");
+      throw err;
     });
   };
 }
@@ -487,6 +491,8 @@ export async function serveScoutSensorScript(env, { boxName = "default" } = {}) 
             headers: {
               "content-type": "application/javascript; charset=utf-8",
               "cache-control": "public, max-age=60, stale-while-revalidate=300",
+              "access-control-allow-origin": "*",
+              "cross-origin-resource-policy": "cross-origin",
               "x-scout-source": "service-binding",
               "x-scout-version": version,
             },
@@ -505,6 +511,8 @@ export async function serveScoutSensorScript(env, { boxName = "default" } = {}) 
             headers: {
               "content-type": "application/javascript; charset=utf-8",
               "cache-control": "public, max-age=60, stale-while-revalidate=300",
+              "access-control-allow-origin": "*",
+              "cross-origin-resource-policy": "cross-origin",
               "x-scout-source": "service-binding",
             },
           });
@@ -519,6 +527,8 @@ export async function serveScoutSensorScript(env, { boxName = "default" } = {}) 
     headers: {
       "content-type": "application/javascript; charset=utf-8",
       "cache-control": "public, max-age=60",
+      "access-control-allow-origin": "*",
+      "cross-origin-resource-policy": "cross-origin",
       "x-scout-source": "builtin-fallback",
     },
   });
@@ -753,6 +763,7 @@ export function decodeExportedFileMap(rawFiles) {
 export async function runSporeScoutCheck({
   env,
   boxName,
+  owner = "",
   fileMap,
   origin,
   subpath = "/",
@@ -764,9 +775,13 @@ export async function runSporeScoutCheck({
 }) {
   const startedAt = Date.now();
   const safeBox = String(boxName || "default");
+  const safeOwner = String(owner || "").trim().replace(/^@+/, "");
   const cleanOrigin = String(origin || `https:${SLASHES}spore.customer0.dev`).replace(/\/+$/, "");
   const cleanSub = String(subpath || "/").startsWith(SLASH) ? String(subpath) : `${SLASH}${subpath}`;
-  const previewUrl = targetUrl || `${cleanOrigin}/app/${encodeURIComponent(safeBox)}${cleanSub}`;
+  const defaultPreviewPath = safeOwner
+    ? `/apps/${encodeURIComponent(safeOwner)}/${encodeURIComponent(safeBox)}${cleanSub}`
+    : `/app/${encodeURIComponent(safeBox)}${cleanSub}`;
+  const previewUrl = targetUrl || `${cleanOrigin}${defaultPreviewPath}`;
 
   let previewHtml = "";
   let httpStatus = 200;

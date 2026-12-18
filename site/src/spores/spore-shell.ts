@@ -2524,7 +2524,7 @@ export function renderSporeShellView<M>(
 
       h.div
         .id("shell-scout-modal")
-        .onMount(SporeScoutMount({ box: meta.boxName }))
+        .onMount(SporeScoutMount({ box: meta.boxName, owner: meta.ownerHandle || "" }))
         .attr("role", "dialog")
         .attr("aria-modal", "true")
         .attr("aria-label", "Scout zero-inference QA report")

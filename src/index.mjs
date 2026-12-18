@@ -7105,7 +7105,8 @@ async function handlePreviewRoutes(request, env, url) {
     const pathBox = boxScoutMatch ? decodeURIComponent(boxScoutMatch[1]) : "";
     const rawBox = String(pathBox || body?.box || url.searchParams.get("box") || "default").trim();
     const box = splitBoxRef(rawBox) || "default";
-    const target = await resolveAuthorizedBoxTarget(box, request, env);
+    const routeOwner = String(body?.owner || url.searchParams.get("owner") || "").trim();
+    const target = await resolveAuthorizedBoxTarget(box, request, env, { routeOwner });
     if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
     const fileMap = await readBoxWorkspaceFileMap(env, target.box);
     const subpath = String(body?.subpath || url.searchParams.get("subpath") || "/");
@@ -7117,6 +7118,7 @@ async function handlePreviewRoutes(request, env, url) {
     const report = await runSporeScoutCheck({
       env,
       boxName: box,
+      owner: target.ownerHandle || routeOwner || "",
       fileMap,
       origin: url.origin,
       subpath,
@@ -7346,7 +7348,7 @@ async function handlePreviewRoutes(request, env, url) {
       headers.delete("content-length");
       const bridgeNonce = crypto.randomUUID().replaceAll("-", "");
       headers.set("x-spore-preview-bridge-nonce", bridgeNonce);
-      const htmlWithClaims = injectPreviewClaimsBridge(await res.text(), { boxName: box, bridgeNonce });
+      const htmlWithClaims = injectPreviewClaimsBridge(await res.text(), { boxName: box, owner, bridgeNonce });
       return new Response(
         injectPreviewScoutSensor(htmlWithClaims, box, {
           inline: includeInline,
@@ -8133,14 +8135,107 @@ async function handleSporeWorkerFetch(request, env, ctx) {
     }
     const controlPlane = await handleControlPlaneRoutes(request, env, url, ctx);
     if (controlPlane) {return controlPlane;}
+    const publicDemoCors = {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-headers": "content-type",
+    };
+    if (url.pathname === "/api/preview/demo-exec") {
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers: { ...publicDemoCors, "access-control-max-age": "600" } });
+      }
+      if (request.method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const rawBox = String(body?.box || url.searchParams.get("box") || "").trim();
+        const routeOwner = String(body?.owner || url.searchParams.get("owner") || "").trim();
+        const cmd = typeof body?.cmd === "string" ? body.cmd.trim() : "";
+        const box = splitBoxRef(rawBox);
+        if (!box || !cmd) {
+          return Response.json({ ok: false, error: "box and cmd are required" }, { status: 400, headers: publicDemoCors });
+        }
+        const target = await resolveAuthorizedBoxTarget(box, request, env, { routeOwner });
+        if (!target.ok || target.boxRecord?.visibility === "private") {
+          return Response.json(
+            { ok: false, status: 401, code: "AUTH_REQUIRED", error: "Sign in to run commands in this workspace.", loginUrl: "/auth/login" },
+            { status: 401, headers: publicDemoCors }
+          );
+        }
+        const fileMap = await readBoxWorkspaceFileMap(env, target.box);
+        const allowed = new Set(["ls -la /workspace", "uname -a"]);
+        if (fileMap.has("run.sh")) {
+          allowed.add("sh /workspace/run.sh");
+          allowed.add("sh run.sh");
+        }
+        if (fileMap.has("bench.sh")) {
+          for (const tool of ["all", "bgrep", "bfd", "bdu", "bjq", "bawk"]) {
+            allowed.add(`sh bench.sh ${tool}`);
+            allowed.add(`sh /workspace/bench.sh ${tool}`);
+          }
+          allowed.add("sh /workspace/bench.sh");
+          allowed.add("sh bench.sh");
+        }
+        if (fileMap.has("spore.json")) {
+          allowed.add("cat /workspace/spore.json");
+          try {
+            const rawSpore = fileMap.get("spore.json");
+            const txt = rawSpore instanceof Uint8Array ? new TextDecoder().decode(rawSpore) : String(rawSpore || "");
+            const parsed = JSON.parse(txt);
+            const starters = Array.isArray(parsed?.starters) ? parsed.starters : [];
+            for (const s of starters) {
+              const clean = String(s || "").trim();
+              if (clean && clean.length <= 180 && !/[;&|`$()<>\r\n]/.test(clean)) {
+                allowed.add(clean);
+              }
+            }
+          } catch {
+          }
+        }
+        if (fileMap.has("README.md")) {
+          allowed.add("cat /workspace/README.md");
+        }
+        if (!allowed.has(cmd)) {
+          return Response.json(
+            {
+              ok: false,
+              status: 401,
+              code: "AUTH_REQUIRED",
+              error: "Sign in to run custom commands in this workspace, or pick one of the starter commands.",
+              loginUrl: "/auth/login",
+            },
+            { status: 401, headers: publicDemoCors }
+          );
+        }
+        const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+        const execRes = await stub.fetch(
+          new Request(`https://spore.internal/exec?box=${encodeURIComponent(target.box)}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              cmd,
+              shadow: true,
+              timeoutMs: Math.min(25_000, Math.max(3_000, Number(body?.timeoutMs || 20_000))),
+              capabilities: { net: false, fs: "ro", maxTimeoutMs: 25_000 },
+            }),
+          })
+        );
+        const execData = await execRes.json().catch(() => ({ ok: false, error: "Preview exec failed" }));
+        return Response.json(execData, {
+          status: execRes.status,
+          headers: { ...publicDemoCors, "cache-control": "no-store" },
+        });
+      }
+    }
     const labId = url.pathname.startsWith("/api/lab/") ? url.pathname.slice("/api/lab/".length) : "";
+    if (request.method === "OPTIONS" && Object.hasOwn(LAB_RUNNERS, labId)) {
+      return new Response(null, { status: 204, headers: { ...publicDemoCors, "access-control-max-age": "600" } });
+    }
     if (request.method === "POST" && Object.hasOwn(LAB_RUNNERS, labId)) {
       const rawBody = await request.json().catch(() => ({}));
       let body = rawBody && typeof rawBody === "object" ? rawBody : {};
       if (typeof body.box === "string" && body.box.trim()) {
         const target = await resolveAuthorizedBoxTarget(body.box, request, env);
         if (!target.ok) {
-          return Response.json(target, { status: target.status || 401 });
+          return Response.json(target, { status: target.status || 401, headers: publicDemoCors });
         }
         body = { ...body, box: target.box };
       }
@@ -8150,7 +8245,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       } catch {
         data = await LAB_RUNNERS[labId]({ env, body });
       }
-      return Response.json(data, { status: data?.ok === false ? 400 : 200 });
+      return Response.json(data, { status: data?.ok === false ? 400 : 200, headers: publicDemoCors });
     }
     // Allocate handles only as part of explicit sign-in, never during profile inspection.
     const registerProfile=async user=>{

@@ -884,12 +884,19 @@ export function runDecisionConeSuite({ seed = 731, cases = 64, enforceCone = tru
   };
 }
 
+const PUBLIC_CRUCIBLE_CORS_HEADERS = Object.freeze({
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-headers": "content-type",
+});
+
 function jsonOut(body, status = 200) {
   return new Response(JSON.stringify(body, null, 2), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
+      ...PUBLIC_CRUCIBLE_CORS_HEADERS,
     },
   });
 }
@@ -1331,6 +1338,15 @@ export async function forgeCrucibleWorkspace(env, body, { fetchImpl = fetch } = 
 }
 
 export async function handleCrucibleRequest(request, env) {
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        ...PUBLIC_CRUCIBLE_CORS_HEADERS,
+        "access-control-max-age": "600",
+      },
+    });
+  }
   const url = new URL(request.url);
   const path = url.pathname;
 

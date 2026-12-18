@@ -190,6 +190,9 @@ export async function serveBoxLivePreview({
       request,
       method,
       previewHeaders,
+      origin,
+      owner,
+      appBase,
     });
   }
 
@@ -358,6 +361,9 @@ async function runWorkerPreviewInLoader({
   request,
   method,
   previewHeaders,
+  origin = DEFAULT_ORIGIN,
+  owner = "",
+  appBase = "",
 }) {
   const { mainModule, modules } = buildPreviewModules({ workspace, mode: "worker-js", entryPath });
   const isolateId = `spore-preview-${slugify(box, 24)}-${Date.now().toString(36)}-${Math.random()
@@ -402,13 +408,34 @@ async function runWorkerPreviewInLoader({
     const response = await entrypoint.fetch(forwarded);
     return mergePreviewHeaders(response, previewHeaders);
   } catch (error) {
+    const errMessage = String(error?.message || error);
+    if (/no such module\s+"[^"]+"/i.test(errMessage)) {
+      const staticEntry = STATIC_ENTRY_CANDIDATES.find((candidate) => workspace.has(candidate)) || null;
+      const fallbackMode = staticEntry ? "static-html" : workspace.has("README.md") ? "markdown-docs" : "directory";
+      const fallbackEntry = staticEntry || (fallbackMode === "markdown-docs" ? "README.md" : null);
+      const fallbackHeaders = {
+        ...previewHeaders,
+        "X-Spore-Preview-Mode": fallbackMode,
+        "X-Spore-Preview-Fallback": "worker-module-unresolved",
+      };
+      const routes = buildPreviewRoutes({
+        workspace,
+        mode: fallbackMode,
+        entryPath: fallbackEntry,
+        boxName: box,
+        origin,
+        owner,
+        appBase,
+      });
+      return serveRoute({ routes, subpath, method, previewHeaders: fallbackHeaders, box, mode: fallbackMode });
+    }
     return previewJson(previewHeaders, 502, {
       ok: false,
       box,
       mode: "worker-js",
       entryPath,
       isolateId,
-      error: String(error?.message || error),
+      error: errMessage,
       zeroContainers: true,
     });
   }

@@ -26,12 +26,15 @@ function normalizePath(raw) {
   return s.startsWith("/") ? s : `/${s}`;
 }
 
-export function buildPreviewClaimsBridgeJs({ boxName = "default", bridgeNonce = "" } = {}) {
+export function buildPreviewClaimsBridgeJs({ boxName = "default", owner = "", bridgeNonce = "" } = {}) {
   const safeBox = sanitizeBoxName(boxName);
+  const safeOwner = String(owner || "").trim().replace(/^@+/, "").slice(0, 64);
   const safeNonce = String(bridgeNonce || "").slice(0, 64);
   return `(function(){
 if(window.__SPORE_PREVIEW_AGENT__)return;
 var _bridgeNonce=${JSON.stringify(safeNonce)};
+var _previewBox=${JSON.stringify(safeBox)};
+var _previewOwner=${JSON.stringify(safeOwner)};
 var _origDefine=Object.defineProperty;
 var _origFreeze=Object.freeze;
 var _now=Date.now.bind(Date);
@@ -43,6 +46,47 @@ var duplicateFetches=0;
 var layoutShiftScore=0;
 var lastMutationAt=_now();
 var settledAtMs=_now();
+var _execPending=Object.create(null);
+var _execSeq=0;
+window.addEventListener("message",function(ev){
+var d=ev&&ev.data;
+if(!d||d.type!=="spore:preview:exec:result"||!d.reqId)return;
+var slot=_execPending[d.reqId];
+if(!slot)return;
+delete _execPending[d.reqId];
+clearTimeout(slot.timer);
+slot.resolve(new Response(JSON.stringify(d.body||{ok:false}),{status:Number(d.status||200),headers:{"content-type":"application/json"}}));
+});
+function _isPreviewExecUrl(rawUrl){
+try{
+var parsed=new URL(String(rawUrl||""),location.href);
+return parsed.pathname==="/api/exec";
+}catch(_){
+return String(rawUrl||"").indexOf("/api/exec")===0;
+}
+}
+function _relayPreviewExec(init){
+var active=!navigator.userActivation||navigator.userActivation.isActive;
+if(!active){
+return Promise.resolve(new Response(JSON.stringify({ok:false,status:403,code:"GESTURE_REQUIRED",error:"Click a button to run a command in this preview."}),{status:403,headers:{"content-type":"application/json"}}));
+}
+var payload={};
+try{payload=JSON.parse(String((init&&init.body)||"{}"));}catch(_){payload={};}
+var cmd=typeof payload.cmd==="string"?payload.cmd:"";
+var timeoutMs=typeof payload.timeoutMs==="number"?payload.timeoutMs:undefined;
+if(window.parent&&window.parent!==window){
+var reqId="px-"+(++_execSeq)+"-"+_now();
+return new Promise(function(resolve){
+var timer=setTimeout(function(){
+delete _execPending[reqId];
+resolve(new Response(JSON.stringify({ok:false,status:504,error:"Preview exec bridge timed out."}),{status:504,headers:{"content-type":"application/json"}}));
+},35000);
+_execPending[reqId]={resolve:resolve,timer:timer};
+window.parent.postMessage({type:"spore:preview:exec",reqId:reqId,box:_previewBox,owner:_previewOwner,cmd:cmd,timeoutMs:timeoutMs},"*");
+});
+}
+return origFetch("/api/preview/demo-exec",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({box:_previewBox,owner:_previewOwner,cmd:cmd,timeoutMs:timeoutMs})});
+}
 document.addEventListener("transitionrun",function(){pendingTransitions+=1;lastMutationAt=_now();},true);
 document.addEventListener("transitionend",function(){pendingTransitions=Math.max(0,pendingTransitions-1);lastMutationAt=_now();},true);
 document.addEventListener("transitioncancel",function(){pendingTransitions=Math.max(0,pendingTransitions-1);lastMutationAt=_now();},true);
@@ -55,7 +99,8 @@ var method=String((init&&init.method)||"GET").toUpperCase();
 var url=typeof input==="string"?input:(input&&input.url)||"";
 if(method==="GET"&&url){fetchCounts[url]=(fetchCounts[url]||0)+1;if(fetchCounts[url]>1)duplicateFetches+=1;}
 inFlightFetches+=1;lastMutationAt=_now();
-return origFetch(input,init).finally(function(){inFlightFetches=Math.max(0,inFlightFetches-1);lastMutationAt=_now();});
+var reqPromise=(window.origin==="null"&&method==="POST"&&_isPreviewExecUrl(url))?_relayPreviewExec(init):origFetch(input,init);
+return reqPromise.finally(function(){inFlightFetches=Math.max(0,inFlightFetches-1);lastMutationAt=_now();});
 };
 }
 try{
@@ -195,12 +240,12 @@ ev.source.postMessage({type:"spore:preview-agent:reply",requestId:ev.data.reques
 })();`;
 }
 
-export function injectPreviewClaimsBridge(html, { boxName = "default", bridgeNonce = "" } = {}) {
+export function injectPreviewClaimsBridge(html, { boxName = "default", owner = "", bridgeNonce = "" } = {}) {
   const source = String(html || "");
   if (source.includes("data-spore-preview-claims")) {
     return source;
   }
-  const tag = `<script data-spore-preview-claims="1">${buildPreviewClaimsBridgeJs({ boxName, bridgeNonce })}<${SLASH}script>`;
+  const tag = `<script data-spore-preview-claims="1">${buildPreviewClaimsBridgeJs({ boxName, owner, bridgeNonce })}<${SLASH}script>`;
   const headMatch = source.match(/<head(?:\s[^>]*)?>/i);
   if (headMatch && headMatch.index !== undefined) {
     const insertAt = headMatch.index + headMatch[0].length;

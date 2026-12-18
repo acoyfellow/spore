@@ -249,7 +249,7 @@ function escapeText(v: string): string {
 
 export const SporeScoutMount = Mount.make(
   "SporeScoutMount",
-  { args: { box: Schema.String } },
+  { args: { box: Schema.String, owner: Schema.String } },
   (node: HTMLElement, args) =>
     Effect.acquireRelease(
       Effect.sync(() => {
@@ -386,10 +386,11 @@ export const SporeScoutMount = Mount.make(
             if (serverLoading) {return;}
             serverLoading = true;
             renderModalContent();
-            void fetch(`/api/boxes/${encodeURIComponent(args.box)}/scout`, {
+            const ownerQuery = args.owner ? `?owner=${encodeURIComponent(args.owner)}` : "";
+            void fetch(`/api/boxes/${encodeURIComponent(args.box)}/scout${ownerQuery}`, {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ box: args.box, refresh: true }),
+              body: JSON.stringify({ box: args.box, owner: args.owner, refresh: true }),
             })
               .then((r) => r.json())
               .then((data) => {
@@ -419,8 +420,61 @@ export const SporeScoutMount = Mount.make(
         };
 
         const onMessage = (ev: MessageEvent) => {
-          const d = ev.data as { type?: string; box?: string; report?: SporeScoutReport } | null;
-          if (!d || d.type !== "spore:scout" || !d.report) {return;}
+          const d = ev.data as {
+            type?: string;
+            box?: string;
+            reqId?: string;
+            cmd?: string;
+            timeoutMs?: number;
+            report?: SporeScoutReport;
+          } | null;
+          if (!d) {return;}
+          if (d.type === "spore:preview:exec" && typeof d.reqId === "string" && d.reqId) {
+            const iframe = shellRoot.querySelector<HTMLIFrameElement>("iframe[src*='scout=1']");
+            if (!iframe?.contentWindow || ev.source !== iframe.contentWindow) {return;}
+            const reqId = d.reqId;
+            const cmd = typeof d.cmd === "string" ? d.cmd.trim() : "";
+            const timeoutMs = typeof d.timeoutMs === "number" ? d.timeoutMs : undefined;
+            const targetWin = iframe.contentWindow;
+            const reply = (status: number, body: unknown) => {
+              targetWin.postMessage({ type: "spore:preview:exec:result", reqId, status, body }, "*");
+            };
+            if (!cmd) {
+              reply(400, { ok: false, error: "cmd is required" });
+              return;
+            }
+            const qs = new URLSearchParams({ box: args.box });
+            if (args.owner) {qs.set("owner", args.owner);}
+            void fetch(`/api/exec?${qs.toString()}`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ cmd, ...(timeoutMs ? { timeoutMs } : {}) }),
+            })
+              .then(async (res) => {
+                if (res.status === 401) {
+                  const demoRes = await fetch("/api/preview/demo-exec", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                      box: args.box,
+                      owner: args.owner,
+                      cmd,
+                      ...(timeoutMs ? { timeoutMs } : {}),
+                    }),
+                  });
+                  const demoBody = await demoRes.json().catch(() => ({ ok: false, error: `HTTP ${demoRes.status}` }));
+                  reply(demoRes.status, demoBody);
+                  return;
+                }
+                const body = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+                reply(res.status, body);
+              })
+              .catch((err) => {
+                reply(502, { ok: false, error: err instanceof Error ? err.message : String(err) });
+              });
+            return;
+          }
+          if (d.type !== "spore:scout" || !d.report) {return;}
           if (d.box && d.box !== args.box) {return;}
           iframeReport = d.report;
           updateBadge(d.report);
