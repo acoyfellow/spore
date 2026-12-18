@@ -3663,6 +3663,7 @@ export class LinuxBox extends DurableObject {
           isLab: Boolean(body.isLab),
           labTags: body.labTags,
           sharedWith: body.sharedWith,
+          description: body.description,
           identity,
         });
         if (!created.ok) {
@@ -5992,7 +5993,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     const body = await request.json().catch(() => ({}));
     const scope = String(body?.scope || "write").trim().toLowerCase() === "read" ? "read" : "write";
     const ttl = Number(body?.ttl || 3600);
-    const minted = await mintArtifactsGitToken(env, target.box, { scope, ttl });
+    const minted = await mintArtifactsGitToken(env, target.box, { scope, ttl, repoId: target.record?.artifactsRepoId || "" });
     return Response.json(minted, { status: minted.ok ? 201 : 503, headers: { "cache-control": "no-store" } });
   }
   if (url.pathname === "/health" && request.method === "GET") {
@@ -6444,7 +6445,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
       Array.isArray(engineStatus.refs) &&
       engineStatus.refs.length > 0
   );
-  if (isArtifactsBound(env) && !engineHasHistory) {
+  if (isArtifactsBound(env) && !engineHasHistory && (!engineStatus || engineStatus.ok || engineStatus.status === 404)) {
     const seedFileMap = !isWrite ? await readBoxWorkspaceFileMap(env, resolvedBox) : null;
     const proxied = await proxyArtifactsGitHttp({
       env,
@@ -6458,7 +6459,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
       seedFileMap,
       onSyncWorkspace: async ({ headOid, files }) => {
         if (!files) {return;}
-        const currentFiles = await readBoxWorkspaceFileMap(env, resolvedBox).catch(() => ({}));
+        const currentFiles = await readBoxWorkspaceFileMap(env, resolvedBox);
         const currentEntries = currentFiles instanceof Map ? Object.fromEntries(currentFiles) : (currentFiles || {});
         const currentPaths = Object.keys(currentEntries);
         if (currentPaths.length > 0) {
@@ -8574,6 +8575,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         isLab: Boolean(body.isLab),
         labTags: mergedTags,
         sharedWith: body.sharedWith,
+        description: body.description,
         identity,
       });
       if (reg.ok && !reg.data?.existed && reg.data?.box?.doName && env.SPORE) {

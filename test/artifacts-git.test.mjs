@@ -293,3 +293,11 @@ test("proxyArtifactsGitHttp skips onSyncWorkspace for non-default branch pushes"
   assert.equal(syncCalled, false);
   assert.ok(repos.has("u-1--branch"));
 });
+
+test("workspace sync refuses incomplete snapshots", async () => {
+  const repo = { log: async () => [{hash: 'abc', treeHash: 'tree'}], readTree: async () => null };
+  await assert.rejects(readArtifactsTreeFiles({repo}), /Incomplete tree/);
+  repo.readTree = async () => [{type: 'blob', name: 'a'}];
+  repo.readBlob = async () => null;
+  await assert.rejects(readArtifactsTreeFiles({repo}), /Incomplete file/);
+});

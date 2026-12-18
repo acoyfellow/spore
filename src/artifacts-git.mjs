@@ -168,30 +168,30 @@ export async function readArtifactsTreeFiles({ repo, ref = "main", maxFiles = 50
   const head = commits[0];
   const rootTreeHash = String(head?.treeHash || "");
   if (!rootTreeHash) {
-    return { ok: true, headOid: String(head?.hash || ""), commit: head, files: {} };
+    throw new Error("Missing root tree");
   }
-  const files = {};
+  const files = Object.create(null);
   let count = 0;
 
   async function walk(treeHash, prefix) {
-    if (count >= maxFiles) {return;}
+    if (count >= maxFiles) {throw new Error("Incomplete tree");}
     const entries = await repo.readTree(treeHash).catch(() => null);
-    if (!Array.isArray(entries)) {return;}
+    if (!Array.isArray(entries)) {throw new Error("Incomplete tree");}
     for (const entry of entries) {
-      if (count >= maxFiles) {break;}
+      if (count >= maxFiles) {throw new Error("Tree exceeds file limit");}
       const name = String(entry?.name || "");
-      if (!name || name === ".git" || name.includes("..")) {continue;}
+      if (!name || name === ".git" || name.includes("..")) {throw new Error("Incomplete file");}
       const rel = prefix ? `${prefix}/${name}` : name;
       if (entry.type === "tree") {
         await walk(entry.hash, rel);
       } else if (entry.type === "blob" || entry.type === "exec") {
         const blob = await repo.readBlob(entry.hash).catch(() => null);
-        if (!blob) {continue;}
+        if (!blob) {throw new Error("Incomplete file");}
         const bytes = new Uint8Array(await blob.arrayBuffer());
-        if (bytes.length > maxFileBytes) {continue;}
+        if (bytes.length > maxFileBytes) {throw new Error("Incomplete file");}
         files[rel] = bytes;
         count += 1;
-      }
+      } else {throw new Error("Unsupported tree entry");}
     }
   }
 
