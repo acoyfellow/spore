@@ -21,6 +21,14 @@ import { createKwWardenHost, createWardenGuardedFs, SporeWarden } from "./kw-war
 import { enforceKernelReceipt, EnvelopeStore, lockEnvelope, observeKernelReceipt } from "./envelope.mjs";
 import { hashWorkspaceEntries, ReceiptChainStore, summarizeKernelReceipt, summarizeProofBundle, verifyReceiptChain } from "./receipt-chain.mjs";
 import { runForkRace } from "./fork-judge.mjs";
+import { runWasmAirgapEval } from "./wasm-airgap.mjs";
+import { auditExecutionEnvSecrets, runZeroSecretBrokerDemo } from "./secret-broker.mjs";
+import {
+  buildJsgLabProofDigest,
+  buildJsgLabTccCommand,
+  simulateJsgHandleChain,
+} from "./jsg-handle-lab.mjs";
+import { scanNdayRadarFeed } from "./nday-radar.mjs";
 import { ARENA_CHALLENGES, ArenaStore, evaluateArenaAttempt, getArenaChallenge } from "./arena.mjs";
 import obelMonoWoff2 from "./fonts/ObelMono-VF.woff2";
 import icon192Png from "./assets/icon-192.png";
@@ -9630,6 +9638,114 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         trainSeeds: Math.min(40, Math.max(4, Number(body.trainSeeds || 20))),
         testSeeds: Math.min(120, Math.max(8, Number(body.testSeeds || 80))),
         processCount: Math.min(120, Math.max(12, Number(body.processCount || 60))),
+      });
+      return Response.json(result, { headers: { "cache-control": "no-store" } });
+    }
+    if (url.pathname === "/api/hacktron/airgap/exec" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const rawBox = sanitizeBoxName(body.box || url.searchParams.get("box") || "wasm-airgap-sandbox");
+      const target = await resolveAuthorizedBoxTarget(rawBox, request, env);
+      if (!target.ok) {
+        return Response.json(target, { status: target.status || 401 });
+      }
+      const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+      const doOrigin = ["https:", "", "spore.internal"].join("/");
+      const result = await runWasmAirgapEval({
+        code: body.code,
+        timeoutMs: body.timeoutMs,
+        execFn: async ({ cmd, timeoutMs, shadow, isolateRam }) => {
+          const res = await stub.fetch(
+            new Request(`${doOrigin}/exec?box=${encodeURIComponent(target.box)}`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ cmd, timeoutMs, shadow, isolateRam }),
+            })
+          );
+          return res.json().catch(() => ({ ok: false, exitCode: 1, stderr: "invalid exec response" }));
+        },
+      });
+      return Response.json(result, {
+        status: result.status || (result.ok ? 200 : 400),
+        headers: { "cache-control": "no-store" },
+      });
+    }
+    if (url.pathname === "/api/hacktron/broker/audit" && request.method === "GET") {
+      const audit = auditExecutionEnvSecrets(env);
+      return Response.json(audit, { headers: { "cache-control": "no-store" } });
+    }
+    if (url.pathname === "/api/hacktron/broker/demo" && request.method === "POST") {
+      const result = await runZeroSecretBrokerDemo({ env });
+      return Response.json(result, { headers: { "cache-control": "no-store" } });
+    }
+    if (url.pathname === "/api/hacktron/jsg-lab/run" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const sim = simulateJsgHandleChain({
+        patched: Boolean(body.patched),
+        zeroSecretHeap: Boolean(body.zeroSecretHeap),
+      });
+      let nativeC = null;
+      if (body.runNativeC === true) {
+        const rawBox = sanitizeBoxName(body.box || url.searchParams.get("box") || "jsg-handle-lab");
+        const target = await resolveAuthorizedBoxTarget(rawBox, request, env);
+        if (!target.ok) {
+          return Response.json(target, { status: target.status || 401 });
+        }
+        const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+        const doOrigin = ["https:", "", "spore.internal"].join("/");
+        const cmd = buildJsgLabTccCommand(body.mode || "both");
+        const res = await stub.fetch(
+          new Request(`${doOrigin}/exec?box=${encodeURIComponent(target.box)}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ cmd, shadow: true, isolateRam: true, timeoutMs: 15_000 }),
+          })
+        );
+        nativeC = await res.json().catch(() => ({ ok: false, exitCode: 1 }));
+      }
+      const proofDigest = await buildJsgLabProofDigest({ sim, nativeC });
+      return Response.json(
+        { ...sim, nativeC, proofDigest },
+        { headers: { "cache-control": "no-store" } }
+      );
+    }
+    if (url.pathname === "/api/hacktron/nday-radar/scan" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      let runProbeFn = null;
+      if (body.runShadowProbes === true) {
+        const rawBox = sanitizeBoxName(body.box || url.searchParams.get("box") || "nday-patch-radar");
+        const target = await resolveAuthorizedBoxTarget(rawBox, request, env);
+        if (!target.ok) {
+          return Response.json(target, { status: target.status || 401 });
+        }
+        const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+        const doOrigin = ["https:", "", "spore.internal"].join("/");
+        runProbeFn = async (commit) => {
+          const res = await stub.fetch(
+            new Request(`${doOrigin}/exec?box=${encodeURIComponent(target.box)}`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                cmd: commit.probeCmd,
+                shadow: true,
+                isolateRam: true,
+                timeoutMs: 10_000,
+              }),
+            })
+          );
+          const data = await res.json().catch(() => ({ ok: false, exitCode: 1 }));
+          return {
+            ok: Boolean(data.ok),
+            exitCode: Number(data.exitCode ?? 1),
+            stdout: String(data.stdout ?? "").trim(),
+            blockedByRuntime: Boolean(commit.mitigatedBySporeAirgap || data.wardenVerdict?.blocked),
+          };
+        };
+      }
+      const result = await scanNdayRadarFeed({
+        commits: Array.isArray(body.commits) ? body.commits : undefined,
+        deployedRuntime: body.deployedRuntime,
+        nowIso: body.nowIso,
+        runProbeFn,
       });
       return Response.json(result, { headers: { "cache-control": "no-store" } });
     }

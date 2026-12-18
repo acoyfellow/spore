@@ -156,6 +156,46 @@ export const SHOWCASE_PUBLIC_BOXES = [
     tags: ["ram-xray", "bitproof", "security", "linux"],
   },
   {
+    name: "wasm-airgap-sandbox",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Execute untrusted agent JavaScript inside no-JIT Wasm-QuickJS (unkernel.wasm) with zero V8 JIT exposure, zero workerd JSG wrappers, and active kw_warden + Page-IFC.",
+    tags: ["security", "wasm-airgap", "quickjs", "isolation"],
+  },
+  {
+    name: "zero-secret-broker",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Secret-less execution Worker + pure-TS Ed25519 capability-scoped Secret Broker neutralizing cross-tenant native heap secret dumps with IFC taint cutoffs and output redaction.",
+    tags: ["security", "zero-secret", "ed25519", "ifc"],
+  },
+  {
+    name: "jsg-handle-lab",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Interactive C99 (tcc) + RAM X-Ray model of JSG wrapper-handle confusion -> GC UAF -> allocator reuse -> arbitrary read, plus typed tag+generation hot-patch and formal BFS proof.",
+    tags: ["security", "jsg", "ram-xray", "c99"],
+  },
+  {
+    name: "nday-patch-radar",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
+    image: "dev",
+    visibility: "public",
+    description:
+      "Continuous upstream V8/workerd/unkernel security commit classifier, patch-gap exposure calculator, shadow DO probe runner, and Ed25519-signed Patch-Gap Receipts.",
+    tags: ["security", "nday-radar", "ed25519", "receipts"],
+  },
+  {
     name: "peach-claims-demo",
     ownerEmail: ACOYFELLOW_EMAIL,
     ownerHandle: "acoyfellow",
