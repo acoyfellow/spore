@@ -1,0 +1,131 @@
+{
+  "version": "spore-net-receipt-v1",
+  "algorithm": "Ed25519",
+  "payloadSha256": "57894bc973b3f5fda5625f2540871260a212f6c0d6ad42565f624af2b58173cf",
+  "signatureHex": "2f01339b31060a28a65c323110ffb662434fd76f5fc7fce8b48bc3afc6d3fc163901a8bbcfc10d623d85df5ebc73744c813c36b00d9bf29331a854938a903808",
+  "publicKeyJwk": {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "2d7MyHVYmZQlQY1LkCp71fq8ppschqnMnxETqhjZp-0"
+  },
+  "payload": {
+    "schemaVersion": "spore-net-e2e-v1",
+    "generatedAt": "2026-12-18T13:59:05.911Z",
+    "bundleSize": {
+      "rawKiB": 24832.79,
+      "gzipKiB": 8885.31,
+      "gzipMiB": 8.677,
+      "underLimit": true
+    },
+    "iceProvider": "cloudflare-stun-default",
+    "overflowProof": {
+      "desktop1440": {
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "ok": true
+      },
+      "mobile390": {
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "ok": true
+      },
+      "allPassed": true
+    },
+    "webrtcUdpProof": {
+      "peerA": {
+        "peerId": "alice",
+        "wsOpen": true,
+        "rtcOpenPeers": [
+          "bob"
+        ],
+        "rtcChannelProps": {
+          "ordered": false,
+          "maxRetransmits": 0,
+          "readyState": "open"
+        },
+        "tcpStreamsReceived": 3,
+        "doDatagramsReceived": 1,
+        "sawGuestDgram": true,
+        "sawGuestStream": true
+      },
+      "peerB": {
+        "peerId": "bob",
+        "wsOpen": true,
+        "rtcOpenPeers": [
+          "alice"
+        ],
+        "rtcChannelProps": {
+          "ordered": false,
+          "maxRetransmits": 0,
+          "readyState": "open"
+        },
+        "rtcDatagramsReceived": 5,
+        "doDatagramsReceived": 2
+      },
+      "udpSentCount": 5,
+      "allSentViaWebRtcUdp": true
+    },
+    "http3DgramBurst": {
+      "ok": true,
+      "dropped": false,
+      "seq": 6,
+      "peerSlot": 1,
+      "delivered": 1,
+      "bytes": 32,
+      "room": "e2e-arena"
+    },
+    "linuxGuestProof": {
+      "cmd": "tcc -run /workspace/game_server.c",
+      "exitCode": 0,
+      "stdout": "SPORENET_GUEST_OK dgrams=1 streams=2",
+      "browserReceivedGuestDgram": true,
+      "browserReceivedGuestStream": true
+    },
+    "doRoomStats": {
+      "ok": true,
+      "room": "e2e-arena",
+      "transports": {
+        "udpPeerPlane": "webrtc-datachannel(ordered=false,maxRetransmits=0)",
+        "udpDoPlane": "do-dgram-binary-14b+http3-burst",
+        "tcpPlane": "hibernatable-websocket",
+        "quicNative": "webtransport-adapter-ready"
+      },
+      "peerCount": 2,
+      "peers": [
+        {
+          "peerId": "alice",
+          "peerSlot": 1,
+          "name": "alice",
+          "joinedAt": 1797602341316,
+          "lastSeq": 6
+        },
+        {
+          "peerId": "bob",
+          "peerSlot": 2,
+          "name": "bob",
+          "joinedAt": 1797602341338,
+          "lastSeq": 0
+        }
+      ],
+      "queues": {
+        "guestDgramInbox": 0,
+        "guestDgramOutbox": 1,
+        "guestStreamInbox": 0,
+        "guestStreamOutbox": 1
+      },
+      "counters": {
+        "dgramsIn": 1,
+        "dgramsOut": 3,
+        "httpDgramsIn": 1,
+        "droppedStale": 0,
+        "droppedBackpressure": 0,
+        "droppedInvalid": 0,
+        "streamsIn": 2,
+        "streamsOut": 4,
+        "webrtcSignals": 10,
+        "guestDgramsIn": 1,
+        "guestDgramsOut": 1
+      }
+    }
+  }
+}

@@ -6,6 +6,7 @@ import { buildJudgeSeedFiles } from "./judge-seed-files.mjs";
 import { buildRamXraySeedFiles } from "./ram-xray-seed-files.mjs";
 import { buildPeachClaimsSeedFiles } from "./peach-claims-seed-files.mjs";
 import { buildTriadSeedFiles } from "./triad-seed-files.mjs";
+import { buildSporeNetSeedFiles } from "./sporenet-seed-files.mjs";
 import {
   buildAmnesiaSeedFiles,
   buildCrucibleAppSeedFiles,
@@ -652,6 +653,9 @@ export function buildLabSeedFiles(boxName) {
   }
   if (cleanName === "triad") {
     return buildTriadSeedFiles();
+  }
+  if (cleanName === "sporenet") {
+    return buildSporeNetSeedFiles();
   }
   const labId = normalizeLabId(boxName);
   if (!labId) {return null;}

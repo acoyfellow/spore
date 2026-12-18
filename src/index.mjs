@@ -349,6 +349,8 @@ import {
 import { runLibcfBatchedWorkload, runLibcfGainsBenchmark } from "./libcf-bridge.mjs";
 import { LibcfFs } from "./libcf-fs.mjs";
 import { LlmFs, LlmRateLimiter } from "./llm-fs.mjs";
+import { NetVfs } from "./net-vfs.mjs";
+import { SporeNetRoom, buildIceConfig, normalizeRoomName } from "./spore-net.mjs";
 import { runHeisenbugRoulette, runPowerFailureMicroscope, runValkeyTimeTravel } from "./experiments-p2.mjs";
 import { runDetonationChamber, runSplitBrainAction } from "./experiments-p3.mjs";
 import {
@@ -622,6 +624,27 @@ export class LinuxBox extends DurableObject {
     return this.libcfFs;
   }
 
+  getSporeNetRoom(roomName = "") {
+    if (!this.sporeNetRoom) {
+      this.sporeNetRoom = new SporeNetRoom({
+        roomName: roomName || this.boxName || "lobby",
+        ctx: this.ctx,
+      });
+    } else if (roomName) {
+      this.sporeNetRoom.roomName = normalizeRoomName(roomName);
+    }
+    return this.sporeNetRoom;
+  }
+
+  getNetFs() {
+    if (!this.netFs) {
+      this.netFs = new NetVfs({
+        getRoom: () => this.getSporeNetRoom(),
+      });
+    }
+    return this.netFs;
+  }
+
   getAiFs() {
     if (!this.aiFs) {
       this.aiFs = new AiPlan9Fs({ env: this.env, lattice: this.ifcLattice || null });
@@ -781,6 +804,7 @@ export class LinuxBox extends DurableObject {
             "/mnt/faultdisk": this.getFaultDiskFs(),
             "/mnt/swarm": this.getSwarmFs(),
             "/mnt/llm": this.getLlmFs(),
+            "/mnt/net": this.getNetFs(),
             "/mnt/libcf": this.getLibcfFs(),
             "/mnt/ai": this.getAiFs(),
             "/mnt/chat": this.getChatFs(),
@@ -1235,7 +1259,8 @@ export class LinuxBox extends DurableObject {
         this.boxName !== "crucible" &&
         this.boxName !== "ram-xray-arena" &&
         this.boxName !== "peach-claims-demo" &&
-        this.boxName !== "triad")
+        this.boxName !== "triad" &&
+        this.boxName !== "sporenet")
     ) {return;}
     const existing = this.workspaceStore.listFiles();
     const seedMap = buildLabSeedFiles(this.boxName);
@@ -1603,6 +1628,18 @@ export class LinuxBox extends DurableObject {
     try {
       await this.amberBridge.alarm();
     } catch {}
+  }
+
+  async webSocketMessage(ws, message) {
+    this.getSporeNetRoom().handleSocketMessage(ws, message);
+  }
+
+  async webSocketClose(ws) {
+    this.getSporeNetRoom().detachSocket(ws);
+  }
+
+  async webSocketError(ws) {
+    this.getSporeNetRoom().detachSocket(ws);
   }
 
   async handlePtyWebSocket(request, url) {
@@ -2023,6 +2060,18 @@ export class LinuxBox extends DurableObject {
     const headerBox = request.headers.get("x-spore-box");
     this.activeClientIp = extractClientIp(request);
     this.getR2Fs(url.searchParams.get("box") || headerBox);
+    const mpWsMatch = /^\/ws\/mp\/([a-zA-Z0-9_-]{1,48})$/.exec(url.pathname);
+    if (mpWsMatch) {
+      return this.getSporeNetRoom(mpWsMatch[1]).handleWebSocketUpgrade(request, mpWsMatch[1]);
+    }
+    const mpDgramMatch = /^\/api\/mp\/([a-zA-Z0-9_-]{1,48})\/dgram$/.exec(url.pathname);
+    if (mpDgramMatch && request.method === "POST") {
+      return this.getSporeNetRoom(mpDgramMatch[1]).handleHttpDatagram(request, mpDgramMatch[1]);
+    }
+    const mpStatsMatch = /^\/api\/mp\/([a-zA-Z0-9_-]{1,48})\/stats$/.exec(url.pathname);
+    if (mpStatsMatch && request.method === "GET") {
+      return Response.json(this.getSporeNetRoom(mpStatsMatch[1]).stats());
+    }
     if (url.pathname === "/ws/pty") {
       return this.handlePtyWebSocket(request, url);
     }
@@ -5007,9 +5056,10 @@ async function resolveAuthorizedBoxTarget(
   const isPublicShadowDemo = Boolean(
     cleanRaw &&
       cleanRaw.toLowerCase() !== "spore" &&
-      SHOWCASE_PUBLIC_BOXES.some(
-        (entry) => entry.name.toLowerCase() === cleanRaw.toLowerCase() && entry.ownerHandle === "acoyfellow"
-      )
+      (cleanRaw.toLowerCase() === "sporenet" ||
+        SHOWCASE_PUBLIC_BOXES.some(
+          (entry) => entry.name.toLowerCase() === cleanRaw.toLowerCase() && entry.ownerHandle === "acoyfellow"
+        ))
   );
   const allowPublicShadowExec = effectiveAction === "exec" && !requireManage && !requireWrite && isPublicShadowDemo;
   if (
@@ -5136,7 +5186,7 @@ async function resolveAuthorizedBoxTarget(
     return { ok: true, box: cleanRaw, record: null, identity, readOnly: true };
   }
   const fallback = await resolveScopedBoxName(sanitizeBoxName(cleanRaw), request, env);
-  const isBuiltinShowcase = !cleanRaw || isBuiltinPublicBox(cleanRaw) || isExternalPreviewBoxName(cleanRaw);
+  const isBuiltinShowcase = !cleanRaw || cleanRaw.toLowerCase() === "sporenet" || isBuiltinPublicBox(cleanRaw) || isExternalPreviewBoxName(cleanRaw);
   if (!identity?.authenticated && !isBuiltinShowcase && env?.SPORE) {
     const maxAnonBoxes = Number(env?.SPORE_MAX_ANON_BOXES || 64);
     const anon = await callBoxRegistry(env, "ensure-anon", { name: cleanRaw, maxAnonBoxes });
@@ -7312,6 +7362,25 @@ async function handlePreviewRoutes(request, env, url) {
     return Response.json(buildBoxPreviewManifest({ boxName: box, owner:target.ownerHandle, fileMap, origin: url.origin }), {
       headers: { "cache-control": "no-store" },
     });
+  }
+  if (
+    (url.pathname === "/apps/acoyfellow/sporenet" ||
+      url.pathname === "/apps/acoyfellow/sporenet/" ||
+      url.pathname === "/apps/spore/sporenet" ||
+      url.pathname === "/apps/spore/sporenet/") &&
+    request.method === "GET"
+  ) {
+    const fileMap = await readBoxWorkspaceFileMap(env, "sporenet", {
+      previewSubpath: "/index.html",
+      previewMethod: "GET",
+    });
+    const htmlBytes = fileMap instanceof Map ? fileMap.get("index.html") : fileMap["index.html"];
+    if (htmlBytes) {
+      return new Response(htmlBytes, {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+      });
+    }
   }
   const preview = parseBranchPath(url.pathname);
   const mount = preview?.kind === "previews" ? preview : parseMount(url.pathname);
@@ -9817,6 +9886,29 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         status: result.status,
         headers: { "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" },
       });
+    }
+    if (url.pathname === "/api/mp/ice" && (request.method === "POST" || request.method === "GET")) {
+      return Response.json(await buildIceConfig(env));
+    }
+    const outerMpWs = /^\/ws\/mp\/([a-zA-Z0-9_-]{1,48})$/.exec(url.pathname);
+    if (outerMpWs) {
+      const room = normalizeRoomName(outerMpWs[1]);
+      const explicitBox = sanitizeBoxName(url.searchParams.get("box") || "");
+      const targetBox = url.searchParams.get("box") ? explicitBox : `mp-${room}`;
+      const stub = env.SPORE.get(env.SPORE.idFromName(targetBox));
+      const headers = new Headers(request.headers);
+      headers.set("x-spore-box", targetBox);
+      return stub.fetch(new Request(request, { headers }));
+    }
+    const outerMpApi = /^\/api\/mp\/([a-zA-Z0-9_-]{1,48})\/(dgram|stats)$/.exec(url.pathname);
+    if (outerMpApi) {
+      const room = normalizeRoomName(outerMpApi[1]);
+      const explicitBox = sanitizeBoxName(url.searchParams.get("box") || "");
+      const targetBox = url.searchParams.get("box") ? explicitBox : `mp-${room}`;
+      const stub = env.SPORE.get(env.SPORE.idFromName(targetBox));
+      const headers = new Headers(request.headers);
+      headers.set("x-spore-box", targetBox);
+      return stub.fetch(new Request(request, { headers }));
     }
     if (url.pathname === "/ws/pty") {
       const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env,{routeOwner:url.searchParams.get("owner") || ""});
