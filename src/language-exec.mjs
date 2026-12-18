@@ -33,6 +33,23 @@ export async function languageExec(input,execute){
   const count=input.action==='bench'?5:1;
   if(count>1&&input.expected===undefined) {return {status:400,body:{ok:false,executed:false,error:'Bench requires expected stdout'}};}
   const {cmd,warmBins,language}=plan;
+  // One isolated guest per Ultra benchmark. Rebooting the 64 MiB VM five times
+  // in one request exceeded the production isolate memory ceiling.
+  if(language==='ultra' && count>1) {
+    const separator='\x1e';
+    if(input.stdin||input.expected.includes(separator)) {return {status:400,body:{ok:false,executed:false,error:'Ultra bench requires no stdin and no record separators'}};}
+    const batch=`for i in 1 2 3 4 5; do ${cmd} || exit 1; printf '\\036'; done`;
+    const {status,body}=await execute({cmd:batch,warmBins,shadow:true,timeoutMs:15000});
+    const base={language,action:'bench',target:'linux-arm64',timing:'single-guest-batch',batchMs:body?.execMs};
+    if(status!==200||body?.blocked||body?.ok===false||body?.exitCode!==0) {
+      return {status,body:{...base,ok:false,error:body?.error||body?.stderr||'Guest failed'}};
+    }
+    const parts=String(body.stdout??'').split(separator);
+    if(parts.pop()!==''||parts.length!==count||parts.some(x=>x.replace(/\r?\n$/,'')!==input.expected)) {
+      return {status,body:{...base,ok:false,executed:true,error:'Incomplete batch or output mismatch'}};
+    }
+    return {status,body:{...base,ok:true,executed:true,stdout:parts[0],samples:parts.map((_,i)=>({iteration:i+1,step:body.step}))}};
+  }
   for(let i=0;i<count;i++) {
     const {status,body}=await execute({cmd,warmBins,stdin:input.stdin??'',shadow:true,timeoutMs:5000});
     const base={language,action:input.action,target:'linux-arm64',samples};

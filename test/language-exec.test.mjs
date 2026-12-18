@@ -37,3 +37,15 @@ test('Ultra routes named source into the pinned compiler, with separate check, b
     assert.equal(p.cmd,`/opt/spore/ultra ${['check','build'].includes(action)?action:'run'} /workspace/src/main.ultra${action==='build'?' -o /tmp/spore-ultra-build':''}`);
   }
 });
+test('Ultra bench validates all five frames in one shadow guest and reports aggregate time only',async()=>{
+  const good='hello\n\x1e'.repeat(5);
+  for(const stdout of [good,good.slice(0,-1),good.replace('hello','bye'),good+good]) {
+    let calls=0;
+    const {body}=await languageExec({path:'main.ultra',action:'bench',expected:'hello'},async req=>{
+      assert.equal(req.shadow,true);assert.match(req.cmd,/for i in 1 2 3 4 5/);calls++;
+      return {status:200,body:{exitCode:0,stdout,execMs:67}};
+    });
+    assert.equal(calls,1);assert.equal(body.ok,stdout===good);assert.equal(body.batchMs,67);
+    if(body.ok){assert.equal(body.samples.length,5);assert.equal(body.samples[0].execMs,undefined);}
+  }
+});

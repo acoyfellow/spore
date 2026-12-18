@@ -5,7 +5,7 @@ Write `examples/languages/hello.ultra` via `write_file`. Call `language_exec` wi
 `{"path":"hello.ultra","action":"bench","expected":"hello from ultra on spore"}`.
 `check` and `build` don't execute the program. Builds are shadowed and discarded.
 `run`, `test`, and `bench` also support .js, .py and .lua. Bench runs five times,
-checking each result. Guest execMs includes startup; never compare directly with host wallUs.
+checking each result. Ultra reports aggregate batchMs for five executions within one shadow guest; it does not accept benchmark stdin. Guest execMs includes startup; never compare directly with host wallUs.
 
 ## Zero v0.12.0
 

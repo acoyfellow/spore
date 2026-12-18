@@ -84,7 +84,7 @@ export const SPORE_OPERATIONS = [
   },
   {
     name:'language_exec',method:'languageExec',schema:LanguageExecInput,
-    description:'Check/build (ephemeral)/run/test/bench .ultra, check a workspace Zero .hex leaf, or run/test/bench .js, .lua, .py in the ARM64 guest. Test and bench require expected stdout excluding one final newline. Bench checks all five shadow runs.',
+    description:'Check/build (ephemeral)/run/test/bench .ultra, check a workspace Zero .hex leaf, or run/test/bench .js, .lua, .py in the ARM64 guest. Test and bench require expected stdout excluding one final newline. Bench checks five outputs. Ultra uses one shadow guest, no stdin, aggregate batchMs.',
   },
   {
     name: "list_spores",
