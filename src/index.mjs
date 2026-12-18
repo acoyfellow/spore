@@ -3299,7 +3299,7 @@ export class LinuxBox extends DurableObject {
           ? memBuf.byteLength
           : Math.min(memBuf.byteLength, Math.max(1, Number(body.windowMiB || 4)) * 1024 * 1024);
         const aligned = maxWindow - (maxWindow % 4096);
-        const slice = new Uint8Array(memBuf, 0, aligned);
+        const slice = new Uint8Array(memBuf, 0, aligned).slice();
         const delta = await this.snapshotStore.captureNext(slice, {
           compress: body.compress !== false,
           meta: {
