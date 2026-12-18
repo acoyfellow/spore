@@ -196,6 +196,7 @@ const LANG_WARM_BINS = {
   c: ["tcc", "tcc-sysroot.tar.gz"],
   beam: ["atomvm", "beam-demo.avm"],
   zero: ["zero"],
+  ultra: ["ultra"],
   blood: ["bgrep", "bfd", "bdu", "bjq", "bawk"],
 };
 
@@ -636,7 +637,11 @@ export async function runPolyglotPing({ env, box = null, langId = "sh" }) {
   if(custom?.phase==="unavailable") {
     return {ok:false,id:cleanId,phase:custom.phase,executed:false,exitCode:null,stderr:custom.detail,code:"RUNNER_UNAVAILABLE"};
   }
-  const lang = cleanId === "zero" ? {
+  const lang = cleanId === "ultra" ? {
+    id:"ultra",name:"Ultra",runtime:"Ultra ARM64 JIT",source:"SHA-256 pinned R2",binPath:"/opt/spore/ultra",
+    cmd:`d=$(mktemp -d) && printf '%s\\n' 'extern "libc"' 'ext puts (s:str) -> i32' '' 'io main ()' '  _ = puts "hello from ultra on spore"' '  0' > "$d/main.ultra" && /opt/spore/ultra run "$d/main.ultra"`,
+    agentRole:"Run Ultra source under the ARM64 JIT.",
+  } : cleanId === "zero" ? {
     id:"zero", name:"Zerolang · verify only", runtime:"Zero 0.12.0 ARM64 verifier · x86-64 target",
     binPath:"/opt/spore/zero",source:"SHA-256 pinned release",cmd:ZERO_VERIFY,
     agentRole:"Verify a constant-return leaf. No x86-64 guest execution or runtime score.",
@@ -644,7 +649,7 @@ export async function runPolyglotPing({ env, box = null, langId = "sh" }) {
   if (!lang) {return {ok:false,id:cleanId,executed:false,code:"UNKNOWN_LANGUAGE",stderr:"Unknown language"};}
   const targetBox = box || `polyglot-lang-${lang.id}`;
   const bins = LANG_WARM_BINS[lang.id];
-  const res = await execBox(env, targetBox, lang.cmd, 20_000, bins?.length ? { warmBins: bins } : null);
+  const res = await execBox(env, targetBox, lang.cmd, 20_000, bins?.length ? { warmBins: bins, ...(lang.id==="ultra"?{shadow:true}:{}) } : null);
   const k = res?.kernel || {};
   return {
     ok: (res?.exitCode ?? -1) === 0,

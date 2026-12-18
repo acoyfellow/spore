@@ -35,7 +35,7 @@ test('all four languages have editor and discovery metadata',async()=>{
 });
 
 test('unsupported targets never fall through to a successful shell sample',async()=>{
- for(const langId of ['ultra','rattle','typo']){
+ for(const langId of ['rattle','typo']){
    const r=await runPolyglotPing({env:{},langId});
    assert.equal(r.ok,false);assert.equal(r.executed,false);
    assert.equal(r.code,langId==='typo'?'UNKNOWN_LANGUAGE':'RUNNER_UNAVAILABLE');

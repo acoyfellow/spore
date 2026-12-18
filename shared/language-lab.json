@@ -1,6 +1,6 @@
 [
   {"id":"blood","name":"Blood","extension":"blood","target":"linux-arm64","phase":"cli","detail":"Five prebuilt ARM64 tools. CLI parity tests, not source compilation."},
-  {"id":"ultra","name":"Ultra","extension":"ultra","target":"linux-arm64","phase":"unavailable","detail":"ARM64 JIT tested in a separate workspace. Needs a pinned runner here."},
-  {"id":"zero","name":"Zerolang","extension":"hex","target":"linux-x64","phase":"verify","detail":"ARM64 verifier staged. x86-64 execution needs a separate runner."},
+  {"id":"ultra","name":"Ultra","extension":"ultra","target":"linux-arm64","phase":"jit","detail":"Pinned ARM64 JIT. Check, build, run, test and benchmark .ultra via language_exec."},
+  {"id":"zero","name":"Zerolang","extension":"hex","target":"linux-x64","phase":"verify","detail":"Check .hex files in Spore; run and benchmark in the separate x86-64 evaluator."},
   {"id":"rattle","name":"Rattle","extension":"rt","target":"linux-x64-avx2","phase":"unavailable","detail":"Research preview. Requires x86-64 AVX2 and AnTT. Trusted fixtures only.","revision":"3237c1496bb7566637d2bacf51c67d8c984d4e56"}
 ]

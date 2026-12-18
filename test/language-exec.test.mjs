@@ -30,3 +30,10 @@ test('bench checks every sample and stops on first mismatch',async()=>{
     assert.equal(body.ok,limit===6);assert.equal(i,Math.min(5,limit));assert.equal(body.samples.length,limit-1);
   }
 });
+test('Ultra routes named source into the pinned compiler, with separate check, build and JIT steps',()=>{
+  for(const action of ['check','build','run','test','bench']) {
+    const p=languagePlan({path:'src/main.ultra',action,expected:'42'});
+    assert.deepEqual(p.warmBins,['ultra']);
+    assert.equal(p.cmd,`/opt/spore/ultra ${['check','build'].includes(action)?action:'run'} /workspace/src/main.ultra${action==='build'?' -o /tmp/spore-ultra-build':''}`);
+  }
+});

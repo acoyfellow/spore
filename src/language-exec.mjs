@@ -5,19 +5,21 @@ const baselines = {
   js: ['qjs',[]], py:['/opt/spore/micropython',['micropython']],lua:['/opt/spore/lua',['lua']],
 };
 export function languagePlan({path,action,expected,stdin=''}) {
+  if(!['check','build','run','test','bench'].includes(action)) {throw new Error('Unknown action');}
   const file=normalizeWorkspacePath(path,{allowRoot:false,rejectEncodedTraversal:true});
   if(!/^\/[a-zA-Z0-9_./-]{1,240}$/.test(file)||stdin.length>4096|| (action==='test' && expected===undefined)) {throw new Error('Invalid path, stdin or missing test expectation');}
   const ext=file.split('.').at(-1);
   const lang=languages.find(l=>l.extension===ext);
   const target='/workspace'+file;
   if(lang?.id==='ultra') {
+    if(action==='build') {return {language:'ultra',cmd:`/opt/spore/ultra build ${target} -o /tmp/spore-ultra-build`,warmBins:['ultra']};}
     const op=action==='check'?'check':'run';
     return {language:'ultra',cmd:`/opt/spore/ultra ${op} ${target}`,warmBins:['ultra']};
   }
   if(lang?.id==='zero' && action==='check') {
     return {language:'zero',cmd:`/opt/spore/zero verify-leaf --file ${target} --json`,warmBins:['zero']};
   }
-  if(Object.hasOwn(baselines,ext)&&action!=='check') {
+  if(Object.hasOwn(baselines,ext)&&['run','test','bench'].includes(action)) {
     const [runner,warmBins]=baselines[ext];
     return {language:ext,cmd:`${runner} ${target}`,warmBins};
   }
@@ -43,6 +45,7 @@ export async function languageExec(input,execute){
       try {verification=JSON.parse(stdout);} catch {return {status:502,body:{...base,ok:false,executed:false,error:'Incomplete verifier response'}};}
       return {status,body:{...base,verification,executed:false,ok:verification.ok===true&&verification.code==='verified',verifyMs:body.execMs}};
     }
+    if(input.action==='build') {return {status,body:{...base,ok:true,executed:false,stdout,buildMs:body.execMs,ephemeral:true}};}
     if(input.action==='check') {return {status,body:{...base,ok:true,executed:false,stdout,checkMs:body.execMs}};}
     if(input.expected!==undefined&&stdout.replace(/\r?\n$/,'')!==input.expected) {
       return {status,body:{...base,ok:false,executed:true,error:'Output mismatch',stdout}};

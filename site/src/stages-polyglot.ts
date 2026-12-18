@@ -82,6 +82,7 @@ interface LangSpec {
 const LIVE_LANGS: ReadonlyArray<LangSpec> = [
   { id: "libcf", label: "libcf C++23", color: "#f97316", fast: true },
   { id: "libcf-simd", label: "libcf SIMD128", color: "#fb923c", fast: false },
+  { id: "ultra", label: "Ultra JIT", color: "#7c3aed", fast: false },
   { id: "zero", label: "Zero · verify only", color: "#0891b2", fast: false },
   { id: "blood", label: "Blood CLI", color: "#dc1f3a", fast: false },
   { id: "sh", label: "BusyBox sh", color: "#16a34a", fast: true },
