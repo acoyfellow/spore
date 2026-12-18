@@ -29,6 +29,7 @@ import type {
   BoxStatus,
   BoxTab,
   CreateBoxForm,
+  LabsViewProps,
   SporeRuntimeId,
   StarterImageId,
 } from './droplet';
@@ -3176,7 +3177,7 @@ export const SporeApp = Html.component({
           })
         );
 
-    const labsViewProps = {
+    const labsViewProps: LabsViewProps<typeof AppMessage.Type> = {
       ...sharedNav,
       activeLab: typed.activeLab,
       labsQuery: typed.labsQuery,
@@ -3184,7 +3185,7 @@ export const SporeApp = Html.component({
       labsSort: typed.labsSort,
       gui: typed.gui,
       guiActions: {
-        renderCanvas: (h2: typeof h) =>
+        renderCanvas: (h2) =>
           h2.div
             .key(`gui-canvas-${typed.gui.box}-${typed.gui.epoch}`)
             .class("w-full")
@@ -3237,7 +3238,7 @@ export const SporeApp = Html.component({
         onSaveTreeRun: () => AppMessage.SaveTreeRunClicked(),
         onBrowserFsUrl: (value: string) => AppMessage.BrowserFsUrlChanged({ value }),
         onBrowserFsRun: (url?: string) => AppMessage.BrowserFsRunClicked({ url: url ?? null }),
-        renderOscCanvas: (h2: typeof h) =>
+        renderOscCanvas: (h2) =>
           h2.div
             .key(`osc-canvas-${typed.oscilloscope.box}-${typed.oscilloscope.epoch}`)
             .class("w-full")
@@ -3281,7 +3282,7 @@ export const SporeApp = Html.component({
         onTtRecord: () => AppMessage.TtRecordClicked(),
         onTtSelectStep: (step: number) => AppMessage.TtStepSelected({ step }),
         onTtTakeOver: (step: number) => AppMessage.TtTakeOverClicked({ step }),
-        renderTtForkPty: (h2: typeof h) =>
+        renderTtForkPty: (h2) =>
           h2.div
             .key(`tt-pty-${typed.timetravel.forkedBox || "none"}-${typed.timetravel.ptyEpoch}`)
             .class("h-full w-full")
@@ -3299,7 +3300,7 @@ export const SporeApp = Html.component({
         onTuiVi: () => AppMessage.TuiLaunchClicked({ mode: "vi" }),
         onTuiHibernate: () => AppMessage.TuiHibernateClicked(),
         onTuiWake: () => AppMessage.TuiWakeClicked(),
-        renderTuiPty: (h2: typeof h) =>
+        renderTuiPty: (h2) =>
           h2.div
             .key(`tui-pty-${typed.tui.box}-${typed.tui.ptyEpoch}`)
             .class("h-full w-full")
@@ -3316,7 +3317,7 @@ export const SporeApp = Html.component({
         onMpAliceDemo: () => AppMessage.MpSendDemoClicked({ target: "alice" }),
         onMpBobDemo: () => AppMessage.MpSendDemoClicked({ target: "bob" }),
         onMpForkUniverse: () => AppMessage.MpForkUniverseClicked(),
-        renderMpAlicePty: (h2: typeof h) =>
+        renderMpAlicePty: (h2) =>
           h2.div
             .key(`mp-alice-${typed.multiplayer.roomBox}`)
             .class("h-full w-full")
@@ -3330,7 +3331,7 @@ export const SporeApp = Html.component({
                 restoreSnapshot: null,
               })
             ),
-        renderMpBobPty: (h2: typeof h) =>
+        renderMpBobPty: (h2) =>
           h2.div
             .key(`mp-bob-${typed.multiplayer.bobForkedBox || typed.multiplayer.roomBox}-${typed.multiplayer.bobEpoch}`)
             .class("h-full w-full")
@@ -3346,8 +3347,8 @@ export const SporeApp = Html.component({
                 restoreSnapshot: null,
               })
             ),
-        onSkinRender: (action: "render" | "brick" | "reset") => AppMessage.SkinActionClicked({ action }),
-        renderSkinPty: (h2: typeof h) =>
+        onSkinRender: (action) => AppMessage.SkinActionClicked({ action }),
+        renderSkinPty: (h2) =>
           h2.div
             .key(`skin-pty-${typed.skin.box}`)
             .class("h-full w-full")

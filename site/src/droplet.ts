@@ -48,7 +48,7 @@ import { renderWaveLabStage } from './spores/stage-wave-interactive';
 import type { BoxDrawerTraceEntry, WaveHubState } from './spores/stage-wave-interactive';
 import { renderBoxDrawer } from './box-drawer';
 import type { AllowlistFormState, BoxDrawerProps, BoxDrawerTab, NetAllowlistRule, NetLogEntry } from './box-drawer';
-import { getLabEntry, renderLabsDirectory, resolveLabBoxName } from './labs-catalog';
+import { LAB_CATALOG, getLabEntry, renderLabsDirectory, resolveLabBoxName } from './labs-catalog';
 import { renderSporeShellView } from './spores/spore-shell';
 import type { SporeShellState } from './spores/spore-shell';
 import type { RepoActions } from './spores/stage-repo';
