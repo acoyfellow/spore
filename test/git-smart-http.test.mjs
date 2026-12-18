@@ -202,14 +202,16 @@ test("handleGitInfoRefs advertises upload-pack and receive-pack refs", async () 
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("content-type"), `application/x-${service}-advertisement`);
     const text = await response.text();
-    const advertisedLine = `${snapshot.headOid} refs/heads/main\u0000report-status side-band-64k ofs-delta agent=spore-git/1.0 symref=HEAD:refs/heads/main\n`;
-    assert.equal(text, pktLine(`# service=${service}\n`) + PKT_FLUSH + pktLine(advertisedLine) + PKT_FLUSH);
+    const headLine = `${snapshot.headOid} HEAD\u0000report-status side-band-64k ofs-delta agent=spore-git/1.0 symref=HEAD:refs/heads/main\n`;
+    const mainLine = `${snapshot.headOid} refs/heads/main\n`;
+    assert.equal(text, pktLine(`# service=${service}\n`) + PKT_FLUSH + pktLine(headLine) + pktLine(mainLine) + PKT_FLUSH);
     assert.ok(text.startsWith(pktLine(`# service=${service}\n`) + PKT_FLUSH));
     const parsed = parsePktLines(encoder.encode(text));
-    assert.equal(parsed.lines.length, 2);
+    assert.equal(parsed.lines.length, 3);
     assert.equal(parsed.lines[0].text, `# service=${service}\n`);
     const advertised = parsed.lines[1].text;
-    assert.ok(advertised.startsWith(`${snapshot.headOid} refs/heads/main\u0000`));
+    assert.ok(advertised.startsWith(`${snapshot.headOid} HEAD\u0000`));
+    assert.equal(parsed.lines[2].text, mainLine);
     for (const capability of [
       "report-status",
       "side-band-64k",

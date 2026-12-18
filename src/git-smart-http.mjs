@@ -278,10 +278,14 @@ export async function handleGitInfoRefs(options = {}) {
     const snapshot = await buildWorkspaceGitObjects(options.fileMap, options);
     headOid = snapshot.headOid;
   }
+  const refsBlock =
+    headOid === ZERO_OID
+      ? pktLine(`${ZERO_OID} refs/heads/main\u0000${CAPABILITIES}\n`)
+      : pktLine(`${headOid} HEAD\u0000${CAPABILITIES}\n`) + pktLine(`${headOid} refs/heads/main\n`);
   const payload =
     pktLine(`# service=${service}\n`) +
     PKT_FLUSH +
-    pktLine(`${headOid} refs/heads/main\u0000${CAPABILITIES}\n`) +
+    refsBlock +
     PKT_FLUSH;
   return new Response(payload, {
     status: 200,

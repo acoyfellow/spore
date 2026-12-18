@@ -5942,7 +5942,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     const ref = String(url.searchParams.get("ref") || "").trim() || undefined;
     const limit = Number(url.searchParams.get("limit") || 15);
     const [status, gitEngine] = await Promise.all([
-      getArtifactsGitStatus(env, target.box, { ref, limit }),
+      getArtifactsGitStatus(env, target.box, { ref, limit, repoId: target.record?.artifactsRepoId || "" }),
       getGitEngineRepoStatus(env, target.box),
     ]);
     return Response.json(
@@ -6437,44 +6437,56 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     }
   }
   const resolvedBox = target.box;
-  if (hasGitEngine(env)) {
-    const engineProxy = await proxyGitEngineSmartHttp({
-      env,
-      boxName: resolvedBox,
-      action,
-      request,
-      url,
-      isWrite,
-    });
-    if (engineProxy.ok && engineProxy.response) {
-      if (isReceivePost && engineProxy.response.status >= 200 && engineProxy.response.status < 300) {
-        scheduleTrunkSyncDispatch(env, ctx, {
-          resolvedBox,
-          displayBox: box,
-          ownerHandle: pushOwnerHandle,
-          sporeOrigin: url.origin,
-          refUpdates: receiveRefUpdates,
-        });
-      }
-      return engineProxy.response;
-    }
-    if (bufferedReceiveBody) {
-      request = new Request(request, { method: "POST", body: bufferedReceiveBody });
-    }
-  }
-  if (isArtifactsBound(env)) {
+  const engineStatus = hasGitEngine(env) ? await getGitEngineRepoStatus(env, resolvedBox) : null;
+  const engineHasHistory = Boolean(
+    engineStatus?.ok &&
+      engineStatus?.exists &&
+      Array.isArray(engineStatus.refs) &&
+      engineStatus.refs.length > 0
+  );
+  if (isArtifactsBound(env) && !engineHasHistory) {
     const seedFileMap = !isWrite ? await readBoxWorkspaceFileMap(env, resolvedBox) : null;
     const proxied = await proxyArtifactsGitHttp({
       env,
       boxName: resolvedBox,
+      repoId: target.record?.artifactsRepoId || "",
       action,
       request,
       url,
       isWrite,
+      refUpdates: receiveRefUpdates,
       seedFileMap,
       onSyncWorkspace: async ({ headOid, files }) => {
-        if (!files || Object.keys(files).length === 0) {return;}
+        if (!files) {return;}
+        const currentFiles = await readBoxWorkspaceFileMap(env, resolvedBox).catch(() => ({}));
+        const currentEntries = currentFiles instanceof Map ? Object.fromEntries(currentFiles) : (currentFiles || {});
+        const currentPaths = Object.keys(currentEntries);
+        if (currentPaths.length > 0) {
+          const loaded = await loadImprintSeal(env, resolvedBox).catch(() => null);
+          if (!loaded?.ok || !loaded?.seal?.commitOid) {
+            return;
+          }
+          const currentSeal = await sealCommitImprint({
+            boxName: resolvedBox,
+            commitOid: loaded.seal.commitOid,
+            fileMap: currentEntries,
+          });
+          if (currentSeal.sealHash !== loaded.seal.sealHash) {
+            return;
+          }
+        }
         const stub = env.SPORE.get(env.SPORE.idFromName(resolvedBox));
+        const nextSet = new Set(Object.keys(files));
+        for (const oldPath of currentPaths) {
+          if (!nextSet.has(oldPath)) {
+            const encodedPath = oldPath.split("/").map(encodeURIComponent).join("/");
+            await stub.fetch(
+              new Request(`https:${String.fromCharCode(47, 47)}spore.internal/files/${encodedPath}?box=${encodeURIComponent(resolvedBox)}`, {
+                method: "DELETE",
+              })
+            );
+          }
+        }
         for (const [relPath, content] of Object.entries(files)) {
           const encodedPath = relPath.split("/").map(encodeURIComponent).join("/");
           await stub.fetch(
@@ -6503,6 +6515,34 @@ async function handleGitRoutes(request, env, url, ctx = null) {
         });
       }
       return proxied.response;
+    }
+    if (bufferedReceiveBody) {
+      request = new Request(request, { method: "POST", body: bufferedReceiveBody });
+    }
+  }
+  if (hasGitEngine(env)) {
+    const engineProxy = await proxyGitEngineSmartHttp({
+      env,
+      boxName: resolvedBox,
+      action,
+      request,
+      url,
+      isWrite,
+    });
+    if (engineProxy.ok && engineProxy.response) {
+      if (isReceivePost && engineProxy.response.status >= 200 && engineProxy.response.status < 300) {
+        scheduleTrunkSyncDispatch(env, ctx, {
+          resolvedBox,
+          displayBox: box,
+          ownerHandle: pushOwnerHandle,
+          sporeOrigin: url.origin,
+          refUpdates: receiveRefUpdates,
+        });
+      }
+      return engineProxy.response;
+    }
+    if (bufferedReceiveBody) {
+      request = new Request(request, { method: "POST", body: bufferedReceiveBody });
     }
   }
   const fileMap = await readBoxWorkspaceFileMap(env, resolvedBox);
@@ -7017,7 +7057,7 @@ async function handlePreviewRoutes(request, env, url) {
     }
     await seedBoxOverlayFiles(env, targetDo, overlay);
     if (isArtifactsBound(env)) {
-      await forkArtifactsRepo(env, sourceTarget.box, targetDo).catch(() => null);
+      await forkArtifactsRepo(env, sourceTarget.box, targetDo, { sourceRepoId: sourceTarget.record?.artifactsRepoId || "", targetRepoId: registered?.box?.artifactsRepoId || "" }).catch(() => null);
     }
     return Response.json(
       {

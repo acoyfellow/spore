@@ -117,6 +117,7 @@ function rowToRecord(row) {
     isLab: Boolean(Number(row.is_lab || 0)),
     labTags: parseJsonArray(row.lab_tags),
     sharedWith: parseJsonArray(row.shared_with),
+    artifactsRepoId: row.artifacts_repo_id ? String(row.artifacts_repo_id) : "",
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -253,12 +254,16 @@ export class BoxRegistryStore {
           is_lab INTEGER NOT NULL DEFAULT 0,
           lab_tags TEXT NOT NULL DEFAULT '[]',
           shared_with TEXT NOT NULL DEFAULT '[]',
+          artifacts_repo_id TEXT,
           created_at TEXT NOT NULL,
           updated_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_box_registry_owner_email ON box_registry(owner_email);
         CREATE INDEX IF NOT EXISTS idx_box_registry_name ON box_registry(name);
       `);
+      try {
+        this.sql.exec("ALTER TABLE box_registry ADD COLUMN artifacts_repo_id TEXT");
+      } catch {}
     }
   }
 
@@ -431,14 +436,15 @@ export class BoxRegistryStore {
       isLab: Boolean(isLab),
       labTags: cleanTags,
       sharedWith: cleanShared,
+      artifactsRepoId: crypto.randomUUID(),
       createdAt: now,
       updatedAt: now,
     };
 
     if (this.sql) {
       this.sql.exec(
-        `INSERT INTO box_registry (id, name, do_name, owner_sub, owner_email, image, visibility, is_lab, lab_tags, shared_with, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO box_registry (id, name, do_name, owner_sub, owner_email, image, visibility, is_lab, lab_tags, shared_with, artifacts_repo_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         record.id,
         record.name,
         record.doName,
@@ -449,6 +455,7 @@ export class BoxRegistryStore {
         record.isLab ? 1 : 0,
         JSON.stringify(record.labTags),
         JSON.stringify(record.sharedWith),
+        record.artifactsRepoId,
         record.createdAt,
         record.updatedAt
       );
@@ -613,13 +620,14 @@ export class BoxRegistryStore {
       isLab: false,
       labTags: ["anonymous", "ttl:7d", `expires:${expiresIso}`],
       sharedWith: [],
+      artifactsRepoId: crypto.randomUUID(),
       createdAt: nowIso,
       updatedAt: nowIso,
     };
     if (this.sql) {
       this.sql.exec(
-        `INSERT INTO box_registry (id, name, do_name, owner_sub, owner_email, image, visibility, is_lab, lab_tags, shared_with, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO box_registry (id, name, do_name, owner_sub, owner_email, image, visibility, is_lab, lab_tags, shared_with, artifacts_repo_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         record.id,
         record.name,
         record.doName,
@@ -630,6 +638,7 @@ export class BoxRegistryStore {
         0,
         JSON.stringify(record.labTags),
         "[]",
+        record.artifactsRepoId,
         record.createdAt,
         record.updatedAt
       );

@@ -12,7 +12,7 @@
       "spec": "specs/box-rbac-registry.spec.mjs",
       "specSha256": "b413067e2c4aa2aad031ac54a567531c96941de13217a3ca29073a78c3d9e3e6",
       "ownerFiles": {
-        "src/box-registry.mjs": "9515f001dc20e132b4e02dbbb0b3791d0b41ecb52648a1889dc98afae4798441"
+        "src/box-registry.mjs": "af357b10a36974a0e2387756563bbef78cac27a02bf79ff8beace6e2b77aec89"
       }
     },
     "workspace-core-loop": {
@@ -28,7 +28,7 @@
       "spec": "specs/git-smart-http.spec.mjs",
       "specSha256": "8058b77b69449b33f9b8a08fa08cbcfc70eb86e7a45afc2d1bf75aef6b79327a",
       "ownerFiles": {
-        "src/git-smart-http.mjs": "96b2669b5437b1cb176471c576cb9b2584c558097e527fb14db2c00cc16e43c5"
+        "src/git-smart-http.mjs": "a667460236a0880c08cb3424eb6da227a39d0f8cc71c9e038202c7d18ad76df0"
       }
     },
     "security-ifc-verified-run": {

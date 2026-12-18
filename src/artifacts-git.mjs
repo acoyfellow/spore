@@ -1,8 +1,24 @@
 import { buildPackfile, buildWorkspaceGitObjects, pktLine } from "./git-smart-http.mjs";
+import { readArtifactsBranchSnapshot } from "./artifacts-sdk.mjs";
 
 const ENC = new TextEncoder();
 const ZERO_OID = "0".repeat(40);
 const SAFE_REPO_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+
+export async function repoKey(id) {
+  if (typeof id !== "string" || !id || !id.isWellFormed() || /[\s\p{Cc}]/u.test(id)) {
+    throw new TypeError("Invalid repository identity");
+  }
+  const hash = await crypto.subtle.digest("SHA-256", ENC.encode(id));
+  return "spore-" + Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function resolveArtifactsRepoName({ boxName, repoId } = {}) {
+  if (typeof repoId === "string" && repoId.trim()) {
+    return repoKey(repoId.trim());
+  }
+  return toArtifactsRepoName(boxName);
+}
 
 export function isArtifactsBound(env) {
   return Boolean(
@@ -55,11 +71,11 @@ function isNotFoundError(err) {
   return code === "NOT_FOUND" || msg.includes("not_found") || msg.includes("not found") || msg.includes("404");
 }
 
-export async function ensureArtifactsRepo(env, boxName, { description = "", defaultBranch = "main" } = {}) {
+export async function ensureArtifactsRepo(env, boxName, { description = "", defaultBranch = "main", repoId = "" } = {}) {
   if (!isArtifactsBound(env)) {
     return { ok: false, error: "ARTIFACTS binding is not configured." };
   }
-  const repoName = toArtifactsRepoName(boxName);
+  const repoName = await resolveArtifactsRepoName({ boxName, repoId });
   try {
     const repo = await env.ARTIFACTS.get(repoName);
     const info = await repo.info();
@@ -87,7 +103,9 @@ export async function ensureArtifactsRepo(env, boxName, { description = "", defa
         ? created.token
         : typeof created?.token?.plaintext === "string"
           ? created.token.plaintext
-          : null;
+          : typeof created?.token?.token === "string"
+            ? created.token.token
+            : null;
     return { ok: true, created: true, repoName, repo, info, initialToken: tokenPlaintext };
   } catch (err) {
     const repo = await env.ARTIFACTS.get(repoName).catch(() => null);
@@ -122,7 +140,8 @@ export async function seedArtifactsRepoFromFiles({
   const branch = String(info?.defaultBranch || "main");
   const built = await buildWorkspaceGitObjects(files, {
     message: "Initial Spore workspace snapshot",
-    author: "Spore <spore@customer0.dev>",
+    author: "Spore",
+    email: "spore@customer0.dev",
   });
   const packBytes = await buildPackfile(built.objects);
   const cmdHeader = ENC.encode(`${pktLine(`${ZERO_OID} ${built.headOid} refs/heads/${branch}\0report-status\n`)}0000`);
@@ -183,15 +202,17 @@ export async function readArtifactsTreeFiles({ repo, ref = "main", maxFiles = 50
 export async function proxyArtifactsGitHttp({
   env,
   boxName,
+  repoId = "",
   action,
   request,
   url,
   isWrite,
+  refUpdates = null,
   seedFileMap = null,
   onSyncWorkspace = null,
   fetchImpl = globalThis.fetch,
 }) {
-  const ensured = await ensureArtifactsRepo(env, boxName);
+  const ensured = await ensureArtifactsRepo(env, boxName, { repoId });
   if (!ensured.ok || !ensured.repo || !ensured.info?.remote) {
     return { ok: false, fallback: true, error: ensured.error || "Artifacts repo unavailable" };
   }
@@ -200,7 +221,7 @@ export async function proxyArtifactsGitHttp({
   let tokenPlaintext = ensured.initialToken;
   if (!tokenPlaintext) {
     const tok = await repo.createToken(isWrite ? "write" : "read", 300).catch(() => null);
-    tokenPlaintext = tok?.plaintext || "";
+    tokenPlaintext = tok?.token || tok?.plaintext || "";
   }
   if (!tokenPlaintext) {
     return { ok: false, fallback: true, error: "Could not mint scoped Artifacts token" };
@@ -210,7 +231,7 @@ export async function proxyArtifactsGitHttp({
     let writeToken = tokenPlaintext;
     if (!ensured.initialToken) {
       const wt = await repo.createToken("write", 120).catch(() => null);
-      writeToken = wt?.plaintext || "";
+      writeToken = wt?.token || wt?.plaintext || "";
     }
     if (writeToken) {
       await seedArtifactsRepoFromFiles({ repo, info, token: writeToken, fileMap: seedFileMap, fetchImpl }).catch(() => null);
@@ -248,12 +269,21 @@ export async function proxyArtifactsGitHttp({
   const responseBytes = await upstreamRes.arrayBuffer();
 
   if (action === "git-receive-pack" && upstreamRes.ok && typeof onSyncWorkspace === "function") {
-    const synced = await readArtifactsTreeFiles({
-      repo,
-      ref: String(info.defaultBranch || "main"),
-    }).catch(() => null);
-    if (synced && synced.ok && synced.headOid) {
-      await onSyncWorkspace(synced).catch(() => null);
+    const defaultBranch = String(info.defaultBranch || "main");
+    const defaultRef = `refs/heads/${defaultBranch}`;
+    const updates = Array.isArray(refUpdates) ? refUpdates : [];
+    const touchedDefault = updates.length === 0 || updates.some((u) => u?.ref === defaultRef);
+    const reportText = new TextDecoder().decode(responseBytes);
+    const pushFailed = reportText.includes("unpack ") && !reportText.includes("unpack ok");
+    const refRejected = reportText.includes(`ng ${defaultRef}`);
+    if (touchedDefault && !pushFailed && !refRejected) {
+      const synced = await readArtifactsTreeFiles({
+        repo,
+        ref: defaultBranch,
+      }).catch(() => null);
+      if (synced && synced.ok && synced.headOid) {
+        await onSyncWorkspace({ ...synced, defaultBranch, updatedRefs: updates }).catch(() => null);
+      }
     }
   }
 
@@ -269,21 +299,22 @@ export async function proxyArtifactsGitHttp({
 
 export async function forkArtifactsRepo(env, sourceBox, targetBox, opts = {}) {
   if (!isArtifactsBound(env)) {return { ok: false, skipped: true };}
-  const sourceName = toArtifactsRepoName(sourceBox);
-  const targetName = toArtifactsRepoName(targetBox);
+  const { sourceRepoId = "", targetRepoId = "", ...forkOpts } = opts || {};
+  const sourceName = await resolveArtifactsRepoName({ boxName: sourceBox, repoId: sourceRepoId });
+  const targetName = await resolveArtifactsRepoName({ boxName: targetBox, repoId: targetRepoId });
   try {
     const sourceRepo = await env.ARTIFACTS.get(sourceName);
     await sourceRepo.info();
-    const forked = await sourceRepo.fork(targetName, opts);
+    const forked = await sourceRepo.fork(targetName, forkOpts);
     return { ok: true, sourceName, targetName, remote: forked?.remote || "" };
   } catch (err) {
     return { ok: false, sourceName, targetName, error: String(err?.message || err) };
   }
 }
 
-export async function importRemoteToArtifacts(env, { url, branch, depth, boxName, description = "" }) {
+export async function importRemoteToArtifacts(env, { url, branch, depth, boxName, repoId = "", description = "" }) {
   if (!isArtifactsBound(env)) {return { ok: false, skipped: true };}
-  const repoName = toArtifactsRepoName(boxName);
+  const repoName = await resolveArtifactsRepoName({ boxName, repoId });
   try {
     const imported = await env.ARTIFACTS.import({
       source: {
@@ -307,28 +338,38 @@ export async function importRemoteToArtifacts(env, { url, branch, depth, boxName
   }
 }
 
-export async function getArtifactsGitStatus(env, boxName, { ref, limit = 15 } = {}) {
+export async function getArtifactsGitStatus(env, boxName, { ref, limit = 15, repoId = "" } = {}) {
   if (!isArtifactsBound(env)) {
     return { ok: true, backend: "workspace-snapshot", artifactsBound: false, exists: false, commits: [] };
   }
-  const repoName = toArtifactsRepoName(boxName);
+  const repoName = await resolveArtifactsRepoName({ boxName, repoId });
   try {
     const repo = await env.ARTIFACTS.get(repoName);
     const info = await repo.info();
-    const commits = await repo
-      .log({ ref: ref || info.defaultBranch || "main", limit: Math.max(1, Math.min(50, Number(limit || 15))) })
-      .catch(() => []);
+    const sdkSnapshot = await readArtifactsBranchSnapshot({
+      binding: env.ARTIFACTS,
+      repoName,
+      branch: ref,
+      limit,
+    }).catch(() => null);
+    const commits = sdkSnapshot?.ok
+      ? sdkSnapshot.commits
+      : await repo
+          .log({ ref: ref || info.defaultBranch || "main", limit: Math.max(1, Math.min(50, Number(limit || 15))) })
+          .catch(() => []);
     return {
       ok: true,
       backend: "cloudflare-artifacts",
       artifactsBound: true,
+      sdkUsed: Boolean(sdkSnapshot?.ok),
       exists: true,
       repoName,
-      defaultBranch: info.defaultBranch || "main",
+      defaultBranch: sdkSnapshot?.ok ? sdkSnapshot.defaultBranch || info.defaultBranch || "main" : info.defaultBranch || "main",
       remote: info.remote || "",
       lastPushAt: info.lastPushAt || null,
       createdAt: info.createdAt || null,
       updatedAt: info.updatedAt || null,
+      ...(sdkSnapshot?.ok ? { branches: sdkSnapshot.branches, tags: sdkSnapshot.tags, headOid: sdkSnapshot.headOid } : {}),
       commits: Array.isArray(commits)
         ? commits.map((c) => ({
             hash: c.hash,
@@ -362,8 +403,8 @@ export async function getArtifactsGitStatus(env, boxName, { ref, limit = 15 } = 
   }
 }
 
-export async function mintArtifactsGitToken(env, boxName, { scope = "write", ttl = 3600 } = {}) {
-  const ensured = await ensureArtifactsRepo(env, boxName);
+export async function mintArtifactsGitToken(env, boxName, { scope = "write", ttl = 3600, repoId = "" } = {}) {
+  const ensured = await ensureArtifactsRepo(env, boxName, { repoId });
   if (!ensured.ok || !ensured.repo) {
     return { ok: false, error: ensured.error || "Artifacts repo unavailable" };
   }
@@ -376,7 +417,7 @@ export async function mintArtifactsGitToken(env, boxName, { scope = "write", ttl
     remote: ensured.info?.remote || "",
     scope: tok.scope || cleanScope,
     id: tok.id,
-    token: tok.plaintext,
+    token: tok.token || tok.plaintext,
     expiresAt: tok.expiresAt,
   };
 }

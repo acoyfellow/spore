@@ -9,6 +9,8 @@ import {
   mintArtifactsGitToken,
   proxyArtifactsGitHttp,
   readArtifactsTreeFiles,
+  repoKey,
+  resolveArtifactsRepoName,
   toArtifactsRepoName,
 } from "../src/artifacts-git.mjs";
 
@@ -254,4 +256,40 @@ test("proxyArtifactsGitHttp forwards Git Smart HTTP with Basic token, seeds init
   assert.equal(pushRes.response.status, 200);
   assert.equal(syncedResult.headOid, "f".repeat(40));
   assert.equal(new TextDecoder().decode(syncedResult.files["patch.txt"]), "real-git-branch\n");
+});
+
+test("repoKey produces collision-free 70-char keys and resolveArtifactsRepoName prefers immutable repoId", async () => {
+  const k1 = await repoKey("repo-id-1");
+  const k2 = await repoKey("repo-id-2");
+  assert.match(k1, /^spore-[0-9a-f]{64}$/);
+  assert.notEqual(k1, k2);
+  assert.equal(await repoKey("abc"), "spore-ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  await assert.rejects(repoKey(""), TypeError);
+  await assert.rejects(repoKey("bad id"), TypeError);
+  assert.equal(await resolveArtifactsRepoName({ boxName: "a/b", repoId: "uuid-1" }), await repoKey("uuid-1"));
+  assert.equal(await resolveArtifactsRepoName({ boxName: "u-1--box" }), "u-1--box");
+});
+
+test("proxyArtifactsGitHttp skips onSyncWorkspace for non-default branch pushes", async () => {
+  const { env, repos } = createMockArtifactsEnv();
+  let syncCalled = false;
+  const fetchImpl = async () => new Response("000eunpack ok\n0000", {
+    status: 200,
+    headers: { "content-type": "application/x-git-receive-pack-result" },
+  });
+  const pushUrl = new URL(`https:${String.fromCharCode(47, 47)}spore.customer0.dev/git/u-1--branch.git/git-receive-pack`);
+  const res = await proxyArtifactsGitHttp({
+    env,
+    boxName: "u-1--branch",
+    action: "git-receive-pack",
+    request: new Request(pushUrl, { method: "POST", body: ENC.encode("PACK") }),
+    url: pushUrl,
+    isWrite: true,
+    refUpdates: [{ oldOid: "0".repeat(40), newOid: "a".repeat(40), ref: "refs/heads/feature" }],
+    onSyncWorkspace: async () => { syncCalled = true; },
+    fetchImpl,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(syncCalled, false);
+  assert.ok(repos.has("u-1--branch"));
 });

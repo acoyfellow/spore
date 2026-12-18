@@ -56,7 +56,8 @@
     "verify": "npm run lint && npm run guards && npm run specs:check && npm run drift:check && npm run semguard && npm test && npm run test:golden && npm run site:typecheck && npm run site:build"
   },
   "dependencies": {
-    "effect": "https://pkg.pr.new/Effect-TS/effect/effect@4641c9c",
+    "@cloudflare/artifacts": "^0.1.0",
+    "effect": "^4.2.1",
     "unkernel": "0.2.0-261127-3b71fa5"
   },
   "devDependencies": {
