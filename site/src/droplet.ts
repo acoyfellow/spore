@@ -1235,141 +1235,173 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
     );
 };
 
-export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
-  const renderActiveStage = (lab: ActiveLabId) => {
-    const inner =
-      lab === "traces"
-        ? renderTracesStage(h, p.traces, { onRun: p.researchActions.onTracesRun })
-        : lab === "v8sidecar"
-        ? renderV8SidecarStage(h, p.v8sidecar, {
-            onPreset: p.researchActions.onV8Preset,
-            onCodeChange: p.researchActions.onV8Code,
-            onRun: p.researchActions.onV8Run,
+let cachedInteractiveLabIds: Set<string> | null = null;
+const INTERACTIVE_REPO_ALIASES: Record<string, ActiveLabId> = {
+  "lab-savetree-root": "savetree",
+  "lab-tui-live": "tui",
+};
+
+export const resolveInteractiveRepoLab = (
+  owner: string | null | undefined,
+  repoName: string | null | undefined
+): ActiveLabId | null => {
+  if (!owner || owner.toLowerCase() !== "acoyfellow" || !repoName) {return null;}
+  const clean = repoName.trim().toLowerCase();
+  if (Object.hasOwn(INTERACTIVE_REPO_ALIASES, clean)) {
+    return INTERACTIVE_REPO_ALIASES[clean];
+  }
+  if (!cachedInteractiveLabIds) {
+    cachedInteractiveLabIds = new Set<string>(LAB_CATALOG.map((item) => item.id));
+  }
+  if (cachedInteractiveLabIds.has(clean)) {
+    return clean as ActiveLabId;
+  }
+  if (clean.startsWith("lab-")) {
+    const bare = clean.slice(4);
+    if (cachedInteractiveLabIds.has(bare)) {
+      return bare as ActiveLabId;
+    }
+  }
+  return null;
+};
+
+export const renderActiveLabStage = <M>(h: Html.H<M>, lab: ActiveLabId, p: LabsViewProps<M>) => {
+  const inner =
+    lab === "traces"
+      ? renderTracesStage(h, p.traces, { onRun: p.researchActions.onTracesRun })
+      : lab === "v8sidecar"
+      ? renderV8SidecarStage(h, p.v8sidecar, {
+          onPreset: p.researchActions.onV8Preset,
+          onCodeChange: p.researchActions.onV8Code,
+          onRun: p.researchActions.onV8Run,
+        })
+      : lab === "synth"
+      ? renderSynthStage(h, p.synth, {
+          onSelectPreset: p.researchActions.onSynthPreset,
+          onExprChange: p.researchActions.onSynthExpr,
+          onRun: p.researchActions.onSynthRun,
+        })
+      : lab === "kpatch"
+      ? renderKpatchStage(h, p.kpatch, { onRun: p.researchActions.onKpatchRun })
+      : lab === "savetree"
+      ? renderSaveTreeStage(h, p.savetree, { onRun: p.researchActions.onSaveTreeRun })
+      : lab === "browserfs"
+      ? renderBrowserFsStage(h, p.browserfs, {
+          onUrlChange: p.researchActions.onBrowserFsUrl,
+          onRun: p.researchActions.onBrowserFsRun,
+        })
+      : lab === "oscilloscope"
+      ? renderOscilloscopeStage(h, p.oscilloscope, {
+          canvasMount: p.researchActions.renderOscCanvas(h),
+          onSelectFault: p.researchActions.onOscFault,
+        })
+      : lab === "cam"
+      ? renderCamStage(h, p.cam, { onRunFilter: p.researchActions.onCamFilter })
+      : lab === "proof"
+      ? renderProofStage(h, p.proof, {
+          onMint: p.researchActions.onProofMint,
+          onVerify: p.researchActions.onProofVerify,
+        })
+      : lab === "gui"
+      ? renderGuiLabStage(h, p.gui, {
+          canvasMount: p.guiActions.renderCanvas(h),
+          onLaunch: p.guiActions.onLaunch,
+          onStop: p.guiActions.onStop,
+          onPromptChange: p.guiActions.onPromptChange,
+          onEvolve: p.guiActions.onEvolve,
+          onToggleSource: p.guiActions.onToggleSource,
+        })
+      : lab === "thesis"
+      ? renderThesisStage(h, p.thesis, p.thesisActions)
+      : lab === "timetravel"
+      ? renderTimeTravelStage(h, {
+          state: p.timetravel,
+          onRecord: p.wave3Actions.onTtRecord,
+          onSelectStep: p.wave3Actions.onTtSelectStep,
+          onTakeOver: p.wave3Actions.onTtTakeOver,
+          renderForkPty: p.wave3Actions.renderTtForkPty,
+        })
+      : lab === "tui"
+        ? renderTuiStage(h, {
+            state: p.tui,
+            onLaunchTui: p.wave3Actions.onTuiLaunch,
+            onLaunchVi: p.wave3Actions.onTuiVi,
+            onHibernate: p.wave3Actions.onTuiHibernate,
+            onWake: p.wave3Actions.onTuiWake,
+            renderTuiPty: p.wave3Actions.renderTuiPty,
           })
-        : lab === "synth"
-        ? renderSynthStage(h, p.synth, {
-            onSelectPreset: p.researchActions.onSynthPreset,
-            onExprChange: p.researchActions.onSynthExpr,
-            onRun: p.researchActions.onSynthRun,
-          })
-        : lab === "kpatch"
-        ? renderKpatchStage(h, p.kpatch, { onRun: p.researchActions.onKpatchRun })
-        : lab === "savetree"
-        ? renderSaveTreeStage(h, p.savetree, { onRun: p.researchActions.onSaveTreeRun })
-        : lab === "browserfs"
-        ? renderBrowserFsStage(h, p.browserfs, {
-            onUrlChange: p.researchActions.onBrowserFsUrl,
-            onRun: p.researchActions.onBrowserFsRun,
-          })
-        : lab === "oscilloscope"
-        ? renderOscilloscopeStage(h, p.oscilloscope, {
-            canvasMount: p.researchActions.renderOscCanvas(h),
-            onSelectFault: p.researchActions.onOscFault,
-          })
-        : lab === "cam"
-        ? renderCamStage(h, p.cam, { onRunFilter: p.researchActions.onCamFilter })
-        : lab === "proof"
-        ? renderProofStage(h, p.proof, {
-            onMint: p.researchActions.onProofMint,
-            onVerify: p.researchActions.onProofVerify,
-          })
-        : lab === "gui"
-        ? renderGuiLabStage(h, p.gui, {
-            canvasMount: p.guiActions.renderCanvas(h),
-            onLaunch: p.guiActions.onLaunch,
-            onStop: p.guiActions.onStop,
-            onPromptChange: p.guiActions.onPromptChange,
-            onEvolve: p.guiActions.onEvolve,
-            onToggleSource: p.guiActions.onToggleSource,
-          })
-        : lab === "thesis"
-        ? renderThesisStage(h, p.thesis, p.thesisActions)
-        : lab === "timetravel"
-        ? renderTimeTravelStage(h, {
-            state: p.timetravel,
-            onRecord: p.wave3Actions.onTtRecord,
-            onSelectStep: p.wave3Actions.onTtSelectStep,
-            onTakeOver: p.wave3Actions.onTtTakeOver,
-            renderForkPty: p.wave3Actions.renderTtForkPty,
-          })
-        : lab === "tui"
-          ? renderTuiStage(h, {
-              state: p.tui,
-              onLaunchTui: p.wave3Actions.onTuiLaunch,
-              onLaunchVi: p.wave3Actions.onTuiVi,
-              onHibernate: p.wave3Actions.onTuiHibernate,
-              onWake: p.wave3Actions.onTuiWake,
-              renderTuiPty: p.wave3Actions.renderTuiPty,
+        : lab === "multiplayer"
+          ? renderMultiplayerStage(h, {
+              state: p.multiplayer,
+              onAliceDemo: p.wave3Actions.onMpAliceDemo,
+              onBobDemo: p.wave3Actions.onMpBobDemo,
+              onForkUniverse: p.wave3Actions.onMpForkUniverse,
+              renderAlicePty: p.wave3Actions.renderMpAlicePty,
+              renderBobPty: p.wave3Actions.renderMpBobPty,
             })
-          : lab === "multiplayer"
-            ? renderMultiplayerStage(h, {
-                state: p.multiplayer,
-                onAliceDemo: p.wave3Actions.onMpAliceDemo,
-                onBobDemo: p.wave3Actions.onMpBobDemo,
-                onForkUniverse: p.wave3Actions.onMpForkUniverse,
-                renderAlicePty: p.wave3Actions.renderMpAlicePty,
-                renderBobPty: p.wave3Actions.renderMpBobPty,
+          : lab === "skin"
+            ? renderSkinStage(h, {
+                state: p.skin,
+                onRender: p.wave3Actions.onSkinRender,
+                renderSkinPty: p.wave3Actions.renderSkinPty,
               })
-            : lab === "skin"
-              ? renderSkinStage(h, {
-                  state: p.skin,
-                  onRender: p.wave3Actions.onSkinRender,
-                  renderSkinPty: p.wave3Actions.renderSkinPty,
-                })
-              : lab === "grounding"
-        ? renderGroundingStage(h, p.grounding, p.groundingActions)
-        : lab === "semguard"
-        ? renderSemguardStage(h, p.semguard, p.semguardActions)
-        : lab === "passport"
-        ? renderPassportStage(h, p.passport, p.passportActions)
-        : lab === "assay"
-          ? renderAssayStage(h, p.assay, p.assayActions)
-          : lab === "polyglot"
-            ? renderPolyglotStage(h, p.polyglot, p.onRunPolyglot)
-            : lab === "tcc"
-              ? renderTccStage(h, p.tcc, p.wave2Actions)
-              : lab === "swarmfs"
-                ? renderSwarmFsStage(h, p.swarmfs, p.wave2Actions)
-                : lab === "llmfs"
-                  ? renderLlmFsStage(h, p.llmfs, p.wave2Actions)
-                  : lab === "cadical"
-                    ? renderCadicalStage(h, p.cadical, p.wave2Actions)
-                    : lab === "nats"
-                      ? renderNatsStage(h, p.nats, p.wave2Actions)
-                      : lab === "xray"
-                        ? renderXrayStage(h, p.xray, p.wave2Actions)
-                        : lab === "redteamc"
-                          ? renderRedTeamCStage(h, p.redteamc, p.wave2Actions)
-                          : lab === "fault"
-                            ? renderFaultDiskStage(h, p.fault, p.unhingedActions)
-                            : lab === "valkey"
-                              ? renderValkeyStage(h, p.valkey, p.unhingedActions)
-                              : lab === "heisen"
-                                ? renderHeisenbugStage(h, p.heisen, p.unhingedActions)
-                                : lab === "split"
-                                  ? renderSplitBrainStage(h, p.split, p.unhingedActions)
-                                  : lab === "detonate"
-                                    ? renderDetonationStage(h, p.detonate, p.unhingedActions)
-                                    : lab === "regret"
-                                      ? renderRegretStage(h, p.regret, p.stageActions)
-                                      : lab === "crash"
-                                        ? renderCrashTestStage(h, p.crash, p.stageActions)
-                                        : SPEC_ONLY_LABS.includes(lab)
-                                          ? renderWaveLabStage(h, lab, p.waveHub, p.onWaveAction, p.onWaveField)
-                                          : renderToolShedStage(h, p.toolshed, p.stageActions);
-    return lab === "gui" ||
-      lab === "timetravel" ||
-      lab === "tui" ||
-      lab === "multiplayer" ||
-      lab === "skin" ||
-      lab === "grounding" ||
-      lab === "semguard" ||
-      lab === "passport" ||
-      lab === "assay" ||
-      SPEC_ONLY_LABS.includes(lab)
-      ? inner
-      : h.div.class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d]").children(inner);
-  };
+            : lab === "grounding"
+      ? renderGroundingStage(h, p.grounding, p.groundingActions)
+      : lab === "semguard"
+      ? renderSemguardStage(h, p.semguard, p.semguardActions)
+      : lab === "passport"
+      ? renderPassportStage(h, p.passport, p.passportActions)
+      : lab === "assay"
+        ? renderAssayStage(h, p.assay, p.assayActions)
+        : lab === "polyglot"
+          ? renderPolyglotStage(h, p.polyglot, p.onRunPolyglot)
+          : lab === "tcc"
+            ? renderTccStage(h, p.tcc, p.wave2Actions)
+            : lab === "swarmfs"
+              ? renderSwarmFsStage(h, p.swarmfs, p.wave2Actions)
+              : lab === "llmfs"
+                ? renderLlmFsStage(h, p.llmfs, p.wave2Actions)
+                : lab === "cadical"
+                  ? renderCadicalStage(h, p.cadical, p.wave2Actions)
+                  : lab === "nats"
+                    ? renderNatsStage(h, p.nats, p.wave2Actions)
+                    : lab === "xray"
+                      ? renderXrayStage(h, p.xray, p.wave2Actions)
+                      : lab === "redteamc"
+                        ? renderRedTeamCStage(h, p.redteamc, p.wave2Actions)
+                        : lab === "fault"
+                          ? renderFaultDiskStage(h, p.fault, p.unhingedActions)
+                          : lab === "valkey"
+                            ? renderValkeyStage(h, p.valkey, p.unhingedActions)
+                            : lab === "heisen"
+                              ? renderHeisenbugStage(h, p.heisen, p.unhingedActions)
+                              : lab === "split"
+                                ? renderSplitBrainStage(h, p.split, p.unhingedActions)
+                                : lab === "detonate"
+                                  ? renderDetonationStage(h, p.detonate, p.unhingedActions)
+                                  : lab === "regret"
+                                    ? renderRegretStage(h, p.regret, p.stageActions)
+                                    : lab === "crash"
+                                      ? renderCrashTestStage(h, p.crash, p.stageActions)
+                                      : SPEC_ONLY_LABS.includes(lab)
+                                        ? renderWaveLabStage(h, lab, p.waveHub, p.onWaveAction, p.onWaveField)
+                                        : renderToolShedStage(h, p.toolshed, p.stageActions);
+  return lab === "gui" ||
+    lab === "timetravel" ||
+    lab === "tui" ||
+    lab === "multiplayer" ||
+    lab === "skin" ||
+    lab === "grounding" ||
+    lab === "semguard" ||
+    lab === "passport" ||
+    lab === "assay" ||
+    SPEC_ONLY_LABS.includes(lab)
+    ? inner
+    : h.div.class("border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d]").children(inner);
+};
+
+export const renderLabsView = <M>(h: Html.H<M>, p: LabsViewProps<M>) => {
+  const renderActiveStage = (lab: ActiveLabId) => renderActiveLabStage(h, lab, p);
 
   const navProps = {
     activeBox: p.activeLab ? resolveLabBoxName(p.activeLab) : null,

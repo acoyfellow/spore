@@ -18,9 +18,11 @@ import type { AuthState, SavedBox } from './chrome';
 import {
   INITIAL_BOX_STATUS,
   STARTER_IMAGES,
+  renderActiveLabStage,
   renderBoxView,
   renderCreateBox,
   renderLabsView,
+  resolveInteractiveRepoLab,
 } from './droplet';
 import type {
   ActiveLabId,
@@ -112,7 +114,7 @@ import { reduceSporeShellState, renderSporeShellView, resetSporeShellForBox } fr
 import type { SporeShellState } from "./spores/spore-shell";
 import { INITIAL_SKETCH_STATE, reduceSketchState, renderSketchPage } from "./sketch";
 import type { SketchState } from "./sketch";
-import { resolveLabBoxName } from "./labs-catalog";
+import { getLabEntry, resolveLabBoxName } from "./labs-catalog";
 import { INITIAL_ALLOWLIST_FORM } from './box-drawer';
 import type { AllowlistFormState, NetAllowlistRule, NetLogEntry } from './box-drawer';
 import type { BoxConsoleTab } from "./droplet";
@@ -512,36 +514,56 @@ export const SporeApp = Html.component({
       const nextShell = initialFile
         ? reduceSporeShellState(base.model.shell as SporeShellState, "select-file", initialFile, initialFile)
         : $.props.initialWorkspace ? reduceSporeShellState(base.model.shell as SporeShellState, "initial-workspace", $.props.initialWorkspace) : base.model.shell;
+      const previewLab =
+        $.props.initialWorkspace === "preview" && !$.props.initialParent
+          ? resolveInteractiveRepoLab($.props.initialOwner, $.props.initialBox)
+          : null;
+      const isThreeLab = Boolean(previewLab && ["kernel3d", "universes", "splat", "world3d", "swarm3d"].includes(previewLab));
+      const isMarionetteLab = Boolean(previewLab && ["circuit", "policy-circuit", "divergence"].includes(previewLab));
+      const autoHubBase =
+        isThreeLab && previewLab
+          ? markWaveBusy(initialWaveHub, "three.run", previewLab)
+          : isMarionetteLab && previewLab
+            ? markWaveBusy(initialWaveHub, "marionette.run", previewLab)
+            : initialWaveHub;
+      const autoStageCmd =
+        isThreeLab && previewLab
+          ? RunWaveActionCmd.make({ action: "three.run", arg: previewLab, waveHub: autoHubBase, activeBox: $.props.initialBox })
+          : isMarionetteLab && previewLab
+            ? RunWaveActionCmd.make({ action: "marionette.run", arg: previewLab, waveHub: autoHubBase, activeBox: $.props.initialBox })
+            : previewLab === "skin"
+              ? RunSkinActionCmd.make({ box: (base.model.skin as SkinState).box, action: "render" })
+              : null;
       if (hydratedRepo) {
         const needsOpen = Boolean(initialFile && !hydratedRepoOpen);
-        const hub = needsOpen ? markWaveBusy(initialWaveHub, "repo.open", initialFile) : initialWaveHub;
+        const hub = needsOpen ? markWaveBusy(autoHubBase, "repo.open", initialFile) : autoHubBase;
         const next = base.set({ ...base.model, waveHub: hub, shell: nextShell });
         const openCmd = needsOpen
           ? RunWaveActionCmd.make({ owner: $.props.initialOwner, action: "repo.open", arg: initialFile, waveHub: hub, activeBox: $.props.initialBox })
           : null;
-        if (hydratedAuth) {
-          return openCmd ? next.run(openCmd) : next;
-        }
-        return openCmd
-          ? next.run(LoadAuthAndBoxesCmd.make({}), openCmd)
-          : next.run(LoadAuthAndBoxesCmd.make({}));
+        const cmds = [
+          ...(hydratedAuth ? [] : [LoadAuthAndBoxesCmd.make({})]),
+          ...(openCmd ? [openCmd] : []),
+          ...(autoStageCmd ? [autoStageCmd] : []),
+        ];
+        return cmds.length > 0 ? next.run(...cmds) : next;
       }
       const hub = initialFile
-        ? markWaveBusy(markWaveBusy(initialWaveHub, "repo.load", $.props.initialBox), "repo.open", initialFile)
-        : markWaveBusy(initialWaveHub, "repo.load", $.props.initialBox);
+        ? markWaveBusy(markWaveBusy(autoHubBase, "repo.load", $.props.initialBox), "repo.open", initialFile)
+        : markWaveBusy(autoHubBase, "repo.load", $.props.initialBox);
       const next = base.set({ ...base.model, waveHub: hub, shell: nextShell });
       const cmd = RunWaveActionCmd.make({ owner: $.props.initialOwner, action: "repo.load", arg: $.props.initialBox, waveHub: hub, activeBox: $.props.initialBox });
       const openCmd = initialFile
         ? RunWaveActionCmd.make({ owner: $.props.initialOwner, action: "repo.open", arg: initialFile, waveHub: hub, activeBox: $.props.initialBox })
         : null;
-      if (hydratedAuth) {
-        return openCmd
-          ? next.run(cmd, openCmd, LoadBoxMetaCmd.make({ box: $.props.initialBox, owner: $.props.initialOwner }))
-          : next.run(cmd, LoadBoxMetaCmd.make({ box: $.props.initialBox, owner: $.props.initialOwner }));
-      }
-      return openCmd
-        ? next.run(LoadAuthAndBoxesCmd.make({}), LoadBoxMetaCmd.make({ box: $.props.initialBox, owner: $.props.initialOwner }), cmd, openCmd)
-        : next.run(LoadAuthAndBoxesCmd.make({}), LoadBoxMetaCmd.make({ box: $.props.initialBox, owner: $.props.initialOwner }), cmd);
+      const cmds = [
+        ...(hydratedAuth ? [] : [LoadAuthAndBoxesCmd.make({})]),
+        LoadBoxMetaCmd.make({ box: $.props.initialBox, owner: $.props.initialOwner }),
+        cmd,
+        ...(openCmd ? [openCmd] : []),
+        ...(autoStageCmd ? [autoStageCmd] : []),
+      ];
+      return next.run(...cmds);
     }
     if ($.props.initialPage === "home") {
       if (hydratedCommunity) {
@@ -2730,6 +2752,26 @@ export const SporeApp = Html.component({
           const repo=restoreWorkspaceDraft(key,curHub.repo);
           return $.set({...$.model,shell:nextShell,waveHub:{...curHub,repo}});
         }
+        if ($.model.page === "repo" && nextShell.stage.kind === "display" && !$.model.branchParent) {
+          const previewLab = resolveInteractiveRepoLab($.model.repoOwner, activeBox);
+          if (previewLab && ["kernel3d", "universes", "splat", "world3d", "swarm3d"].includes(previewLab) && !curHub.three.results[previewLab]) {
+            const busyHub = markWaveBusy(curHub, "three.run", previewLab);
+            return $.set({ ...$.model, shell: nextShell, waveHub: busyHub }).run(
+              RunWaveActionCmd.make({ action: "three.run", arg: previewLab, waveHub: busyHub, activeBox })
+            );
+          }
+          if (previewLab && ["circuit", "policy-circuit", "divergence"].includes(previewLab) && !curHub.marionette.results[previewLab]) {
+            const busyHub = markWaveBusy(curHub, "marionette.run", previewLab);
+            return $.set({ ...$.model, shell: nextShell, waveHub: busyHub }).run(
+              RunWaveActionCmd.make({ action: "marionette.run", arg: previewLab, waveHub: busyHub, activeBox })
+            );
+          }
+          if (previewLab === "skin" && !(($.model.skin as SkinState).html)) {
+            return $.set({ ...$.model, shell: nextShell }).run(
+              RunSkinActionCmd.make({ box: ($.model.skin as SkinState).box, action: "render" })
+            );
+          }
+        }
         return $.set({ ...$.model, shell: nextShell });
       },
       ShellCopyClicked: ({ key, text }) => {
@@ -3134,6 +3176,213 @@ export const SporeApp = Html.component({
           })
         );
 
+    const labsViewProps = {
+      ...sharedNav,
+      activeLab: typed.activeLab,
+      labsQuery: typed.labsQuery,
+      labsCategory: typed.labsCategory,
+      labsSort: typed.labsSort,
+      gui: typed.gui,
+      guiActions: {
+        renderCanvas: (h2: typeof h) =>
+          h2.div
+            .key(`gui-canvas-${typed.gui.box}-${typed.gui.epoch}`)
+            .class("w-full")
+            .onMount(DisplayCanvasMount({ box: typed.gui.box, epoch: typed.gui.epoch })),
+        onLaunch: (appId?: GuiAppId) => AppMessage.GuiLaunchClicked({ appId: appId ?? null }),
+        onStop: () => AppMessage.GuiStopClicked(),
+        onPromptChange: (value: string) => AppMessage.GuiPromptChanged({ value }),
+        onEvolve: (prompt?: string) => AppMessage.GuiEvolveClicked({ prompt: prompt ?? null }),
+        onToggleSource: () => AppMessage.GuiSourceToggled(),
+      },
+      regret: typed.regret,
+      crash: typed.crash,
+      toolshed: typed.toolshed,
+      fault: typed.fault,
+      valkey: typed.valkey,
+      heisen: typed.heisen,
+      split: typed.split,
+      detonate: typed.detonate,
+      swarmfs: typed.swarmfs,
+      llmfs: typed.llmfs,
+      tcc: typed.tcc,
+      cadical: typed.cadical,
+      nats: typed.nats,
+      xray: typed.xray,
+      redteamc: typed.redteamc,
+      polyglot: typed.polyglot,
+      assay: typed.assay,
+      passport: typed.passport,
+      semguard: typed.semguard,
+      grounding: typed.grounding,
+      thesis: typed.thesis,
+      synth: typed.synth,
+      kpatch: typed.kpatch,
+      savetree: typed.savetree,
+      browserfs: typed.browserfs,
+      oscilloscope: typed.oscilloscope,
+      cam: typed.cam,
+      proof: typed.proof,
+      traces: typed.traces,
+      v8sidecar: typed.v8sidecar,
+      researchActions: {
+        onTracesRun: (mode: string) => AppMessage.TracesRunClicked({ mode }),
+        onV8Preset: (preset: string, code: string) => AppMessage.V8PresetSelected({ preset, code }),
+        onV8Code: (value: string) => AppMessage.V8CodeChanged({ value }),
+        onV8Run: () => AppMessage.V8RunClicked(),
+        onSynthPreset: (preset: string, expr: string) => AppMessage.SynthPresetSelected({ preset, expr }),
+        onSynthExpr: (value: string) => AppMessage.SynthExprChanged({ value }),
+        onSynthRun: () => AppMessage.SynthRunClicked(),
+        onKpatchRun: () => AppMessage.KpatchRunClicked(),
+        onSaveTreeRun: () => AppMessage.SaveTreeRunClicked(),
+        onBrowserFsUrl: (value: string) => AppMessage.BrowserFsUrlChanged({ value }),
+        onBrowserFsRun: (url?: string) => AppMessage.BrowserFsRunClicked({ url: url ?? null }),
+        renderOscCanvas: (h2: typeof h) =>
+          h2.div
+            .key(`osc-canvas-${typed.oscilloscope.box}-${typed.oscilloscope.epoch}`)
+            .class("w-full")
+            .onMount(DisplayCanvasMount({ box: typed.oscilloscope.box, epoch: typed.oscilloscope.epoch })),
+        onOscFault: (fault: string) => AppMessage.OscFaultSelected({ fault }),
+        onCamFilter: (filter: string, frame: number) => AppMessage.CamFilterClicked({ filter, frame }),
+        onProofMint: (preset: string) => AppMessage.ProofMintClicked({ preset }),
+        onProofVerify: (hash: string) => AppMessage.ProofVerifyClicked({ hash }),
+      },
+      stageActions,
+      unhingedActions,
+      wave2Actions,
+      onRunPolyglot: () => AppMessage.PolyglotRunClicked(),
+      assayActions: {
+        onRunCycle: AppMessage.AssayRunCycleClicked(),
+        onRunCustom: AppMessage.AssayRunCustomClicked(),
+        onChangeCode: (code: string) => AppMessage.AssayCodeChanged({ code }),
+      },
+      passportActions: {
+        onRun: AppMessage.PassportRunClicked(),
+        onChangeAmount: (amount: string) => AppMessage.PassportAmountChanged({ amount }),
+      },
+      semguardActions: {
+        onRun: AppMessage.SemguardRunClicked(),
+        onChangeRule: (rule: string) => AppMessage.SemguardRuleChanged({ rule }),
+      },
+      groundingActions: {
+        onRun: AppMessage.GroundingRunClicked(),
+        onChangeClaim: (text: string) => AppMessage.GroundingClaimChanged({ text }),
+      },
+      thesisActions: {
+        onAmountChange: (amount: string) => AppMessage.ThesisAmountChanged({ amount }),
+        onViewMode: (mode: "human" | "agent") => AppMessage.ThesisViewModeChanged({ mode }),
+        onRun: () => AppMessage.ThesisRunClicked(),
+      },
+      timetravel: typed.timetravel,
+      tui: typed.tui,
+      multiplayer: typed.multiplayer,
+      skin: typed.skin,
+      wave3Actions: {
+        onTtRecord: () => AppMessage.TtRecordClicked(),
+        onTtSelectStep: (step: number) => AppMessage.TtStepSelected({ step }),
+        onTtTakeOver: (step: number) => AppMessage.TtTakeOverClicked({ step }),
+        renderTtForkPty: (h2: typeof h) =>
+          h2.div
+            .key(`tt-pty-${typed.timetravel.forkedBox || "none"}-${typed.timetravel.ptyEpoch}`)
+            .class("h-full w-full")
+            .onMount(
+              EmbeddedPtyMount({
+                id: "tt-fork",
+                box: typed.timetravel.forkedBox || "lab-timetravel",
+                session: null,
+                epoch: typed.timetravel.ptyEpoch,
+                initialCmd: "cat /workspace/timeline.txt && echo counter=$(cat /workspace/counter.txt 2>/dev/null || echo none) && ls -la /workspace",
+                restoreSnapshot: null,
+              })
+            ),
+        onTuiLaunch: () => AppMessage.TuiLaunchClicked({ mode: "tui" }),
+        onTuiVi: () => AppMessage.TuiLaunchClicked({ mode: "vi" }),
+        onTuiHibernate: () => AppMessage.TuiHibernateClicked(),
+        onTuiWake: () => AppMessage.TuiWakeClicked(),
+        renderTuiPty: (h2: typeof h) =>
+          h2.div
+            .key(`tui-pty-${typed.tui.box}-${typed.tui.ptyEpoch}`)
+            .class("h-full w-full")
+            .onMount(
+              EmbeddedPtyMount({
+                id: "tui-live",
+                box: typed.tui.box,
+                session: null,
+                epoch: typed.tui.ptyEpoch,
+                initialCmd: typed.tui.pendingCmd,
+                restoreSnapshot: typed.tui.screenSnapshot,
+              })
+            ),
+        onMpAliceDemo: () => AppMessage.MpSendDemoClicked({ target: "alice" }),
+        onMpBobDemo: () => AppMessage.MpSendDemoClicked({ target: "bob" }),
+        onMpForkUniverse: () => AppMessage.MpForkUniverseClicked(),
+        renderMpAlicePty: (h2: typeof h) =>
+          h2.div
+            .key(`mp-alice-${typed.multiplayer.roomBox}`)
+            .class("h-full w-full")
+            .onMount(
+              EmbeddedPtyMount({
+                id: "mp-alice",
+                box: typed.multiplayer.roomBox,
+                session: "shared",
+                epoch: 1,
+                initialCmd: null,
+                restoreSnapshot: null,
+              })
+            ),
+        renderMpBobPty: (h2: typeof h) =>
+          h2.div
+            .key(`mp-bob-${typed.multiplayer.bobForkedBox || typed.multiplayer.roomBox}-${typed.multiplayer.bobEpoch}`)
+            .class("h-full w-full")
+            .onMount(
+              EmbeddedPtyMount({
+                id: "mp-bob",
+                box: typed.multiplayer.bobForkedBox || typed.multiplayer.roomBox,
+                session: typed.multiplayer.bobForkedBox ? null : "shared",
+                epoch: typed.multiplayer.bobEpoch,
+                initialCmd: typed.multiplayer.bobForkedBox
+                  ? 'echo "PRIVATE FORK: $(hostname) · $(ls /workspace)"'
+                  : null,
+                restoreSnapshot: null,
+              })
+            ),
+        onSkinRender: (action: "render" | "brick" | "reset") => AppMessage.SkinActionClicked({ action }),
+        renderSkinPty: (h2: typeof h) =>
+          h2.div
+            .key(`skin-pty-${typed.skin.box}`)
+            .class("h-full w-full")
+            .onMount(
+              EmbeddedPtyMount({
+                id: "skin-live",
+                box: typed.skin.box,
+                session: null,
+                epoch: 1,
+                initialCmd: "ls -la /workspace && head -n 12 /workspace/skin.sh 2>/dev/null || echo 'click Render Preview to seed /workspace/skin.sh'",
+                restoreSnapshot: null,
+              })
+            ),
+      },
+      onSelectLab: (lab: ActiveLabId | null) => AppMessage.SelectedLab({ lab }),
+      onLabsQuery: (query: string) => AppMessage.LabsQueryChanged({ query }),
+      onLabsSelectPrimitive: (prim: string) => AppMessage.LabsPrimitiveSelected({ prim }),
+      onLabsCategory: (category: LabCategoryId) => AppMessage.LabsCategoryChanged({ category }),
+      onLabsSort: (sort: LabSortId) => AppMessage.LabsSortChanged({ sort }),
+      onLabsClearFilters: () => AppMessage.LabsFiltersCleared(),
+      waveHub: typed.waveHub,
+      shell: typed.shell,
+      repoActions,
+      onShellAction: (action: string, arg = "") => AppMessage.ShellActionTriggered({ action, arg }),
+      onShellCopy: (key: string, text: string) => AppMessage.ShellCopyClicked({ key, text }),
+      renderShellEventsMount: (boxName: string) =>
+        h.span
+          .key(`lab-events-${boxName}`)
+          .class("hidden")
+          .onMount(SporeEventsMount({ box: boxName, owner: "" }))
+          .children(""),
+      onWaveAction: (action: string, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
+      onWaveField: (field: string, value: string) => AppMessage.WaveFieldChanged({ field, value }),
+    };
+
     return h.div
       .key("spore-app-shell")
       .onMount(HistoryListener())
@@ -3157,212 +3406,7 @@ export const SporeApp = Html.component({
               onCancel: () => AppMessage.NavigatedHome(),
             })
           : typed.page === "labs"
-            ? renderLabsView(h, {
-                ...sharedNav,
-                activeLab: typed.activeLab,
-                labsQuery: typed.labsQuery,
-                labsCategory: typed.labsCategory,
-                labsSort: typed.labsSort,
-                gui: typed.gui,
-                guiActions: {
-                  renderCanvas: (h2) =>
-                    h2.div
-                      .key(`gui-canvas-${typed.gui.box}-${typed.gui.epoch}`)
-                      .class("w-full")
-                      .onMount(DisplayCanvasMount({ box: typed.gui.box, epoch: typed.gui.epoch })),
-                  onLaunch: (appId?: GuiAppId) => AppMessage.GuiLaunchClicked({ appId: appId ?? null }),
-                  onStop: () => AppMessage.GuiStopClicked(),
-                  onPromptChange: (value: string) => AppMessage.GuiPromptChanged({ value }),
-                  onEvolve: (prompt?: string) => AppMessage.GuiEvolveClicked({ prompt: prompt ?? null }),
-                  onToggleSource: () => AppMessage.GuiSourceToggled(),
-                },
-                regret: typed.regret,
-                crash: typed.crash,
-                toolshed: typed.toolshed,
-                fault: typed.fault,
-                valkey: typed.valkey,
-                heisen: typed.heisen,
-                split: typed.split,
-                detonate: typed.detonate,
-                swarmfs: typed.swarmfs,
-                llmfs: typed.llmfs,
-                tcc: typed.tcc,
-                cadical: typed.cadical,
-                nats: typed.nats,
-                xray: typed.xray,
-                redteamc: typed.redteamc,
-                polyglot: typed.polyglot,
-                assay: typed.assay,
-                passport: typed.passport,
-                semguard: typed.semguard,
-                grounding: typed.grounding,
-                thesis: typed.thesis,
-                synth: typed.synth,
-                kpatch: typed.kpatch,
-                savetree: typed.savetree,
-                browserfs: typed.browserfs,
-                oscilloscope: typed.oscilloscope,
-                cam: typed.cam,
-                proof: typed.proof,
-                traces: typed.traces,
-                v8sidecar: typed.v8sidecar,
-                researchActions: {
-                  onTracesRun: (mode: string) => AppMessage.TracesRunClicked({ mode }),
-                  onV8Preset: (preset: string, code: string) => AppMessage.V8PresetSelected({ preset, code }),
-                  onV8Code: (value: string) => AppMessage.V8CodeChanged({ value }),
-                  onV8Run: () => AppMessage.V8RunClicked(),
-                  onSynthPreset: (preset: string, expr: string) => AppMessage.SynthPresetSelected({ preset, expr }),
-                  onSynthExpr: (value: string) => AppMessage.SynthExprChanged({ value }),
-                  onSynthRun: () => AppMessage.SynthRunClicked(),
-                  onKpatchRun: () => AppMessage.KpatchRunClicked(),
-                  onSaveTreeRun: () => AppMessage.SaveTreeRunClicked(),
-                  onBrowserFsUrl: (value: string) => AppMessage.BrowserFsUrlChanged({ value }),
-                  onBrowserFsRun: (url?: string) => AppMessage.BrowserFsRunClicked({ url: url ?? null }),
-                  renderOscCanvas: (h2) =>
-                    h2.div
-                      .key(`osc-canvas-${typed.oscilloscope.box}-${typed.oscilloscope.epoch}`)
-                      .class("w-full")
-                      .onMount(DisplayCanvasMount({ box: typed.oscilloscope.box, epoch: typed.oscilloscope.epoch })),
-                  onOscFault: (fault: string) => AppMessage.OscFaultSelected({ fault }),
-                  onCamFilter: (filter: string, frame: number) => AppMessage.CamFilterClicked({ filter, frame }),
-                  onProofMint: (preset: string) => AppMessage.ProofMintClicked({ preset }),
-                  onProofVerify: (hash: string) => AppMessage.ProofVerifyClicked({ hash }),
-                },
-                stageActions,
-                unhingedActions,
-                wave2Actions,
-                onRunPolyglot: () => AppMessage.PolyglotRunClicked(),
-                assayActions: {
-                  onRunCycle: AppMessage.AssayRunCycleClicked(),
-                  onRunCustom: AppMessage.AssayRunCustomClicked(),
-                  onChangeCode: (code: string) => AppMessage.AssayCodeChanged({ code }),
-                },
-                passportActions: {
-                  onRun: AppMessage.PassportRunClicked(),
-                  onChangeAmount: (amount: string) => AppMessage.PassportAmountChanged({ amount }),
-                },
-                semguardActions: {
-                  onRun: AppMessage.SemguardRunClicked(),
-                  onChangeRule: (rule: string) => AppMessage.SemguardRuleChanged({ rule }),
-                },
-                groundingActions: {
-                  onRun: AppMessage.GroundingRunClicked(),
-                  onChangeClaim: (text: string) => AppMessage.GroundingClaimChanged({ text }),
-                },
-                thesisActions: {
-                  onAmountChange: (amount: string) => AppMessage.ThesisAmountChanged({ amount }),
-                  onViewMode: (mode: "human" | "agent") => AppMessage.ThesisViewModeChanged({ mode }),
-                  onRun: () => AppMessage.ThesisRunClicked(),
-                },
-                timetravel: typed.timetravel,
-                tui: typed.tui,
-                multiplayer: typed.multiplayer,
-                skin: typed.skin,
-                wave3Actions: {
-                  onTtRecord: () => AppMessage.TtRecordClicked(),
-                  onTtSelectStep: (step: number) => AppMessage.TtStepSelected({ step }),
-                  onTtTakeOver: (step: number) => AppMessage.TtTakeOverClicked({ step }),
-                  renderTtForkPty: (h2) =>
-                    h2.div
-                      .key(`tt-pty-${typed.timetravel.forkedBox || "none"}-${typed.timetravel.ptyEpoch}`)
-                      .class("h-full w-full")
-                      .onMount(
-                        EmbeddedPtyMount({
-                          id: "tt-fork",
-                          box: typed.timetravel.forkedBox || "lab-timetravel",
-                          session: null,
-                          epoch: typed.timetravel.ptyEpoch,
-                          initialCmd: "cat /workspace/timeline.txt && echo counter=$(cat /workspace/counter.txt 2>/dev/null || echo none) && ls -la /workspace",
-                          restoreSnapshot: null,
-                        })
-                      ),
-                  onTuiLaunch: () => AppMessage.TuiLaunchClicked({ mode: "tui" }),
-                  onTuiVi: () => AppMessage.TuiLaunchClicked({ mode: "vi" }),
-                  onTuiHibernate: () => AppMessage.TuiHibernateClicked(),
-                  onTuiWake: () => AppMessage.TuiWakeClicked(),
-                  renderTuiPty: (h2) =>
-                    h2.div
-                      .key(`tui-pty-${typed.tui.box}-${typed.tui.ptyEpoch}`)
-                      .class("h-full w-full")
-                      .onMount(
-                        EmbeddedPtyMount({
-                          id: "tui-live",
-                          box: typed.tui.box,
-                          session: null,
-                          epoch: typed.tui.ptyEpoch,
-                          initialCmd: typed.tui.pendingCmd,
-                          restoreSnapshot: typed.tui.screenSnapshot,
-                        })
-                      ),
-                  onMpAliceDemo: () => AppMessage.MpSendDemoClicked({ target: "alice" }),
-                  onMpBobDemo: () => AppMessage.MpSendDemoClicked({ target: "bob" }),
-                  onMpForkUniverse: () => AppMessage.MpForkUniverseClicked(),
-                  renderMpAlicePty: (h2) =>
-                    h2.div
-                      .key(`mp-alice-${typed.multiplayer.roomBox}`)
-                      .class("h-full w-full")
-                      .onMount(
-                        EmbeddedPtyMount({
-                          id: "mp-alice",
-                          box: typed.multiplayer.roomBox,
-                          session: "shared",
-                          epoch: 1,
-                          initialCmd: null,
-                          restoreSnapshot: null,
-                        })
-                      ),
-                  renderMpBobPty: (h2) =>
-                    h2.div
-                      .key(`mp-bob-${typed.multiplayer.bobForkedBox || typed.multiplayer.roomBox}-${typed.multiplayer.bobEpoch}`)
-                      .class("h-full w-full")
-                      .onMount(
-                        EmbeddedPtyMount({
-                          id: "mp-bob",
-                          box: typed.multiplayer.bobForkedBox || typed.multiplayer.roomBox,
-                          session: typed.multiplayer.bobForkedBox ? null : "shared",
-                          epoch: typed.multiplayer.bobEpoch,
-                          initialCmd: typed.multiplayer.bobForkedBox
-                            ? 'echo "PRIVATE FORK: $(hostname) · $(ls /workspace)"'
-                            : null,
-                          restoreSnapshot: null,
-                        })
-                      ),
-                  onSkinRender: (action) => AppMessage.SkinActionClicked({ action }),
-                  renderSkinPty: (h2) =>
-                    h2.div
-                      .key(`skin-pty-${typed.skin.box}`)
-                      .class("h-full w-full")
-                      .onMount(
-                        EmbeddedPtyMount({
-                          id: "skin-live",
-                          box: typed.skin.box,
-                          session: null,
-                          epoch: 1,
-                          initialCmd: "ls -la /workspace && head -n 12 /workspace/skin.sh 2>/dev/null || echo 'click Render Preview to seed /workspace/skin.sh'",
-                          restoreSnapshot: null,
-                        })
-                      ),
-                },
-                onSelectLab: (lab: ActiveLabId | null) => AppMessage.SelectedLab({ lab }),
-                onLabsQuery: (query: string) => AppMessage.LabsQueryChanged({ query }),
-                onLabsSelectPrimitive: (prim: string) => AppMessage.LabsPrimitiveSelected({ prim }),
-                onLabsCategory: (category: LabCategoryId) => AppMessage.LabsCategoryChanged({ category }),
-                onLabsSort: (sort: LabSortId) => AppMessage.LabsSortChanged({ sort }),
-                onLabsClearFilters: () => AppMessage.LabsFiltersCleared(),
-                waveHub: typed.waveHub,
-                shell: typed.shell,
-                repoActions,
-                onShellAction: (action: string, arg = "") => AppMessage.ShellActionTriggered({ action, arg }),
-                onShellCopy: (key: string, text: string) => AppMessage.ShellCopyClicked({ key, text }),
-                renderShellEventsMount: (boxName: string) =>
-                  h.span
-                    .key(`lab-events-${boxName}`)
-                    .class("hidden")
-                    .onMount(SporeEventsMount({ box: boxName, owner: "" }))
-                    .children(""),
-                onWaveAction: (action: string, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
-                onWaveField: (field: string, value: string) => AppMessage.WaveFieldChanged({ field, value }),
-              })
+            ? renderLabsView(h, labsViewProps)
             : typed.page === "explore"
               ? appShell(
                   h,
@@ -3427,11 +3471,18 @@ export const SporeApp = Html.component({
                     : isAutoImport && bootAuto?.repo
                       ? bootAuto.repo
                       : activeBox;
+                  const interactiveLab =
+                    !isExternalPreview && !isAutoImport && !typed.branchParent
+                      ? resolveInteractiveRepoLab(displayOwner, displayRepo)
+                      : null;
+                  const interactiveMeta = interactiveLab ? getLabEntry(interactiveLab) : null;
                   const summary = isExternalPreview && bootExt
                     ? (bootExt.description || `Read-only live preview of ${bootExt.host}/${bootExt.repoPath}. Fork or Claim with Git to keep it in Spore.`)
                     : isAutoImport
                       ? `Temporary preview of ${displayOwner}/${displayRepo}. Fork to keep permanently in Spore.`
-                      : "Live Git repository with an instant preview and shell.";
+                      : interactiveMeta
+                        ? interactiveMeta.summary
+                        : "Live Git repository with an instant preview and shell.";
                   const externalBanner = isExternalPreview && bootExt
                     ? h.div
                         .key(`unclaimed-banner-${bootExt.boxName}-${bootExt.status || "ready"}`)
@@ -3454,9 +3505,15 @@ export const SporeApp = Html.component({
                       ownerHandle: displayOwner,
                       displayName: displayRepo,
                       boxName: activeBox,
-                      title: `${displayOwner}/${displayRepo}`,
+                      title: interactiveMeta ? interactiveMeta.title : `${displayOwner}/${displayRepo}`,
                       summary,
-                      badge: isExternalPreview ? "Unclaimed Preview" : isAutoImport ? "Temp Preview · 24h" : "Live",
+                      badge: isExternalPreview
+                        ? "Unclaimed Preview"
+                        : isAutoImport
+                          ? "Temp Preview · 24h"
+                          : interactiveMeta?.badge || "Live",
+                      endpoint: interactiveMeta?.endpoint,
+                      tags: interactiveMeta?.tags,
                     },
                     branchParent: typed.branchParent,
                     shell: typed.shell,
@@ -3489,12 +3546,14 @@ export const SporeApp = Html.component({
                       onTakeSnapshot: () => AppMessage.SnapshotTakeClicked(),
                       onDeleteSpore: () => AppMessage.DestroyedBox(),
                     },
-                    displayNode: h.iframe
-                      .key(`app-${activeBox}-${typed.shell.displayRev}`)
-                      .attr("src", `${typed.branchParent ? previewPath(displayOwner, typed.branchParent, activeBox) : mountPath(displayOwner, displayRepo)}?rev=${typed.shell.displayRev}&scout=1`)
-                      .attr("title", `Live app for ${activeBox}`)
-                      .class("h-full w-full border-0 bg-[var(--sp-base)] block")
-                      .children(""),
+                    displayNode: interactiveLab
+                      ? h.div.class("p-5 sm:p-6 lg:p-8").children(renderActiveLabStage(h, interactiveLab, labsViewProps))
+                      : h.iframe
+                          .key(`app-${activeBox}-${typed.shell.displayRev}`)
+                          .attr("src", `${typed.branchParent ? previewPath(displayOwner, typed.branchParent, activeBox) : mountPath(displayOwner, displayRepo)}?rev=${typed.shell.displayRev}&scout=1`)
+                          .attr("title", `Live app for ${activeBox}`)
+                          .class("h-full w-full border-0 bg-[var(--sp-base)] block")
+                          .children(""),
                     onShellAction: (action, arg = "") => AppMessage.ShellActionTriggered({ action, arg }),
                     onHome: () => AppMessage.NavigatedHome(),
                     onOpenOwner: (handle) => AppMessage.NavigatedProfile({ handle }),
