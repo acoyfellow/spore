@@ -1,3 +1,4 @@
+import {accountTools} from "./mcp-account.mjs";
 import { Effect } from "effect";
 import { forkWorkspaceEffect, makeSporeBoxLayer } from "./core/live.mjs";
 import { getOperationDefinitions, runSporeOperation } from "./core/service.mjs";
@@ -456,6 +457,9 @@ export async function handleMcpRequest(request, env, url, authContext = null) {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
   const box = sanitizeBoxName(url.searchParams.get("box"));
+  const account=authContext?.account;
+  const available=account ? accountTools : MCP_TOOLS;
+  const discover=()=>account ? accountTools : listAllBoxTools(env,box);
   const compactMode = String(url.searchParams.get("mode") || "").toLowerCase() === "compact";
   const actor = authContext?.actor || null;
   if (request.method === "GET") {
@@ -469,10 +473,10 @@ export async function handleMcpRequest(request, env, url, authContext = null) {
           protocolVersion: MCP_PROTOCOL_VERSION,
           mode: compactMode ? "compact" : "full",
           box,
-          endpoint: url.origin + "/mcp?box=" + encodeURIComponent(box) + modeSuffix,
-          compactEndpoint: url.origin + "/mcp?box=" + encodeURIComponent(box) + "&mode=compact",
-          tools: compactMode ? COMPACT_MCP_TOOLS.map((t) => t.name) : MCP_TOOLS.map((t) => t.name),
-          totalUnderlyingTools: MCP_TOOLS.length,
+          endpoint: account ? url.origin + "/mcp" : url.origin + "/mcp?box=" + encodeURIComponent(box) + modeSuffix,
+          compactEndpoint: account ? url.origin + "/mcp?mode=compact" : url.origin + "/mcp?box=" + encodeURIComponent(box) + "&mode=compact",
+          tools: compactMode ? COMPACT_MCP_TOOLS.filter(t=>!account || t.name!=="audit_log").map((t) => t.name) : available.map((t) => t.name),
+          totalUnderlyingTools: available.length,
         },
         null,
         2
@@ -502,13 +506,13 @@ export async function handleMcpRequest(request, env, url, authContext = null) {
 
   if (method === "initialize") {
     const modeNote = compactMode
-      ? "Compact discovery mode active: use search_tools, describe_tool, call_tool, and audit_log to discover and invoke all " + MCP_TOOLS.length + " tools with minimal schema overhead."
-      : MCP_TOOLS.length + " tools available (append &mode=compact for 4-tool compact discovery mode).";
+      ? "Compact discovery mode active: use search_tools, describe_tool, call_tool, and audit_log to discover and invoke all " + available.length + " tools with minimal schema overhead."
+      : available.length + " tools available (append &mode=compact for 4-tool compact discovery mode).";
     return jsonRpcOk(id, {
       protocolVersion: MCP_PROTOCOL_VERSION,
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: "spore", version: "0.2.0" },
-      instructions:
+      instructions: account ? "Account tools. Connect to a returned mcpUrl for workspace operations." :
         'Connected to Spore "' + box + '": a Git repo with a live workspace and hot-reloading preview URL. ' +
         "Work on a branch (building -> ready for human -> killed), run commands to verify before asking for review. " +
         modeNote,
@@ -521,9 +525,9 @@ export async function handleMcpRequest(request, env, url, authContext = null) {
 
   if (method === "tools/list") {
     if (compactMode) {
-      return jsonRpcOk(id, { tools: COMPACT_MCP_TOOLS });
+      return jsonRpcOk(id, { tools: account ? COMPACT_MCP_TOOLS.filter(t=>t.name!=="audit_log") : COMPACT_MCP_TOOLS });
     }
-    const allTools = await listAllBoxTools(env, box);
+    const allTools = await discover();
     const tools = authContext?.crewToolsEnabled ? [...allTools, ...CREW_MCP_TOOLS] : allTools;
     return jsonRpcOk(id, { tools });
   }
@@ -533,6 +537,11 @@ export async function handleMcpRequest(request, env, url, authContext = null) {
     const args = params?.arguments && typeof params.arguments === "object" ? params.arguments : {};
 
     const authorizeAndRun = async (targetToolName, targetArgs) => {
+      if (account) {
+        if (!accountTools.some(t=>t.name===targetToolName)) {return {ok:false,error:'Unknown account tool'};}
+        const payload=await account(targetToolName,targetArgs);
+        return {ok:true,result:{structuredContent:payload,isError:!payload.ok,content:[{type:'text',text:JSON.stringify(payload)}]}};
+      }
       if (targetToolName === "crew_whoami") {
         const payload = {
           ok: true,
@@ -643,7 +652,7 @@ export async function handleMcpRequest(request, env, url, authContext = null) {
     };
 
     if (toolName === "search_tools") {
-      const allTools = await listAllBoxTools(env, box);
+      const allTools = await discover();
       const q = String(args.query || "").trim().toLowerCase();
       const limit = Math.max(1, Math.min(50, Number(args.limit) || 15));
       const matched = allTools
@@ -665,7 +674,7 @@ export async function handleMcpRequest(request, env, url, authContext = null) {
 
     if (toolName === "describe_tool") {
       const targetName = String(args.name || "").trim();
-      const allTools = await listAllBoxTools(env, box);
+      const allTools = await discover();
       const found = allTools.find((t) => t.name === targetName);
       if (!found) {
         const errPayload = { ok: false, error: "Unknown tool: " + targetName };
@@ -711,6 +720,7 @@ export async function handleMcpRequest(request, env, url, authContext = null) {
       }
     }
 
+    if (account && toolName === "audit_log") {return jsonRpcOk(id,{content:[{type:"text",text:"Account audit log unavailable"}],isError:true});}
     if (toolName === "audit_log") {
       const limit = Math.max(1, Math.min(50, Number(args.limit) || 20));
       let receipts = [];
