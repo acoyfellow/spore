@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { VALID_IMAGES } from "../src/box-registry.mjs";
+import { SHOWCASE_PUBLIC_BOXES } from "../src/community.mjs";
 import { NetVfs } from "../src/net-vfs.mjs";
+import { buildRuntimeStarterFiles } from "../src/spores/runtime-seed-files.mjs";
 import {
   SPORENET_HEADER_BYTES,
   SPORENET_MAX_DGRAM_PAYLOAD,
@@ -133,4 +136,10 @@ test("WebTransport adapter, ICE config fallback, and /app/sporenet seed files ar
   assert.ok(seeds && seeds["index.html"] && seeds["game_server.c"] && seeds["run.sh"]);
   assert.match(seeds["game_server.c"], /\/mnt\/net\/dgram/);
   assert.match(seeds["index.html"], /ordered:\s*false,\s*maxRetransmits:\s*0/);
+
+  assert.equal(VALID_IMAGES.has("multiplayer"), true);
+  assert.equal(SHOWCASE_PUBLIC_BOXES.some((b) => b.name === "sporenet" && b.image === "multiplayer"), true);
+  const starter = buildRuntimeStarterFiles({ name: "my-arena", runtime: "linux-do", image: "multiplayer" });
+  assert.ok(starter["game_server.c"] && starter["index.html"] && starter["run.sh"]);
+  assert.match(starter["index.html"], /my-arena/);
 });

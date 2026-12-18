@@ -38,7 +38,7 @@ export interface SavedBox {
   readonly id?: string;
   readonly name: string;
   readonly doName?: string;
-  readonly image: "blank" | "dev" | "data" | "mcp";
+  readonly image: "blank" | "dev" | "data" | "mcp" | "multiplayer";
   readonly visibility?: "private" | "public";
   readonly branchCount?: number;
   readonly isLab?: boolean;

@@ -106,6 +106,16 @@ export const SHOWCASE_PUBLIC_BOXES = [
     tags: ["swarm", "self-healing", "c99", "ed25519"],
   },
   {
+    name: "sporenet",
+    ownerEmail: ACOYFELLOW_EMAIL,
+    ownerHandle: "acoyfellow",
+    image: "multiplayer",
+    visibility: "public",
+    description:
+      "SporeNet — dual-plane UDP (WebRTC unreliable RTCDataChannel + DO binary datagrams & HTTP/3 burst) + TCP (Hibernatable WebSocket) multiplayer transport with Linux 7.3 Plan 9 /mnt/net.",
+    tags: ["multiplayer", "udp", "webrtc", "plan9"],
+  },
+  {
     name: "ghost",
     ownerEmail: ACOYFELLOW_EMAIL,
     ownerHandle: "acoyfellow",

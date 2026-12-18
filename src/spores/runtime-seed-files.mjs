@@ -1,4 +1,5 @@
 import { normalizeRuntimeId } from "../runtimes.mjs";
+import { buildSporeNetSeedFiles } from "./sporenet-seed-files.mjs";
 
 export function buildRuntimeStarterFiles({ name, runtime, image = "blank" } = {}) {
   const cleanName = String(name || "spore").trim() || "spore";
@@ -67,6 +68,10 @@ export function buildRuntimeStarterFiles({ name, runtime, image = "blank" } = {}
       )}\n`,
       "index.html": `<!doctype html><meta charset="utf-8"><title>${cleanName} · Darwin XNU</title><style>body{font-family:system-ui,sans-serif;padding:32px;background:#0a0f0c;color:#e8f5ec}code{color:#84ff4e}</style><h1>${cleanName}</h1><p>Runtime: <strong>Darwin 25.6 XNU Tether</strong> (Durable Object relay)</p><p>Configure your tether settings in <code>tether.json</code> or open the terminal below.</p>`,
     };
+  }
+
+  if (image === "multiplayer") {
+    return buildSporeNetSeedFiles({ boxName: cleanName, roomName: cleanName });
   }
 
   return {

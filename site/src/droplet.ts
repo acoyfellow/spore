@@ -60,7 +60,7 @@ export interface BoxConsoleTab {
   readonly id: string;
   readonly label: string;
 }
-export type StarterImageId = "blank" | "dev" | "data" | "mcp";
+export type StarterImageId = "blank" | "dev" | "data" | "mcp" | "multiplayer";
 export type SporeRuntimeId = "linux-do" | "v8-isolate" | "mario-vm" | "circuit-box" | "darwin-xnu";
 
 export const ZERO_CONTAINER_RUNTIMES: ReadonlyArray<{
@@ -213,6 +213,17 @@ export const STARTER_IMAGES: ReadonlyArray<StarterImage> = [
       "ls /mnt/mcp/peer/tools",
       "echo '{\"cmd\":\"uname -srm\"}' > /mnt/mcp/peer/tools/exec/call && cat /mnt/mcp/peer/tools/exec/last.txt | jq -r '.stdout'",
       "spore swarm",
+    ],
+    bootCmd: null,
+  },
+  {
+    id: "multiplayer",
+    name: "Multiplayer",
+    spec: "WebRTC UDP · WS TCP · /mnt/net",
+    starters: [
+      "cat /mnt/net/room",
+      "tcc -run /workspace/game_server.c",
+      "cat /mnt/net/stats",
     ],
     bootCmd: null,
   },

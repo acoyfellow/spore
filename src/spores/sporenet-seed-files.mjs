@@ -65,7 +65,9 @@ export const SPORENET_RUN_SH = [
   "",
 ].join("\n");
 
-export function buildSporeNetIndexHtml() {
+export function buildSporeNetIndexHtml({ boxName = "sporenet", defaultRoom = "sporenet-arena" } = {}) {
+  const safeBox = String(boxName || "sporenet").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48) || "sporenet";
+  const safeRoom = String(defaultRoom || "sporenet-arena").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32) || "sporenet-arena";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -168,9 +170,9 @@ pre { margin: 0; padding: 10px; border-radius: 8px; background: #04070f; border:
 <script>
 (() => {
   const qs = new URLSearchParams(location.search);
-  const room = (qs.get("room") || "sporenet-arena").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32) || "sporenet-arena";
+  const room = (qs.get("room") || "${safeRoom}").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32) || "${safeRoom}";
   const peerParam = (qs.get("peer") || "p-" + Math.random().toString(36).slice(2, 7)).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24);
-  const boxName = qs.get("box") || "sporenet";
+  const boxName = qs.get("box") || "${safeBox}";
 
   const state = {
     room,
@@ -515,9 +517,11 @@ pre { margin: 0; padding: 10px; border-radius: 8px; background: #04070f; border:
 `;
 }
 
-export function buildSporeNetSeedFiles() {
+export function buildSporeNetSeedFiles({ boxName = "sporenet", roomName = "" } = {}) {
+  const cleanBox = String(boxName || "sporenet").trim() || "sporenet";
+  const cleanRoom = String(roomName || (cleanBox === "sporenet" ? "sporenet-arena" : `${cleanBox}-room`)).trim();
   const readme = [
-    "# SporeNet — Dual-Plane UDP + TCP Multiplayer Transport",
+    `# ${cleanBox} — Dual-Plane UDP + TCP Multiplayer Transport`,
     "",
     "Unified multiplayer networking for Cloudflare Durable Objects & Linux 7.3 userland (zero containers):",
     "",
@@ -529,7 +533,7 @@ export function buildSporeNetSeedFiles() {
     "",
     "## Try It",
     "```bash",
-    `git clone ${SPORE_HOST}/git/sporenet.git`,
+    `git clone ${SPORE_HOST}/git/${cleanBox}.git`,
     "tcc -run /workspace/game_server.c",
     "```",
     "",
@@ -537,13 +541,14 @@ export function buildSporeNetSeedFiles() {
 
   const manifest = JSON.stringify(
     {
-      name: "sporenet",
+      name: cleanBox,
       owner: "spore",
       lab: "sporenet",
-      title: "SporeNet · Dual-Plane UDP + TCP Multiplayer",
+      title: `${cleanBox} · Dual-Plane UDP + TCP Multiplayer`,
       runtime: "linux-7.3-do+webrtc-udp+hibernatable-ws",
+      image: "multiplayer",
       entry: "game_server.c",
-      app: `${SPORE_HOST}/apps/acoyfellow/sporenet/`,
+      app: `${SPORE_HOST}/apps/acoyfellow/${cleanBox}/`,
       containers: 0,
     },
     null,
@@ -552,7 +557,7 @@ export function buildSporeNetSeedFiles() {
 
   return {
     "README.md": readme,
-    "index.html": buildSporeNetIndexHtml(),
+    "index.html": buildSporeNetIndexHtml({ boxName: cleanBox, defaultRoom: cleanRoom }),
     "game_server.c": SPORENET_GAME_SERVER_C,
     "run.sh": SPORENET_RUN_SH,
     "spore.json": manifest,
