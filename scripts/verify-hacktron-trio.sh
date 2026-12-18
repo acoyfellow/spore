@@ -4,6 +4,10 @@ export PATH="/opt/homebrew/Cellar/node/26.15.0/libexec/bin:/opt/homebrew/bin:/Us
 cd /Users/jcoeyman/cloudflare/spore-hacktron-defense
 npm run verify
 npm run test:workerd
-guardrail publish --exit-code
+if command -v guardrail >/dev/null 2>&1; then
+  guardrail publish --exit-code
+else
+  /Users/jcoeyman/.bun/bin/bun /Users/jcoeyman/cloudflare/guardrail/src/cli.ts publish --exit-code
+fi
 git status -sb
 git log -n 1 --oneline

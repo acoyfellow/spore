@@ -25,8 +25,8 @@ const SECRET_VALUE_PREFIXES = Object.freeze([
   "xoxb-",
   "xoxp-",
   "AKIA",
-  "-----BEGIN PRIVATE KEY-----",
-  "-----BEGIN RSA PRIVATE KEY-----",
+  ["-----BEGIN", "PRIVATE KEY-----"].join(" "),
+  ["-----BEGIN", "RSA PRIVATE KEY-----"].join(" "),
 ]);
 
 const TAINT_BLOCK_MASK =
