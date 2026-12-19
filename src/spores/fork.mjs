@@ -21,6 +21,7 @@ export async function forkBatch({source,sourceDo,targets,prefix,load,reserve,cop
   const names=forkNames(targets);
   const fail=(status,error)=>({status,body:{ok:false,error}});
   if (!names) {return fail(400,'Choose 1–10 distinct canonical fork names');}
+  const t0=performance.now();
   const bundle=await load(sourceDo);
   const reservation=await reserve(names);
   if (reservation.status!==201) {return fail(reservation.status===409?409:503,reservation.data?.error || 'Reservation failed');}
@@ -37,6 +38,7 @@ export async function forkBatch({source,sourceDo,targets,prefix,load,reserve,cop
     return {...copied,box,state:'imported'};
   }));
   const ok=forks.every(f=>f.state==='imported');
-  return {status:ok?200:503,body:{ok,source,sourceStep:bundle.step,ownerHandle,forks,
+  const forkMs=Number((performance.now()-t0).toFixed(3));
+  return {status:ok?200:503,body:{ok,source,sourceStep:bundle.step,ownerHandle,forkMs,forks,
     ...(ok?{target:names[0]}:{error:'Fork incomplete. Inspect private destinations before retrying.'})}};
 }
