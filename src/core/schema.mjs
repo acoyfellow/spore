@@ -253,3 +253,21 @@ export const GitStatusInput = Schema.Struct({});
 export const GitLogInput = Schema.Struct({
   limit: Schema.optional(Schema.Number),
 });
+
+export const SporeGraphStepInput = Schema.Struct({
+  op: Schema.String,
+  path: Schema.optional(Schema.String),
+  cmd: Schema.optional(Schema.String),
+  stdin: Schema.optional(Schema.String),
+  cwd: Schema.optional(Schema.String),
+  language: Schema.optional(Schema.String),
+  action: Schema.optional(Schema.String),
+  expected: Schema.optional(Schema.String),
+  hostFiles: Schema.optional(Schema.Array(Schema.String)),
+  files: Schema.optional(Schema.Array(Schema.Struct({ path: Schema.String, content: Schema.String }))),
+});
+
+export const SporeGraphInput = Schema.Struct({
+  steps: Schema.Array(SporeGraphStepInput),
+  stopOnError: Schema.optional(Schema.Boolean),
+});

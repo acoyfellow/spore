@@ -9,6 +9,7 @@ import {
   HistoryInput,
   ListFilesInput,
   WriteFilesInput,
+  SporeGraphInput,
   GitStatusInput,
   GitLogInput,
   LanguageExecInput,
@@ -71,6 +72,12 @@ export const SPORE_OPERATIONS = [
     description: "Batch-write multiple files into /workspace in one MCP call.",
     method: "writeFiles",
     schema: WriteFilesInput,
+  },
+  {
+    name: "spore_graph",
+    description: "Execute a static multi-step pipeline (write_files -> fast_wasm/exec -> read_file) in a single round-trip.",
+    method: "sporeGraph",
+    schema: SporeGraphInput,
   },
   {
     name: "git_status",

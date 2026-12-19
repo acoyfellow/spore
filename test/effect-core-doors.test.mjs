@@ -7,9 +7,9 @@ import { parseWsFrame } from "../src/doors/ws-ssh.mjs";
 import { handleMcpRequest, MCP_TOOLS, PREVIEW_MCP_TOOLS } from "../src/mcp.mjs";
 
 describe("Effect v4 SporeBox core & front doors", () => {
-  it("exposes all 33 operations with generated JSON schemas in MCP and OpenAPI", () => {
-    assert.equal(SPORE_OPERATIONS.length, 33);
-    assert.equal(MCP_TOOLS.length, 33);
+  it("exposes all 34 operations with generated JSON schemas in MCP and OpenAPI", () => {
+    assert.equal(SPORE_OPERATIONS.length, 34);
+    assert.equal(MCP_TOOLS.length, 34);
     const defs = getOperationDefinitions();
     const names = new Set(defs.map((d) => d.name));
     for (const expected of [
@@ -68,7 +68,7 @@ describe("Effect v4 SporeBox core & front doors", () => {
     assert.ok(spec.paths["/api/browser"]);
 
     const discovery = buildDoorsDiscovery("https://spore.customer0.dev");
-    assert.equal(discovery.doors.mcp.tools, 33);
+    assert.equal(discovery.doors.mcp.tools, 34);
     assert.equal(discovery.doors.ws_ssh.url, "wss://spore.customer0.dev/ws?box=demo");
   });
 
