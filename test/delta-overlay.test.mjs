@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createDeltaOverlay, mountDeltaOverlay } from "../src/delta-overlay.mjs";
+import { createDeltaOverlay, mountDeltaOverlay, createPolicyOverlay, mountPolicyOverlay } from "../src/delta-overlay.mjs";
 
 test("createDeltaOverlay + mountDeltaOverlay: O(1) toggle, 0 base mutation, tiny delta", async () => {
   const base = new Uint8Array(64 * 1024 * 1024);
@@ -27,4 +27,18 @@ test("createDeltaOverlay + mountDeltaOverlay: O(1) toggle, 0 base mutation, tiny
   // Immutable base untouched
   assert.equal(base[4096], 11);
   assert.equal(base[8192 + 7], 0);
+});
+
+test("createPolicyOverlay + mountPolicyOverlay: O(1) kw_warden policy toggle, 0 base mutation", async () => {
+  const basePolicy = { denyEtcShadow: true, maxExecMs: 5000, allowNet: false };
+  const overlay = await createPolicyOverlay(basePolicy, { maxExecMs: 15000, allowNet: true });
+  assert.equal(overlay.keysChanged, 2);
+  assert.equal(overlay.overlaySha256.length, 64);
+
+  const view = mountPolicyOverlay(basePolicy, overlay);
+  assert.deepEqual(view.resolve(), { denyEtcShadow: true, maxExecMs: 15000, allowNet: true });
+  assert.equal(view.toggle(false), false);
+  assert.deepEqual(view.resolve(), basePolicy);
+  assert.equal(basePolicy.maxExecMs, 5000);
+  assert.equal(basePolicy.allowNet, false);
 });

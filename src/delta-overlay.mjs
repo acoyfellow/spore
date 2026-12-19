@@ -91,3 +91,44 @@ export function mountDeltaOverlay(base, overlay) {
     },
   };
 }
+
+// Content-addressed reversible overlay for kw_warden policies (O(1) toggle, 0 base mutation).
+export async function createPolicyOverlay(basePolicy, patch = {}, meta = {}) {
+  const baseObj = basePolicy && typeof basePolicy === "object" ? basePolicy : {};
+  const delta = {};
+  for (const [k, v] of Object.entries(patch || {})) {
+    if (JSON.stringify(baseObj[k]) !== JSON.stringify(v)) {
+      delta[k] = v;
+    }
+  }
+  const enc = new TextEncoder();
+  const baseSha256 = await sha256Hex(enc.encode(JSON.stringify(baseObj)));
+  const overlaySha256 = await sha256Hex(enc.encode(JSON.stringify(delta)));
+  return {
+    version: 1,
+    kind: "kw_warden_policy",
+    baseSha256,
+    overlaySha256,
+    keysChanged: Object.keys(delta).length,
+    meta,
+    delta,
+  };
+}
+
+export function mountPolicyOverlay(basePolicy, overlay) {
+  const baseObj = Object.freeze({ ...(basePolicy || {}) });
+  const delta = overlay?.delta || {};
+  let enabled = true;
+  return {
+    get enabled() {
+      return enabled;
+    },
+    toggle(next) {
+      enabled = typeof next === "boolean" ? next : !enabled;
+      return enabled;
+    },
+    resolve() {
+      return enabled ? { ...baseObj, ...delta } : { ...baseObj };
+    },
+  };
+}
