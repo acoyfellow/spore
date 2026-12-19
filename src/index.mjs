@@ -839,7 +839,8 @@ export class LinuxBox extends DurableObject {
         const kernelSha256 = PINNED_KERNEL_SHA256;
         this.kernelSha256 = kernelSha256;
         const snapshotR2Key = computeKernelSnapshotKey(kernelSha256);
-        let hydratedSnapshot = await GOLDEN_BOOT_SNAPSHOT_CACHE.hydrate().catch(() => null);
+        const residentTarget = this.vm?.kernel?.memory instanceof Uint8Array ? this.vm.kernel.memory : null;
+        let hydratedSnapshot = await (residentTarget ? GOLDEN_BOOT_SNAPSHOT_CACHE.hydrateInto(residentTarget) : GOLDEN_BOOT_SNAPSHOT_CACHE.hydrate()).catch(() => null);
         if (!hydratedSnapshot && this.env?.SPORE_BINS) {
           hydratedSnapshot = await GOLDEN_BOOT_SNAPSHOT_CACHE.hydrateFromR2(
             this.env.SPORE_BINS,
