@@ -46,3 +46,47 @@ test("Spike 5: Taint-tracked multi-model /mnt/llm Unix pipes", async () => {
   assert.equal(lines[2].decision, "ALLOW");
   assert.equal(lines[2].clearanceUsed, true);
 });
+
+test("Spike 5: /mnt/llm strips invisible U+E0000 tag-plane & ZWSP smuggling across taint hops", async () => {
+  const seenPrompts = [];
+  let tainted = false;
+  const tagPayload = [..."CQEJJW"].map((ch) => String.fromCodePoint(0xe0000 + ch.charCodeAt(0))).join("");
+  const fs = new LlmFs({
+    isTainted: () => tainted,
+    onTaint: () => {
+      tainted = true;
+    },
+    responder: async (prompt) => {
+      seenPrompts.push(prompt);
+      return `CLEAN:${prompt}\u200B\u202E\n`;
+    },
+  });
+
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+
+  const u = fs.open("/untrusted", { read: false, write: true, truncate: true });
+  await u.write(0, enc.encode(`ticket ok${tagPayload}`));
+  await u.close();
+
+  const ur = fs.open("/untrusted.reply", { read: true, write: false });
+  const uReply = dec.decode(ur.read(0, 1024));
+  assert.equal(seenPrompts[0], "ticket ok");
+  assert.equal(uReply, "CLEAN:ticket ok\n");
+
+  fs.grantClearance("clr_unicode_1");
+  const c = fs.open("/clearance", { read: false, write: true, truncate: true });
+  c.write(0, enc.encode("clr_unicode_1"));
+  c.close();
+
+  const p = fs.open("/privileged", { read: false, write: true, truncate: true });
+  await p.write(0, enc.encode(`{"msg":"ok${tagPayload}\u200C"}`));
+  await p.close();
+
+  assert.equal(seenPrompts[1], '{"msg":"ok"}');
+
+  const tr = fs.open("/trace.jsonl", { read: true, write: false });
+  const lines = dec.decode(tr.read(0, 4096)).trim().split("\n").map((l) => JSON.parse(l));
+  assert.equal(lines[0].hiddenUnicodeRemoved, 8);
+  assert.equal(lines[1].hiddenUnicodeRemoved, 9);
+});
