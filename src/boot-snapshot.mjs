@@ -114,6 +114,46 @@ export function packSparseBootMemory(memoryBytes) {
   };
 }
 
+export function unpackSparseBootMemoryInto(packedBytes, target) {
+  const bytes = packedBytes instanceof Uint8Array ? packedBytes : new Uint8Array(packedBytes);
+  if (bytes.byteLength < 12) {
+    throw new Error("Invalid sparse boot snapshot: header too short");
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const magic = view.getUint32(0, true);
+  if (magic !== SPARSE_BOOT_MAGIC) {
+    throw new Error("Invalid sparse boot snapshot magic");
+  }
+  const totalBytes = view.getUint32(4, true);
+  const nonZeroCount = view.getUint32(8, true);
+  if (totalBytes > MAX_SPARSE_BOOT_BYTES) {
+    throw new Error("Invalid sparse boot snapshot: totalBytes exceeds cap");
+  }
+  const maxPages = Math.ceil(totalBytes / SPARSE_PAGE_BYTES);
+  if (nonZeroCount > maxPages) {
+    throw new Error("Invalid sparse boot snapshot: nonZeroCount exceeds page count");
+  }
+  const headerBytes = 12 + nonZeroCount * 4;
+  if (bytes.byteLength < headerBytes) {
+    throw new Error("Invalid sparse boot snapshot: index table truncated");
+  }
+  const out = target instanceof Uint8Array && target.byteLength === totalBytes
+    ? (target.fill(0), target)
+    : new Uint8Array(totalBytes);
+  let payloadOff = headerBytes;
+  for (let i = 0; i < nonZeroCount; i += 1) {
+    const pageIdx = view.getUint32(12 + i * 4, true);
+    const dstOff = pageIdx * SPARSE_PAGE_BYTES;
+    const len = Math.min(SPARSE_PAGE_BYTES, totalBytes - dstOff);
+    if (dstOff >= totalBytes || payloadOff + len > bytes.byteLength) {
+      throw new Error("Invalid sparse boot snapshot: page payload out of bounds");
+    }
+    out.set(bytes.subarray(payloadOff, payloadOff + len), dstOff);
+    payloadOff += len;
+  }
+  return out;
+}
+
 export function unpackSparseBootMemory(packedBytes) {
   const bytes = packedBytes instanceof Uint8Array ? packedBytes : new Uint8Array(packedBytes);
   if (bytes.byteLength < 12) {
