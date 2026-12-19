@@ -642,7 +642,7 @@ export async function runPolyglotPing({ env, box = null, langId = "sh" }) {
     cmd:`d=$(mktemp -d) && printf '%s\\n' 'extern "libc"' 'ext puts (s:str) -> i32' '' 'io main ()' '  _ = puts "hello from ultra on spore"' '  0' > "$d/main.ultra" && /opt/spore/ultra run "$d/main.ultra"`,
     agentRole:"Run Ultra source under the ARM64 JIT.",
   } : cleanId === "zero" ? {
-    id:"zero", name:"Zerolang · verify only", runtime:"Zero 0.12.0 ARM64 verifier · x86-64 target",
+    id:"zero", name:"Zerolang · verify only", runtime:"Zero 0.13.0 ARM64 verifier + wasm32 interpreter",
     binPath:"/opt/spore/zero",source:"SHA-256 pinned release",cmd:ZERO_VERIFY,
     agentRole:"Verify a constant-return leaf. No x86-64 guest execution or runtime score.",
   } : POLYGLOT_LANGUAGES.find((l) => l.id === cleanId);

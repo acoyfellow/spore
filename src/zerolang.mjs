@@ -1,7 +1,8 @@
-// Host CLI is AArch64. The code it verifies is x86-64, not guest-native.
+// Host CLI is AArch64. v0.13.0 verifies x86-64 leaves and verifies + executes wasm32 modules directly.
 export const ZERO = Object.freeze({
-  version: '0.12.0', size: 2968536,
-  sha256: 'b62b02b8bce2604906789c2488b5e5acf74b5936d7f4169475b381197685aaa6',
+  version: '0.13.0',
+  size: 5277400,
+  sha256: 'f8ea922b7ef813457cbede8580b163b737c5b7ea6923b2b34b4f1afa250391ff',
   asset: 'zero-linux-musl-arm64',
 });
 export const ZERO_VERIFY = `/opt/spore/zero verify-leaf --hex 'b8 2a 00 00 00 c3' --json`;

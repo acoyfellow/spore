@@ -303,7 +303,7 @@ export const SPORES = [
   ...languages.map((language,i)=>({
     id:language.id, index:String(20+i), name:language.name, category:"toolchains", surface:"terminal", featured:false,
     verb:`Inspect ${language.name} capabilities`, tools:language.id==="blood" ? ["bgrep","bfd","bdu","bjq","bawk"] : [language.id],
-    tagline:language.detail, language, ready:["cli","jit"].includes(language.phase),
+    tagline:language.detail, language, ready:["cli","jit","wasm32"].includes(language.phase),
     starters:language.id==="ultra" ? ["/opt/spore/ultra spec","/opt/spore/ultra check main.ultra","/opt/spore/ultra run main.ultra"] : language.id==="zero" ? ["/opt/spore/zero --version",ZERO_VERIFY] : language.id==="blood" ? ["/opt/spore/bjq --version"] : [],
   })),
 ];

@@ -49,3 +49,49 @@ test('Ultra bench validates all five frames in one shadow guest and reports aggr
     if(body.ok){assert.equal(body.samples.length,5);assert.equal(body.samples[0].execMs,undefined);}
   }
 });
+
+test('Zero wasm.hex packs, verifies, traces and benches in one shadow guest', async () => {
+  const traceJson = JSON.stringify({
+    ok: true, code: 'traced', status: 'returned', exportName: 'main',
+    values: [{ type: 'i32', hex: '0x00000126', dec: '294' }], steps: 6, fuelConsumed: 6,
+  });
+
+  const chk = await languageExec({ path: 'sum-wasm.wasm.hex', action: 'check' }, async req => {
+    assert.match(req.cmd, /zero pack --file \/workspace\/sum-wasm\.wasm\.hex/);
+    assert.match(req.cmd, /zero verify-wasm-leaf --wasm \/tmp\/spore-zero\.wasm --json/);
+    assert.deepEqual(req.warmBins, ['zero']);
+    return { status: 200, body: { exitCode: 0, stdout: JSON.stringify({ ok: true, code: 'verified' }), execMs: 4 } };
+  });
+  assert.equal(chk.body.ok, true);
+  assert.equal(chk.body.executed, false);
+  assert.equal(chk.body.language, 'zero-wasm');
+
+  const tst = await languageExec({ path: 'sum-wasm.wasm.hex', action: 'test', expected: '294' }, async req => {
+    assert.match(req.cmd, /zero trace --wasm \/tmp\/spore-zero\.wasm --json/);
+    return { status: 200, body: { exitCode: 0, stdout: traceJson, execMs: 3, step: 7 } };
+  });
+  assert.equal(tst.body.ok, true);
+  assert.equal(tst.body.executed, true);
+  assert.equal(tst.body.stdout, '294');
+  assert.equal(tst.body.steps, 6);
+
+  const goodBatch = `${traceJson}\x1e`.repeat(5);
+  let calls = 0;
+  const bnc = await languageExec({ path: 'sum-wasm.wasm.hex', action: 'bench', expected: '294' }, async req => {
+    calls++;
+    assert.match(req.cmd, /for i in 1 2 3 4 5/);
+    assert.match(req.cmd, /zero trace --wasm \/tmp\/spore-zero\.wasm --json/);
+    return { status: 200, body: { exitCode: 0, stdout: goodBatch, execMs: 12, step: 8 } };
+  });
+  assert.equal(calls, 1);
+  assert.equal(bnc.body.ok, true);
+  assert.equal(bnc.body.batchMs, 12);
+  assert.equal(bnc.body.samples.length, 5);
+  assert.equal(bnc.body.stdout, '294');
+
+  const mismatch = await languageExec({ path: 'sum-wasm.wasm.hex', action: 'test', expected: '999' }, async () => {
+    return { status: 200, body: { exitCode: 0, stdout: traceJson, execMs: 2, step: 9 } };
+  });
+  assert.equal(mismatch.body.ok, false);
+  assert.equal(mismatch.body.error, 'Output mismatch');
+});
