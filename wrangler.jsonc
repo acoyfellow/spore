@@ -108,6 +108,10 @@
       "service": "spore-seed-packs"
     },
     {
+      "binding": "KERNEL_EXEC",
+      "service": "spore-kernel-exec"
+    },
+    {
       "binding": "GIT_ENGINE",
       "service": "spore-git"
     },
