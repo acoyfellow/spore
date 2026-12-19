@@ -1,0 +1,93 @@
+// Immutable Base + CoW Delta Overlays
+// Content-addressed, reversible 4 KiB page deltas on top of immutable 64 MiB bases.
+
+const PAGE_BYTES = 4096;
+
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function createDeltaOverlay(base, modified, meta = {}) {
+  if (!(base instanceof Uint8Array) || !(modified instanceof Uint8Array)) {
+    throw new Error("base and modified must be Uint8Array");
+  }
+  if (base.byteLength !== modified.byteLength) {
+    throw new Error(`length mismatch: ${base.byteLength} !== ${modified.byteLength}`);
+  }
+  const pages = [];
+  const totalPages = Math.ceil(base.byteLength / PAGE_BYTES);
+  for (let p = 0; p < totalPages; p++) {
+    const start = p * PAGE_BYTES;
+    const end = Math.min(start + PAGE_BYTES, base.byteLength);
+    let dirty = false;
+    for (let i = start; i < end; i++) {
+      if (base[i] !== modified[i]) {
+        dirty = true;
+        break;
+      }
+    }
+    if (dirty) {
+      pages.push({
+        page: p,
+        after: modified.slice(start, end),
+      });
+    }
+  }
+  const baseSha256 = await sha256Hex(base);
+  const idParts = new Uint8Array(pages.reduce((acc, x) => acc + 4 + x.after.byteLength, 0));
+  const dv = new DataView(idParts.buffer);
+  let off = 0;
+  for (const entry of pages) {
+    dv.setUint32(off, entry.page, true);
+    off += 4;
+    idParts.set(entry.after, off);
+    off += entry.after.byteLength;
+  }
+  const overlaySha256 = await sha256Hex(idParts);
+  return {
+    version: 1,
+    baseSha256,
+    overlaySha256,
+    totalBytes: base.byteLength,
+    pageBytes: PAGE_BYTES,
+    dirtyPages: pages.length,
+    meta,
+    pages,
+  };
+}
+
+// O(1) toggleable overlay view over an immutable base (0 base mutation, 0 64 MiB copy).
+export function mountDeltaOverlay(base, overlay) {
+  if (!(base instanceof Uint8Array)) {
+    throw new Error("base must be Uint8Array");
+  }
+  if (!overlay || overlay.totalBytes !== base.byteLength) {
+    throw new Error("overlay totalBytes mismatch");
+  }
+  const pageMap = new Map(overlay.pages.map((p) => [p.page, p.after]));
+  let enabled = true;
+  return {
+    get enabled() {
+      return enabled;
+    },
+    toggle(next) {
+      enabled = typeof next === "boolean" ? next : !enabled;
+      return enabled;
+    },
+    readByte(offset) {
+      if (!enabled) return base[offset];
+      const p = Math.floor(offset / PAGE_BYTES);
+      const patch = pageMap.get(p);
+      return patch ? patch[offset - p * PAGE_BYTES] : base[offset];
+    },
+    readPage(pageIdx) {
+      const start = pageIdx * PAGE_BYTES;
+      const end = Math.min(start + PAGE_BYTES, base.byteLength);
+      if (enabled && pageMap.has(pageIdx)) {
+        return pageMap.get(pageIdx);
+      }
+      return base.subarray(start, end);
+    },
+  };
+}
