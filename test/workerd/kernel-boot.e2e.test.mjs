@@ -68,6 +68,17 @@ test("real workerd E2E: Linux 7.3 kernel boot, measured bootMs, kw_warden symlin
       stdio: "pipe",
     });
   }
+  const initrdPath = [
+    path.join(REPO, "vendor", "initrd-f0758ed6.cpio"),
+    "/private/tmp/kernel-lab/track-c-unkernel-mini/initrd.cpio",
+  ].find((candidate) => fs.existsSync(candidate));
+  if (initrdPath) {
+    execFileSync("npx", ["wrangler", "r2", "object", "put", "spore-bins/unkernel/initrd-f0758ed6.cpio", "--file", initrdPath, "--local", "--persist-to", persistDir], {
+      cwd: REPO,
+      env: { ...process.env, PATH: safePath },
+      stdio: "pipe",
+    });
+  }
   const logs = [];
   const child = spawn(
     "npx",
