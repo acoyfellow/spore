@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -61,6 +61,13 @@ test("real workerd E2E: Linux 7.3 kernel boot, measured bootMs, kw_warden symlin
   const safePath = fs.existsSync("/opt/homebrew/bin/git")
     ? `/opt/homebrew/bin:${process.env.PATH || ""}`
     : process.env.PATH || "";
+  for (const bin of ["qjs", "jq", "sqlite3"]) {
+    execFileSync("npx", ["wrangler", "r2", "object", "put", `spore-bins/${bin}`, "--file", path.join(REPO, "vendor", "bin", `${bin}.bin`), "--local", "--persist-to", persistDir], {
+      cwd: REPO,
+      env: { ...process.env, PATH: safePath },
+      stdio: "pipe",
+    });
+  }
   const logs = [];
   const child = spawn(
     "npx",

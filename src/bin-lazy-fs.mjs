@@ -33,6 +33,9 @@ export const DEFAULT_BIN_NAMES = [
   "zero",
   "bjq",
   "bawk",
+  "qjs",
+  "jq",
+  "sqlite3",
 ];
 
 export const DEFAULT_GLIBC_LIB_NAMES = [
@@ -71,7 +74,7 @@ export class BinLazyFs {
       if (!name) {continue;}
       this.entries.set(name, {
         name,
-        size: name === "ultra" ? 5766208 : name === "zero" ? ZERO.size : Number(item.size || 0),
+        size: name === "ultra" ? 5766208 : name === "qjs" ? 2546640 : name === "jq" ? 1797688 : name === "sqlite3" ? 1347712 : name === "zero" ? ZERO.size : Number(item.size || 0),
         mode: Number(item.mode || (name.endsWith(".tar.gz") ? 0o644 : 0o755)),
         key: item.key || name,
         sha256: item.sha256 || null,
@@ -296,6 +299,19 @@ export function createSporeBinsFs({
   return new BinLazyFs({
     entries,
     fetchBinary: async (name, meta) => {
+      if (name === "qjs" || name === "jq" || name === "sqlite3") {
+        const expected = name === "qjs"
+          ? { size: 2546640, sha256: "2c005c7171424a598d31c53c8dc4a0ae2e4958eb6fbb37908c885a307c78187c" }
+          : name === "jq"
+            ? { size: 1797688, sha256: "8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309" }
+            : { size: 1347712, sha256: "5ead45cc16821d60b85c1ac1375a67b5ff1f87b10a45365f1417fb261ac2d87a" };
+        const obj = await bucket?.get?.(name);
+        if (!obj || obj.size !== expected.size) {throw fsErr("ENOENT", `Missing pinned ${name}`);}
+        const bytes = new Uint8Array(await obj.arrayBuffer());
+        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+        if (Array.from(digest, b => b.toString(16).padStart(2, "0")).join("") !== expected.sha256) {throw fsErr("EIO", `${name} checksum mismatch`);}
+        return bytes;
+      }
       if (name === "ultra") {
         const obj = await bucket?.get?.("ultra");
         if (!obj || obj.size!==5766208) {throw fsErr("ENOENT","Missing pinned ARM64 Ultra");}

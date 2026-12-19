@@ -12,9 +12,6 @@ import { readRunHistory } from "./spores/run-history.mjs";
 import { DurableObject, WorkflowEntrypoint } from "cloudflare:workers";
 import kernelMod from "../vendor/unkernel.wasm";
 import amberDqWasm from "../vendor/amber/dq.wasm";
-import jqBin from "../vendor/bin/jq.bin";
-import qjsBin from "../vendor/bin/qjs.bin";
-import sqlite3Bin from "../vendor/bin/sqlite3.bin";
 import { coreDevices, createKernelOn, MemoryFs, vclock } from "../vendor/web.mjs";
 import { BUILD_IMPRINT } from "../vendor/build-imprint.mjs";
 import { auditKernelForWarden, collectKernelReceipt, resetTelemetryWindow } from "./kwtel-receipt.mjs";
@@ -433,9 +430,9 @@ const WORKER_PLATFORM = {
 
 function createToolsFs() {
   const fs = new MemoryFs();
-  fs.writeFile("/jq", new Uint8Array(jqBin), { mode: 0o755 });
-  fs.writeFile("/qjs", new Uint8Array(qjsBin), { mode: 0o755 });
-  fs.writeFile("/sqlite3", new Uint8Array(sqlite3Bin), { mode: 0o755 });
+  fs.writeFile("/jq", new TextEncoder().encode("#!/bin/sh\nexec /opt/spore/jq \"$@\"\n"), { mode: 0o755 });
+  fs.writeFile("/qjs", new TextEncoder().encode("#!/bin/sh\nexec /opt/spore/qjs \"$@\"\n"), { mode: 0o755 });
+  fs.writeFile("/sqlite3", new TextEncoder().encode("#!/bin/sh\nexec /opt/spore/sqlite3 \"$@\"\n"), { mode: 0o755 });
   fs.writeFile("/tcc", new TextEncoder().encode(TCC_WRAPPER_SH), { mode: 0o755 });
   return fs;
 }
