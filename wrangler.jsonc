@@ -96,6 +96,18 @@
       "service": "tsc-rs-worker"
     },
     {
+      "binding": "SITE_SSR",
+      "service": "spore-site-ssr"
+    },
+    {
+      "binding": "AMBER_RUNTIME",
+      "service": "spore-amber-runtime"
+    },
+    {
+      "binding": "SEED_PACKS",
+      "service": "spore-seed-packs"
+    },
+    {
       "binding": "GIT_ENGINE",
       "service": "spore-git"
     },
