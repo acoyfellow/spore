@@ -92,6 +92,10 @@
       "service": "spore-vite"
     },
     {
+      "binding": "TSRS",
+      "service": "tsc-rs-worker"
+    },
+    {
       "binding": "GIT_ENGINE",
       "service": "spore-git"
     },

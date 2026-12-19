@@ -6,7 +6,8 @@ export function basePath(path) {
 
 const SLASH = String.fromCharCode(47);
 const VITE_INTERNAL_ORIGIN = ["https:", "", "spore-vite.internal"].join(SLASH);
-const TSC_RS_PUBLIC_URL = ["https:", "", "tsc-rs.coey.dev", "check"].join(SLASH);
+const TSRS_INTERNAL_ORIGIN = ["https:", "", "tsrs.internal"].join(SLASH);
+const TSC_RS_PUBLIC_URL = ["https:", "", "tsrs.customer0.dev", "check"].join(SLASH);
 
 function toPlainFileRecord(fileMap) {
   const out = {};
@@ -547,16 +548,55 @@ export async function buildViteWorkspacePreview({ env = null, files = {}, boxNam
   };
 }
 
+function normalizeTscRsDiagnostics(raw) {
+  if (!Array.isArray(raw)) {return [];}
+  return raw.map((d) => ({
+    code: d?.code !== undefined ? Number(d.code) : 0,
+    line: d?.line !== undefined ? Number(d.line) : 0,
+    file: String(d?.file || "").replace(/^\/p\//, ""),
+    text: String(d?.text ?? d?.message ?? ""),
+  }));
+}
+
 export async function typecheckWorkspaceWithTscRs({ env = null, files = {}, fetchImpl = null } = {}) {
   const record = toPlainFileRecord(files);
   const tsFiles = {};
+  let hasSourceTs = false;
   for (const [k, v] of Object.entries(record)) {
-    if (k.endsWith(".ts") && !k.endsWith(".d.ts")) {
+    if (k.endsWith(".d.ts")) {
       tsFiles[k] = v;
+    } else if (k.endsWith(".ts") || k.endsWith(".tsx")) {
+      tsFiles[k] = v;
+      hasSourceTs = true;
     }
   }
-  if (Object.keys(tsFiles).length === 0) {
+  if (!hasSourceTs) {
     return { ok: true, engine: "tsc-rs", exitCode: 0, diagnostics: [], skipped: true };
+  }
+  const checkedCount = Object.keys(tsFiles).length;
+  if (env && env.TSRS && typeof env.TSRS.fetch === "function") {
+    try {
+      const res = await env.TSRS.fetch(
+        new Request(`${TSRS_INTERNAL_ORIGIN}/check`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ files: tsFiles }),
+        })
+      );
+      if (res.ok || res.status === 422) {
+        const data = await res.json();
+        return {
+          ok: Boolean(data.ok),
+          engine: "tsrs-service-binding",
+          exitCode: Number(data.exitCode ?? (data.ok ? 0 : 1)),
+          diagnostics: normalizeTscRsDiagnostics(data.diagnostics),
+          checkedFiles: Number(data.checkedFiles ?? checkedCount),
+          ms: Number(data.ms ?? 0),
+          serviceBinding: true,
+        };
+      }
+    } catch {
+    }
   }
   if (env && env.VITE && typeof env.VITE.fetch === "function") {
     try {
@@ -573,8 +613,8 @@ export async function typecheckWorkspaceWithTscRs({ env = null, files = {}, fetc
           ok: Boolean(data.ok),
           engine: "spore-vite+tsc-rs",
           exitCode: Number(data.exitCode ?? (data.ok ? 0 : 1)),
-          diagnostics: Array.isArray(data.diagnostics) ? data.diagnostics : [],
-          checkedFiles: Number(data.checkedFiles ?? Object.keys(tsFiles).length),
+          diagnostics: normalizeTscRsDiagnostics(data.diagnostics),
+          checkedFiles: Number(data.checkedFiles ?? checkedCount),
           ms: Number(data.ms ?? 0),
           serviceBinding: true,
         };
@@ -582,20 +622,28 @@ export async function typecheckWorkspaceWithTscRs({ env = null, files = {}, fetc
     } catch {
     }
   }
-  if (typeof fetchImpl === "function") {
+  const publicUrl = typeof env?.TSRS_URL === "string" && env.TSRS_URL.trim()
+    ? env.TSRS_URL.trim()
+    : TSC_RS_PUBLIC_URL;
+  const fetcher = typeof fetchImpl === "function"
+    ? fetchImpl
+    : (env?.TSRS_ALLOW_PUBLIC_FETCH && typeof fetch === "function" ? fetch : null);
+  if (typeof fetcher === "function") {
     try {
-      const res = await fetchImpl(TSC_RS_PUBLIC_URL, {
+      const res = await fetcher(publicUrl, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ files: tsFiles }),
       });
-      if (res.ok) {
+      if (res.ok || res.status === 422) {
         const data = await res.json();
         return {
           ok: Boolean(data.ok),
           engine: "tsc-rs-worker",
           exitCode: Number(data.exitCode ?? (data.ok ? 0 : 1)),
-          diagnostics: Array.isArray(data.diagnostics) ? data.diagnostics : [],
+          diagnostics: normalizeTscRsDiagnostics(data.diagnostics),
+          checkedFiles: Number(data.checkedFiles ?? checkedCount),
+          ms: Number(data.ms ?? 0),
           serviceBinding: false,
         };
       }

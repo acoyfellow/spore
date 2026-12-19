@@ -7,7 +7,7 @@
     "build": "vite build",
     "postbuild": "vite build --config vite.ssr.config.ts && node ../scripts/seal-build-imprint.mjs",
     "build:ssr": "vite build --config vite.ssr.config.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "../node_modules/.bin/tsrs --noEmit"
   },
   "dependencies": {
     "cloudterm": "^0.0.19",
