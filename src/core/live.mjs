@@ -134,6 +134,33 @@ export function makeSporeBoxLayer({ env, box, onFork }) {
         )
       ),
 
+    writeFiles: ({ files }) =>
+      Effect.tryPromise({
+        try: async () => {
+          const results = await Promise.all(
+            files.map(async ({ path, content }) => {
+              const p = normalizeWorkspacePath(path, { allowRoot: false, rejectEncodedTraversal: true });
+              const res = await callStub(stub, '/files' + p, { method: 'PUT', body: content });
+              return { path: p, ok: res.ok, status: res.status };
+            })
+          );
+          const ok = results.every((r) => r.ok);
+          return { status: ok ? 200 : 207, body: { ok, count: results.length, results } };
+        },
+        catch: (cause) => makeFailure('write_files', cause),
+      }),
+    gitStatus: () =>
+      Effect.tryPromise({
+        try: () => callStubJson(stub, '/exec', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'git -C /workspace status --short --branch' }) }),
+        catch: (cause) => makeFailure('git_status', cause),
+      }),
+    gitLog: ({ limit = 10 } = {}) => {
+      const n = Math.max(1, Math.min(50, Math.floor(Number(limit) || 10)));
+      return Effect.tryPromise({
+        try: () => callStubJson(stub, '/exec', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: `git -C /workspace log -n ${n} --oneline` }) }),
+        catch: (cause) => makeFailure('git_log', cause),
+      });
+    },
     listFiles: () =>
       callBoxEffect(stub, "/files", { method: "GET" }).pipe(
         Effect.map((r) => ({ status: r.status, body: r.body }))

@@ -242,3 +242,14 @@ export function toToolInputSchema(schema) {
   }
   return cleaned;
 }
+
+export const WriteFilesInput = Schema.Struct({
+  files: Schema.Array(Schema.Struct({
+    path: Schema.String,
+    content: Schema.String,
+  })),
+});
+export const GitStatusInput = Schema.Struct({});
+export const GitLogInput = Schema.Struct({
+  limit: Schema.optional(Schema.Number),
+});
