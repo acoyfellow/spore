@@ -107,3 +107,80 @@ export async function runWasmWithHostIO(bytes, { files = new Map() } = {}) {
   const execMs = Number((performance.now() - t0).toFixed(3));
   return { supported: true, ok: true, stdout: result === undefined ? '' : String(result), execMs };
 }
+
+const LOADER_RUNNER_JS = `
+import leafMod from "./leaf.wasm";
+export default {
+  async fetch(request) {
+    const t0 = performance.now();
+    const imports = WebAssembly.Module.imports(leafMod);
+    const allowed = new Set(["host_stat_size", "host_read_file"]);
+    if (imports.some((imp) => imp.module !== "host" || !allowed.has(imp.name))) {
+      return Response.json({ supported: false, reason: "unsupported_imports" });
+    }
+    const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
+    const files = new Map();
+    const enc = new TextEncoder();
+    for (const [k, v] of Object.entries(body.files || {})) {
+      files.set(k, enc.encode(String(v)));
+    }
+    let mem = null;
+    const readStr = (ptr, len) => new TextDecoder().decode(new Uint8Array(mem.buffer, ptr, len));
+    const inst = await WebAssembly.instantiate(leafMod, imports.length ? {
+      host: {
+        host_stat_size(ptr, len) {
+          const data = files.get(readStr(ptr, len));
+          return data ? data.byteLength : -2;
+        },
+        host_read_file(ptr, len, dstPtr, dstLen) {
+          const data = files.get(readStr(ptr, len));
+          if (!data) return -2;
+          const n = Math.min(data.byteLength, dstLen);
+          new Uint8Array(mem.buffer, dstPtr, n).set(data.subarray(0, n));
+          return n;
+        },
+      },
+    } : {});
+    mem = inst.exports.memory || null;
+    const fn = typeof inst.exports.main === "function"
+      ? inst.exports.main
+      : typeof inst.exports._start === "function"
+        ? inst.exports._start
+        : Object.values(inst.exports).find((v) => typeof v === "function");
+    if (typeof fn !== "function") {
+      return Response.json({ supported: false, reason: "no_export" });
+    }
+    const result = fn();
+    const execMs = Number((performance.now() - t0).toFixed(3));
+    return Response.json({ supported: true, ok: true, stdout: result === undefined ? "" : String(result), execMs });
+  },
+};
+`;
+
+export async function runWasmViaLoader(bytes, { loader, files = {} } = {}) {
+  if (!loader || typeof loader.get !== "function" || !isWasmBinary(bytes)) {
+    return { supported: false, reason: "no_loader" };
+  }
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const hex = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("").slice(0, 24);
+  const worker = loader.get(`spore-fast-wasm-${hex}`, async () => ({
+    compatibilityDate: "2026-11-01",
+    mainModule: "main.js",
+    modules: {
+      "main.js": LOADER_RUNNER_JS,
+      "leaf.wasm": bytes,
+    },
+    globalOutbound: null,
+  }));
+  const res = await worker.getEntrypoint().fetch(
+    new Request("https://fast-wasm.internal/run", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ files }),
+    })
+  );
+  if (!res.ok) {
+    return { supported: false, reason: `loader_http_${res.status}` };
+  }
+  return await res.json();
+}

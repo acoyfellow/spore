@@ -1,4 +1,4 @@
-import { parseWasmHex, runWasmWithHostIO } from './wasm-fast-tier.mjs';
+import { parseWasmHex, runWasmViaLoader, runWasmWithHostIO } from './wasm-fast-tier.mjs';
 import languages from '../shared/language-lab.json' with {type:'json'};
 import {normalizeWorkspacePath} from './core/primitives.mjs';
 
@@ -51,7 +51,7 @@ function parseZeroTrace(raw) {
   return {trace,stdout};
 }
 
-export async function languageExec(input,execute,readFile){
+export async function languageExec(input,execute,readFile,opts={}){
   let plan;
   try {plan=languagePlan(input);} catch(e) {return {status:400,body:{ok:false,executed:false,error:e.message}};}
   const samples=[];
@@ -70,7 +70,7 @@ export async function languageExec(input,execute,readFile){
         let lastStdout = '';
         let supported = true;
         for (let i = 0; i < count; i++) {
-          const r = await runWasmWithHostIO(bytes);
+          const r = opts?.loader ? await runWasmViaLoader(bytes, { loader: opts.loader }) : await runWasmWithHostIO(bytes);
           if (!r.supported) { supported = false; break; }
           fastSamples.push(r.execMs);
           lastStdout = r.stdout;

@@ -187,6 +187,7 @@ export function makeSporeBoxLayer({ env, box, onFork }) {
           if(!res.ok) return null;
           return new Uint8Array(await res.arrayBuffer());
         },
+        { loader: env?.LOADER || null },
       ),
       catch:err=>new SporeError({code:'LANGUAGE_FAILED',status:500,message:String(err?.message||err)}),
     }),
