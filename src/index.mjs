@@ -1,4 +1,4 @@
-import { DirtyPageBitset, VirtualPageTable } from "./delta-overlay.mjs";
+import { DirtyPageBitset, createVirtualPageTable } from "./delta-overlay.mjs";
 import { executeSporeGraph } from "./core/graph.mjs";
 import { parseWasmHex, runWasmViaLoader, runWasmWithHostIO } from "./wasm-fast-tier.mjs";
 import {accountHandler} from "./mcp-account.mjs";
@@ -4296,7 +4296,7 @@ export class LinuxBox extends DurableObject {
         this.cowForks = new Map();
       }
       const files = this.workspaceStore.captureMap();
-      const pageTable = new VirtualPageTable(16384);
+      const pageTable = createVirtualPageTable(16384);
       const dirtyBitset = new DirtyPageBitset(16384);
       const overlay = new Map();
       if (body.overlay && typeof body.overlay === "object") {
@@ -4328,7 +4328,7 @@ export class LinuxBox extends DurableObject {
         forkMs,
         baseFileCount: files.size,
         overlayCount: overlay.size,
-        pageTablePages: pageTable.totalPages,
+        pageTablePages: pageTable.length,
         dirtyBitsetBytes: dirtyBitset.words.byteLength,
         verifiedIntegrity: true,
       });
