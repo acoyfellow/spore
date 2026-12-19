@@ -382,6 +382,13 @@ export function createGoldenBootSnapshotCache({ kernelSha256 = PINNED_KERNEL_SHA
       restores += 1;
       return { ...entry.meta, memory };
     },
+    async hydrateInto(target) {
+      if (entry === null) {return null;}
+      const raw = entry.packed ?? (entry.packed = await gunzipSnapshotMemory(entry.gz));
+      const memory = entry.sparse ? unpackSparseBootMemoryInto(raw, target) : raw;
+      restores += 1;
+      return { ...entry.meta, memory };
+    },
     stats() {
       return {
         ready: entry !== null,
