@@ -1,3 +1,4 @@
+import { parseWasmHex, runPureWasmLeaf } from './wasm-fast-tier.mjs';
 import languages from '../shared/language-lab.json' with {type:'json'};
 import {normalizeWorkspacePath} from './core/primitives.mjs';
 
@@ -50,13 +51,41 @@ function parseZeroTrace(raw) {
   return {trace,stdout};
 }
 
-export async function languageExec(input,execute){
+export async function languageExec(input,execute,readFile){
   let plan;
   try {plan=languagePlan(input);} catch(e) {return {status:400,body:{ok:false,executed:false,error:e.message}};}
   const samples=[];
   const count=input.action==='bench'?5:1;
   if(count>1&&input.expected===undefined) {return {status:400,body:{ok:false,executed:false,error:'Bench requires expected stdout'}};}
   const {cmd,prepareCmd,warmBins,language}=plan;
+  if (language==='zero-wasm' && typeof readFile==='function' && ['run','test','bench'].includes(input.action) && !input.stdin) {
+    try {
+      const filePath = normalizeWorkspacePath(input.path, {allowRoot:false, rejectEncodedTraversal:true});
+      const raw = await readFile(filePath);
+      if (raw !== null && raw !== undefined) {
+        const bytes = filePath.endsWith('.wasm.hex')
+          ? parseWasmHex(typeof raw === 'string' ? raw : new TextDecoder().decode(raw))
+          : (raw instanceof Uint8Array ? raw : new Uint8Array(raw));
+        const fastSamples = [];
+        let lastStdout = '';
+        let supported = true;
+        for (let i = 0; i < count; i++) {
+          const r = await runPureWasmLeaf(bytes);
+          if (!r.supported) { supported = false; break; }
+          fastSamples.push(r.execMs);
+          lastStdout = r.stdout;
+        }
+        if (supported) {
+          if (input.expected !== undefined && lastStdout !== input.expected) {
+            return {status:200,body:{ok:false,executed:true,tier:'fast-wasm',bootMs:0,stdout:lastStdout,expected:input.expected,error:`Expected ${JSON.stringify(input.expected)}, got ${JSON.stringify(lastStdout)}`}};
+          }
+          return {status:200,body:{ok:true,executed:true,tier:'fast-wasm',bootMs:0,execMs:fastSamples[0],samples:count>1?fastSamples:undefined,stdout:lastStdout}};
+        }
+      }
+    } catch {
+      // Fall through to full Linux guest /opt/spore/zero on any non-leaf or parse edge case.
+    }
+  }
   // One isolated guest per Ultra or Zero wasm32 benchmark. Rebooting the 64 MiB VM
   // five times in one request exceeds the production isolate memory ceiling.
   if((language==='ultra'||language==='zero-wasm') && count>1) {

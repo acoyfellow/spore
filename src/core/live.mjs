@@ -152,7 +152,15 @@ export function makeSporeBoxLayer({ env, box, onFork }) {
       ),
 
     languageExec: input=>Effect.tryPromise({
-      try:()=>languageExec(input,body=>callStubJson(stub,'/exec',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})),
+      try:()=>languageExec(
+        input,
+        body=>callStubJson(stub,'/exec',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),
+        async filePath=>{
+          const res=await callStub(stub,'/files'+filePath);
+          if(!res.ok) return null;
+          return new Uint8Array(await res.arrayBuffer());
+        },
+      ),
       catch:err=>new SporeError({code:'LANGUAGE_FAILED',status:500,message:String(err?.message||err)}),
     }),
     listSpores: () =>
