@@ -140,25 +140,25 @@ export function makeSporeBoxLayer({ env, box, onFork }) {
           const results = await Promise.all(
             files.map(async ({ path, content }) => {
               const p = normalizeWorkspacePath(path, { allowRoot: false, rejectEncodedTraversal: true });
-              const res = await callStub(stub, '/files' + p, { method: 'PUT', body: content });
+              const res = await stub.fetch(new Request('http://box/files' + p, { method: 'PUT', body: content }));
               return { path: p, ok: res.ok, status: res.status };
             })
           );
           const ok = results.every((r) => r.ok);
           return { status: ok ? 200 : 207, body: { ok, count: results.length, results } };
         },
-        catch: (cause) => makeFailure('write_files', cause),
+        catch: (cause) => new SporeError({ code: 'WRITE_FILES_FAILED', status: 500, message: String(cause?.message || cause) }),
       }),
     gitStatus: () =>
       Effect.tryPromise({
         try: () => callStubJson(stub, '/exec', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'git -C /workspace status --short --branch' }) }),
-        catch: (cause) => makeFailure('git_status', cause),
+        catch: (cause) => new SporeError({ code: 'GIT_STATUS_FAILED', status: 500, message: String(cause?.message || cause) }),
       }),
     gitLog: ({ limit = 10 } = {}) => {
       const n = Math.max(1, Math.min(50, Math.floor(Number(limit) || 10)));
       return Effect.tryPromise({
         try: () => callStubJson(stub, '/exec', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: `git -C /workspace log -n ${n} --oneline` }) }),
-        catch: (cause) => makeFailure('git_log', cause),
+        catch: (cause) => new SporeError({ code: 'GIT_LOG_FAILED', status: 500, message: String(cause?.message || cause) }),
       });
     },
     listFiles: () =>
@@ -183,7 +183,7 @@ export function makeSporeBoxLayer({ env, box, onFork }) {
         input,
         body=>callStubJson(stub,'/exec',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),
         async filePath=>{
-          const res=await callStub(stub,'/files'+filePath);
+          const res=await stub.fetch(new Request('http://box/files'+filePath));
           if(!res.ok) return null;
           return new Uint8Array(await res.arrayBuffer());
         },
