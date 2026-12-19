@@ -437,12 +437,13 @@ function createToolsFs() {
   return fs;
 }
 
-const EXTERNAL_INITRD_KEY = "spore-bins/unkernel/initrd-f0758ed6.cpio";
+const EXTERNAL_INITRD_KEY = "unkernel/initrd-f0758ed6.cpio";
 const EXTERNAL_INITRD_SHA256 = "7df979660b5b969d6b0dbb72625589bb0a34b90887e243996bb0aedbadf7d801";
 async function loadExternalUnkernelInitrd(env) {
   const bucket = env?.SPORE_BINS;
   if (!bucket || typeof bucket.get !== "function") {return null;}
-  const obj = await bucket.get(EXTERNAL_INITRD_KEY).catch(() => null);
+  const obj = (await bucket.get(EXTERNAL_INITRD_KEY).catch(() => null))
+    || (await bucket.get("spore-bins/" + EXTERNAL_INITRD_KEY).catch(() => null));
   if (!obj) {return null;}
   const bytes = new Uint8Array(await obj.arrayBuffer());
   const digest = await crypto.subtle.digest("SHA-256", bytes);
