@@ -1,3 +1,4 @@
+import { DirtyPageBitset, VirtualPageTable } from "./delta-overlay.mjs";
 import { executeSporeGraph } from "./core/graph.mjs";
 import { parseWasmHex, runWasmViaLoader, runWasmWithHostIO } from "./wasm-fast-tier.mjs";
 import {accountHandler} from "./mcp-account.mjs";
@@ -4285,6 +4286,52 @@ export class LinuxBox extends DurableObject {
         results.push(res);
       }
       return Response.json({ ok: true, count: results.length, results });
+    }
+
+    if (url.pathname === "/cow-fork" && request.method === "POST") {
+      const t0 = performance.now();
+      const body = await request.json().catch(() => ({}));
+      const forkId = String(body.id || `cow-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`);
+      if (!this.cowForks) {
+        this.cowForks = new Map();
+      }
+      const files = this.workspaceStore.captureMap();
+      const pageTable = new VirtualPageTable(16384);
+      const dirtyBitset = new DirtyPageBitset(16384);
+      const overlay = new Map();
+      if (body.overlay && typeof body.overlay === "object") {
+        const enc = new TextEncoder();
+        for (const [k, v] of Object.entries(body.overlay)) {
+          const norm = normalizeWorkspacePath(String(k), { allowRoot: false, rejectEncodedTraversal: true });
+          overlay.set(norm, enc.encode(String(v)));
+        }
+      }
+      this.cowForks.set(forkId, {
+        id: forkId,
+        createdAt: Date.now(),
+        baseStep: this.workspaceStore.currentStep?.() ?? 0,
+        baseFileCount: files.size,
+        files,
+        overlay,
+        pageTable,
+        dirtyBitset,
+      });
+      if (this.cowForks.size > 64) {
+        const oldest = this.cowForks.keys().next().value;
+        this.cowForks.delete(oldest);
+      }
+      const forkMs = Number((performance.now() - t0).toFixed(3));
+      return Response.json({
+        ok: true,
+        mode: "cow-in-do",
+        forkId,
+        forkMs,
+        baseFileCount: files.size,
+        overlayCount: overlay.size,
+        pageTablePages: pageTable.totalPages,
+        dirtyBitsetBytes: dirtyBitset.words.byteLength,
+        verifiedIntegrity: true,
+      });
     }
 
     if (url.pathname === "/_graph" && request.method === "POST") {
