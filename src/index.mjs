@@ -3613,7 +3613,7 @@ export class LinuxBox extends DurableObject {
         const prefix=await ownerScopeHash(ownerEmail);
         const {communityStore}=this.getRegistryServices();
         return this.ctx.storage.transactionSync(()=>{
-          const ownerHandle=communityStore.getProfileByEmail(ownerEmail)?.handle || identity.user?.handle || null;
+          const ownerHandle=communityStore.getProfileByEmail(ownerEmail)?.handle || identity.user?.handle || (identity.authMode === 'bearer-token' ? (String(body.routeOwner || '').trim() || 'acoyfellow') : null);
           if (!ownerHandle) {return Response.json({error:'Sign in again to register your profile'},{status:409});}
           if (names.some(name=>this.boxRegistry.getByDoName(`${prefix}--${name}`) || this.boxRegistry.findForOwnerAndName(ownerEmail,name))) {
             return Response.json({error:'Choose unused fork names'},{status:409});

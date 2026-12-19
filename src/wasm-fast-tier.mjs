@@ -168,7 +168,7 @@ export async function runWasmViaLoader(bytes, { loader, files = {} } = {}) {
     mainModule: "main.js",
     modules: {
       "main.js": LOADER_RUNNER_JS,
-      "leaf.wasm": bytes,
+      "leaf.wasm": { wasm: bytes },
     },
     globalOutbound: null,
   }));
