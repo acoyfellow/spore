@@ -1,0 +1,12 @@
+{
+  "name": "spore-kernel-exec",
+  "main": "index.mjs",
+  "compatibility_date": "2026-11-01",
+  "minify": true,
+  "r2_buckets": [
+    {
+      "binding": "SPORE_BINS",
+      "bucket_name": "spore-bins"
+    }
+  ]
+}
