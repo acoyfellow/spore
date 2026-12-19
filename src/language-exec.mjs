@@ -69,8 +69,22 @@ export async function languageExec(input,execute,readFile,opts={}){
         const fastSamples = [];
         let lastStdout = '';
         let supported = true;
+        const hostFilesObj = {};
+        const hostFilesMap = new Map();
+        const hostPaths = Array.isArray(input.hostFiles) && input.hostFiles.length ? input.hostFiles : ['/hello.txt'];
+        for (const hp of hostPaths) {
+          const norm = normalizeWorkspacePath(String(hp), { allowRoot: false, rejectEncodedTraversal: true });
+          const content = await readFile(norm).catch(() => null);
+          if (content !== null && content !== undefined) {
+            const u8 = content instanceof Uint8Array ? content : new TextEncoder().encode(String(content));
+            hostFilesMap.set(norm, u8);
+            hostFilesObj[norm] = new TextDecoder().decode(u8);
+          }
+        }
         for (let i = 0; i < count; i++) {
-          const r = opts?.loader ? await runWasmViaLoader(bytes, { loader: opts.loader }) : await runWasmWithHostIO(bytes);
+          const r = opts?.loader
+            ? await runWasmViaLoader(bytes, { loader: opts.loader, files: hostFilesObj })
+            : await runWasmWithHostIO(bytes, { files: hostFilesMap });
           if (!r.supported) { supported = false; break; }
           fastSamples.push(r.execMs);
           lastStdout = r.stdout;
