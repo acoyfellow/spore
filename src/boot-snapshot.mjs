@@ -337,7 +337,7 @@ export function createGoldenBootSnapshotCache({ kernelSha256 = PINNED_KERNEL_SHA
     },
     async hydrate() {
       if (entry === null) {return null;}
-      const raw = await gunzipSnapshotMemory(entry.gz);
+      const raw = entry.packed ?? (entry.packed = await gunzipSnapshotMemory(entry.gz));
       const memory = entry.sparse ? unpackSparseBootMemory(raw) : raw;
       restores += 1;
       return { ...entry.meta, memory };
