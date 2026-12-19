@@ -1278,12 +1278,12 @@ export function renderSporeShellView<M>(
                     const cleanSelected = String(repo.selectedPath || "").replace(/^\/+/, "");
                     const cleanReadme = String(readmeEntry.path || "").replace(/^\/+/, "");
                     if (cleanSelected === cleanReadme && typeof repo.fileContent === "string") {
-                      return renderEffectMarkdown(h, repo.fileContent, meta.boxName);
+                      return renderEffectMarkdown(h, repo.fileContent, meta.boxName, meta.ownerHandle, readmeEntry.path);
                     }
                     return h.div
-                      .key(`md-body-${meta.boxName}-${readmeEntry.path}`)
+                      .key(`md-body-${meta.ownerHandle || "acoyfellow"}-${meta.boxName}-${readmeEntry.path}`)
                       .class("p-5 sm:p-6 flex flex-col gap-3")
-                      .onMount(RepoMarkdownMount({ boxName: meta.boxName, docPath: readmeEntry.path }))
+                      .onMount(RepoMarkdownMount({ boxName: meta.boxName, ownerHandle: meta.ownerHandle, docPath: readmeEntry.path }))
                       .children("");
                   })()
                 )

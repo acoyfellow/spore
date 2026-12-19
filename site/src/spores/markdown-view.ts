@@ -7,12 +7,58 @@ import { fetchTextDeduped } from "../app/fetch-dedupe";
 const HTTPS_PREFIX = `https:${String.fromCharCode(47, 47)}`;
 const HTTP_PREFIX = `http:${String.fromCharCode(47, 47)}`;
 
+export interface MarkdownImageContext {
+  readonly boxName?: string;
+  readonly ownerHandle?: string;
+  readonly docPath?: string;
+}
+
 function isSafeUrl(raw: string): boolean {
   const s = raw.trim();
   return s.startsWith(HTTPS_PREFIX) || s.startsWith(HTTP_PREFIX);
 }
 
-function appendInlineNodes(target: HTMLElement, text: string, imgNodes: ReadonlyArray<{ src: string; alt: string }>): void {
+export function resolveMarkdownImageUrl(url: string, ctx?: MarkdownImageContext): string {
+  const clean = String(url || "").trim();
+  if (!clean) {return "";}
+  if (/^(https?:\/\/|data:image\/)/i.test(clean)) {return clean;}
+  if (/^[a-z][a-z0-9+.-]*:/i.test(clean)) {return "";}
+  if (clean.startsWith("//")) {return "";}
+  const boxName = String(ctx?.boxName || "").trim();
+  const ownerHandle = String(ctx?.ownerHandle || "").trim().replace(/^@+/, "");
+  if (!boxName) {
+    return clean.startsWith("/") ? clean : "";
+  }
+  const baseSegments = clean.startsWith("/")
+    ? []
+    : String(ctx?.docPath || "")
+        .replace(/^\/+/, "")
+        .split("/")
+        .slice(0, -1)
+        .filter(Boolean);
+  const parts = clean.replace(/^\/+/, "").split("?")[0].split("#")[0].split("/");
+  const resolved: string[] = [...baseSegments];
+  for (const part of parts) {
+    if (!part || part === ".") {continue;}
+    if (part === "..") {
+      if (resolved.length === 0) {return "";}
+      resolved.pop();
+      continue;
+    }
+    resolved.push(part);
+  }
+  if (resolved.length === 0) {return "";}
+  const encodedRel = resolved.map((seg) => encodeURIComponent(seg)).join("/");
+  const cleanOwner = ownerHandle || "acoyfellow";
+  return `/apps/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(boxName)}/${encodedRel}`;
+}
+
+function appendInlineNodes(
+  target: HTMLElement,
+  text: string,
+  imgNodes: ReadonlyArray<{ src: string; alt: string }>,
+  imgCtx?: MarkdownImageContext
+): void {
   const tokenRe = new RegExp(
     `(\`[^\`\\n]+\`|!\\[[^\\]]*\\]\\([^)\\s]+\\)|\\[[^\\]]+\\]\\([^)\\s]+\\)|\\*\\*[^*\\n]+\\*\\*|~~[^~\\n]+~~|\\*[^*\\n]+\\*|\\u0000IMG\\d+\\u0000|https?:${String.fromCharCode(47, 47)}[^\\s<>")]+)`,
     "g"
@@ -31,9 +77,10 @@ function appendInlineNodes(target: HTMLElement, text: string, imgNodes: Readonly
       target.append(code);
     } else if (tok.startsWith("![")) {
       const m = tok.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
-      if (m && isSafeUrl(m[2])) {
+      const resolvedSrc = m ? resolveMarkdownImageUrl(m[2], imgCtx) : "";
+      if (m && resolvedSrc) {
         const img = document.createElement("img");
-        img.src = m[2];
+        img.src = resolvedSrc;
         img.alt = m[1] || "Image";
         img.loading = "lazy";
         img.className = "block max-w-full h-auto rounded-lg border border-[var(--sp-hairline)] my-2";
@@ -71,7 +118,7 @@ function appendInlineNodes(target: HTMLElement, text: string, imgNodes: Readonly
     } else if (tok.startsWith("\u0000IMG") && tok.endsWith("\u0000")) {
       const idx = Number(tok.slice(4, -1));
       const spec = imgNodes[idx];
-      if (spec && isSafeUrl(spec.src)) {
+      if (spec && spec.src) {
         const img = document.createElement("img");
         img.src = spec.src;
         img.alt = spec.alt || "Image";
@@ -101,7 +148,11 @@ function appendInlineNodes(target: HTMLElement, text: string, imgNodes: Readonly
   }
 }
 
-export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string): void {
+export function renderMarkdownIntoElement(
+  host: HTMLElement,
+  rawMarkdown: string,
+  imgCtx?: MarkdownImageContext
+): void {
   host.textContent = "";
   const input = String(rawMarkdown || "").replaceAll("\r\n", "\n").trim();
   if (!input) {
@@ -117,8 +168,9 @@ export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string
   const normalized = input.replace(imgTagRe, (_, attrs: string) => {
     const srcMatch = attrs.match(/\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
     const altMatch = attrs.match(/\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-    const src = String(srcMatch?.[1] || srcMatch?.[2] || "").trim();
-    if (!isSafeUrl(src)) {return "";}
+    const rawSrc = String(srcMatch?.[1] || srcMatch?.[2] || "").trim();
+    const src = resolveMarkdownImageUrl(rawSrc, imgCtx);
+    if (!src) {return "";}
     const alt = String(altMatch?.[1] || altMatch?.[2] || "Image").trim();
     const idx = imgNodes.length;
     imgNodes.push({ src, alt });
@@ -168,7 +220,7 @@ export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string
           : depth === 2
             ? "text-[15px] font-semibold tracking-tight text-[var(--sp-text)] mt-3 first:mt-0"
             : "text-[13.5px] font-semibold text-[var(--sp-text)] mt-2.5 first:mt-0";
-      appendInlineNodes(heading, headingMatch[2].trim(), imgNodes);
+      appendInlineNodes(heading, headingMatch[2].trim(), imgNodes, imgCtx);
       host.append(heading);
       i += 1;
       continue;
@@ -180,7 +232,7 @@ export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string
       while (i < lines.length && lines[i].trim().startsWith(">")) {
         if (!first) {quote.append(document.createElement("br"));}
         first = false;
-        appendInlineNodes(quote, lines[i].trim().replace(/^>\s?/, ""), imgNodes);
+        appendInlineNodes(quote, lines[i].trim().replace(/^>\s?/, ""), imgNodes, imgCtx);
         i += 1;
       }
       host.append(quote);
@@ -202,10 +254,10 @@ export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string
             : "mt-1 inline-flex items-center justify-center w-3.5 h-3.5 rounded border border-[var(--sp-hairline)] bg-[var(--sp-surface)] shrink-0";
           box.textContent = checked ? "✓" : "";
           const span = document.createElement("span");
-          appendInlineNodes(span, checkMatch[2], imgNodes);
+          appendInlineNodes(span, checkMatch[2], imgNodes, imgCtx);
           li.append(box, span);
         } else {
-          appendInlineNodes(li, body, imgNodes);
+          appendInlineNodes(li, body, imgNodes, imgCtx);
         }
         ul.append(li);
         i += 1;
@@ -219,7 +271,7 @@ export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string
       while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
         const body = lines[i].trim().replace(/^\d+\.\s+/, "");
         const li = document.createElement("li");
-        appendInlineNodes(li, body, imgNodes);
+        appendInlineNodes(li, body, imgNodes, imgCtx);
         ol.append(li);
         i += 1;
       }
@@ -250,7 +302,7 @@ export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string
       for (const cell of headerCells) {
         const th = document.createElement("th");
         th.className = "text-left font-semibold px-3 py-2 text-xs text-[var(--sp-text-subtle)]";
-        appendInlineNodes(th, cell, imgNodes);
+        appendInlineNodes(th, cell, imgNodes, imgCtx);
         headTr.append(th);
       }
       thead.append(headTr);
@@ -263,7 +315,7 @@ export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string
         for (let c = 0; c < Math.max(headerCells.length, rowCells.length); c += 1) {
           const td = document.createElement("td");
           td.className = "px-3 py-2 align-top";
-          appendInlineNodes(td, rowCells[c] || "", imgNodes);
+          appendInlineNodes(td, rowCells[c] || "", imgNodes, imgCtx);
           tr.append(td);
         }
         tbody.append(tr);
@@ -289,7 +341,7 @@ export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string
     ) {
       if (!first) {p.append(document.createElement("br"));}
       first = false;
-      appendInlineNodes(p, lines[i].trim(), imgNodes);
+      appendInlineNodes(p, lines[i].trim(), imgNodes, imgCtx);
       i += 1;
     }
     host.append(p);
@@ -299,28 +351,30 @@ export function renderMarkdownIntoElement(host: HTMLElement, rawMarkdown: string
   }
 }
 
-function resolveMarkdownImageUrl(url: string, boxName?: string): string {
-  const clean = String(url || "").trim();
-  if (!clean) {return "";}
-  if (/^(https?:|data:image\/|\/)/i.test(clean)) {return clean;}
-  if (!boxName) {return clean;}
-  const rel = clean.replace(/^\.\/+/, "").replace(/^\/+/, "");
-  if (!rel || rel.includes("..")) {return clean;}
-  return `/apps/spore/${encodeURIComponent(boxName)}/${rel}`;
-}
-
-export function renderEffectMarkdown<M>(h: Html.H<M>, rawMarkdown: string, boxName?: string) {
+export function renderEffectMarkdown<M>(
+  h: Html.H<M>,
+  rawMarkdown: string,
+  boxName?: string,
+  ownerHandle?: string,
+  docPath?: string
+) {
   const doc = MarkdownParser.parseMarkdown(String(rawMarkdown || ""));
+  const imgCtx: MarkdownImageContext = { boxName, ownerHandle, docPath };
   return Markdown.view(h, doc, {
     views: {
-      Image: (h2, image) =>
-        h2.img
+      Image: (h2, image) => {
+        const resolved = resolveMarkdownImageUrl(image.url, imgCtx);
+        if (!resolved) {
+          return h2.span.class("text-xs text-[var(--sp-text-muted)]").children(image.alt || "");
+        }
+        return h2.img
           .attrs({
-            src: resolveMarkdownImageUrl(image.url, boxName),
+            src: resolved,
             alt: image.alt || "Image",
             loading: "lazy",
           })
-          .class("max-w-full h-auto rounded-lg border border-[var(--sp-hairline)] my-1"),
+          .class("max-w-full h-auto rounded-lg border border-[var(--sp-hairline)] my-1");
+      },
       Heading: (h2, heading, content) => {
         const cls =
           heading.level <= 1
@@ -383,12 +437,13 @@ export function renderEffectMarkdown<M>(h: Html.H<M>, rawMarkdown: string, boxNa
 
 export const RepoMarkdownMount = Mount.make(
   "RepoMarkdownMount",
-  { args: { boxName: Schema.String, docPath: Schema.String } },
-  (host: HTMLElement, args: { readonly boxName: string; readonly docPath: string }) =>
+  { args: { boxName: Schema.String, docPath: Schema.String, ownerHandle: Schema.optional(Schema.String) } },
+  (host: HTMLElement, args: { readonly boxName: string; readonly docPath: string; readonly ownerHandle?: string }) =>
     Effect.acquireRelease(
       Effect.sync(() => {
         const boxName = String(args.boxName || "").trim();
         const docPath = String(args.docPath || "").trim();
+        const ownerHandle = String(args.ownerHandle || "").trim().replace(/^@+/, "");
         if (!boxName || !docPath) {return () => undefined;}
         let disposed = false;
 
@@ -399,7 +454,8 @@ export const RepoMarkdownMount = Mount.make(
         host.append(loading);
 
         const encodedPath = docPath.split("/").map(encodeURIComponent).join("/");
-        void fetchTextDeduped(`/api/files/${encodedPath}?box=${encodeURIComponent(boxName)}`, {
+        const ownerQuery = ownerHandle ? `&owner=${encodeURIComponent(ownerHandle)}` : "";
+        void fetchTextDeduped(`/api/files/${encodedPath}?box=${encodeURIComponent(boxName)}${ownerQuery}`, {
           credentials: "same-origin",
         })
           .then((res) => (res.ok ? res.text : ""))
@@ -413,7 +469,7 @@ export const RepoMarkdownMount = Mount.make(
               host.append(empty);
               return;
             }
-            renderMarkdownIntoElement(host, text);
+            renderMarkdownIntoElement(host, text, { boxName, ownerHandle, docPath });
           })
           .catch(() => {
             if (disposed) {return;}
