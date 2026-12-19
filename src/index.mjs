@@ -437,6 +437,22 @@ function createToolsFs() {
   return fs;
 }
 
+const EXTERNAL_INITRD_KEY = "spore-bins/unkernel/initrd-f0758ed6.cpio";
+const EXTERNAL_INITRD_SHA256 = "7df979660b5b969d6b0dbb72625589bb0a34b90887e243996bb0aedbadf7d801";
+async function loadExternalUnkernelInitrd(env) {
+  const bucket = env?.SPORE_BINS;
+  if (!bucket || typeof bucket.get !== "function") {return null;}
+  const obj = await bucket.get(EXTERNAL_INITRD_KEY).catch(() => null);
+  if (!obj) {return null;}
+  const bytes = new Uint8Array(await obj.arrayBuffer());
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  if (hex !== EXTERNAL_INITRD_SHA256) {
+    throw new Error(`External initrd SHA-256 mismatch: ${hex}`);
+  }
+  return bytes;
+}
+
 const GOLDEN_BOOT_SNAPSHOT_CACHE = createGoldenBootSnapshotCache({ kernelSha256: PINNED_KERNEL_SHA256 });
 const GIT_ENGINE_OID_CACHE = createHeadOidCache({ maxEntries: 64 });
 
@@ -841,7 +857,8 @@ export class LinuxBox extends DurableObject {
           }
         }
         if (!vm) {
-          vm = await createKernelOn(WORKER_PLATFORM, baseKernelOptions);
+          const initrd = await loadExternalUnkernelInitrd(this.env);
+          vm = await createKernelOn(WORKER_PLATFORM, initrd ? { ...baseKernelOptions, initrd } : baseKernelOptions);
         }
 
         this.vm = vm;
