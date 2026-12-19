@@ -1,4 +1,4 @@
-import { parseWasmHex, runPureWasmLeaf } from './wasm-fast-tier.mjs';
+import { parseWasmHex, runWasmWithHostIO } from './wasm-fast-tier.mjs';
 import languages from '../shared/language-lab.json' with {type:'json'};
 import {normalizeWorkspacePath} from './core/primitives.mjs';
 
@@ -70,7 +70,7 @@ export async function languageExec(input,execute,readFile){
         let lastStdout = '';
         let supported = true;
         for (let i = 0; i < count; i++) {
-          const r = await runPureWasmLeaf(bytes);
+          const r = await runWasmWithHostIO(bytes);
           if (!r.supported) { supported = false; break; }
           fastSamples.push(r.execMs);
           lastStdout = r.stdout;
