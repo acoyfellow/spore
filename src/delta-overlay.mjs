@@ -158,3 +158,79 @@ export function revertPageSwaps(vpt, swaps) {
   }
   return vpt;
 }
+
+export class DirtyPageBitset {
+  constructor(totalPages = 16384) {
+    this.totalPages = totalPages;
+    this.words = new Uint32Array(Math.ceil(totalPages / 32));
+    this.count = 0;
+  }
+
+  markDirty(pageIndex) {
+    if (pageIndex < 0 || pageIndex >= this.totalPages) {
+      return false;
+    }
+    const wordIdx = pageIndex >>> 5;
+    const mask = 1 << (pageIndex & 31);
+    if ((this.words[wordIdx] & mask) === 0) {
+      this.words[wordIdx] |= mask;
+      this.count += 1;
+      return true;
+    }
+    return false;
+  }
+
+  isDirty(pageIndex) {
+    if (pageIndex < 0 || pageIndex >= this.totalPages) {
+      return false;
+    }
+    return (this.words[pageIndex >>> 5] & (1 << (pageIndex & 31))) !== 0;
+  }
+
+  dirtyPages() {
+    const out = [];
+    for (let w = 0; w < this.words.length; w += 1) {
+      let bits = this.words[w];
+      if (bits === 0) {
+        continue;
+      }
+      const base = w << 5;
+      while (bits !== 0) {
+        const lsb = bits & -bits;
+        const tz = 31 - Math.clz32(lsb);
+        out.push(base + tz);
+        bits ^= lsb;
+      }
+    }
+    return out;
+  }
+
+  restoreDirtyPagesFrom(source, target, pageSize = 4096) {
+    let restored = 0;
+    for (let w = 0; w < this.words.length; w += 1) {
+      let bits = this.words[w];
+      if (bits === 0) {
+        continue;
+      }
+      const base = w << 5;
+      while (bits !== 0) {
+        const lsb = bits & -bits;
+        const page = base + (31 - Math.clz32(lsb));
+        const off = page * pageSize;
+        if (off + pageSize <= target.byteLength && off + pageSize <= source.byteLength) {
+          target.set(source.subarray(off, off + pageSize), off);
+          restored += 1;
+        }
+        bits ^= lsb;
+      }
+      this.words[w] = 0;
+    }
+    this.count = 0;
+    return restored;
+  }
+
+  clear() {
+    this.words.fill(0);
+    this.count = 0;
+  }
+}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createDeltaOverlay, mountDeltaOverlay, createPolicyOverlay, mountPolicyOverlay } from "../src/delta-overlay.mjs";
+import { DirtyPageBitset, createDeltaOverlay, mountDeltaOverlay, createPolicyOverlay, mountPolicyOverlay } from "../src/delta-overlay.mjs";
 
 test("createDeltaOverlay + mountDeltaOverlay: O(1) toggle, 0 base mutation, tiny delta", async () => {
   const base = new Uint8Array(64 * 1024 * 1024);
@@ -56,4 +56,24 @@ test("VirtualPageTable: 64 MiB (16384 pages) PTE-style swap overlay hot-switches
   revertPageSwaps(vpt, swaps);
   for (let i = 0; i < 16384; i++) assert.equal(vpt[i], i);
   assert.ok(swapMs < 5, `expected <5ms, got ${swapMs.toFixed(3)}ms`);
+});
+
+test("DirtyPageBitset tracks 16384 4-KiB pages in 2 KiB and restores only dirty pages in-place", () => {
+  const bs = new DirtyPageBitset(16384);
+  assert.equal(bs.words.byteLength, 2048);
+  const golden = new Uint8Array(64 * 4096);
+  golden.fill(0x5a);
+  const live = new Uint8Array(golden);
+  live[3 * 4096] = 0xff;
+  live[41 * 4096 + 7] = 0xee;
+  bs.markDirty(3);
+  bs.markDirty(41);
+  bs.markDirty(41);
+  assert.equal(bs.count, 2);
+  assert.deepEqual(bs.dirtyPages(), [3, 41]);
+  const restored = bs.restoreDirtyPagesFrom(golden, live, 4096);
+  assert.equal(restored, 2);
+  assert.equal(bs.count, 0);
+  assert.equal(live[3 * 4096], 0x5a);
+  assert.equal(live[41 * 4096 + 7], 0x5a);
 });
