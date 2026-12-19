@@ -1,5 +1,6 @@
 import { AdapterFs } from "./adapter-fs.mjs";
 import { TtsFs } from "./tts-fs.mjs";
+import { applyKernelExecFilesOut, execViaKernelWorker } from "./kernel-exec-client.mjs";
 import { DirtyPageBitset, createVirtualPageTable } from "./delta-overlay.mjs";
 import { executeSporeGraph } from "./core/graph.mjs";
 import { parseWasmHex, runWasmViaLoader, runWasmWithHostIO } from "./wasm-fast-tier.mjs";
@@ -4308,6 +4309,30 @@ export class LinuxBox extends DurableObject {
       return Response.json({ ok: true, count: results.length, results });
     }
 
+    if (url.pathname === "/kernel-exec" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const cmd = String(body.cmd || "uname -s -m");
+      const warmBins = Array.isArray(body.warmBins) ? body.warmBins : ["qjs", "jq", "sqlite3"];
+      const files = {};
+      if (this.workspaceFs && typeof this.workspaceFs.listFiles === "function") {
+        const dec = new TextDecoder();
+        for (const fp of this.workspaceFs.listFiles("/")) {
+          const rel = String(fp).replace(/^\/+/, "");
+          if (!rel || rel.includes("..")) {
+            continue;
+          }
+          const raw = this.workspaceFs.readFile(`/${rel}`);
+          if (raw && raw.byteLength <= 262144) {
+            files[rel] = dec.decode(raw);
+          }
+        }
+      }
+      const res = await execViaKernelWorker(this.env, { cmd, files, warmBins });
+      if (res.supported && res.filesOut) {
+        res.filesSyncedBack = applyKernelExecFilesOut(this.workspaceFs, res.filesOut);
+      }
+      return Response.json(res, { status: res.blocked ? 403 : res.supported ? 200 : 503 });
+    }
     if (url.pathname === "/cow-fork" && request.method === "POST") {
       const t0 = performance.now();
       const body = await request.json().catch(() => ({}));
