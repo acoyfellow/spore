@@ -132,3 +132,29 @@ export function mountPolicyOverlay(basePolicy, overlay) {
     },
   };
 }
+
+export function createVirtualPageTable(totalPages = 16384) {
+  const table = new Uint32Array(totalPages);
+  for (let i = 0; i < totalPages; i++) table[i] = i;
+  return table;
+}
+
+export function applyPageSwaps(vpt, swaps) {
+  for (let i = 0; i < swaps.length; i++) {
+    const [a, b] = swaps[i];
+    const tmp = vpt[a];
+    vpt[a] = vpt[b];
+    vpt[b] = tmp;
+  }
+  return vpt;
+}
+
+export function revertPageSwaps(vpt, swaps) {
+  for (let i = swaps.length - 1; i >= 0; i--) {
+    const [a, b] = swaps[i];
+    const tmp = vpt[a];
+    vpt[a] = vpt[b];
+    vpt[b] = tmp;
+  }
+  return vpt;
+}
