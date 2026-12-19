@@ -11,7 +11,6 @@ import { readRepoProof } from "./spores/repo-proofs.mjs";
 import { readRunHistory } from "./spores/run-history.mjs";
 import { DurableObject, WorkflowEntrypoint } from "cloudflare:workers";
 import kernelMod from "../vendor/unkernel.wasm";
-import amberDqWasm from "../vendor/amber/dq.wasm";
 import { coreDevices, createKernelOn, MemoryFs, vclock } from "../vendor/web.mjs";
 import { BUILD_IMPRINT } from "../vendor/build-imprint.mjs";
 import { auditKernelForWarden, collectKernelReceipt, resetTelemetryWindow } from "./kwtel-receipt.mjs";
@@ -32,7 +31,6 @@ import obelMonoWoff2 from "./fonts/ObelMono-VF.woff2";
 import icon192Png from "./assets/icon-192.png";
 import icon512Png from "./assets/icon-512.png";
 import ogPng from "./assets/og.png";
-import { AmberSporeBridge, DEFAULT_AMBER_CODE, DEFAULT_AMBER_FILES } from "./amber-bridge.mjs";
 import { renderBenchHtml } from "./bench-page.mjs";
 import { createGitHubLazyFs, GitLazyFs } from "./git-lazy-fs.mjs";
 import {
@@ -300,8 +298,6 @@ import {
   decodeReceivePackBytes,
   dispatchTrunkSync,
 } from "./trunk-sync.mjs";
-import { renderSporeSsr } from "../vendor/site-ssr.mjs";
-import { buildLabSeedFiles } from "./spores/lab-seed-files.mjs";
 import { buildRuntimeStarterFiles } from "./spores/runtime-seed-files.mjs";
 import {
   PageIfcTracker,
@@ -496,34 +492,7 @@ export class LinuxBox extends DurableObject {
     this.envelopeStore = new EnvelopeStore(ctx.storage.sql);
     this.receiptStore = new ReceiptChainStore(ctx.storage.sql);
     this.arenaStore = new ArenaStore(ctx.storage.sql);
-    this.amberBridge = new AmberSporeBridge({
-      wasm: amberDqWasm,
-      doStorage: ctx.storage,
-      programId: "amber-spore-session",
-      execSpore: async (cmd, opts = {}) => {
-        const shadow = Boolean(opts.shadow);
-        const stepText = canonicalizeSporeStep("exec", cmd);
-        const rawVerdict = shadow ? this.warden.peek(stepText) : this.warden.inspect(stepText);
-        if (!opts.forceApprove && rawVerdict.blocked) {
-          const verdict = shadow ? this.warden.recordBlocked(stepText, rawVerdict) : rawVerdict;
-          return {
-            ok: false,
-            blocked: true,
-            blockSource: "warden",
-            errno: "EPERM",
-            warden: verdict,
-            error: `Blocked by Sundog Warden (-EPERM): ${verdict.action}`,
-          };
-        }
-        return this.runTransactionalSubprocess("/bin/sh", ["-c", cmd], {
-          shadow,
-          outerCmd: cmd,
-          stepKind: "exec",
-          stepSummary: cmd,
-          wardenAction: rawVerdict.action,
-        });
-      },
-    });
+    this.amberBridge = null;
     this.kwDenies = [];
     this.piSession = null;
     this.activePtySockets = new Set();
@@ -787,7 +756,7 @@ export class LinuxBox extends DurableObject {
     }
 
     const t0 = Date.now();
-    this.ensureLabSeedFiles();
+    await this.ensureLabSeedFiles();
     this.bootPromise = (async () => {
       try {
         const manifestPromise = this.ensureBinsManifest().catch(() => {});
@@ -1270,7 +1239,7 @@ export class LinuxBox extends DurableObject {
     return this._cowBaseCache;
   }
 
-  ensureLabSeedFiles() {
+  async ensureLabSeedFiles() {
     if (
       !this.boxName ||
       (!this.boxName.startsWith("lab-") &&
@@ -1288,7 +1257,9 @@ export class LinuxBox extends DurableObject {
         this.boxName !== "sporenet")
     ) {return;}
     const existing = this.workspaceStore.listFiles();
-    const seedMap = buildLabSeedFiles(this.boxName);
+    const seedMap = this.env?.SEED_PACKS && typeof this.env.SEED_PACKS.fetch === "function"
+      ? await this.env.SEED_PACKS.fetch(new Request(`https://seed-packs.internal/lab?box=${encodeURIComponent(this.boxName)}`)).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      : null;
     if (!seedMap) {return;}
     const enc = new TextEncoder();
     if (existing.length === 0) {
@@ -1651,7 +1622,7 @@ export class LinuxBox extends DurableObject {
 
   async alarm() {
     try {
-      await this.amberBridge.alarm();
+      if (this.amberBridge) { await this.amberBridge.alarm(); }
     } catch {}
   }
 
@@ -3479,53 +3450,12 @@ export class LinuxBox extends DurableObject {
       });
     }
 
-    if (url.pathname === "/amber/start" && request.method === "POST") {
-      const body = await request.json().catch(() => ({}));
-      try {
-        if (body.setupDefaults !== false) {
-          const enc = new TextEncoder();
-          await this.enqueue(async () => {
-            for (const [rel, content] of Object.entries(DEFAULT_AMBER_FILES)) {
-              this.workspaceStore.putFile(rel, enc.encode(content));
-            }
-          });
-        }
-        const source = typeof body.code === "string" && body.code.trim() ? body.code : DEFAULT_AMBER_CODE;
-        const state = await this.amberBridge.start(source);
-        return Response.json({ ok: true, ...state, warden: this.warden.stats() });
-      } catch (error) {
-        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 500 });
+    if (url.pathname.startsWith("/amber/")) {
+      if (this.env?.AMBER_RUNTIME && typeof this.env.AMBER_RUNTIME.fetch === "function") {
+        const res = await this.env.AMBER_RUNTIME.fetch(request.clone()).catch(() => null);
+        if (res) {return res;}
       }
-    }
-
-    if (url.pathname === "/amber/state" && request.method === "GET") {
-      const state = await this.amberBridge.snapshotState();
-      return Response.json({ ok: true, ...state, warden: this.warden.stats() });
-    }
-
-    if (url.pathname === "/amber/evict" && request.method === "POST") {
-      const evicted = await this.amberBridge.evict();
-      await this.enqueue(async () => {
-        await this.resetVm();
-      });
-      return Response.json({ ok: true, ...evicted, linuxRebooted: true, warden: this.warden.stats() });
-    }
-
-    if (url.pathname === "/amber/answer" && request.method === "POST") {
-      const body = await request.json().catch(() => ({}));
-      if (typeof body.token !== "string" || !body.token.trim()) {
-        return Response.json({ ok: false, error: "token is required" }, { status: 400 });
-      }
-      try {
-        const state = await this.amberBridge.answer(body.token.trim(), body.decision, body.reason);
-        return Response.json({ ok: true, ...state, warden: this.warden.stats() });
-      } catch (error) {
-        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 400 });
-      }
-    }
-
-    if (url.pathname === "/amber/reset" && request.method === "POST") {
-      return Response.json(await this.amberBridge.reset());
+      return Response.json({ ok: false, error: "AMBER_RUNTIME service binding unavailable" }, { status: 503 });
     }
 
     if (url.pathname === "/arena/stats" && request.method === "GET") {
@@ -3576,7 +3506,7 @@ export class LinuxBox extends DurableObject {
     if (url.pathname === "/_export" && request.method === "GET") {
       return Response.json(
         await this.enqueue(async () => {
-          this.ensureLabSeedFiles();
+          await this.ensureLabSeedFiles();
           return this.workspaceStore.exportBundle();
         })
       );
@@ -4140,7 +4070,7 @@ export class LinuxBox extends DurableObject {
     }
 
     if (url.pathname === "/files" && request.method === "GET") {
-      this.ensureLabSeedFiles();
+      await this.ensureLabSeedFiles();
       const overlayFiles = this.workspaceStore.listFiles();
       if (url.searchParams.get("overlayOnly") === "1") {
         return Response.json({ ok: true, files: overlayFiles });
@@ -5447,12 +5377,21 @@ async function serveHydratedSpaHtml(request, env, url, extraBoot = null, seoOpts
   const theme = readThemeCookie(request);
   let ssr = { ok: false, html: "", serializedState: "", failures: 0 };
   try {
-    ssr = await renderSporeSsr({
-      pathname: url.pathname,
-      search: url.search,
-      theme,
+    if (env.SITE_SSR && typeof env.SITE_SSR.fetch === "function") {
+      const ssrRes = await env.SITE_SSR.fetch(new Request("https://site-ssr.internal/render", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          pathname: url.pathname,
+          search: url.search,
+          theme,
       bootPayload: payload,
-    });
+        }),
+      }));
+      if (ssrRes.ok) {
+        ssr = await ssrRes.json();
+      }
+    }
   } catch {
     ssr = { ok: false, html: "", serializedState: "", failures: 1 };
   }

@@ -99,7 +99,7 @@
       "spec": "specs/crucible-forge.spec.mjs",
       "specSha256": "dd5e441855c835acbc51cb0950b422fdb287d31c15bb8fbf7d87bf633144f5f6",
       "ownerFiles": {
-        "src/crucible.mjs": "6beb4c30b8b39c9f7dff45f30568e1a8ed7820e018b0480dfa3f53bf25390544",
+        "src/crucible.mjs": "7068aaf861288ac6ef9e97f10965b58d3d9b85da8d9e9ddebcbb4dda4b25a6a1",
         "src/spores/judge-seed-files.mjs": "d5d2802459bbd4a2aaa976ea8d8f5968901c515b3c8af8daba98ff4ac8e17607"
       }
     }

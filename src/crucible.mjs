@@ -5,11 +5,11 @@ import {
   generateSigningKeyPair,
   importPublicKeyJwk,
 } from "./receipt-chain.mjs";
-import {
-  buildAmnesiaSeedFiles,
-  buildDamSeedFiles,
-  buildPipeSeedFiles,
-} from "./spores/crucible-spores.mjs";
+async function fetchSeedPack(env, path) {
+  if (!env?.SEED_PACKS || typeof env.SEED_PACKS.fetch !== "function") return {};
+  const res = await env.SEED_PACKS.fetch(new Request(`https://seed-packs.internal${path}`)).catch(() => null);
+  return res && res.ok ? await res.json().catch(() => ({})) : {};
+}
 import { buildGhostSeedFiles } from "./spores/ghost-seed-files.mjs";
 import { buildDynamicCrucibleSeedFiles, buildJudgeSeedFiles } from "./spores/judge-seed-files.mjs";
 
@@ -1049,7 +1049,7 @@ export async function runLiveDamExperiment(env, { seed = 987, batch = 512, maxGa
   const parsedGap = Number(maxGap);
   const safeGap = Math.max(0, Math.min(8, Math.floor(Number.isFinite(parsedGap) ? parsedGap : 2)));
   const stub = env.SPORE.get(env.SPORE.idFromName("dam"));
-  await ensureCrucibleWorkspaceSeeded(stub, "dam", buildDamSeedFiles());
+  await ensureCrucibleWorkspaceSeeded(stub, "dam", await fetchSeedPack(env, "/crucible/dam"));
   const runCmd = async (cmd) => {
     const res = await stub.fetch(
       new Request(`${HTTPS}spore.internal/exec?box=dam`, {
@@ -1104,7 +1104,7 @@ export async function runLivePipeExperiment(env, { seed = 17260, epochs = 24 } =
   const safeSeed = Math.max(1, Math.min(999_999, Math.floor(Number(seed) || 17260)));
   const safeEpochs = Math.max(4, Math.min(80, Math.floor(Number(epochs) || 24)));
   const stub = env.SPORE.get(env.SPORE.idFromName("pipe"));
-  await ensureCrucibleWorkspaceSeeded(stub, "pipe", buildPipeSeedFiles());
+  await ensureCrucibleWorkspaceSeeded(stub, "pipe", await fetchSeedPack(env, "/crucible/pipe"));
   const runCmd = async (cmd) => {
     const res = await stub.fetch(
       new Request(`${HTTPS}spore.internal/exec?box=pipe`, {
@@ -1160,7 +1160,7 @@ export async function runLiveAmnesiaExperiment(env, { seed = 17046, nodes = 16, 
   const safeNodes = Math.max(6, Math.min(24, Math.floor(Number(nodes) || 16)));
   const safeTrials = Math.max(5, Math.min(51, Math.floor(Number(trials) || 31)));
   const stub = env.SPORE.get(env.SPORE.idFromName("amnesia"));
-  await ensureCrucibleWorkspaceSeeded(stub, "amnesia", buildAmnesiaSeedFiles());
+  await ensureCrucibleWorkspaceSeeded(stub, "amnesia", await fetchSeedPack(env, "/crucible/amnesia"));
   const runCmd = async (cmd) => {
     const res = await stub.fetch(
       new Request(`${HTTPS}spore.internal/exec?box=amnesia`, {
@@ -1307,11 +1307,11 @@ export async function forgeCrucibleWorkspace(env, body, { fetchImpl = fetch } = 
   if (slug === "ghost") {
     seedFiles = buildGhostSeedFiles();
   } else if (slug === "dam") {
-    seedFiles = buildDamSeedFiles();
+    seedFiles = await fetchSeedPack(env, "/crucible/dam");
   } else if (slug === "pipe") {
-    seedFiles = buildPipeSeedFiles();
+    seedFiles = await fetchSeedPack(env, "/crucible/pipe");
   } else if (slug === "amnesia") {
-    seedFiles = buildAmnesiaSeedFiles();
+    seedFiles = await fetchSeedPack(env, "/crucible/amnesia");
   } else if (slug === "judge") {
     seedFiles = buildJudgeSeedFiles();
   } else {
