@@ -404,17 +404,48 @@ interface TreeNode {
   readonly path: string;
   readonly kind: "dir" | "file";
   readonly size?: number;
+  readonly updatedAt?: number;
   readonly children?: ReadonlyArray<TreeNode>;
 }
 
+function parseUpdatedMs(value: number | string | undefined): number {
+  if (typeof value === "number") {return Number.isFinite(value) && value > 0 ? value : 0;}
+  if (typeof value === "string" && value.trim()) {
+    const num = Number(value);
+    if (Number.isFinite(num) && num > 0) {return num;}
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  }
+  return 0;
+}
+
+function formatUpdatedAt(value: number | string | undefined): string {
+  const ms = parseUpdatedMs(value);
+  if (!ms) {return "";}
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) {return "just now";}
+  if (diffSec < 3600) {return `${Math.floor(diffSec / 60)}m ago`;}
+  if (diffSec < 86400) {return `${Math.floor(diffSec / 3600)}h ago`;}
+  const days = Math.floor(diffSec / 86400);
+  if (days < 30) {return `${days}d ago`;}
+  if (days < 365) {return `${Math.floor(days / 30)}mo ago`;}
+  return `${Math.floor(days / 365)}y ago`;
+}
+
 function buildNestedTree(
-  files: ReadonlyArray<{ readonly path: string; readonly size: number; readonly kind?: string }>
+  files: ReadonlyArray<{
+    readonly path: string;
+    readonly size: number;
+    readonly kind?: string;
+    readonly updatedAt?: number | string;
+    readonly mtime?: number;
+  }>
 ): ReadonlyArray<TreeNode> {
   interface MutableDir {
     name: string;
     path: string;
     dirs: Map<string, MutableDir>;
-    files: Array<{ name: string; path: string; size: number }>;
+    files: Array<{ name: string; path: string; size: number; updatedAt: number }>;
   }
   const root: MutableDir = { name: "", path: "", dirs: new Map(), files: [] };
   for (const entry of files) {
@@ -433,19 +464,30 @@ function buildNestedTree(
       }
       cur = next;
     }
-    cur.files.push({ name: parts[parts.length - 1], path: clean, size: entry.size });
+    cur.files.push({
+      name: parts[parts.length - 1],
+      path: clean,
+      size: entry.size,
+      updatedAt: parseUpdatedMs(entry.updatedAt ?? entry.mtime),
+    });
   }
   const toNodes = (dir: MutableDir): ReadonlyArray<TreeNode> => {
     const dirs = [...dir.dirs.values()]
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map(
-        (d): TreeNode => ({
+      .map((d): TreeNode => {
+        const children = toNodes(d);
+        let latest = 0;
+        for (const c of children) {
+          if (c.updatedAt && c.updatedAt > latest) {latest = c.updatedAt;}
+        }
+        return {
           name: d.name,
           path: d.path,
           kind: "dir",
-          children: toNodes(d),
-        })
-      );
+          updatedAt: latest || undefined,
+          children,
+        };
+      });
     const leafFiles = [...dir.files]
       .sort((a, b) => {
         if (a.name.toLowerCase() === "readme.md") {return -1;}
@@ -458,17 +500,12 @@ function buildNestedTree(
           path: f.path,
           kind: "file",
           size: f.size,
+          updatedAt: f.updatedAt || undefined,
         })
       );
     return [...dirs, ...leafFiles];
   };
   return toNodes(root);
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) {return `${n} B`;}
-  if (n < 1024 * 1024) {return `${(n / 1024).toFixed(1)} KB`;}
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 const RepoOverflowMount = Mount.make("RepoOverflowMount", { args: {} }, (btn: HTMLElement) =>
@@ -1027,12 +1064,13 @@ export function renderSporeShellView<M>(
                     fileIcon(h, fileIconTone(node.name, selected)),
                     h.span.class("truncate").children(node.name)
                   ),
-                  node.size !== undefined
+                  node.updatedAt
                     ? h.span
+                        .attr("title", new Date(node.updatedAt).toISOString())
                         .class(
                           "text-[11px] text-[var(--sp-text-muted)] tabular-nums shrink-0 group-hover:hidden"
                         )
-                        .children(formatBytes(node.size))
+                        .children(formatUpdatedAt(node.updatedAt))
                     : h.span.class("hidden").children("")
                 ),
               h.button
@@ -1236,9 +1274,14 @@ export function renderSporeShellView<M>(
                                 folderIcon(h, "w-4 h-4 text-[var(--sp-accent)] shrink-0"),
                                 h.span.class("text-[13px] font-mono font-medium text-[var(--sp-text)] group-hover:underline truncate").children(node.name)
                               ),
-                              h.span.class("text-[11px] font-mono text-[var(--sp-text-muted)] tabular-nums shrink-0").children(
-                                `${countFilesInTree(node.children || []).toLocaleString("en-US")} files`
-                              )
+                              node.updatedAt
+                                ? h.span
+                                    .attr("title", new Date(node.updatedAt).toISOString())
+                                    .class("text-[11px] font-mono text-[var(--sp-text-muted)] tabular-nums shrink-0")
+                                    .children(formatUpdatedAt(node.updatedAt))
+                                : h.span.class("text-[11px] font-mono text-[var(--sp-text-muted)] tabular-nums shrink-0").children(
+                                    `${countFilesInTree(node.children || []).toLocaleString("en-US")} files`
+                                  )
                             )
                         : h.button
                             .key(`gh-file-${node.path}`)
@@ -1250,8 +1293,11 @@ export function renderSporeShellView<M>(
                                 fileIcon(h, fileIconTone(node.name, false)),
                                 h.span.class("text-[13px] font-mono text-[var(--sp-text)] group-hover:underline truncate").children(node.name)
                               ),
-                              node.size !== undefined
-                                ? h.span.class("text-[11px] font-mono text-[var(--sp-text-muted)] tabular-nums shrink-0").children(formatBytes(node.size))
+                              node.updatedAt
+                                ? h.span
+                                    .attr("title", new Date(node.updatedAt).toISOString())
+                                    .class("text-[11px] font-mono text-[var(--sp-text-muted)] tabular-nums shrink-0")
+                                    .children(formatUpdatedAt(node.updatedAt))
                                 : h.span.class("hidden").children("")
                             )
                     )
@@ -1577,7 +1623,7 @@ export function renderSporeShellView<M>(
     ...repo.files.slice(0, 24).map((f) => ({
       group: "File",
       label: f.path,
-      hint: formatBytes(f.size),
+      hint: formatUpdatedAt(f.updatedAt ?? f.mtime),
       action: () => opts.onShellAction("select-file", f.path),
     })),
     { group: "View", label: "Show Display", hint: "Default", action: () => opts.onShellAction("stage-display") },

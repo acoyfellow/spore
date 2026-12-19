@@ -17,6 +17,7 @@ export interface RepoFileEntry {
   readonly path: string;
   readonly size: number;
   readonly kind?: string;
+  readonly updatedAt?: number | string;
   readonly mtime?: number;
 }
 
@@ -123,10 +124,28 @@ export interface SporeWorkbenchMeta {
   readonly tags?: ReadonlyArray<string>;
 }
 
-function formatBytes(n: number): string {
-  if (!Number.isFinite(n) || n < 1024) {return `${Math.max(0, Math.round(n || 0))} B`;}
-  if (n < 1024 * 1024) {return `${(n / 1024).toFixed(1)} KB`;}
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+function parseUpdatedMs(value: number | string | undefined): number {
+  if (typeof value === "number") {return Number.isFinite(value) && value > 0 ? value : 0;}
+  if (typeof value === "string" && value.trim()) {
+    const num = Number(value);
+    if (Number.isFinite(num) && num > 0) {return num;}
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  }
+  return 0;
+}
+
+function formatUpdatedAt(value: number | string | undefined): string {
+  const ms = parseUpdatedMs(value);
+  if (!ms) {return "";}
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) {return "just now";}
+  if (diffSec < 3600) {return `${Math.floor(diffSec / 60)}m ago`;}
+  if (diffSec < 86400) {return `${Math.floor(diffSec / 3600)}h ago`;}
+  const days = Math.floor(diffSec / 86400);
+  if (days < 30) {return `${days}d ago`;}
+  if (days < 365) {return `${Math.floor(days / 30)}mo ago`;}
+  return `${Math.floor(days / 365)}y ago`;
 }
 
 function cleanPath(p: string): string {
@@ -363,7 +382,16 @@ export function renderSporeWorkbenchView<M>(
                 .on("click", actions.onSelectFile(p))
                 .children(
                   h.span.class("inline-flex items-center gap-2 min-w-0").children(fileIcon(h), h.span.class("truncate").children(p)),
-                  h.span.class("shrink-0 text-[11px] text-[var(--sp-text-muted)] tabular-nums").children(formatBytes(f.size))
+                  (() => {
+                    const ts = parseUpdatedMs(f.updatedAt ?? f.mtime);
+                    const label = formatUpdatedAt(ts);
+                    return label
+                      ? h.span
+                          .attr("title", new Date(ts).toISOString())
+                          .class("shrink-0 text-[11px] text-[var(--sp-text-muted)] tabular-nums")
+                          .children(label)
+                      : h.span.class("hidden").children("");
+                  })()
                 );
             })
           )
