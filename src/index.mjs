@@ -9599,6 +9599,8 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           profile:async (key,value)=>(await callBoxRegistryRoute(env,'GET',`/profile?${key}=${encodeURIComponent(value)}`)).data?.profile,
           create:async (owner,body)=>(await createRegisteredSpore(env,owner,body)).json(),
           list:async owner=>(await callBoxRegistry(env,'list',{identity:owner})).data,
+          update:async (owner,routeOwner,name,patch)=>(await callBoxRegistry(env,'update',{name,routeOwner,patch,identity:owner})).data,
+          remove:async (owner,routeOwner,name)=>(await callBoxRegistry(env,'delete',{name,routeOwner,identity:owner})).data,
         });
         if (account) {return handleMcpRequest(request,env,url,{account});}
       }

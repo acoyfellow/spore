@@ -13,7 +13,7 @@ function setup(auth=identity){
  return async(method,name,args={},suffix='')=>{const url=new URL(origin+'/mcp'+suffix);const r=await handleMcpRequest(new Request(url,{method:'POST',body:JSON.stringify({jsonrpc:'2.0',id:1,method,params:{name,arguments:args}})}),{},url,{account});return r.json();};
 }
 test('account discovery, private default and exact routes; repeated create never changes visibility',async()=>{
- const rpc=setup();assert.deepEqual((await rpc('tools/list')).result.tools.map(t=>t.name),['create_spore','list_boxes']);
+ const rpc=setup();assert.deepEqual((await rpc('tools/list')).result.tools.map(t=>t.name),['create_spore','list_boxes','update_spore','delete_spore']);
  const create=async p=>(await rpc('tools/call','create_spore',{name:'orbit',...p})).result.structuredContent;
  const a=await create({});assert.equal(a.created,true);assert.equal(a.box.mcpUrl,origin+'/mcp?owner=acoyfellow&box=orbit');
  const b=await create({visibility:'public'});assert.equal(b.created,false);assert.equal(b.box.visibility,'private');
