@@ -58,3 +58,52 @@ export async function runPureWasmLeaf(bytes) {
   const stdout = result === undefined ? '' : String(result);
   return { supported: true, ok: true, stdout, execMs };
 }
+
+export async function runWasmWithHostIO(bytes, { files = new Map() } = {}) {
+  if (!isWasmBinary(bytes)) {
+    throw new Error('Invalid WebAssembly binary header');
+  }
+  const t0 = performance.now();
+  const mod = await WebAssembly.compile(bytes);
+  const imports = WebAssembly.Module.imports(mod);
+  if (imports.length === 0) {
+    return runPureWasmLeaf(bytes);
+  }
+  // Only allow safe read-only host.* imports
+  const allowed = new Set(['host_stat_size', 'host_read_file']);
+  if (imports.some((imp) => imp.module !== 'host' || !allowed.has(imp.name))) {
+    return { supported: false, reason: 'unsupported_imports' };
+  }
+  let mem = null;
+  const readStr = (ptr, len) => new TextDecoder().decode(new Uint8Array(mem.buffer, ptr, len));
+  const inst = await WebAssembly.instantiate(mod, {
+    host: {
+      host_stat_size(ptr, len) {
+        const key = readStr(ptr, len);
+        const data = files.get(key);
+        return data ? data.byteLength : -2;
+      },
+      host_read_file(ptr, len, dstPtr, dstLen) {
+        const key = readStr(ptr, len);
+        const data = files.get(key);
+        if (!data) return -2;
+        const n = Math.min(data.byteLength, dstLen);
+        new Uint8Array(mem.buffer, dstPtr, n).set(data.subarray(0, n));
+        return n;
+      },
+    },
+  });
+  mem = inst.exports.memory || null;
+  const fn =
+    typeof inst.exports.main === 'function'
+      ? inst.exports.main
+      : typeof inst.exports._start === 'function'
+        ? inst.exports._start
+        : Object.values(inst.exports).find((v) => typeof v === 'function');
+  if (typeof fn !== 'function') {
+    throw new Error('No exported function found in Wasm module');
+  }
+  const result = fn();
+  const execMs = Number((performance.now() - t0).toFixed(3));
+  return { supported: true, ok: true, stdout: result === undefined ? '' : String(result), execMs };
+}
