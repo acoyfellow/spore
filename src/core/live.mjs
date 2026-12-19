@@ -1,4 +1,3 @@
-import { executeSporeGraph } from "./graph.mjs";
 import {languageExec} from "../language-exec.mjs";
 import { Effect, Layer } from "effect";
 import { buildPlan9BrowserFiles, runCdpBrowserAction } from "../browser-engine.mjs";
@@ -193,55 +192,11 @@ export function makeSporeBoxLayer({ env, box, onFork }) {
       catch:err=>new SporeError({code:'LANGUAGE_FAILED',status:500,message:String(err?.message||err)}),
     }),
     sporeGraph: ({ steps, stopOnError }) =>
-      Effect.tryPromise({
-        try: async () => {
-          const body = await executeSporeGraph(
-            steps,
-            {
-              writeFiles: async (files) => {
-                const resList = await Promise.all(
-                  (files || []).map(async ({ path, content }) => {
-                    const p = normalizeWorkspacePath(path, { allowRoot: false, rejectEncodedTraversal: true });
-                    const r = await stub.fetch(new Request("http://box/files" + p, { method: "PUT", body: String(content ?? "") }));
-                    return { path: p, ok: r.ok, status: r.status };
-                  })
-                );
-                return { ok: resList.every((x) => x.ok), count: resList.length, results: resList };
-              },
-              readFile: async (path) => {
-                const p = normalizeWorkspacePath(path, { allowRoot: false, rejectEncodedTraversal: true });
-                const r = await stub.fetch(new Request("http://box/files" + p, { method: "GET" }));
-                const content = r.ok ? await r.text() : null;
-                return { ok: r.ok, status: r.status, path: p, content };
-              },
-              exec: async (cmd, step) => {
-                const r = await callStubJson(stub, "/exec", {
-                  method: "POST",
-                  headers: { "content-type": "application/json" },
-                  body: JSON.stringify({ cmd, stdin: step.stdin, cwd: step.cwd }),
-                });
-                return r.body;
-              },
-              languageExec: async (step) => {
-                const r = await languageExec(
-                  { language: step.language || "zerolang", action: step.action || "run", path: step.path, expected: step.expected, stdin: step.stdin, hostFiles: step.hostFiles },
-                  (body) => callStubJson(stub, "/exec", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-                  async (filePath) => {
-                    const r = await stub.fetch(new Request("http://box/files" + filePath));
-                    if (!r.ok) return null;
-                    return new Uint8Array(await r.arrayBuffer());
-                  },
-                  { loader: env?.LOADER || null }
-                );
-                return r.body;
-              },
-            },
-            { stopOnError: stopOnError !== false }
-          );
-          return { status: body.ok ? 200 : 422, body };
-        },
-        catch: (err) => new SporeError({ code: "SPORE_GRAPH_FAILED", status: 500, message: String(err?.message || err) }),
-      }),
+      callBoxEffect(stub, "/_graph", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ steps, stopOnError }),
+      }).pipe(Effect.map((r) => ({ status: r.status, body: r.body }))),
 
     listSpores: () =>
       Effect.succeed({

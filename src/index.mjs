@@ -1,3 +1,5 @@
+import { executeSporeGraph } from "./core/graph.mjs";
+import { parseWasmHex, runWasmViaLoader, runWasmWithHostIO } from "./wasm-fast-tier.mjs";
 import {accountHandler} from "./mcp-account.mjs";
 import {exportWorkspace,importWorkspace} from "./core/live.mjs";
 import {forkBatch,forkNames} from "./spores/fork.mjs";
@@ -3613,7 +3615,7 @@ export class LinuxBox extends DurableObject {
         const prefix=await ownerScopeHash(ownerEmail);
         const {communityStore}=this.getRegistryServices();
         return this.ctx.storage.transactionSync(()=>{
-          const ownerHandle=communityStore.getProfileByEmail(ownerEmail)?.handle || identity.user?.handle || (identity.authMode === 'bearer-token' ? (String(body.routeOwner || '').trim() || 'acoyfellow') : null);
+          const ownerHandle=communityStore.getProfileByEmail(ownerEmail)?.handle || identity.user?.handle || ((identity.authMode === 'bearer-token' || identity.user?.sub === 'token-admin' || ownerEmail.endsWith('@spore.local')) ? (String(body.routeOwner || '').trim() || 'acoyfellow') : null);
           if (!ownerHandle) {return Response.json({error:'Sign in again to register your profile'},{status:409});}
           if (names.some(name=>this.boxRegistry.getByDoName(`${prefix}--${name}`) || this.boxRegistry.findForOwnerAndName(ownerEmail,name))) {
             return Response.json({error:'Choose unused fork names'},{status:409});
@@ -4283,6 +4285,95 @@ export class LinuxBox extends DurableObject {
         results.push(res);
       }
       return Response.json({ ok: true, count: results.length, results });
+    }
+
+    if (url.pathname === "/_graph" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const steps = Array.isArray(body.steps) ? body.steps : [];
+      const stopOnError = body.stopOnError !== false;
+      const dec = new TextDecoder();
+      const enc = new TextEncoder();
+      const readRaw = async (rawPath) => {
+        const rel = normalizeWorkspacePath(String(rawPath || ""), { allowRoot: false, rejectEncodedTraversal: true });
+        let bytes = this.workspaceStore.readFile(rel);
+        if (!bytes) {
+          const cowState = await this.loadCowBaseState();
+          const cleanRel = rel.replace(/^\/+/, "");
+          const baseEntry = cowState?.entryByPath?.get(cleanRel) || null;
+          if (baseEntry) {
+            bytes = await readCowBaseBlob(this.env, cowState.meta, cleanRel, baseEntry);
+          }
+        }
+        return { rel, bytes };
+      };
+      const out = await executeSporeGraph(
+        steps,
+        {
+          writeFiles: async (files) => {
+            const list = Array.isArray(files) ? files : [];
+            return await this.enqueue(async () => {
+              const beforeMap = this.workspaceStore.captureMap();
+              const results = [];
+              for (const f of list) {
+                const rel = normalizeWorkspacePath(String(f.path || ""), { allowRoot: false, rejectEncodedTraversal: true });
+                const saved = this.workspaceStore.putFile(rel, enc.encode(String(f.content ?? "")));
+                results.push({ path: saved.path, ok: true, status: 200 });
+              }
+              if (results.length > 0) {
+                this.workspaceStore.commitStep("write_files", results.map((r) => r.path).join(","), "ALLOW", beforeMap);
+              }
+              return { ok: true, count: results.length, results };
+            });
+          },
+          readFile: async (path) => {
+            const { rel, bytes } = await readRaw(path);
+            if (!bytes) {
+              return { ok: false, status: 404, path: rel, error: "File not found" };
+            }
+            const verdict = this.warden.inspect(canonicalizeSporeStep("read_file", rel));
+            if (verdict.blocked) {
+              return { ok: false, status: 403, blocked: true, path: rel, error: verdict.action };
+            }
+            return { ok: true, status: 200, path: rel, content: dec.decode(bytes) };
+          },
+          languageExec: async (step) => {
+            const { rel, bytes: raw } = await readRaw(step.path);
+            if (!raw) {
+              return { ok: false, error: "File not found: " + rel };
+            }
+            const bytes = rel.endsWith(".wasm.hex") ? parseWasmHex(dec.decode(raw)) : raw;
+            const hostPaths = Array.isArray(step.hostFiles) && step.hostFiles.length ? step.hostFiles : ["/hello.txt"];
+            const hostFilesObj = {};
+            const hostFilesMap = new Map();
+            for (const hp of hostPaths) {
+              const h = await readRaw(hp).catch(() => ({ rel: hp, bytes: null }));
+              if (h.bytes) {
+                hostFilesMap.set(h.rel, h.bytes);
+                hostFilesObj[h.rel] = dec.decode(h.bytes);
+              }
+            }
+            const r = this.env?.LOADER
+              ? await runWasmViaLoader(bytes, { loader: this.env.LOADER, files: hostFilesObj })
+              : await runWasmWithHostIO(bytes, { files: hostFilesMap });
+            if (!r.supported) {
+              return { ok: false, error: r.reason || "unsupported_wasm" };
+            }
+            return { ok: true, executed: true, tier: "fast-wasm", bootMs: 0, execMs: r.execMs, stdout: r.stdout };
+          },
+          exec: async (cmd, step) => {
+            const execRes = await this.fetch(
+              new Request("https://spore.internal/exec", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ cmd, stdin: step.stdin, cwd: step.cwd }),
+              })
+            );
+            return await execRes.json();
+          },
+        },
+        { stopOnError }
+      );
+      return Response.json(out, { status: out.ok ? 200 : 422 });
     }
 
     if (url.pathname === "/exec" && request.method === "POST") {
