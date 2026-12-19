@@ -4690,10 +4690,23 @@ async function readBoxWorkspaceFileMap(env, box, opts = {}) {
   const stub = env.SPORE.get(env.SPORE.idFromName(box));
   const query = `?box=${encodeURIComponent(box)}`;
   const internalOrigin = ["https:", "", "spore.internal"].join("/");
-  const listing = await stub
+  const strict = Boolean(opts?.strict);
+  const listRes = await stub
     .fetch(new Request(`${internalOrigin}/files${query}&overlayOnly=1`, { method: "GET" }))
-    .then((res) => res.json())
-    .catch(() => ({}));
+    .catch((err) => {
+      if (strict) {throw new Error(`Workspace listing failed: ${err?.message || err}`);}
+      return null;
+    });
+  if (strict && (!listRes || !listRes.ok)) {
+    throw new Error(`Workspace listing failed (${listRes?.status || "network"})`);
+  }
+  const listing = listRes && listRes.ok ? await listRes.json().catch(() => {
+    if (strict) {throw new Error("Workspace listing returned invalid JSON");}
+    return {};
+  }) : {};
+  if (strict && !Array.isArray(listing.files)) {
+    throw new Error("Workspace listing missing files array");
+  }
   const entries = Array.isArray(listing.files) ? listing.files : [];
   if (opts.namesOnly) {
     const namesOnlyMap = buildNamesOnlyWorkspaceMap(entries);
@@ -4716,7 +4729,10 @@ async function readBoxWorkspaceFileMap(env, box, opts = {}) {
     const res = await stub
       .fetch(new Request(`${internalOrigin}/files${rel}${query}`, { method: "GET" }))
       .catch(() => null);
-    if (!res || !res.ok) {continue;}
+    if (!res || !res.ok) {
+      if (strict) {throw new Error(`Workspace read failed for ${rel} (${res?.status || "network"})`);}
+      continue;
+    }
     rawFileMap.set(rel.replace(new RegExp("^/+"), ""), new Uint8Array(await res.arrayBuffer()));
   }
   const merged = await mergeCowBaseWithOverlay(env, rawFileMap);
@@ -6505,7 +6521,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
       engineStatus.refs.length > 0
   );
   if (isArtifactsBound(env) && !engineHasHistory && (!engineStatus || engineStatus.ok || engineStatus.status === 404)) {
-    const seedFileMap = !isWrite ? await readBoxWorkspaceFileMap(env, resolvedBox) : null;
+    const seedFileMap = !isWrite ? await readBoxWorkspaceFileMap(env, resolvedBox, { strict: true }).catch(() => null) : null;
     const proxied = await proxyArtifactsGitHttp({
       env,
       boxName: resolvedBox,
@@ -6518,7 +6534,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
       seedFileMap,
       onSyncWorkspace: async ({ headOid, files }) => {
         if (!files) {return;}
-        const currentFiles = await readBoxWorkspaceFileMap(env, resolvedBox);
+        const currentFiles = await readBoxWorkspaceFileMap(env, resolvedBox, { strict: true });
         const currentEntries = currentFiles instanceof Map ? Object.fromEntries(currentFiles) : (currentFiles || {});
         const currentPaths = Object.keys(currentEntries);
         if (currentPaths.length > 0) {

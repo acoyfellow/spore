@@ -50,13 +50,15 @@ function fsErr(code, message) {
 }
 
 export class BinLazyFs {
-  constructor({ entries = [], fetchBinary }) {
+  constructor({ entries = [], fetchBinary, maxCacheBytes = 12 * 1024 * 1024 }) {
     if (typeof fetchBinary !== "function") {
       throw new Error("BinLazyFs requires fetchBinary(name, meta)");
     }
     this.fetchBinary = fetchBinary;
     this.entries = new Map();
     this.cache = new Map();
+    this.cacheBytes = 0;
+    this.maxCacheBytes = Number(maxCacheBytes || 12 * 1024 * 1024);
     this.inFlight = new Map();
     this.statsData = { fetched: 0, bytesFetched: 0, cacheHits: 0, fetchedBins: [] };
     this.setEntries(entries);
@@ -110,7 +112,18 @@ export class BinLazyFs {
       pending = Promise.resolve(this.fetchBinary(clean, meta))
         .then((raw) => {
           const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
-          this.cache.set(clean, bytes);
+          if (bytes.byteLength <= this.maxCacheBytes) {
+            const prev = this.cache.get(clean);
+            if (prev) { this.cacheBytes -= prev.byteLength; this.cache.delete(clean); }
+            while (this.cacheBytes + bytes.byteLength > this.maxCacheBytes && this.cache.size > 0) {
+              const oldest = this.cache.keys().next().value;
+              const oldVal = this.cache.get(oldest);
+              this.cache.delete(oldest);
+              this.cacheBytes -= oldVal ? oldVal.byteLength : 0;
+            }
+            this.cache.set(clean, bytes);
+            this.cacheBytes += bytes.byteLength;
+          }
           this.statsData.fetched += 1;
           this.statsData.bytesFetched += bytes.byteLength;
           this.statsData.fetchedBins.push({ name: clean, bytes: bytes.byteLength });
@@ -148,17 +161,15 @@ export class BinLazyFs {
     const warmed = [];
     const alreadyCached = [];
     let bytesLoaded = 0;
-    await Promise.all(
-      target.map(async (clean) => {
-        const meta = this.entries.get(clean);
-        if (!meta) {return;}
-        const had = this.cache.has(clean);
-        const bytes = await this.loadBytes(clean, meta);
-        bytesLoaded += bytes.byteLength;
-        if (had) {alreadyCached.push(clean);}
-        else {warmed.push(clean);}
-      })
-    );
+    for (const clean of target) {
+      const meta = this.entries.get(clean);
+      if (!meta) {continue;}
+      const had = this.cache.has(clean);
+      const bytes = await this.loadBytes(clean, meta);
+      bytesLoaded += bytes.byteLength;
+      if (had) {alreadyCached.push(clean);}
+      else {warmed.push(clean);}
+    }
     return {
       warmed: warmed.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
       alreadyCached: alreadyCached.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
@@ -184,7 +195,7 @@ const recentManifests = new WeakMap();
 const manifestTtlMs = 60_000;
 let releaseManifest;
 let sharedR2Manifest = null;
-const SHARED_BIN_CACHE_MAX_BYTES = 24 * 1024 * 1024;
+const SHARED_BIN_CACHE_MAX_BYTES = 8 * 1024 * 1024;
 const SHARED_BIN_CACHE = new Map();
 let sharedBinCacheBytes = 0;
 
