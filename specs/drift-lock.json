@@ -48,7 +48,7 @@
       "specSha256": "45553607dfac921e0a5591cc0fe81852bff31ebae6eaf4d9ba62ef6a6e5dbe0a",
       "ownerFiles": {
         "src/box-preview.mjs": "7b9cb4a817decb08af995e0b50e51c6394bec7ed07048be51d132e0796badd6b",
-        "src/hot-reload.mjs": "fe01fb1bffcd22041833bf106c724df0568667280b35ecf7ede8abd586167339",
+        "src/hot-reload.mjs": "e05835f65bf510f3d3ee7956f7a5c7a9d16f840ccd5694a8687914578c0d581a",
         "src/rail-gate.mjs": "27e7eac6edd838aafe1350b0ab9229d9937e4df0b9a0cd20ee17f53f7fdb3292",
         "src/rail-triad.mjs": "49b40607e31964be203dcf6ed95f50128fe7231d5a65960cc2a41bf342aa2495"
       }

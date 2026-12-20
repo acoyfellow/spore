@@ -263,7 +263,7 @@ export function injectWorkspaceHmrHtml(html, { appBase } = {}) {
     "})();",
     "</script>",
   ].join("");
-  const bodyIdx = lastMatchIndex(source, "<\\/body>");
+  const bodyIdx = lastMatchIndex(source, String.raw`<\/body>`);
   if (bodyIdx >= 0) {return source.slice(0, bodyIdx) + script + source.slice(bodyIdx);}
   return source + script;
 }
