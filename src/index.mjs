@@ -1,3 +1,4 @@
+import { AdapterFs } from "./adapter-fs.mjs";
 import { TtsFs } from "./tts-fs.mjs";
 import { DirtyPageBitset, createVirtualPageTable } from "./delta-overlay.mjs";
 import { executeSporeGraph } from "./core/graph.mjs";
@@ -577,6 +578,13 @@ export class LinuxBox extends DurableObject {
     return this.faultDiskFs;
   }
 
+  getAdapterFs() {
+    if (!this.adapterFs) {
+      this.adapterFs = new AdapterFs();
+    }
+    return this.adapterFs;
+  }
+
   getTtsFs() {
     if (!this.ttsFs) {
       this.ttsFs = new TtsFs({
@@ -809,6 +817,7 @@ export class LinuxBox extends DurableObject {
             "/mnt/faultdisk": this.getFaultDiskFs(),
             "/mnt/swarm": this.getSwarmFs(),
             "/mnt/tts": this.getTtsFs(),
+            "/mnt/adapter": this.getAdapterFs(),
             "/mnt/llm": this.getLlmFs(),
             "/mnt/net": this.getNetFs(),
             "/mnt/libcf": this.getLibcfFs(),
