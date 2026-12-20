@@ -77,3 +77,19 @@ test("DirtyPageBitset tracks 16384 4-KiB pages in 2 KiB and restores only dirty 
   assert.equal(live[3 * 4096], 0x5a);
   assert.equal(live[41 * 4096 + 7], 0x5a);
 });
+
+
+test("VirtualPageTable: applyPageSwaps and revertPageSwaps reject OOB/non-integer indices atomically", async () => {
+  const { createVirtualPageTable, applyPageSwaps, revertPageSwaps } = await import("../src/delta-overlay.mjs");
+  const vpt = createVirtualPageTable(16384);
+  assert.throws(() => applyPageSwaps(vpt, [[5, 16384]]), RangeError);
+  assert.equal(vpt[5], 5);
+  assert.throws(() => applyPageSwaps(vpt, [[1, 2], [5, 16384]]), RangeError);
+  assert.equal(vpt[1], 1);
+  assert.equal(vpt[2], 2);
+  assert.equal(vpt[5], 5);
+  assert.throws(() => applyPageSwaps(vpt, [[-1, 2]]), RangeError);
+  assert.throws(() => applyPageSwaps(vpt, [[1.5, 2]]), RangeError);
+  assert.throws(() => revertPageSwaps(vpt, [[5, 16384]]), RangeError);
+  assert.equal(vpt[5], 5);
+});

@@ -139,7 +139,22 @@ export function createVirtualPageTable(totalPages = 16384) {
   return table;
 }
 
+function validatePageSwaps(vpt, swaps) {
+  const len = vpt.length;
+  for (let i = 0; i < swaps.length; i++) {
+    const pair = swaps[i];
+    if (!pair || pair.length < 2) {
+      throw new RangeError(`Invalid page swap entry at index ${i}`);
+    }
+    const [a, b] = pair;
+    if (!Number.isInteger(a) || a < 0 || a >= len || !Number.isInteger(b) || b < 0 || b >= len) {
+      throw new RangeError(`Page swap out of bounds: [${a}, ${b}] for table length ${len}`);
+    }
+  }
+}
+
 export function applyPageSwaps(vpt, swaps) {
+  validatePageSwaps(vpt, swaps);
   for (let i = 0; i < swaps.length; i++) {
     const [a, b] = swaps[i];
     const tmp = vpt[a];
@@ -150,6 +165,7 @@ export function applyPageSwaps(vpt, swaps) {
 }
 
 export function revertPageSwaps(vpt, swaps) {
+  validatePageSwaps(vpt, swaps);
   for (let i = swaps.length - 1; i >= 0; i--) {
     const [a, b] = swaps[i];
     const tmp = vpt[a];
