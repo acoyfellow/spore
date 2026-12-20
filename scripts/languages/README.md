@@ -7,7 +7,7 @@ Write `examples/languages/hello.ultra` via `write_file`. Call `language_exec` wi
 `run`, `test`, and `bench` also support .js, .py and .lua. Bench runs five times,
 checking each result. Ultra reports aggregate batchMs for five executions within one shadow guest; it does not accept benchmark stdin. Guest execMs includes startup; never compare directly with host wallUs.
 
-## Zero v0.12.0
+## Zero v0.14.0
 
 Write `examples/languages/sum.hex` as `sum.hex`. `language_exec` action `check`
 verifies it on ARM64. On a separate isolated Linux x86-64 host, install upstream
