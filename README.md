@@ -193,9 +193,18 @@ node scripts/verify-doors.mjs https://spore.customer0.dev
 
 ---
 
+## Kernel Shrink Sidecar & Plan 9 `/mnt/*` VFS
+
+- **Shrunk Linux 7.3.4+ Wasm (`core-tiny.wasm`):** Built with `kw_tiny.config` (`-Os`, `KWEMU_JIT=0`, desktop/hardware drivers stripped) — **`1.702 MiB` gzip-9** (**−54.7%** vs the `3.76 MiB` stock kernel), `5.86 ms` V8 compile. Live as an opt-in sidecar Worker (`spore-kernel-exec`, **`1.904 MiB` total Worker gzip**, `4 ms` startup) bound via `env.KERNEL_EXEC` (`POST /kernel-exec`). Full benchmarks & live showcase: [`acoyfellow/kernel-lab`](https://spore.customer0.dev/acoyfellow/kernel-lab).
+- **`/mnt/typecheck`:** Plan 9 TypeScript 7.1 type-checker delegating to `env.TSRS` (`tsc-rs-worker` / `@tsrs/wasm@7.1.0`) with **`0 B` Wasm** in the main Worker. Write TS to `/mnt/typecheck/check` or `'workspace'` to `/mnt/typecheck/run`, then read `/mnt/typecheck/summary` and `/mnt/typecheck/diagnostics.json`.
+- **`/mnt/tts`:** Zero-egress MIT `snt_tiny` speech synthesis (`53 KB` f16 weights pinned by SHA-256 in R2).
+- **`/mnt/adapter`:** Zero-diff `PTE1` / `QRP1` hot-swap weight/steering cartridges.
+
+---
+
 ## Honest Limits
 
-- **Cloudflare Workers Paid plan** is required for SQLite Durable Objects and the `~8.1 MiB` gzipped Worker bundle (10 MiB limit).
+- **Cloudflare Workers Paid plan** is required for SQLite Durable Objects and the `~4.96 MiB` gzipped Worker bundle (10 MiB limit).
 - **64 MiB guest RAM & `jit: false`:** Binaries inside the Linux Wasm guest (`/opt/spore`) must be static `aarch64-linux-musl` executables without JIT. Heavy native/JIT workloads belong on dedicated compute or Spore's local `gvx` bridge (`scripts/gvx-spore-bridge.mjs`).
 - **Persistence boundary:** `/workspace`, commit history, and saved RAM page-delta snapshots persist in DO SQLite; `/tmp` and ephemeral rootfs changes reset on VM reboot or DO eviction.
 - **Airgapped by default:** Outbound guest network is denied unless explicitly allowlisted through the host HTTP proxy (`src/net-proxy.mjs`), which cuts off automatically on secret taint.
