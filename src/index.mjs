@@ -9432,6 +9432,15 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         { status: result.status || (result.ok ? 200 : 400), headers: { "cache-control": "no-store" } },
       );
     }
+    if (url.pathname === "/SKILL.md" || url.pathname === "/skill.md") {
+      return new Response(buildSkillMd(url.origin), {
+        headers: {
+          "content-type": "text/markdown; charset=utf-8",
+          "access-control-allow-origin": "*",
+          "cache-control": "public, max-age=3600",
+        },
+      });
+    }
     if (request.method === "GET" && env.ASSETS) {
       const extRoute = parseExternalGitRoute(url.pathname, { selfHost: url.hostname });
       if (extRoute) {
@@ -10055,15 +10064,6 @@ async function handleSporeWorkerFetch(request, env, ctx) {
     if (url.pathname === "/llms.txt") {
       return new Response(buildLlmsTxt(url.origin), {
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" },
-      });
-    }
-    if (url.pathname === "/SKILL.md" || url.pathname === "/skill.md") {
-      return new Response(buildSkillMd(url.origin), {
-        headers: {
-          "content-type": "text/markdown; charset=utf-8",
-          "access-control-allow-origin": "*",
-          "cache-control": "public, max-age=3600",
-        },
       });
     }
     if (url.pathname === "/openapi.json") {
