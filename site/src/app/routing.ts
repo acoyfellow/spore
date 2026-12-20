@@ -15,6 +15,8 @@ export const applyThemeDom = (theme: Theme) => {
   const root = document.documentElement;
   if (theme === "dark") {root.classList.add("dark");}
   else {root.classList.remove("dark");}
+  root.dataset.theme = theme;
+  root.style.colorScheme = theme;
   syncCloudtermTheme();
   try {
     localStorage.setItem("spore-theme", theme);

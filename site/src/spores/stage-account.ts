@@ -97,13 +97,19 @@ export function renderAccountView<M>(
         .attr("type", "button")
         .id("btn-theme-light")
         .attr("aria-pressed", theme === "light" ? "true" : "false")
-        .on("click", () => (theme === "dark" ? opts.onToggleTheme() : undefined))
+        .on("click", () => {
+          const isDark = typeof document !== "undefined" ? document.documentElement.classList.contains("dark") : theme === "dark";
+          return isDark ? opts.onToggleTheme() : undefined;
+        })
         .children("Light"),
       h.button
         .attr("type", "button")
         .id("btn-theme-dark")
         .attr("aria-pressed", theme === "dark" ? "true" : "false")
-        .on("click", () => (theme === "light" ? opts.onToggleTheme() : undefined))
+        .on("click", () => {
+          const isDark = typeof document !== "undefined" ? document.documentElement.classList.contains("dark") : theme === "dark";
+          return isDark ? undefined : opts.onToggleTheme();
+        })
         .children("Dark")
     )
   );

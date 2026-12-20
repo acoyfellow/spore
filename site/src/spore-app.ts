@@ -709,7 +709,8 @@ export const SporeApp = Html.component({
           : next.run(SyncTitle.make({ page, docSlug, box, lab }));
       },
       ToggledTheme: () => {
-        const next: Theme = $.model.theme === "dark" ? "light" : "dark";
+        const domDark = typeof document !== "undefined" ? document.documentElement.classList.contains("dark") : $.model.theme === "dark";
+        const next: Theme = domDark ? "light" : "dark";
         return $.set({ ...$.model, theme: next }).run(ApplyTheme.make({ theme: next }));
       },
       CopiedDocBlock: ({ key, text }) =>
