@@ -10,8 +10,8 @@ const binDst = join(dst, "bin");
 const cacheDir = join(root, ".cache");
 
 const KERNEL_ASSET = {
-  url: "https://github.com/acoyfellow/spore/releases/download/kernel-kw-warden-f96a75b6/unkernel.wasm",
-  sha256: "f0758ed6280af63246bfb98e0b5c00e929d0873140456c0b86e2262542547647",
+  url: "https://github.com/acoyfellow/spore/releases/download/kernel-core-tiny-v7.3.4/core-tiny.wasm",
+  sha256: "d5fa6b0dc43dfd60dbd62e792b7271b7607f7e86aeaa473c368ca46d2ea67551",
 };
 
 const SDK_COMMIT = "f96a75b6b47e3fbaf9b184f32e960801c2b1c91f";
