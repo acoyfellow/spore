@@ -390,6 +390,16 @@ import {
   renderHeadMeta,
   repoCoverSeo,
 } from "./seo.mjs";
+import {
+  buildTryBoxName,
+  buildTryPayload,
+  buildTrySeedHtml,
+  createTryRateLimiter,
+  sanitizeTryBoxName,
+  TRY_CORS_HEADERS,
+  TRY_PREVIEW_OWNER,
+  TRY_TTL_SECONDS,
+} from "./try-ephemeral.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
 import { buildExecAuditReceipt, normalizeExecCapabilities } from "./exec-audit.mjs";
 import {
@@ -407,6 +417,7 @@ const MEMORY_MIB = 64;
 const DEFAULT_EXEC_TIMEOUT_MS = 15_000;
 const MAX_EXEC_TIMEOUT_MS = 30_000;
 const WORKER_LLM_RATE_LIMITER = new LlmRateLimiter();
+const TRY_RATE_LIMITER = createTryRateLimiter();
 
 function extractClientIp(request) {
   const fromSpore = request?.headers?.get?.("x-spore-client-ip");
@@ -7581,9 +7592,15 @@ async function handlePreviewRoutes(request, env, url) {
   const mount = preview?.kind === "previews" ? preview : parseMount(url.pathname);
   if (mount?.kind === "apps" || mount?.kind === "previews") {
     const { owner, name: box, subpath } = mount;
-    const target = mount.parent
+    let target = mount.parent
       ? await resolveBranchRoute(mount, (name, routeOwner) => resolveAuthorizedBoxTarget(name, request, env, { routeOwner }))
       : await resolveAuthorizedBoxTarget(box, request, env, { routeOwner: owner });
+    if (!target.ok && !mount.parent && mount.kind === "apps" && owner === TRY_PREVIEW_OWNER) {
+      const anonPreview = await resolveAuthorizedBoxTarget(box, request, env);
+      if (anonPreview.ok && String(anonPreview.record?.ownerSub || "") === ANON_OWNER_SUB) {
+        target = { ...anonPreview, ownerHandle: TRY_PREVIEW_OWNER };
+      }
+    }
     if (!target.ok) {return new Response("Not found", { status: 404 });}
     if (subpath === "/@vite/ws") {
       const socketUrl = new URL(request.url);
@@ -9440,6 +9457,77 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           "cache-control": "public, max-age=3600",
         },
       });
+    }
+    if (url.pathname === "/try" && request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: TRY_CORS_HEADERS });
+    }
+    if (url.pathname === "/try" && request.method === "POST") {
+      const verdict = TRY_RATE_LIMITER.consume(extractClientIp(request));
+      if (!verdict.allowed) {
+        return Response.json(
+          { ok: false, code: "TRY_RATE_LIMITED", error: "Too many ephemeral spores from this address. Retry in " + verdict.retryAfterSec + "s." },
+          { status: 429, headers: { ...TRY_CORS_HEADERS, "retry-after": String(verdict.retryAfterSec) } }
+        );
+      }
+      if (!env?.SPORE) {
+        return Response.json(
+          { ok: false, code: "TRY_UNAVAILABLE", error: "Ephemeral spores are unavailable on this deployment." },
+          { status: 503, headers: TRY_CORS_HEADERS }
+        );
+      }
+      const tryBody = await request.json().catch(() => ({}));
+      const requestedTryName = String(tryBody?.name || tryBody?.slug || url.searchParams.get("name") || "").trim();
+      const tryBoxName = requestedTryName ? sanitizeTryBoxName(requestedTryName) : buildTryBoxName();
+      if (!tryBoxName) {
+        return Response.json(
+          { ok: false, code: "INVALID_TRY_BOX_NAME", error: "Ephemeral box names must be 2-48 lowercase letters, digits, dots, underscores, or hyphens." },
+          { status: 400, headers: TRY_CORS_HEADERS }
+        );
+      }
+      const maxTryBoxes = Number(env?.SPORE_MAX_TRY_BOXES || env?.SPORE_MAX_ANON_BOXES || 64);
+      const anonTry = await callBoxRegistry(env, "ensure-anon", { name: tryBoxName, maxAnonBoxes: maxTryBoxes });
+      if (!anonTry.data?.ok) {
+        return Response.json(
+          { ok: false, code: anonTry.data?.code || "TRY_BOX_REJECTED", error: anonTry.data?.error || "Ephemeral spore creation rejected." },
+          { status: anonTry.status || anonTry.data?.status || 400, headers: TRY_CORS_HEADERS }
+        );
+      }
+      const tryInternalOrigin = ["https:", "", "spore.internal"].join("/");
+      if (Array.isArray(anonTry.data?.pruned)) {
+        for (const prunedTryBox of anonTry.data.pruned) {
+          env.SPORE.get(env.SPORE.idFromName(prunedTryBox))
+            .fetch(new Request(tryInternalOrigin + "/reset?box=" + encodeURIComponent(prunedTryBox) + "&wipe=1", { method: "POST" }))
+            .catch(() => {});
+        }
+      }
+      const tryDoName = anonTry.data.record.doName;
+      const trySeed = await env.SPORE.get(env.SPORE.idFromName(tryDoName))
+        .fetch(
+          new Request(tryInternalOrigin + "/files/index.html?box=" + encodeURIComponent(tryDoName), {
+            method: "PUT",
+            headers: { "content-type": "text/html; charset=utf-8", "x-spore-box": tryDoName },
+            body: buildTrySeedHtml({ box: tryDoName, origin: url.origin }),
+          })
+        )
+        .then((res) => Boolean(res?.ok))
+        .catch(() => false);
+      if (!trySeed) {
+        return Response.json(
+          { ok: false, code: "TRY_SEED_FAILED", error: "Ephemeral spore was created but the starter page could not be written." },
+          { status: 500, headers: TRY_CORS_HEADERS }
+        );
+      }
+      recordSporeEvent(env, {
+        event: "try_box_create",
+        target: tryDoName,
+        outcome: "ok",
+        actor: "anon",
+        detail: String(request?.cf?.colo || "local"),
+      });
+      return Response.json(
+        buildTryPayload({ origin: url.origin, box: tryDoName, ttlSeconds: TRY_TTL_SECONDS }),
+        { status: 201, headers: TRY_CORS_HEADERS }
+      );
     }
     if (request.method === "GET" && env.ASSETS) {
       const extRoute = parseExternalGitRoute(url.pathname, { selfHost: url.hostname });
