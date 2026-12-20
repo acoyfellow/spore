@@ -25,6 +25,7 @@ import { createKwWardenHost, createWardenGuardedFs, SporeWarden } from "./kw-war
 import { enforceKernelReceipt, EnvelopeStore, lockEnvelope, observeKernelReceipt } from "./envelope.mjs";
 import { hashWorkspaceEntries, ReceiptChainStore, summarizeKernelReceipt, summarizeProofBundle, verifyReceiptChain } from "./receipt-chain.mjs";
 import { runForkRace } from "./fork-judge.mjs";
+import { shouldBypassWasm, streamTier3Object, tier3Headers } from "./tier3-passthrough.mjs";
 import { runWasmAirgapEval } from "./wasm-airgap.mjs";
 import { auditExecutionEnvSecrets, runZeroSecretBrokerDemo } from "./secret-broker.mjs";
 import {
@@ -5912,6 +5913,44 @@ async function handleCellRoutes(request, env, url) {
   return null;
 }
 
+function tier3BucketReady(env) {
+  const bucket = env?.R2 || env?.TIER3 || env?.SPORE_BINS;
+  return Boolean(
+    bucket &&
+      typeof bucket.get === "function" &&
+      typeof bucket.put === "function" &&
+      typeof bucket.head === "function" &&
+      typeof bucket.delete === "function"
+  );
+}
+
+async function handleTier3FileBypass({ request, env, url, innerPath, target }) {
+  if (!innerPath.startsWith("/files/")) {return null;}
+  if (!tier3BucketReady(env)) {return null;}
+  const method = request.method;
+  if (method !== "GET" && method !== "HEAD" && method !== "PUT") {return null;}
+  const rel = decodeURIComponent(innerPath.slice("/files".length));
+  const contentType = request.headers.get("content-type") || "";
+  const declaredLength = Number(request.headers.get("content-length") || 0);
+  const forced = url.searchParams.get("tier") === "3" || request.headers.get("x-spore-tier") === "3";
+  if (method === "PUT") {
+    if (!forced && !shouldBypassWasm(declaredLength, contentType)) {return null;}
+    return streamTier3Object({
+      env,
+      box: target.box,
+      key: rel,
+      request,
+      method: "PUT",
+      contentType,
+      byteLength: declaredLength,
+    });
+  }
+  if (forced) {
+    return streamTier3Object({ env, box: target.box, key: rel, request, method });
+  }
+  return null;
+}
+
 function gitAuthErrorResponse({ status = 401, code = "AUTH_REQUIRED", error = "Authentication required for Git access." }) {
   const headers = { "cache-control": "no-store" };
   if (status === 401) {
@@ -11478,6 +11517,36 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       if (innerPath.startsWith("/_")) {
         return new Response("Not found", { status: 404 });
       }
+      const tier3Match = innerPath.match(/^\/tier3\/([^/]+)\/(.+)$/);
+      if (tier3Match) {
+        const tier3Box = decodeURIComponent(tier3Match[1]).trim().toLowerCase();
+        const tier3ObjectPath = decodeURIComponent(tier3Match[2]);
+        const tier3Write = request.method !== "GET" && request.method !== "HEAD";
+        const tier3Target = await resolveAuthorizedBoxTarget(tier3Box, request, env, {
+          requireWrite: tier3Write,
+          action: tier3Write ? "write" : "read",
+        });
+        if (!tier3Target.ok) {
+          return Response.json(tier3Target, { status: tier3Target.status || 401 });
+        }
+        if (tier3Target.readOnly && tier3Write) {
+          return Response.json(
+            {
+              ok: false,
+              code: "UNCLAIMED_READ_ONLY",
+              error: "Unclaimed external preview is read-only. Fork or Claim it into your Spore account to edit.",
+            },
+            { status: 403, headers: tier3Headers() }
+          );
+        }
+        return streamTier3Object({
+          env,
+          box: tier3Target.box,
+          key: tier3ObjectPath,
+          request,
+          method: request.method,
+        });
+      }
       const rawBoxParam = String(url.searchParams.get("box") || "").trim().toLowerCase();
       const scopedFile = innerPath === "/files" || innerPath.startsWith("/files/") || innerPath === "/history" || innerPath === "/rewind";
       const routeOwner = scopedFile && url.searchParams.has("owner") ? url.searchParams.get("owner") : null;
@@ -11516,6 +11585,8 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           { status: 403 }
         );
       }
+      const tier3Bypass = await handleTier3FileBypass({ request, env, url, innerPath, target });
+      if (tier3Bypass) {return tier3Bypass;}
       const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
       const forwardHeaders = new Headers(request.headers);
       forwardHeaders.set("x-spore-client-ip", extractClientIp(request));
@@ -11540,6 +11611,21 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         headers: forwardHeaders,
         body: forwardBody,
       }));
+      if (
+        doRes.status === 404 &&
+        (request.method === "GET" || request.method === "HEAD") &&
+        innerPath.startsWith("/files/") &&
+        tier3BucketReady(env)
+      ) {
+        const tier3Fallback = await streamTier3Object({
+          env,
+          box: target.box,
+          key: decodeURIComponent(innerPath.slice("/files".length)),
+          request,
+          method: request.method,
+        });
+        if (tier3Fallback.status !== 404) {return tier3Fallback;}
+      }
       if (target.actor) {
         await callRegistrySubRoute(env, "POST", "/_registry/crew/audit", {
           box: target.box.toLowerCase(),
