@@ -237,3 +237,33 @@ export function createRailEventStream({ boxName, releaseId, version, signal } = 
     },
   });
 }
+
+
+export function injectWorkspaceHmrHtml(html, { appBase } = {}) {
+  const source = typeof html === "string" ? html : String(html ?? "");
+  if (source.includes("data-spore-workspace-hmr")) {return source;}
+  const wsPath = `${String(appBase || "").replace(/\/$/, "")}/@vite/ws`;
+  const script = [
+    '<script data-spore-workspace-hmr="1">',
+    "(function(){",
+    "var wsPath=" + jsString(wsPath) + ";",
+    "var ws=null;var retry=null;",
+    "function connect(){",
+    "try{",
+    "var u=(location.protocol==='https:'?'wss:':'ws:')+String.fromCharCode(47,47)+location.host+wsPath;",
+    "ws=new WebSocket(u);",
+    "ws.addEventListener('message',function(ev){",
+    "try{var d=JSON.parse(ev.data);if(d&&(d.type==='update'||d.type==='full-reload')){if(ws){ws.close();}document.documentElement.style.transition='opacity 120ms ease';document.documentElement.style.opacity='0.4';setTimeout(function(){location.reload();},120);}}catch(_){}",
+    "});",
+    "ws.addEventListener('close',function(){clearTimeout(retry);retry=setTimeout(connect,2000);});",
+    "}catch(_){}",
+    "}",
+    "connect();",
+    "window.addEventListener('pagehide',function(){clearTimeout(retry);if(ws){ws.close();}});",
+    "})();",
+    "</script>",
+  ].join("");
+  const bodyIdx = lastMatchIndex(source, "<\\/body>");
+  if (bodyIdx >= 0) {return source.slice(0, bodyIdx) + script + source.slice(bodyIdx);}
+  return source + script;
+}

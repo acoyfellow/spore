@@ -193,7 +193,7 @@ import { ChatFs } from "./chat-fs.mjs";
 import { OnDemandBufferArena } from "./mem-reclaimer.mjs";
 import { TaskOverlayManager } from "./r2-overlays.mjs";
 import { IfcLattice, IFC_LABELS, ifcLabelNames } from "./ifc-lattice.mjs";
-import { createRailEventStream, injectRailLiveReloadHtml, RailWsHub, resolveDeployVersion, stampVersionHeader } from "./hot-reload.mjs";
+import { createRailEventStream, injectRailLiveReloadHtml, injectWorkspaceHmrHtml, RailWsHub, resolveDeployVersion, stampVersionHeader } from "./hot-reload.mjs";
 import { getRuntimeBootTelemetry, listRuntimes, normalizeRuntimeId, recordRuntimeBootTelemetry } from "./runtimes.mjs";
 import { askSealedImprint, loadImprintSeal, persistImprintSeal, sealCommitImprint } from "./imprint.mjs";
 import { CAPA_CATALOG, invokeCapaOperation, projectCapaPlan9Tree } from "./capa-fs.mjs";
@@ -7611,7 +7611,11 @@ async function handlePreviewRoutes(request, env, url) {
       headers.delete("content-length");
       const bridgeNonce = crypto.randomUUID().replaceAll("-", "");
       headers.set("x-spore-preview-bridge-nonce", bridgeNonce);
-      const htmlWithClaims = injectPreviewClaimsBridge(await res.text(), { boxName: box, owner, bridgeNonce });
+      const previewMode = res.headers.get("x-spore-preview-mode") || "";
+      const rawPreviewHtml = target.record?.visibility !== "private" && previewMode !== "vite-hmr"
+        ? injectWorkspaceHmrHtml(await res.text(), { appBase })
+        : await res.text();
+      const htmlWithClaims = injectPreviewClaimsBridge(rawPreviewHtml, { boxName: box, owner, bridgeNonce });
       return new Response(
         injectPreviewScoutSensor(htmlWithClaims, box, {
           inline: includeInline,
