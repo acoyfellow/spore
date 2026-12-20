@@ -755,6 +755,151 @@ export function renderPublicProfileView<M>(
       );
   };
 
+
+const CONTRIB_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const CONTRIB_LEVELS = [
+  "bg-[var(--sp-recessed)] border border-[var(--sp-hairline)]/60",
+  "bg-[#bbf7d0] dark:bg-[#14532d] border border-[#86efac]/50 dark:border-[#166534]",
+  "bg-[#4ade80] dark:bg-[#166534] border border-[#22c55e]/50 dark:border-[#15803d]",
+  "bg-[#22c55e] dark:bg-[#15803d] border border-[#16a34a]/50 dark:border-[#22c55e]/60",
+  "bg-[#15803d] dark:bg-[#4ade80] border border-[#166534] dark:border-[#86efac]/70",
+];
+
+function buildContributionGraph<Msg>(
+  h: Html<Msg>,
+  boxes: ReadonlyArray<ProfileBoxItem>,
+  joinedAt?: string
+) {
+  const dayMs = 86_400_000;
+  const counts = new Map<string, number>();
+  const bump = (iso: string | undefined, weight = 1) => {
+    if (!iso) {return;}
+    const t = Date.parse(iso);
+    if (!Number.isFinite(t)) {return;}
+    const key = new Date(t).toISOString().slice(0, 10);
+    counts.set(key, (counts.get(key) || 0) + weight);
+  };
+  for (const b of boxes) {
+    bump(b.createdAt, 1);
+    if (b.updatedAt && b.updatedAt.slice(0, 10) !== (b.createdAt || "").slice(0, 10)) {
+      bump(b.updatedAt, Math.max(1, Math.min(3, b.branchCount || 1)));
+    }
+  }
+  bump(joinedAt, 1);
+
+  const now = new Date();
+  const endUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const endDow = new Date(endUtc).getUTCDay();
+  const totalWeeks = 53;
+  const startUtc = endUtc - ((totalWeeks - 1) * 7 + endDow) * dayMs;
+
+  let totalContributions = 0;
+  let activeDays = 0;
+  let maxCount = 0;
+  const weeks: Array<Array<{ key: string; count: number; future: boolean; label: string }>> = [];
+  const monthMarkers: Array<{ weekIndex: number; label: string }> = [];
+  let lastMonth = -1;
+
+  for (let w = 0; w < totalWeeks; w++) {
+    const col: Array<{ key: string; count: number; future: boolean; label: string }> = [];
+    for (let d = 0; d < 7; d++) {
+      const ts = startUtc + (w * 7 + d) * dayMs;
+      const dt = new Date(ts);
+      const future = ts > endUtc;
+      const key = dt.toISOString().slice(0, 10);
+      const count = future ? 0 : counts.get(key) || 0;
+      if (!future && count > 0) {
+        totalContributions += count;
+        activeDays += 1;
+        if (count > maxCount) {maxCount = count;}
+      }
+      if (d === 0 && !future) {
+        const m = dt.getUTCMonth();
+        if (m !== lastMonth) {
+          monthMarkers.push({ weekIndex: w, label: CONTRIB_MONTHS[m] });
+          lastMonth = m;
+        }
+      }
+      const label = `${CONTRIB_MONTHS[dt.getUTCMonth()]} ${dt.getUTCDate()}, ${dt.getUTCFullYear()}`;
+      col.push({ key, count, future, label });
+    }
+    weeks.push(col);
+  }
+
+  const levelFor = (c: number) => {
+    if (c <= 0) {return 0;}
+    if (maxCount <= 1) {return 2;}
+    const ratio = c / maxCount;
+    if (ratio <= 0.25) {return 1;}
+    if (ratio <= 0.5) {return 2;}
+    if (ratio <= 0.75) {return 3;}
+    return 4;
+  };
+
+  return h.section.class("flex flex-col gap-2.5").children(
+    h.div.class("flex items-baseline justify-between gap-2 flex-wrap").children(
+      h.h2.class("text-sm font-semibold text-[var(--sp-text)] m-0").children(
+        `${totalContributions} ${totalContributions === 1 ? "contribution" : "contributions"} in the last year`
+      ),
+      h.span.class("text-xs text-[var(--sp-text-muted)] font-mono").children(
+        `${activeDays} active ${activeDays === 1 ? "day" : "days"}`
+      )
+    ),
+    h.div.class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-base)] p-3.5 flex flex-col gap-2.5").children(
+      h.div.class("overflow-x-auto pb-1").children(
+        h.div.class("inline-flex flex-col gap-1 min-w-max").children(
+          h.div.class("flex items-center pl-7 h-3.5 relative text-[10px] font-mono text-[var(--sp-text-muted)]").children(
+            ...monthMarkers.map((m) =>
+              h.span
+                .attr("style", `position:absolute;left:${28 + m.weekIndex * 13}px;`)
+                .children(m.label)
+            )
+          ),
+          h.div.class("flex items-start gap-1.5").children(
+            h.div.class("w-6 shrink-0 grid grid-rows-7 gap-[3px] text-[9.5px] leading-[10px] font-mono text-[var(--sp-text-muted)] select-none").children(
+              h.span.children(""),
+              h.span.children("Mon"),
+              h.span.children(""),
+              h.span.children("Wed"),
+              h.span.children(""),
+              h.span.children("Fri"),
+              h.span.children("")
+            ),
+            h.div.class("flex gap-[3px]").children(
+              ...weeks.map((col) =>
+                h.div.class("grid grid-rows-7 gap-[3px]").children(
+                  ...col.map((cell) =>
+                    h.span
+                      .attr(
+                        "title",
+                        cell.future
+                          ? ""
+                          : `${cell.count === 0 ? "No" : cell.count} ${cell.count === 1 ? "contribution" : "contributions"} on ${cell.label}`
+                      )
+                      .class(
+                        cell.future
+                          ? "w-[10px] h-[10px] rounded-[2px] opacity-0"
+                          : `w-[10px] h-[10px] rounded-[2px] ${CONTRIB_LEVELS[levelFor(cell.count)]}`
+                      )
+                  )
+                )
+              )
+            )
+          )
+        )
+      ),
+      h.div.class("flex items-center justify-between gap-2 text-[11px] text-[var(--sp-text-muted)]").children(
+        h.span.children("Based on repository creation and update activity"),
+        h.div.class("flex items-center gap-1 shrink-0").children(
+          h.span.children("Less"),
+          ...CONTRIB_LEVELS.map((cls) => h.span.class(`w-[10px] h-[10px] rounded-[2px] ${cls}`)),
+          h.span.children("More")
+        )
+      )
+    )
+  );
+}
+
   const overviewPanel = h.div.class("flex flex-col gap-8").children(
     h.section.class("flex flex-col gap-3").children(
       h.div.class("flex items-center justify-between gap-3").children(
@@ -794,7 +939,8 @@ export function renderPublicProfileView<M>(
                 : h.span.class("hidden").children("")
             )
         : h.div.class("grid grid-cols-1 md:grid-cols-2 gap-3.5").children(...overviewBoxes.map(renderBoxCard))
-    )
+    ),
+    buildContributionGraph(h, visibleBoxes, profile.createdAt)
   );
 
   const repositoriesPanel = h.div.class("flex flex-col gap-4").children(
