@@ -382,6 +382,7 @@ import { forkWorkspace, handleMcpRequest } from "./mcp.mjs";
 import {
   applyDynamicSeoToHtml,
   buildLlmsTxt,
+  buildSkillMd,
   buildManifest,
   buildRobotsTxt,
   buildSitemapXml,
@@ -10054,6 +10055,15 @@ async function handleSporeWorkerFetch(request, env, ctx) {
     if (url.pathname === "/llms.txt") {
       return new Response(buildLlmsTxt(url.origin), {
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" },
+      });
+    }
+    if (url.pathname === "/SKILL.md" || url.pathname === "/skill.md") {
+      return new Response(buildSkillMd(url.origin), {
+        headers: {
+          "content-type": "text/markdown; charset=utf-8",
+          "access-control-allow-origin": "*",
+          "cache-control": "public, max-age=3600",
+        },
       });
     }
     if (url.pathname === "/openapi.json") {

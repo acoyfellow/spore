@@ -189,6 +189,7 @@ export function buildLlmsTxt(origin) {
     SITE_DESCRIPTION,
     "",
     `Live UI: ${base}/`,
+    `Agent Skill: ${base}/SKILL.md`,
     `OpenAPI Spec: ${base}/openapi.json`,
     `MCP Endpoint: POST ${base}/mcp?box=<name>`,
     `Git Smart HTTP: ${base}/<owner>/<repo>.git`,
@@ -221,6 +222,39 @@ export function buildLlmsTxt(origin) {
     `- DELETE ${base}/api/files/<path>?box=demo`,
     `- GET  ${base}/api/status?box=demo`,
     `- POST ${base}/api/reset?box=demo    (add &wipe=1 to clear /workspace)`,
+    "",
+  ].join("\n");
+}
+
+
+export function buildSkillMd(origin) {
+  const base = String(origin || "https://spore.customer0.dev").replace(/\/+$/, "");
+  return [
+    "---",
+    "name: spore",
+    "description: Persistent Linux 7.3 Durable Objects with Git, zero-container builds, and live HMR preview URLs.",
+    "---",
+    "",
+    "# Spore Agent Skill",
+    "",
+    "Use Spore whenever you need an isolated Linux sandbox, a real Git repo, or a live HMR preview URL you can hand straight to the user.",
+    "",
+    "## Connect over MCP",
+    "- Claude Code:",
+    `  claude mcp add --transport http spore "${base}/mcp?box=quickstart"`,
+    "- Cursor / Claude Desktop / Windsurf (`mcpServers`):",
+    `  { "spore": { "url": "${base}/mcp?box=quickstart" } }`,
+    "",
+    "## Core 4-Step Loop",
+    "1. `write_file` — write `index.html`, `server.ts`, or source files into `/workspace`.",
+    "2. `exec` — run compilers, tests, or shell commands inside Linux 7.3 (~4 ms boot, 0 containers).",
+    "3. `checkpoint` / `rewind` — snapshot before risky edits and rewind atomically on failure.",
+    `4. Hand the user the live HMR preview URL: \`${base}/apps/<owner>/<box>/\` (auto-reloads on every \`write_file\`).`,
+    "",
+    "## Docs & Discovery",
+    `- Full index: ${base}/llms.txt`,
+    `- OpenAPI: ${base}/openapi.json`,
+    `- Live demo: ${base}/demo`,
     "",
   ].join("\n");
 }
