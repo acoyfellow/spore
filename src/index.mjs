@@ -1,3 +1,4 @@
+import { TypecheckFs } from "./typecheck-fs.mjs";
 import { AdapterFs } from "./adapter-fs.mjs";
 import { TtsFs } from "./tts-fs.mjs";
 import { applyKernelExecFilesOut, execViaKernelWorker } from "./kernel-exec-client.mjs";
@@ -579,6 +580,35 @@ export class LinuxBox extends DurableObject {
     return this.faultDiskFs;
   }
 
+  getTypecheckFs() {
+    if (!this.typecheckFs) {
+      this.typecheckFs = new TypecheckFs({
+        env: this.env || null,
+        listWorkspaceFiles: () => {
+          const out = {};
+          const walk = (dir, prefix) => {
+            if (!this.workspaceFs || typeof this.workspaceFs.readdir !== "function") return;
+            for (const entry of this.workspaceFs.readdir(dir) || []) {
+              const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+              if (entry.type === "dir") {
+                if (entry.name !== "node_modules" && entry.name !== ".git") walk(`/${rel}`, rel);
+              } else if (/\.(ts|tsx|mts|cts)$/.test(entry.name)) {
+                try {
+                  const h = this.workspaceFs.open(`/${rel}`);
+                  const st = h.getattr();
+                  if (st.size <= 262144) out[rel] = new TextDecoder().decode(h.read(0, st.size));
+                } catch {}
+              }
+            }
+          };
+          walk("/", "");
+          return out;
+        },
+      });
+    }
+    return this.typecheckFs;
+  }
+
   getAdapterFs() {
     if (!this.adapterFs) {
       this.adapterFs = new AdapterFs();
@@ -819,6 +849,7 @@ export class LinuxBox extends DurableObject {
             "/mnt/swarm": this.getSwarmFs(),
             "/mnt/tts": this.getTtsFs(),
             "/mnt/adapter": this.getAdapterFs(),
+            "/mnt/typecheck": this.getTypecheckFs(),
             "/mnt/llm": this.getLlmFs(),
             "/mnt/net": this.getNetFs(),
             "/mnt/libcf": this.getLibcfFs(),
