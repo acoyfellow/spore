@@ -37,6 +37,8 @@ export const RESERVED_OWNERS = new Set([
   "robots.txt",
   "sitemap.xml",
   "llms.txt",
+  "SKILL.md",
+  "skill.md",
   "manifest.webmanifest",
   "favicon.svg",
   "favicon.ico",
