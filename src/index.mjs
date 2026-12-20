@@ -1,3 +1,4 @@
+import { TtsFs } from "./tts-fs.mjs";
 import { DirtyPageBitset, createVirtualPageTable } from "./delta-overlay.mjs";
 import { executeSporeGraph } from "./core/graph.mjs";
 import { parseWasmHex, runWasmViaLoader, runWasmWithHostIO } from "./wasm-fast-tier.mjs";
@@ -576,6 +577,15 @@ export class LinuxBox extends DurableObject {
     return this.faultDiskFs;
   }
 
+  getTtsFs() {
+    if (!this.ttsFs) {
+      this.ttsFs = new TtsFs({
+        bucket: this.env?.SPORE_BINS || null,
+      });
+    }
+    return this.ttsFs;
+  }
+
   getSwarmFs() {
     if (!this.swarmFs) {
       this.swarmFs = new SwarmFs({
@@ -798,6 +808,7 @@ export class LinuxBox extends DurableObject {
             "/mnt/mcp": this.getMcpFs(this.boxName),
             "/mnt/faultdisk": this.getFaultDiskFs(),
             "/mnt/swarm": this.getSwarmFs(),
+            "/mnt/tts": this.getTtsFs(),
             "/mnt/llm": this.getLlmFs(),
             "/mnt/net": this.getNetFs(),
             "/mnt/libcf": this.getLibcfFs(),
