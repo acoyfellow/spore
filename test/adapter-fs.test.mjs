@@ -49,7 +49,7 @@ test("AdapterFs hot-swaps PTE1 and QRP1 cartridges via /mnt/adapter/load and rev
   assert.ok(names.has("list"));
 
   const h1 = await fs.open("/load");
-  await h1.write(0, makePte1([[0, 35], [1, 4], [2, 11], [3, 32]]));
+  h1.write(0, makePte1([[0, 35], [1, 4], [2, 11], [3, 32]]));
   await h1.close();
 
   const st1 = JSON.parse(new TextDecoder().decode((await fs.open("/status")).read(0, 4096)));
@@ -58,7 +58,7 @@ test("AdapterFs hot-swaps PTE1 and QRP1 cartridges via /mnt/adapter/load and rev
   assert.equal(st1.swapCount, 1);
 
   const h2 = await fs.open("/load");
-  await h2.write(0, makeQrp1(2, 32));
+  h2.write(0, makeQrp1(2, 32));
   await h2.close();
 
   const st2 = JSON.parse(new TextDecoder().decode((await fs.open("/status")).read(0, 4096)));
@@ -66,7 +66,7 @@ test("AdapterFs hot-swaps PTE1 and QRP1 cartridges via /mnt/adapter/load and rev
   assert.equal(st2.loadedCount, 2);
 
   const hr = await fs.open("/revert");
-  await hr.write(0, new TextEncoder().encode("1\n"));
+  hr.write(0, new TextEncoder().encode("1\n"));
   await hr.close();
 
   const st3 = JSON.parse(new TextDecoder().decode((await fs.open("/status")).read(0, 4096)));
