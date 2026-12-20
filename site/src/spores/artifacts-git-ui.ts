@@ -47,7 +47,7 @@ export const ArtifactsGitPanelMount = Mount.make(
             const btn = document.createElement("button");
             btn.type = "button";
             btn.className =
-              "min-h-[26px] px-2 rounded-md border border-[var(--sp-hairline)] bg-[var(--sp-recessed)] hover:bg-[var(--sp-hover)] text-[11px] font-mono text-[var(--sp-text)] cursor-pointer";
+              "min-h-7 px-2 rounded-md border border-[var(--sp-hairline)] bg-[var(--sp-recessed)] hover:bg-[var(--sp-hover)] text-[11px] font-mono text-[var(--sp-text)] cursor-pointer";
             btn.textContent = label;
             btn.onclick = () => {
               void mintToken(scope);
@@ -83,7 +83,7 @@ export const ArtifactsGitPanelMount = Mount.make(
             const copyBtn = document.createElement("button");
             copyBtn.type = "button";
             copyBtn.className =
-              "min-h-[24px] px-2 rounded-md bg-[var(--sp-accent)] text-white text-[11px] font-mono cursor-pointer shrink-0";
+              "min-h-7 px-2 rounded-md bg-[var(--sp-accent)] text-white text-[11px] font-mono cursor-pointer shrink-0";
             copyBtn.textContent = "Copy clone cmd";
             copyBtn.onclick = () => {
               void navigator.clipboard?.writeText(fullCmd);

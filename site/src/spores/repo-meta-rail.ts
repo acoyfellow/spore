@@ -647,7 +647,7 @@ export const RepoMetaRailMount = Mount.make(
               rows.append(btn);
             } else {
               const div = document.createElement("div");
-              div.className = "min-h-6 flex items-center gap-2 text-[12.5px] text-[var(--sp-text-subtle)]";
+              div.className = "min-h-7 flex items-center gap-2 text-[12.5px] text-[var(--sp-text-subtle)]";
               div.textContent = label;
               rows.append(div);
             }

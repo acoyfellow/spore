@@ -595,19 +595,19 @@ export function renderPublicProfileView<M>(
 
       h.div.class("flex flex-col gap-2 pt-3 border-t border-[var(--sp-hairline)] text-xs text-[var(--sp-text-subtle)]").children(
         profile.company
-          ? h.div.class("flex items-center gap-2 min-w-0").children(
+          ? h.div.class("flex items-center gap-2 min-w-0 min-h-6").children(
               buildingIcon(h),
               h.span.class("truncate text-[var(--sp-text)]").children(profile.company)
             )
           : h.span.class("hidden").children(""),
         profile.location
-          ? h.div.class("flex items-center gap-2 min-w-0").children(
+          ? h.div.class("flex items-center gap-2 min-w-0 min-h-6").children(
               mapPinIcon(h),
               h.span.class("truncate").children(profile.location)
             )
           : h.span.class("hidden").children(""),
         profile.website
-          ? h.div.class("flex items-center gap-2 min-w-0").children(
+          ? h.div.class("flex items-center gap-2 min-w-0 min-h-6").children(
               linkIcon(h),
               h.a
                 .attr("href", profile.website)
@@ -618,7 +618,7 @@ export function renderPublicProfileView<M>(
             )
           : h.span.class("hidden").children(""),
         profile.github
-          ? h.div.class("flex items-center gap-2 min-w-0").children(
+          ? h.div.class("flex items-center gap-2 min-w-0 min-h-6").children(
               globeIcon(h),
               h.a
                 .attr("href", `${HTTPS_PREFIX}github.com/${profile.github}`)
@@ -629,7 +629,7 @@ export function renderPublicProfileView<M>(
             )
           : h.span.class("hidden").children(""),
         profile.xHandle
-          ? h.div.class("flex items-center gap-2 min-w-0").children(
+          ? h.div.class("flex items-center gap-2 min-w-0 min-h-6").children(
               atSignIcon(h),
               h.a
                 .attr("href", `${HTTPS_PREFIX}x.com/${profile.xHandle}`)
@@ -640,7 +640,7 @@ export function renderPublicProfileView<M>(
             )
           : h.span.class("hidden").children(""),
         profile.cellUrl
-          ? h.div.class("flex items-center gap-2 min-w-0").children(
+          ? h.div.class("flex items-center gap-2 min-w-0 min-h-6").children(
               chipIcon(h),
               h.a
                 .attr("href", profile.cellUrl)
@@ -651,7 +651,7 @@ export function renderPublicProfileView<M>(
             )
           : h.span.class("hidden").children(""),
         joinedLabel
-          ? h.div.class("flex items-center gap-2 min-w-0").children(
+          ? h.div.class("flex items-center gap-2 min-w-0 min-h-6").children(
               calendarIcon(h),
               h.span.class("truncate").children(`Joined ${joinedLabel}`)
             )
@@ -723,7 +723,7 @@ export function renderPublicProfileView<M>(
         h.div.class("flex flex-col gap-1.5").children(
           h.div.class("flex items-center justify-between gap-2").children(
             repoLink(b)
-              .class("inline-flex items-center gap-1.5 inline-flex items-center min-h-6 font-mono text-sm font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0")
+              .class("inline-flex items-center gap-1.5 min-h-6 font-mono text-sm font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0")
               .children(isPrivate ? lockIcon(h) : repoIcon(h), b.name),
             h.span
               .class("px-2 py-0.5 rounded-full text-[10px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-muted)] shrink-0")
