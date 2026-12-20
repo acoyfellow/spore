@@ -765,11 +765,10 @@ const CONTRIB_LEVELS = [
   "bg-[#15803d] dark:bg-[#4ade80] border border-[#166534] dark:border-[#86efac]/70",
 ];
 
-function buildContributionGraph<Msg>(
-  h: Html<Msg>,
+const buildContributionGraph = (
   boxes: ReadonlyArray<ProfileBoxItem>,
   joinedAt?: string
-) {
+) => {
   const dayMs = 86_400_000;
   const counts = new Map<string, number>();
   const bump = (iso: string | undefined, weight = 1) => {
@@ -881,6 +880,7 @@ function buildContributionGraph<Msg>(
                           ? "w-[10px] h-[10px] rounded-[2px] opacity-0"
                           : `w-[10px] h-[10px] rounded-[2px] ${CONTRIB_LEVELS[levelFor(cell.count)]}`
                       )
+                      .children("")
                   )
                 )
               )
@@ -892,7 +892,7 @@ function buildContributionGraph<Msg>(
         h.span.children("Based on repository creation and update activity"),
         h.div.class("flex items-center gap-1 shrink-0").children(
           h.span.children("Less"),
-          ...CONTRIB_LEVELS.map((cls) => h.span.class(`w-[10px] h-[10px] rounded-[2px] ${cls}`)),
+          ...CONTRIB_LEVELS.map((cls) => h.span.class(`w-[10px] h-[10px] rounded-[2px] ${cls}`).children("")),
           h.span.children("More")
         )
       )
@@ -940,7 +940,7 @@ function buildContributionGraph<Msg>(
             )
         : h.div.class("grid grid-cols-1 md:grid-cols-2 gap-3.5").children(...overviewBoxes.map(renderBoxCard))
     ),
-    buildContributionGraph(h, visibleBoxes, profile.createdAt)
+    buildContributionGraph(visibleBoxes, profile.createdAt)
   );
 
   const repositoriesPanel = h.div.class("flex flex-col gap-4").children(
