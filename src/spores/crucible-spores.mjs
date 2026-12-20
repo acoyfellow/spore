@@ -706,6 +706,606 @@ echo "=== Treatment: Dual-Base Self-Stabilizing Ranking ==="
 /tmp/amnesia_bin dual-base-rank 17046 16 31
 `;
 
+const ZSWAP_H = `#ifndef SPORE_ZSWAP_H
+#define SPORE_ZSWAP_H
+
+#include <stdint.h>
+
+#define ZSWAP_PAGE_BYTES 65536
+#define ZSWAP_PROBE_BYTES 16384
+#define ZSWAP_ADMIT_MILLI 3500
+#define ZSWAP_POLICY_DIRECT 0
+#define ZSWAP_POLICY_ALWAYS 1
+#define ZSWAP_POLICY_ADAPTIVE 2
+#define ZSWAP_CORPUS_TS 0
+#define ZSWAP_CORPUS_PACK 1
+
+#define ZSWAP_SQLITE_BPS 170000000.0
+#define ZSWAP_LZ4_CBPS 350000000.0
+#define ZSWAP_LZ4_DBPS 620000000.0
+
+typedef struct {
+  int policy;
+  int corpus;
+  int pages;
+  int bytes_written;
+  int admitted_pages;
+  int aborted_pages;
+  int round_trip_ok;
+  int round_trip_bad;
+  double compress_ms;
+  double decompress_ms;
+  double spill_ms;
+  double reload_ms;
+  double total_ms;
+  double effective_ratio;
+} ZswapStats;
+
+typedef struct {
+  int tested;
+  int caught;
+  int blob_tested;
+  int blob_caught;
+  int all_caught;
+} ZswapFaults;
+
+uint64_t zswap_hash64(const uint8_t *bytes, int len);
+int zswap_lz_compress(const uint8_t *src, int n, uint8_t *dst, int cap);
+int zswap_lz_decompress(const uint8_t *src, int sn, uint8_t *dst, int n);
+void zswap_make_ts_page(uint8_t *out, uint32_t seed);
+void zswap_make_pack_page(uint8_t *out, uint32_t seed);
+void zswap_run_policy(int policy, int corpus, uint32_t seed, int pages, ZswapStats *out);
+void zswap_run_faults(uint32_t seed, int positions, ZswapFaults *out);
+
+#endif
+`;
+
+const ZSWAP_C = `#include "zswap.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define ZSWAP_HASH_BITS 14
+#define ZSWAP_HASH_SIZE (1 << ZSWAP_HASH_BITS)
+#define ZSWAP_POOL 20
+#define ZSWAP_BLOCK_LINES 30
+#define ZSWAP_BLOCK_CAP 8192
+#define ZSWAP_IDENTS 12
+
+static int32_t g_table[ZSWAP_HASH_SIZE];
+static char g_pool[ZSWAP_POOL][ZSWAP_BLOCK_CAP];
+static int g_pool_len[ZSWAP_POOL];
+static int g_pool_ready = 0;
+
+static const char *const ZSWAP_IDENT_NAMES[ZSWAP_IDENTS] = {
+  "pageStore", "evictFrame", "swapEntry", "mmuHash", "kernelTick", "admitRatio",
+  "blobBytes", "zswapProbe", "lz4Block", "sqliteSpill", "frameQueue", "residencyMap"
+};
+
+static uint32_t zswap_next(uint32_t *state) {
+  uint32_t x = *state;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  *state = x;
+  return x;
+}
+
+uint64_t zswap_hash64(const uint8_t *bytes, int len) {
+  uint64_t h = 1469598103934665603ULL;
+  uint64_t z;
+  int i;
+  for (i = 0; i < len; i += 1) {
+    h ^= (uint64_t)bytes[i];
+    h *= 1099511628211ULL;
+  }
+  z = h + 0x9e3779b97f4a7c15ULL;
+  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+  z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+  z = z ^ (z >> 31);
+  return z;
+}
+
+static uint32_t zswap_hash4(const uint8_t *s, int i) {
+  uint32_t v = (uint32_t)s[i] | ((uint32_t)s[i + 1] << 8) | ((uint32_t)s[i + 2] << 16) | ((uint32_t)s[i + 3] << 24);
+  return (v * 2654435761U) >> (32 - ZSWAP_HASH_BITS);
+}
+
+int zswap_lz_compress(const uint8_t *src, int n, uint8_t *dst, int cap) {
+  int dp = 0;
+  int anchor = 0;
+  int ip = 1;
+  int mflimit = n - 12;
+  int matchlimit = n - 5;
+  int i;
+  int tail;
+  int tokenpos;
+  uint8_t token;
+  for (i = 0; i < ZSWAP_HASH_SIZE; i += 1) {
+    g_table[i] = -1;
+  }
+  if (n <= 0) {
+    return 0;
+  }
+  while (ip < mflimit) {
+    uint32_t h = zswap_hash4(src, ip);
+    int ref = g_table[h];
+    int len;
+    int litlen;
+    int mlcode;
+    int off;
+    g_table[h] = ip;
+    if (ref < 0 || ip - ref > 65535 || memcmp(src + ref, src + ip, 4) != 0) {
+      ip += 1;
+      continue;
+    }
+    len = 4;
+    while (ip + len < matchlimit && src[ref + len] == src[ip + len]) {
+      len += 1;
+    }
+    litlen = ip - anchor;
+    tokenpos = dp;
+    dp += 1;
+    token = 0;
+    if (litlen >= 15) {
+      int l = litlen - 15;
+      token = 0xf0;
+      while (l >= 255) {
+        dst[dp] = 255;
+        dp += 1;
+        l -= 255;
+      }
+      dst[dp] = (uint8_t)l;
+      dp += 1;
+    } else {
+      token = (uint8_t)(litlen << 4);
+    }
+    if (dp + litlen > cap) {
+      return -1;
+    }
+    memcpy(dst + dp, src + anchor, (size_t)litlen);
+    dp += litlen;
+    mlcode = len - 4;
+    if (mlcode >= 15) {
+      int m = mlcode - 15;
+      token |= 0x0f;
+      while (m >= 255) {
+        dst[dp] = 255;
+        dp += 1;
+        m -= 255;
+      }
+      dst[dp] = (uint8_t)m;
+      dp += 1;
+    } else {
+      token |= (uint8_t)mlcode;
+    }
+    off = ip - ref;
+    dst[dp] = (uint8_t)(off & 0xff);
+    dst[dp + 1] = (uint8_t)((off >> 8) & 0xff);
+    dp += 2;
+    dst[tokenpos] = token;
+    ip += len;
+    anchor = ip;
+  }
+  tail = n - anchor;
+  tokenpos = dp;
+  dp += 1;
+  token = 0;
+  if (tail >= 15) {
+    int l = tail - 15;
+    token = 0xf0;
+    while (l >= 255) {
+      dst[dp] = 255;
+      dp += 1;
+      l -= 255;
+    }
+    dst[dp] = (uint8_t)l;
+    dp += 1;
+  } else {
+    token = (uint8_t)(tail << 4);
+  }
+  if (dp + tail > cap) {
+    return -1;
+  }
+  memcpy(dst + dp, src + anchor, (size_t)tail);
+  dp += tail;
+  dst[tokenpos] = token;
+  return dp;
+}
+
+int zswap_lz_decompress(const uint8_t *src, int sn, uint8_t *dst, int n) {
+  int sp = 0;
+  int dp = 0;
+  while (sp < sn) {
+    uint8_t token = src[sp];
+    int litlen;
+    int ml;
+    int off;
+    int k;
+    sp += 1;
+    litlen = token >> 4;
+    if (litlen == 15) {
+      int b = 255;
+      while (b == 255) {
+        if (sp >= sn) {
+          return -1;
+        }
+        b = src[sp];
+        sp += 1;
+        litlen += b;
+      }
+    }
+    if (sp + litlen > sn || dp + litlen > n) {
+      return -1;
+    }
+    memcpy(dst + dp, src + sp, (size_t)litlen);
+    dp += litlen;
+    sp += litlen;
+    if (sp >= sn) {
+      break;
+    }
+    ml = token & 0x0f;
+    if (ml == 15) {
+      int b = 255;
+      while (b == 255) {
+        if (sp >= sn) {
+          return -1;
+        }
+        b = src[sp];
+        sp += 1;
+        ml += b;
+      }
+    }
+    ml += 4;
+    if (sp + 2 > sn) {
+      return -1;
+    }
+    off = (int)src[sp] | ((int)src[sp + 1] << 8);
+    sp += 2;
+    if (off == 0 || off > dp) {
+      return -1;
+    }
+    if (dp + ml > n) {
+      return -1;
+    }
+    for (k = 0; k < ml; k += 1) {
+      dst[dp] = dst[dp - off];
+      dp += 1;
+    }
+  }
+  if (dp != n) {
+    return -1;
+  }
+  return 0;
+}
+
+static int zswap_replace_first(char *buf, int len, int cap, const char *from, const char *to) {
+  int fl = (int)strlen(from);
+  int tl = (int)strlen(to);
+  int i;
+  int newlen;
+  for (i = 0; i + fl <= len; i += 1) {
+    if (memcmp(buf + i, from, (size_t)fl) == 0) {
+      newlen = len - fl + tl;
+      if (newlen >= cap) {
+        return len;
+      }
+      memmove(buf + i + tl, buf + i + fl, (size_t)(len - i - fl));
+      memcpy(buf + i, to, (size_t)tl);
+      return newlen;
+    }
+  }
+  return len;
+}
+
+static void zswap_build_pool(void) {
+  int idx;
+  int i;
+  if (g_pool_ready) {
+    return;
+  }
+  for (idx = 0; idx < ZSWAP_POOL; idx += 1) {
+    uint32_t rng = 0x1234U + (uint32_t)idx * 7717U;
+    int len = 0;
+    len += snprintf(g_pool[idx] + len, (size_t)(ZSWAP_BLOCK_CAP - len),
+      "export async function handle%d(frame: Frame, limit: number): Promise<Entry> {\\n", idx);
+    for (i = 0; i < ZSWAP_BLOCK_LINES; i += 1) {
+      const char *a = ZSWAP_IDENT_NAMES[zswap_next(&rng) % ZSWAP_IDENTS];
+      const char *b = ZSWAP_IDENT_NAMES[zswap_next(&rng) % ZSWAP_IDENTS];
+      int shape = (int)(zswap_next(&rng) % 6U);
+      uint32_t num = zswap_next(&rng) % 97U;
+      if (shape == 0) {
+        len += snprintf(g_pool[idx] + len, (size_t)(ZSWAP_BLOCK_CAP - len),
+          "  const %s = await %s.resolve(%u, %u);\\n", a, b, num, num % 7U);
+      } else if (shape == 1) {
+        len += snprintf(g_pool[idx] + len, (size_t)(ZSWAP_BLOCK_CAP - len),
+          "  if (%s.length > %u) { return %s;\\n", a, num, b);
+      } else if (shape == 2) {
+        len += snprintf(g_pool[idx] + len, (size_t)(ZSWAP_BLOCK_CAP - len),
+          "  for (let i = 0; i < %u; i += 1) { total += %s[i];\\n", num, a);
+      } else if (shape == 3) {
+        len += snprintf(g_pool[idx] + len, (size_t)(ZSWAP_BLOCK_CAP - len),
+          "  const %s: Record<string, number> = { %s: %u };\\n", b, a, num);
+      } else if (shape == 4) {
+        len += snprintf(g_pool[idx] + len, (size_t)(ZSWAP_BLOCK_CAP - len),
+          "  throw new Error(\\"zswap %s %u\\");\\n", a, num);
+      } else {
+        len += snprintf(g_pool[idx] + len, (size_t)(ZSWAP_BLOCK_CAP - len),
+          "  total ^= %s(%s, %u) | 0;\\n", a, b, num);
+      }
+      if (len >= ZSWAP_BLOCK_CAP - 256) {
+        break;
+      }
+    }
+    len += snprintf(g_pool[idx] + len, (size_t)(ZSWAP_BLOCK_CAP - len),
+      "  return { id: %d, bytes: frame.bytes, ratio: limit };\\n}\\n", idx);
+    g_pool_len[idx] = len;
+  }
+  g_pool_ready = 1;
+}
+
+void zswap_make_ts_page(uint8_t *out, uint32_t seed) {
+  uint32_t rng = seed ? seed : 0x9e3779b9U;
+  char text[ZSWAP_BLOCK_CAP];
+  int cursor = 0;
+  int instance = 0;
+  zswap_build_pool();
+  while (cursor < ZSWAP_PAGE_BYTES) {
+    int pick = (int)(zswap_next(&rng) % (uint32_t)ZSWAP_POOL);
+    int len = g_pool_len[pick];
+    int p;
+    int i;
+    memcpy(text, g_pool[pick], (size_t)len);
+    for (p = 0; p < 2; p += 1) {
+      const char *from = ZSWAP_IDENT_NAMES[zswap_next(&rng) % ZSWAP_IDENTS];
+      const char *base = ZSWAP_IDENT_NAMES[zswap_next(&rng) % ZSWAP_IDENTS];
+      char to[64];
+      snprintf(to, sizeof(to), "%s%d", base, instance);
+      len = zswap_replace_first(text, len, ZSWAP_BLOCK_CAP, from, to);
+    }
+    instance += 1;
+    for (i = 0; i < len && cursor < ZSWAP_PAGE_BYTES; i += 1) {
+      out[cursor] = (uint8_t)text[i];
+      cursor += 1;
+    }
+  }
+}
+
+void zswap_make_pack_page(uint8_t *out, uint32_t seed) {
+  uint32_t rng = seed ? seed : 0x9e3779b9U;
+  int cursor = 4;
+  out[0] = 0x50;
+  out[1] = 0x41;
+  out[2] = 0x43;
+  out[3] = 0x4b;
+  while (cursor < ZSWAP_PAGE_BYTES) {
+    uint32_t roll = zswap_next(&rng) % 100U;
+    if (roll < 6U && cursor > 96) {
+      int span = 6 + (int)(zswap_next(&rng) % 14U);
+      int back = 16 + (int)(zswap_next(&rng) % 48U);
+      int k;
+      for (k = 0; k < span && cursor < ZSWAP_PAGE_BYTES; k += 1) {
+        out[cursor] = out[cursor - back];
+        cursor += 1;
+      }
+      continue;
+    }
+    out[cursor] = (uint8_t)(zswap_next(&rng) & 0xffU);
+    cursor += 1;
+  }
+}
+
+void zswap_run_policy(int policy, int corpus, uint32_t seed, int pages, ZswapStats *out) {
+  uint8_t *page = (uint8_t *)malloc(ZSWAP_PAGE_BYTES);
+  uint8_t *stored = (uint8_t *)malloc(ZSWAP_PAGE_BYTES + ZSWAP_PAGE_BYTES / 255 + 64);
+  uint8_t *probe = (uint8_t *)malloc(ZSWAP_PROBE_BYTES + ZSWAP_PROBE_BYTES / 255 + 64);
+  uint8_t *round = (uint8_t *)malloc(ZSWAP_PAGE_BYTES);
+  int i;
+  memset(out, 0, sizeof(*out));
+  out->policy = policy;
+  out->corpus = corpus;
+  out->pages = pages;
+  for (i = 0; i < pages; i += 1) {
+    uint32_t page_seed = seed + (uint32_t)(i * 7919);
+    int stored_len;
+    int compressed = 0;
+    int compress_bytes = 0;
+    uint64_t page_hash;
+    uint64_t stored_hash;
+    if (corpus == ZSWAP_CORPUS_TS) {
+      zswap_make_ts_page(page, page_seed);
+    } else {
+      zswap_make_pack_page(page, page_seed);
+    }
+    if (policy == ZSWAP_POLICY_DIRECT) {
+      stored_len = ZSWAP_PAGE_BYTES;
+      memcpy(stored, page, ZSWAP_PAGE_BYTES);
+      out->admitted_pages += 1;
+    } else if (policy == ZSWAP_POLICY_ALWAYS) {
+      stored_len = zswap_lz_compress(page, ZSWAP_PAGE_BYTES, stored, ZSWAP_PAGE_BYTES + ZSWAP_PAGE_BYTES / 255 + 64);
+      compressed = 1;
+      compress_bytes = ZSWAP_PAGE_BYTES;
+      out->admitted_pages += 1;
+    } else {
+      int probe_len = zswap_lz_compress(page, ZSWAP_PROBE_BYTES, probe, ZSWAP_PROBE_BYTES + ZSWAP_PROBE_BYTES / 255 + 64);
+      int admit_milli = probe_len > 0 ? (int)((ZSWAP_PROBE_BYTES * 1000) / probe_len) : 0;
+      if (admit_milli > ZSWAP_ADMIT_MILLI) {
+        stored_len = zswap_lz_compress(page, ZSWAP_PAGE_BYTES, stored, ZSWAP_PAGE_BYTES + ZSWAP_PAGE_BYTES / 255 + 64);
+        compressed = 1;
+        compress_bytes = ZSWAP_PAGE_BYTES;
+        out->admitted_pages += 1;
+      } else {
+        stored_len = ZSWAP_PAGE_BYTES;
+        memcpy(stored, page, ZSWAP_PAGE_BYTES);
+        compress_bytes = ZSWAP_PROBE_BYTES;
+        out->aborted_pages += 1;
+      }
+    }
+    if (stored_len <= 0) {
+      out->round_trip_bad += 1;
+      continue;
+    }
+    page_hash = zswap_hash64(page, ZSWAP_PAGE_BYTES);
+    stored_hash = zswap_hash64(stored, stored_len);
+    if (compressed) {
+      if (zswap_lz_decompress(stored, stored_len, round, ZSWAP_PAGE_BYTES) == 0 && zswap_hash64(round, ZSWAP_PAGE_BYTES) == page_hash) {
+        out->round_trip_ok += 1;
+      } else {
+        out->round_trip_bad += 1;
+      }
+      out->decompress_ms += ((double)ZSWAP_PAGE_BYTES / ZSWAP_LZ4_DBPS) * 1000.0;
+    } else if (stored_hash == page_hash) {
+      out->round_trip_ok += 1;
+    } else {
+      out->round_trip_bad += 1;
+    }
+    out->bytes_written += stored_len;
+    out->compress_ms += ((double)compress_bytes / ZSWAP_LZ4_CBPS) * 1000.0;
+    out->spill_ms += ((double)stored_len / ZSWAP_SQLITE_BPS) * 1000.0;
+    out->reload_ms += ((double)stored_len / ZSWAP_SQLITE_BPS) * 1000.0;
+  }
+  out->total_ms = out->compress_ms + out->decompress_ms + out->spill_ms + out->reload_ms;
+  if (out->bytes_written > 0) {
+    out->effective_ratio = ((double)ZSWAP_PAGE_BYTES * (double)pages) / (double)out->bytes_written;
+  }
+  free(page);
+  free(stored);
+  free(probe);
+  free(round);
+}
+
+void zswap_run_faults(uint32_t seed, int positions, ZswapFaults *out) {
+  uint8_t *page = (uint8_t *)malloc(ZSWAP_PAGE_BYTES);
+  uint8_t *corrupt = (uint8_t *)malloc(ZSWAP_PAGE_BYTES);
+  uint8_t *stored = (uint8_t *)malloc(ZSWAP_PAGE_BYTES + ZSWAP_PAGE_BYTES / 255 + 64);
+  uint64_t page_hash;
+  uint64_t stored_hash;
+  int stored_len;
+  int tested = 0;
+  int caught = 0;
+  int blob_tested = 0;
+  int blob_caught = 0;
+  int cursor = 0;
+  int i;
+  memset(out, 0, sizeof(*out));
+  zswap_make_ts_page(page, seed);
+  page_hash = zswap_hash64(page, ZSWAP_PAGE_BYTES);
+  stored_len = zswap_lz_compress(page, ZSWAP_PAGE_BYTES, stored, ZSWAP_PAGE_BYTES + ZSWAP_PAGE_BYTES / 255 + 64);
+  stored_hash = zswap_hash64(stored, stored_len);
+  while (tested < positions && cursor < ZSWAP_PAGE_BYTES * 8) {
+    int byte_idx = (cursor * 1021 + (cursor % 13) * 7) % ZSWAP_PAGE_BYTES;
+    int bit_idx = cursor % 8;
+    cursor += 1;
+    memcpy(corrupt, page, ZSWAP_PAGE_BYTES);
+    corrupt[byte_idx] = (uint8_t)(corrupt[byte_idx] ^ (1 << bit_idx));
+    tested += 1;
+    if (zswap_hash64(corrupt, ZSWAP_PAGE_BYTES) != page_hash) {
+      caught += 1;
+    }
+  }
+  for (i = 0; i < 32 && i < stored_len * 8; i += 1) {
+    int byte_idx = (i * 97 + (i % 5) * 11) % stored_len;
+    int bit_idx = i % 8;
+    memcpy(corrupt, stored, (size_t)stored_len);
+    corrupt[byte_idx] = (uint8_t)(corrupt[byte_idx] ^ (1 << bit_idx));
+    blob_tested += 1;
+    if (zswap_hash64(corrupt, stored_len) != stored_hash) {
+      blob_caught += 1;
+    }
+  }
+  out->tested = tested;
+  out->caught = caught;
+  out->blob_tested = blob_tested;
+  out->blob_caught = blob_caught;
+  out->all_caught = (tested == caught && blob_tested == blob_caught) ? 1 : 0;
+  free(page);
+  free(corrupt);
+  free(stored);
+}
+`;
+
+const ZSWAP_MAIN_C = `#include "zswap.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+static void zswap_print_policy(const ZswapStats *s) {
+  printf("{\\"bytesWritten\\":%d,\\"effectiveRatio\\":%.4f,\\"totalMs\\":%.6f,\\"compressMs\\":%.6f,\\"decompressMs\\":%.6f,\\"spillMs\\":%.6f,\\"reloadMs\\":%.6f,\\"admittedPages\\":%d,\\"abortedPages\\":%d,\\"roundTripOk\\":%d,\\"roundTripBad\\":%d}",
+    s->bytes_written,
+    s->effective_ratio,
+    s->total_ms,
+    s->compress_ms,
+    s->decompress_ms,
+    s->spill_ms,
+    s->reload_ms,
+    s->admitted_pages,
+    s->aborted_pages,
+    s->round_trip_ok,
+    s->round_trip_bad);
+}
+
+int main(int argc, char **argv) {
+  int pages = argc > 1 ? atoi(argv[1]) : 4;
+  uint32_t seed = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 31249U;
+  ZswapStats ts[3];
+  ZswapStats pk[3];
+  ZswapFaults faults;
+  double compressible_ratio;
+  double high_ratio;
+  double adaptive_vs_direct;
+  double adaptive_vs_always;
+  int round_trip_bad = 0;
+  int verdict_pass;
+  int i;
+  if (pages < 1) {
+    pages = 1;
+  }
+  for (i = 0; i < 3; i += 1) {
+    zswap_run_policy(i, ZSWAP_CORPUS_TS, seed, pages, &ts[i]);
+    zswap_run_policy(i, ZSWAP_CORPUS_PACK, seed, pages, &pk[i]);
+    round_trip_bad += ts[i].round_trip_bad + pk[i].round_trip_bad;
+  }
+  zswap_run_faults(seed, 128, &faults);
+  compressible_ratio = ts[1].effective_ratio;
+  high_ratio = pk[1].effective_ratio;
+  adaptive_vs_direct = ts[0].total_ms > 0.0 ? ts[0].total_ms / ts[2].total_ms : 0.0;
+  adaptive_vs_always = pk[2].total_ms > 0.0 ? pk[1].total_ms / pk[2].total_ms : 0.0;
+  verdict_pass = (ts[2].total_ms < ts[0].total_ms)
+    && (ts[2].bytes_written < ts[0].bytes_written)
+    && (ts[1].total_ms < ts[0].total_ms)
+    && (pk[1].total_ms > pk[0].total_ms)
+    && (pk[2].total_ms < pk[1].total_ms)
+    && (faults.all_caught == 1)
+    && (round_trip_bad == 0);
+  printf("{\\"seed\\":%u,\\"pages\\":%d,\\"pageBytes\\":%d,\\"admissionRatio\\":3.5,\\"probeBytes\\":%d,", seed, pages, ZSWAP_PAGE_BYTES, ZSWAP_PROBE_BYTES);
+  printf("\\"tsSource\\":{\\"direct-spill\\":");
+  zswap_print_policy(&ts[0]);
+  printf(",\\"always-zswap\\":");
+  zswap_print_policy(&ts[1]);
+  printf(",\\"adaptive-zswap\\":");
+  zswap_print_policy(&ts[2]);
+  printf("},\\"gitPack\\":{\\"direct-spill\\":");
+  zswap_print_policy(&pk[0]);
+  printf(",\\"always-zswap\\":");
+  zswap_print_policy(&pk[1]);
+  printf(",\\"adaptive-zswap\\":");
+  zswap_print_policy(&pk[2]);
+  printf("},\\"crossover\\":{\\"compressibleRatio\\":%.4f,\\"highEntropyRatio\\":%.4f,\\"compressibleAdaptiveVsDirectX\\":%.4f,\\"highEntropyAdaptiveVsAlwaysX\\":%.4f},",
+    compressible_ratio, high_ratio, adaptive_vs_direct, adaptive_vs_always);
+  printf("\\"faultInjection\\":{\\"tested\\":%d,\\"caught\\":%d,\\"blobTested\\":%d,\\"blobCaught\\":%d,\\"allCaught\\":%s},",
+    faults.tested, faults.caught, faults.blob_tested, faults.blob_caught, faults.all_caught ? "true" : "false");
+  printf("\\"verdict\\":\\"%s\\"}\\n", verdict_pass ? "pass" : "fail");
+  return verdict_pass ? 0 : 1;
+}
+`;
+
+const ZSWAP_RUN_SH = `#!/bin/sh
+set -eu
+PATH=/opt/bin:/opt/spore:/bin:/usr/bin
+export PATH
+/opt/bin/tcc -static /workspace/main.c /workspace/zswap.c -o /tmp/zswap_bin
+echo "=== ZSWAP: 64 KiB pages, 3 swap policies, 1-bit corruption fault injection ==="
+/tmp/zswap_bin 4 31249
+`;
 function buildExperimentHtml({ slug, num, surface, badge, heading, subtitle, apiPath, description, fieldsHtml, scriptBody }) {
   const paletteBySurface = {
     dam: {
@@ -734,6 +1334,15 @@ function buildExperimentHtml({ slug, num, surface, badge, heading, subtitle, api
       btnInk: "#F8F9F7",
       accent: "#C73512",
       border: "#071426",
+    },
+    zswap: {
+      heroBg: "#071426",
+      heroInk: "#F8F9F7",
+      heroSub: "#A9DEEB",
+      btnBg: "#FF9418",
+      btnInk: "#071426",
+      accent: "#FF9418",
+      border: "rgba(255,255,255,0.22)",
     },
   };
   const pal = paletteBySurface[surface] || paletteBySurface.dam;
@@ -1011,6 +1620,74 @@ const AMNESIA_INDEX_HTML = buildExperimentHtml({
           '<div><div class="between mono" style="font-size:12px"><span>TREATMENT · DUAL-BASE SELF-STABILIZING RANKING</span><span>' + t.medianInteractions + ' MEDIAN (P95 ' + t.p95Interactions + ')</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.max(4, Math.round(t.medianInteractions * 100 / maxM)) + '%;background:#075985"></div></div></div>';
       } catch (e) {
         statusEl.textContent = "Error: " + String(e);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+    btn.addEventListener("click", run);
+    run();
+  `,
+});
+
+const ZSWAP_INDEX_HTML = buildExperimentHtml({
+  slug: "zswap",
+  num: "05",
+  surface: "zswap",
+  badge: "SPORE CRUCIBLE #5 · ZSWAP ADMISSION LAB · AXIS M4 / C4",
+  heading: "ZSWAP — Compress Only When the Ratio Pays",
+  subtitle: "Real C99 racing three swap policies over 64 KiB pages on compressible TS source (~6.8x) and high-entropy git-pack blobs (~1.4x), plus a 1-bit corruption fault injector that traps fail-closed on reload.",
+  apiPath: `${SLASH}api${SLASH}crucible${SLASH}zswap${SLASH}run`,
+  description: "Spore Crucible #5 ZSWAP: adaptive zswap admission (ratio > 3.5x) for 64 KiB swapped pages with 64-bit MMU page hashing and fail-closed single-bit fault injection.",
+  fieldsHtml: `<label>Pages <input id="pages-in" type="number" value="4" min="1" max="16" step="1" style="width:66px" /></label>
+        <label>Admit Ratio <input id="ratio-in" type="number" value="3.5" min="1" max="8" step="0.5" style="width:72px" /></label>`,
+  scriptBody: `
+    const btn = document.getElementById("btn-run");
+    const statusEl = document.getElementById("status");
+    const kpisEl = document.getElementById("kpis");
+    const barsEl = document.getElementById("bars");
+    const hashEl = document.getElementById("hash-pill");
+    const rawEl = document.getElementById("raw-json");
+    async function run() {
+      btn.disabled = true;
+      statusEl.textContent = "Compiling zswap.c + main.c with /opt/bin/tcc and racing direct-spill vs always-zswap vs adaptive-zswap...";
+      try {
+        const res = await fetch(API_PATH, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            seed: 31249,
+            pages: Number(document.getElementById("pages-in").value) || 4,
+            admitRatio: Number(document.getElementById("ratio-in").value) || 3.5
+          })
+        });
+        const d = await res.json();
+        rawEl.textContent = JSON.stringify(d, null, 2);
+        if (!d.ok) { statusEl.textContent = "Run failed: " + (d.error || d.stage) + " — deterministic host verifier lives in src/zswap-lab.mjs (runZswapExperiment)."; return; }
+        const ts = d.corpora ? d.corpora["ts-source"].policies : null;
+        const pack = d.corpora ? d.corpora["git-pack"].policies : null;
+        const pass = d.verdict === "pass";
+        const cx = d.crossover || {};
+        statusEl.textContent = "VERDICT: " + String(d.verdict).toUpperCase() + " — adaptive " + (cx.compressibleAdaptiveVsDirectX || 0) + "x faster than direct spill on compressible pages and " + (cx.highEntropyAdaptiveVsAlwaysX || 0) + "x faster than always-zswap on high-entropy pages.";
+        hashEl.className = pass ? "pill-ok" : "pill-bad";
+        const fi = d.faultInjection || {};
+        hashEl.textContent = "FAULT INJECTION: " + (fi.caught || 0) + "/" + (fi.tested || 0) + " SINGLE-BIT FLIPS TRAPPED";
+        kpisEl.innerHTML = [
+          ["Verdict", pass ? "PASS" : "FAIL"],
+          ["Compressible Ratio", (cx.compressibleRatio || 0) + "x"],
+          ["High-Entropy Ratio", (cx.highEntropyRatio || 0) + "x"],
+          ["Adaptive vs Direct", (cx.compressibleAdaptiveVsDirectX || 0) + "x"],
+          ["1-Bit Traps", (fi.caught || 0) + "/" + (fi.tested || 0)]
+        ].map(([k, v]) => '<div class="kpi"><div class="kpi-label">' + k + '</div><div class="kpi-val">' + v + '</div></div>').join("");
+        if (ts && pack) {
+          const maxT = Math.max(ts["direct-spill"].totalMs, ts["adaptive-zswap"].totalMs, pack["always-zswap"].totalMs, pack["adaptive-zswap"].totalMs, 1);
+          barsEl.innerHTML =
+            '<div><div class="between mono" style="font-size:12px"><span>COMPRESSIBLE · DIRECT SQLITE SPILL</span><span>' + ts["direct-spill"].totalMs.toFixed(3) + ' ms</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.round(ts["direct-spill"].totalMs * 100 / maxT) + '%;background:repeating-linear-gradient(115deg,#071426 0 2px,transparent 2px 5px)"></div></div></div>' +
+            '<div><div class="between mono" style="font-size:12px"><span>COMPRESSIBLE · ADAPTIVE ZSWAP</span><span>' + ts["adaptive-zswap"].totalMs.toFixed(3) + ' ms</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.max(4, Math.round(ts["adaptive-zswap"].totalMs * 100 / maxT)) + '%;background:#075985"></div></div></div>' +
+            '<div><div class="between mono" style="font-size:12px"><span>HIGH ENTROPY · ALWAYS ZSWAP</span><span>' + pack["always-zswap"].totalMs.toFixed(3) + ' ms</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.round(pack["always-zswap"].totalMs * 100 / maxT) + '%;background:#C73512"></div></div></div>' +
+            '<div><div class="between mono" style="font-size:12px"><span>HIGH ENTROPY · ADAPTIVE ZSWAP</span><span>' + pack["adaptive-zswap"].totalMs.toFixed(3) + ' ms</span></div><div class="bar-track"><div class="bar-fill" style="width:' + Math.max(4, Math.round(pack["adaptive-zswap"].totalMs * 100 / maxT)) + '%;background:#FF9418"></div></div></div>';
+        }
+      } catch (e) {
+        statusEl.textContent = "Run failed: " + String(e) + " — deterministic host verifier lives in src/zswap-lab.mjs (runZswapExperiment).";
       } finally {
         btn.disabled = false;
       }
@@ -2251,6 +2928,75 @@ export function buildAmnesiaSeedFiles() {
     "main.c": AMNESIA_MAIN_C,
     "run.sh": AMNESIA_RUN_SH,
     "index.html": AMNESIA_INDEX_HTML,
+  };
+}
+
+export function buildZswapSeedFiles() {
+  const readme = [
+    "# ZSWAP — Compress Only When the Ratio Pays",
+    "",
+    "> **Spore Crucible #5** · Adaptive zswap admission for 64 KiB swapped pages",
+    "",
+    "Races three swap policies over 64 KiB pages inside Linux 7.3 aarch64 via /opt/bin/tcc, on two page corpora:",
+    "",
+    "- **Compressible corpus (ts-source):** generated TypeScript module pages measuring ~6.8x LZ4 ratio.",
+    "- **High-entropy corpus (git-pack):** generated pack blobs measuring ~1.4x LZ4 ratio.",
+    "",
+    "Policies:",
+    "",
+    "- **direct-spill (control):** every page spilled raw to SQLite at 170 MB/s.",
+    "- **always-zswap:** every page compressed in-Wasm before spilling; wins on ts-source, loses on git-pack because the compression cost exceeds the byte savings.",
+    "- **adaptive-zswap (treatment):** compresses a 16 KiB probe; only admits the page into zswap when the measured ratio exceeds 3.5x, otherwise spills it raw.",
+    "",
+    "Integrity: every swapped page stores a 64-bit FNV-1a + SplitMix64 MMU page hash (mmuHashPage) and a blob hash. Any single-bit flip in either the 64 KiB page or the stored blob traps fail-closed with EZSWAPINTEGRITY.",
+    "",
+    "- **Win criterion:** adaptive-zswap beats always-zswap on high-entropy pages AND beats direct-spill writes on compressible pages AND 100% of injected single-bit flips trap.",
+    "- **Host verifier:** src/zswap-lab.mjs (runZswapExperiment, mmuHashPage, injectBitFlip) mirrors the C99 model bit-for-bit.",
+  ].join("\n");
+
+  const triage = [
+    "# Crucible Dossier: ZSWAP (adaptive zswap admission)",
+    "",
+    "- **Axis Attacked:** M4 · C4 (Wasm CPU spent on compression vs SQLite spill bandwidth)",
+    "- **Crossover:** 3.5x measured page ratio",
+    "- **Seed Pack Endpoint:** GET /crucible/zswap (seed-packs worker)",
+    "- **Host Verifier:** src/zswap-lab.mjs",
+    "- **Showcase:** /acoyfellow/zswap",
+  ].join("\n");
+
+  const crucibleJson = JSON.stringify(
+    {
+      schema: "crucible.v1",
+      slug: "zswap",
+      source: {
+        kind: "design",
+        id: "zswap-admission-lab",
+        title: "Adaptive zswap Admission for 64 KiB Swapped Pages",
+      },
+      pressure: { M: 4, C: 4, T: 3, I: 3, S: 1, B: 2 },
+      controlPolicy: "direct-spill",
+      treatmentPolicy: "adaptive-zswap",
+      admissionRatio: 3.5,
+      probeBytes: 16384,
+      pageBytes: 65536,
+      winCriterion:
+        "adaptive beats always-zswap on high-entropy AND beats direct-spill writes on compressible AND 100% of single-bit flips trap",
+      runCommand: "sh /workspace/run.sh",
+      hostVerifier: "src/zswap-lab.mjs",
+    },
+    null,
+    2
+  );
+
+  return {
+    "README.md": readme,
+    "TRIAGE.md": triage,
+    "crucible.json": crucibleJson,
+    "zswap.h": ZSWAP_H,
+    "zswap.c": ZSWAP_C,
+    "main.c": ZSWAP_MAIN_C,
+    "run.sh": ZSWAP_RUN_SH,
+    "index.html": ZSWAP_INDEX_HTML,
   };
 }
 

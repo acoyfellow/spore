@@ -16,6 +16,7 @@ import {
   buildCrucibleAppSeedFiles,
   buildDamSeedFiles,
   buildPipeSeedFiles,
+  buildZswapSeedFiles,
 } from "./crucible-spores.mjs";
 import { SPLAT_PRESETS } from "./splat.mjs";
 import { PHYSICS_SIM_C } from "./universes.mjs";
@@ -642,6 +643,9 @@ export function buildLabSeedFiles(boxName) {
   }
   if (cleanName === "amnesia") {
     return buildAmnesiaSeedFiles();
+  }
+  if (cleanName === "zswap") {
+    return buildZswapSeedFiles();
   }
   if (cleanName === "judge") {
     return buildJudgeSeedFiles();
