@@ -1,4 +1,5 @@
 import { TypecheckFs } from "./typecheck-fs.mjs";
+import { ScoutWarmForkCache } from "./scout-warm-fork.mjs";
 import { AdapterFs } from "./adapter-fs.mjs";
 import { TtsFs } from "./tts-fs.mjs";
 import { applyKernelExecFilesOut, execViaKernelWorker } from "./kernel-exec-client.mjs";
@@ -8379,6 +8380,38 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
     }
     const checked = await typecheckWorkspaceWithTscRs({ env, files });
     return Response.json(checked, { status: checked.ok ? 200 : 422 });
+  }
+
+  if (url.pathname === "/api/scout-warm-fork/verify" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const repoHeadSha = String(body?.repoHeadSha || "a".repeat(40));
+    const baseFiles = body?.baseFiles && typeof body.baseFiles === "object" ? body.baseFiles : null;
+    const files = body?.files && typeof body.files === "object" ? body.files : null;
+    if (!baseFiles || !files) {
+      return Response.json({ ok: false, error: "baseFiles and files are required" }, { status: 400 });
+    }
+    const cache = new ScoutWarmForkCache({ env });
+    const ref = await cache.warm({ repoHeadSha, baseFiles, files, boxName: String(body?.boxName || "scout-live") });
+    const tFork = performance.now();
+    const lane = await cache.fork({ repoHeadSha, overlaySha: ref.overlaySha });
+    const diag = await lane.typecheckFs.runCheck(files);
+    const forkMs = Number((performance.now() - tFork).toFixed(3));
+    const verdict = await cache.verify(ref);
+    return Response.json({
+      ok: Boolean(ref.typecheck.ok && diag.ok && diag.warm === true && lane.typecheckFs.recomputeCount === 0 && verdict.ok),
+      warmKey: ref.key,
+      repoHeadSha,
+      overlaySha: ref.overlaySha,
+      dirtyPages: ref.overlay.dirtyPages,
+      typecheckEngine: ref.typecheck.engine,
+      warmMs: ref.warmMs,
+      forkMs,
+      recomputeCount: lane.typecheckFs.recomputeCount,
+      warmHitCount: lane.typecheckFs.warmHitCount,
+      receiptVerified: verdict.ok,
+      entryHash: ref.receipt.entryHash,
+      receipt: ref.receipt,
+    });
   }
 
   if (url.pathname === "/api/diff" && request.method === "GET") {
