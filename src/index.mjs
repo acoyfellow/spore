@@ -2169,6 +2169,17 @@ export class LinuxBox extends DurableObject {
       }
       return new Response(null, { status: 101, webSocket: client });
     }
+    if (url.pathname === "/internal/event" && request.method === "POST") {
+      const payload = await request.json().catch(() => null);
+      if (!payload || typeof payload !== "object") {
+        return Response.json({ ok: false, error: "Invalid event payload" }, { status: 400 });
+      }
+      const stats = this.eventsHub.broadcast({
+        box: this.boxName,
+        ...payload,
+      });
+      return Response.json({ ok: true, ...stats });
+    }
     if (url.pathname === "/ws/events") {
       if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") {
         return Response.json({ ok: false, error: "WebSocket upgrade required on /ws/events" }, { status: 426 });
@@ -2176,10 +2187,11 @@ export class LinuxBox extends DurableObject {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       server.accept();
-      const stats = this.workspaceStore.stats();
+      const isVirtualHub = this.boxName.startsWith("__events__:");
+      const stats = isVirtualHub ? { files: 0 } : this.workspaceStore.stats();
       this.eventsHub.attach(server, {
         box: this.boxName,
-        step: this.workspaceStore.currentStep(),
+        step: isVirtualHub ? 0 : this.workspaceStore.currentStep(),
         files: stats.files,
       });
       return new Response(null, { status: 101, webSocket: client });
@@ -6063,6 +6075,36 @@ async function handleNimbusAndDo86Routes(request, env, url) {
   return null;
 }
 
+function emitSporeLiveEvent(env, ctx, payload) {
+  if (!env?.SPORE || !payload || typeof payload !== "object") {return;}
+  const targets = [];
+  if (typeof payload.box === "string" && payload.box.trim()) {
+    targets.push(payload.box.trim());
+  }
+  const ownerClean = typeof payload.owner === "string" ? payload.owner.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "") : "";
+  if (ownerClean) {
+    targets.push(`__events__:owner:${ownerClean}`);
+  }
+  if (payload.global !== false) {
+    targets.push("__events__:global");
+  }
+  const body = JSON.stringify(payload);
+  const dispatch = Promise.allSettled(
+    targets.map((name) =>
+      env.SPORE.get(env.SPORE.idFromName(name)).fetch(
+        new Request(`https:${String.fromCharCode(47, 47)}spore.internal/internal/event`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body,
+        })
+      )
+    )
+  );
+  if (ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(dispatch);
+  }
+}
+
 function scheduleTrunkSyncDispatch(env, ctx, payload) {
   if (!env?.SPORE || !payload?.resolvedBox || !payload.ownerHandle) {return;}
   if (!Array.isArray(payload.refUpdates) || payload.refUpdates.length === 0) {return;}
@@ -6802,6 +6844,13 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     });
     if (proxied.ok && proxied.response) {
       if (isReceivePost && proxied.response.status >= 200 && proxied.response.status < 300) {
+        emitSporeLiveEvent(env, ctx, {
+          type: "git_pushed",
+          box: resolvedBox,
+          displayBox: box,
+          owner: pushOwnerHandle || "",
+          ref: Array.isArray(receiveRefUpdates) && receiveRefUpdates[0]?.ref ? String(receiveRefUpdates[0].ref) : "refs/heads/main",
+        });
         scheduleTrunkSyncDispatch(env, ctx, {
           resolvedBox,
           displayBox: box,
@@ -6827,6 +6876,13 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     });
     if (engineProxy.ok && engineProxy.response) {
       if (isReceivePost && engineProxy.response.status >= 200 && engineProxy.response.status < 300) {
+        emitSporeLiveEvent(env, ctx, {
+          type: "git_pushed",
+          box: resolvedBox,
+          displayBox: box,
+          owner: pushOwnerHandle || "",
+          ref: Array.isArray(receiveRefUpdates) && receiveRefUpdates[0]?.ref ? String(receiveRefUpdates[0].ref) : "refs/heads/main",
+        });
         scheduleTrunkSyncDispatch(env, ctx, {
           resolvedBox,
           displayBox: box,
@@ -6871,6 +6927,13 @@ async function handleGitRoutes(request, env, url, ctx = null) {
         fileMap: mergedMap,
       });
       await persistImprintSeal(env, resolvedBox, seal).catch(() => null);
+      emitSporeLiveEvent(env, ctx, {
+        type: "git_pushed",
+        box: resolvedBox,
+        displayBox: box,
+        owner: pushOwnerHandle || "",
+        ref: "refs/heads/main",
+      });
       scheduleTrunkSyncDispatch(env, ctx, {
         resolvedBox,
         displayBox: box,
@@ -10580,6 +10643,19 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       return stub.fetch(request);
     }
     if (url.pathname === "/ws/events") {
+      const scope = String(url.searchParams.get("scope") || "repo").trim().toLowerCase();
+      if (scope === "global") {
+        const stub = env.SPORE.get(env.SPORE.idFromName("__events__:global"));
+        return stub.fetch(request);
+      }
+      if (scope === "owner") {
+        const ownerHandle = String(url.searchParams.get("owner") || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+        if (!ownerHandle) {
+          return Response.json({ ok: false, error: "Owner handle required for owner scope" }, { status: 400 });
+        }
+        const stub = env.SPORE.get(env.SPORE.idFromName(`__events__:owner:${ownerHandle}`));
+        return stub.fetch(request);
+      }
       const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env,{routeOwner:url.searchParams.get("owner") || ""});
       if (!target.ok) {
         return Response.json(target, { status: target.status || 401 });

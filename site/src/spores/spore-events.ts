@@ -1,5 +1,5 @@
 export interface SporeLiveEvent {
-  readonly type: "connected" | "disconnected" | "files_changed" | "step_changed" | "snapshot_changed" | "policy_changed" | "pong";
+  readonly type: "connected" | "disconnected" | "files_changed" | "git_pushed" | "branch_changed" | "repo_updated" | "step_changed" | "snapshot_changed" | "policy_changed" | "pong";
   readonly box: string;
   readonly path?: string;
   readonly step?: number;
@@ -9,9 +9,16 @@ export interface SporeLiveEvent {
 
 export function attachSporeEventsSocket(
   box: string, owner: string,
-  onEvent: (event: SporeLiveEvent) => void
+  onEvent: (event: SporeLiveEvent) => void,
+  scope: "repo" | "owner" | "global" = "repo"
 ): () => void {
-  if (typeof window === "undefined" || !box) {
+  if (typeof window === "undefined") {
+    return () => {};
+  }
+  if (scope === "repo" && !box) {
+    return () => {};
+  }
+  if (scope === "owner" && !owner) {
     return () => {};
   }
   let closed = false;
@@ -34,8 +41,12 @@ export function attachSporeEventsSocket(
   const connect = () => {
     if (closed) {return;}
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const params = new URLSearchParams({box});
-    if (owner) {params.set("owner",owner);}
+    const params = new URLSearchParams();
+    if (scope !== "repo") {
+      params.set("scope", scope);
+    }
+    if (box && scope === "repo") {params.set("box", box);}
+    if (owner) {params.set("owner", owner);}
     const url = `${proto}//${window.location.host}/ws/events?${params}`;
     try {
       ws = new WebSocket(url);

@@ -2673,25 +2673,66 @@ export const SporeApp = Html.component({
           RunWaveActionCmd.make({ owner: resolvedOwner, action: "repo.load", arg: box, waveHub: nextHub, activeBox: box })
         );
       },
-      SporeLiveEventReceived: ({ box, owner, eventType, path }) => {
-        if (box !== $.model.box || owner !== $.model.repoOwner) {return $;}
+            SporeLiveEventReceived: ({ box, owner, eventType, path }) => {
         const curShell = $.model.shell as SporeShellState;
+        const curHub = $.model.waveHub as WaveHubState;
+        const isMutation =
+          eventType === "files_changed" ||
+          eventType === "git_pushed" ||
+          eventType === "branch_changed" ||
+          eventType === "repo_updated" ||
+          eventType === "step_changed" ||
+          eventType === "snapshot_changed";
+        if (box === "__global__") {
+          if (isMutation && ($.model.page === "home" || $.model.page === "explore")) {
+            invalidateDedupedGet("/api/");
+            return $.run(
+              RunWaveActionCmd.make({ action: "community.load", arg: "", waveHub: curHub, activeBox: null })
+            );
+          }
+          return $;
+        }
+        if (box === "__owner__") {
+          if (isMutation && $.model.page === "profile") {
+            const handle = owner || curHub.profile.handle || $.model.repoOwner;
+            if (handle) {
+              invalidateDedupedGet("/api/");
+              return $.run(
+                RunWaveActionCmd.make({ owner: handle, action: "profile.load", arg: handle, waveHub: curHub, activeBox: null })
+              );
+            }
+          }
+          return $;
+        }
+        if (box !== $.model.box || owner !== $.model.repoOwner) {return $;}
         if (eventType === "connected") {
           return $.set({ ...$.model, shell: reduceSporeShellState(curShell, "ws-connected") });
         }
         if (eventType === "disconnected") {
           return $.set({ ...$.model, shell: reduceSporeShellState(curShell, "ws-disconnected") });
         }
-        if (eventType === "files_changed" || eventType === "step_changed" || eventType === "snapshot_changed") {
+        if (isMutation) {
+          invalidateDedupedGet("/api/");
           const bumped = reduceSporeShellState(curShell, "display-bump");
-          const curHub = $.model.waveHub as WaveHubState;
-          // The pending PUT already refreshes the listing and history.
-          if(eventType==="files_changed" && curHub.repo.saving && path.replace(/^\/+/,"")===curHub.repo.selectedPath) {
-            return $.set({...$.model,shell:bumped});
+          if (eventType === "files_changed" && curHub.repo.saving && path.replace(/^\/+/, "") === curHub.repo.selectedPath) {
+            return $.set({ ...$.model, shell: bumped });
           }
-          return $.set({ ...$.model, shell: bumped }).run(
-            RunWaveActionCmd.make({ owner: $.model.repoOwner, action: "repo.load", arg: box, waveHub: curHub, activeBox: box })
-          );
+          const cmds = [
+            RunWaveActionCmd.make({ owner: $.model.repoOwner, action: "repo.load", arg: box, waveHub: curHub, activeBox: box }),
+            LoadBoxMetaCmd.make({ box, owner: $.model.repoOwner }),
+          ];
+          if (curHub.repo.selectedPath && !curHub.repo.editing) {
+            cmds.push(
+              RunWaveActionCmd.make({
+                owner: $.model.repoOwner,
+                action: "repo.open",
+                arg: curHub.repo.selectedPath,
+                waveHub: curHub,
+                activeBox: box,
+              })
+            );
+          }
+          return $.set({ ...$.model, shell: bumped }).run(...cmds);
         }
         return $;
       },
@@ -3385,10 +3426,26 @@ export const SporeApp = Html.component({
       onWaveField: (field: string, value: string) => AppMessage.WaveFieldChanged({ field, value }),
     };
 
+    const liveScopeMount =
+      typed.page === "home" || typed.page === "explore"
+        ? h.span
+            .key("events-global")
+            .class("hidden")
+            .onMount(SporeEventsMount({ box: "__global__", owner: "" }))
+            .children("")
+        : typed.page === "profile" && (typed.waveHub.profile.handle || typed.repoOwner || typed.box)
+          ? h.span
+              .key(`events-owner-${typed.waveHub.profile.handle || typed.repoOwner || typed.box}`)
+              .class("hidden")
+              .onMount(SporeEventsMount({ box: "__owner__", owner: typed.waveHub.profile.handle || typed.repoOwner || typed.box }))
+              .children("")
+          : h.span.key("events-none").class("hidden").children("");
+
     return h.div
       .key("spore-app-shell")
       .onMount(HistoryListener())
       .children(
+        liveScopeMount,
         typed.page === "notFound"
           ? appShell(
               h,

@@ -1680,8 +1680,9 @@ export const SporeEventsMount = Mount.makeStream(
   (_node: HTMLElement, args) =>
     Stream.callback<AppMessage>((queue) =>
       Effect.acquireRelease(
-        Effect.sync(() =>
-          attachSporeEventsSocket(args.box, args.owner, (ev) => {
+        Effect.sync(() => {
+          const scope = args.box === "__global__" ? "global" : args.box === "__owner__" ? "owner" : "repo";
+          return attachSporeEventsSocket(args.box, args.owner, (ev) => {
             Queue.offerUnsafe(
               queue,
               AppMessage.SporeLiveEventReceived({
@@ -1692,8 +1693,8 @@ export const SporeEventsMount = Mount.makeStream(
                 step: typeof ev.step === "number" ? ev.step : -1,
               })
             );
-          })
-        ),
+          }, scope);
+        }),
         (detach) => Effect.sync(detach)
       ).pipe(Effect.andThen(Effect.never))
     )
