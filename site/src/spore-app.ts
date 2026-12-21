@@ -1,3 +1,4 @@
+import { invalidateDedupedGet } from "./app/fetch-dedupe";
 import {workspaceDraftKey, persistWorkspaceDraft, restoreWorkspaceDraft} from "./app/workspace-draft";
 import {explicitOwner,savedRepo,afterRename} from "./app/repo-path";
 import { branchPath, previewPath, workspacePath, mountPath, profilePath, profileQuery, profileTitle } from "../../shared/canonical-route.mjs";
@@ -3437,7 +3438,7 @@ export const SporeApp = Html.component({
           ? h.span
               .key(`events-owner-${typed.waveHub.profile.handle || typed.repoOwner || typed.box}`)
               .class("hidden")
-              .onMount(SporeEventsMount({ box: "__owner__", owner: typed.waveHub.profile.handle || typed.repoOwner || typed.box }))
+              .onMount(SporeEventsMount({ box: "__owner__", owner: typed.waveHub.profile.handle || typed.repoOwner || typed.box || "" }))
               .children("")
           : h.span.key("events-none").class("hidden").children("");
 
