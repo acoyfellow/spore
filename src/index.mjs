@@ -4177,11 +4177,11 @@ export class LinuxBox extends DurableObject {
         this.gitBackfillChecked = true;
         try {
           const repoId = String(url.searchParams.get("repoId") || "").trim();
-          const repoName = resolveArtifactsRepoName({ boxName: this.boxName, repoId });
+          const repoName = await resolveArtifactsRepoName({ boxName: this.boxName, repoId });
           const repo = this.env.ARTIFACTS.get(repoName);
-          let gitTree = await readArtifactsTreeFiles({ repo, ref: "main", maxFiles: 500 }).catch(() => null);
+          let gitTree = await readArtifactsTreeFiles({ repo, ref: "main", maxFiles: 500, maxFileBytes: 10 * 1024 * 1024 }).catch(() => null);
           if (!gitTree?.ok || !gitTree.files || Object.keys(gitTree.files).length === 0) {
-            gitTree = await readArtifactsTreeFiles({ repo, ref: "master", maxFiles: 500 }).catch(() => null);
+            gitTree = await readArtifactsTreeFiles({ repo, ref: "master", maxFiles: 500, maxFileBytes: 10 * 1024 * 1024 }).catch(() => null);
           }
           const gitPaths = gitTree?.ok && gitTree.files ? Object.keys(gitTree.files) : [];
           if (gitPaths.length > 0 && !isUntouchedBlankScaffold(gitTree.files)) {
