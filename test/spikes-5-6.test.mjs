@@ -50,7 +50,7 @@ test("Spike 5: Taint-tracked multi-model /mnt/llm Unix pipes", async () => {
 test("Spike 5: /mnt/llm strips invisible U+E0000 tag-plane & ZWSP smuggling across taint hops", async () => {
   const seenPrompts = [];
   let tainted = false;
-  const tagPayload = [..."CQEJJW"].map((ch) => String.fromCodePoint(0xe0000 + ch.charCodeAt(0))).join("");
+  const tagPayload = Array.from("CQEJJW", (ch) => String.fromCodePoint(0xe0000 + ch.charCodeAt(0))).join("");
   const fs = new LlmFs({
     isTainted: () => tainted,
     onTaint: () => {
