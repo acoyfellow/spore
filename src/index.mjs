@@ -294,6 +294,8 @@ import {
   isArtifactsBound,
   mintArtifactsGitToken,
   proxyArtifactsGitHttp,
+  readArtifactsTreeFiles,
+  resolveArtifactsRepoName,
 } from "./artifacts-git.mjs";
 import {
   computeGitHubWorkspaceDiff,
@@ -307,7 +309,7 @@ import {
   decodeReceivePackBytes,
   dispatchTrunkSync,
 } from "./trunk-sync.mjs";
-import { buildRuntimeStarterFiles } from "./spores/runtime-seed-files.mjs";
+import { buildRuntimeStarterFiles, isUntouchedBlankScaffold } from "./spores/runtime-seed-files.mjs";
 import {
   PageIfcTracker,
   RAM_PAGE_BYTES,
@@ -4152,12 +4154,68 @@ export class LinuxBox extends DurableObject {
 
     if (url.pathname === "/files" && request.method === "GET") {
       await this.ensureLabSeedFiles();
-      const overlayFiles = this.workspaceStore.listFiles();
+      let overlayFiles = this.workspaceStore.listFiles();
       if (url.searchParams.get("overlayOnly") === "1") {
         return Response.json({ ok: true, files: overlayFiles });
       }
       const cowState = await this.loadCowBaseState();
-      if (!cowState || !Array.isArray(cowState.treeEntries) || cowState.treeEntries.length === 0) {
+      const hasCowEntries = Boolean(cowState && Array.isArray(cowState.treeEntries) && cowState.treeEntries.length > 0);
+      const isEmptyOverlay = overlayFiles.length === 0 && !hasCowEntries;
+      let isBlankOverlay = false;
+      if (!isEmptyOverlay && overlayFiles.length > 0 && overlayFiles.length <= 4 && !hasCowEntries) {
+        const snap = Object.create(null);
+        for (const f of overlayFiles) {
+          const clean = String(f?.path || "").replace(/^\/+/, "");
+          if (clean) {
+            const raw = this.workspaceStore.readFile(`/${clean}`);
+            snap[clean] = raw || new Uint8Array(0);
+          }
+        }
+        isBlankOverlay = isUntouchedBlankScaffold(snap);
+      }
+      if ((isEmptyOverlay || isBlankOverlay) && isArtifactsBound(this.env) && this.boxName && !this.gitBackfillChecked) {
+        this.gitBackfillChecked = true;
+        try {
+          const repoId = String(url.searchParams.get("repoId") || "").trim();
+          const repoName = resolveArtifactsRepoName({ boxName: this.boxName, repoId });
+          const repo = this.env.ARTIFACTS.get(repoName);
+          let gitTree = await readArtifactsTreeFiles({ repo, ref: "main", maxFiles: 500 }).catch(() => null);
+          if (!gitTree?.ok || !gitTree.files || Object.keys(gitTree.files).length === 0) {
+            gitTree = await readArtifactsTreeFiles({ repo, ref: "master", maxFiles: 500 }).catch(() => null);
+          }
+          const gitPaths = gitTree?.ok && gitTree.files ? Object.keys(gitTree.files) : [];
+          if (gitPaths.length > 0 && !isUntouchedBlankScaffold(gitTree.files)) {
+            await this.enqueue(async () => {
+              const beforeMap = this.workspaceStore.captureMap();
+              const nextSet = new Set(gitPaths.map((k) => String(k).replace(/^\/+/, "")));
+              for (const existing of this.workspaceStore.listFiles()) {
+                const existingClean = String(existing?.path || "").replace(/^\/+/, "");
+                if (existingClean && !nextSet.has(existingClean)) {
+                  this.workspaceStore.deletePath(`/${existingClean}`);
+                }
+              }
+              for (const [relPath, bytes] of Object.entries(gitTree.files)) {
+                const clean = String(relPath || "").replace(/^\/+/, "");
+                if (!clean || clean.includes("..")) {continue;}
+                const data = bytes instanceof Uint8Array ? bytes : new TextEncoder().encode(String(bytes || ""));
+                this.workspaceStore.putFile(`/${clean}`, data);
+              }
+              this.workspaceStore.commitStep("git_sync", `sync ${this.boxName}`, "ALLOW", beforeMap);
+              await this.flushGuestFsCache();
+            });
+            const seal = await sealCommitImprint({
+              boxName: this.boxName,
+              commitOid: gitTree.headOid || `sync-${Date.now()}`,
+              fileMap: gitTree.files,
+            }).catch(() => null);
+            if (seal) {
+              await persistImprintSeal(this.env, this.boxName, seal).catch(() => null);
+            }
+            overlayFiles = this.workspaceStore.listFiles();
+          }
+        } catch {}
+      }
+      if (!hasCowEntries) {
         return Response.json({ ok: true, files: overlayFiles });
       }
       const overlayPaths = new Set(overlayFiles.map((f) => String(f.path || "").replace(/^\/+/, "")));
@@ -5519,8 +5577,11 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
       if (target.ok && target.box) {
         const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
         const internalOrigin = ["https:", "", "spore.internal"].join(String.fromCharCode(47));
+        const repoIdParam = target.record?.artifactsRepoId
+          ? `&repoId=${encodeURIComponent(String(target.record.artifactsRepoId))}`
+          : "";
         const filesRes = await stub.fetch(
-          new Request(`${internalOrigin}/files?box=${encodeURIComponent(target.box)}`)
+          new Request(`${internalOrigin}/files?box=${encodeURIComponent(target.box)}${repoIdParam}`)
         );
         if (filesRes.ok) {
           const filesJson = await filesRes.json().catch(() => null);
@@ -6800,7 +6861,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
         const currentFiles = await readBoxWorkspaceFileMap(env, resolvedBox, { strict: true });
         const currentEntries = currentFiles instanceof Map ? Object.fromEntries(currentFiles) : (currentFiles || {});
         const currentPaths = Object.keys(currentEntries);
-        if (currentPaths.length > 0) {
+        if (currentPaths.length > 0 && !isUntouchedBlankScaffold(currentEntries)) {
           const loaded = await loadImprintSeal(env, resolvedBox).catch(() => null);
           if (!loaded?.ok || !loaded?.seal?.commitOid) {
             return;

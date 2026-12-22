@@ -81,3 +81,23 @@ export function buildRuntimeStarterFiles({ name, runtime, image = "blank" } = {}
     "index.html": `<!doctype html><meta charset="utf-8"><title>${cleanName}</title><style>body{font-family:system-ui,sans-serif;padding:32px;background:#0a0f0c;color:#e8f5ec;line-height:1.6}code{background:#122017;padding:2px 6px;border-radius:4px;color:#84ff4e}</style><h1>${cleanName}</h1><p>Live <strong>Linux 7.3 aarch64</strong> Durable Object spore.</p><p>Edit <code>index.html</code>, add <code>worker.js</code>, or run commands in the terminal below.</p>`,
   };
 }
+
+const BLANK_SCAFFOLD_PATHS = new Set(["README.md", "index.html", "main.sh", "spore.json"]);
+
+export function isUntouchedBlankScaffold(fileMap) {
+  const entries = fileMap instanceof Map ? Array.from(fileMap.entries()) : Object.entries(fileMap || {});
+  if (entries.length === 0 || entries.length > 4) {return false;}
+  let readmeText = "";
+  for (const [rawPath, rawVal] of entries) {
+    const clean = String(rawPath || "").replace(/^\/+/, "");
+    if (!BLANK_SCAFFOLD_PATHS.has(clean)) {return false;}
+    if (clean === "README.md") {
+      readmeText = typeof rawVal === "string"
+        ? rawVal
+        : rawVal instanceof Uint8Array
+          ? new TextDecoder().decode(rawVal)
+          : "";
+    }
+  }
+  return readmeText.includes("Durable Object spore (`blank`)") || (readmeText.includes("Zero-container") && readmeText.includes("blank"));
+}
