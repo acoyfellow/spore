@@ -32,7 +32,15 @@ its bootstrapped compiler, gcc and Bazel. Set RATTLE_REPO to the checkout root.
 Only tracked standalone entry points with std dependencies are supported.
 The build requires proofs. Bootstrapping and actual execution remain unverified.
 
-## Blood
+## Blood v0.0.19
 
-Use the existing CLI parity suite. The five utility binaries do not include a
-compiler. No guessed compiler command or substitute runtime is used.
+Blood `v0.0.19` ships prebuilt compilers for `darwin-arm64` and `linux-arm64`.
+Extract the verified release archive into `BLOOD_DIR` (the CLI checks the
+pinned `blood` binary SHA-256 before running):
+
+```
+BLOOD_DIR=/path/to/blood-0.0.19 node scripts/languages/blood.mjs examples/blood/main.blood check
+BLOOD_DIR=/path/to/blood-0.0.19 node scripts/languages/blood.mjs examples/blood/main.blood test
+BLOOD_DIR=/path/to/blood-0.0.19 node scripts/languages/blood.mjs examples/blood/main.blood run "hello from blood on spore"
+BLOOD_DIR=/path/to/blood-0.0.19 node scripts/languages/blood.mjs examples/blood/main.blood bench "hello from blood on spore" 5
+```
