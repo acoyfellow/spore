@@ -5565,7 +5565,6 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
   const branch = parseBranchPath(url.pathname);
   const ownerRepo = branch?.kind === "branch" ? branch : parseWorkspace(cleanPath) || parseCanonicalOwnerRepoRoute(cleanPath);
   if (ownerRepo) {
-    if (isCatalogRoute(ownerRepo.owner, ownerRepo.name)) {return extra;}
     repoBox = ownerRepo.name;
   } else if (extraBoot?.externalPreview?.boxName) {
     repoBox = String(extraBoot.externalPreview.boxName);
