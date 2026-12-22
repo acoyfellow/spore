@@ -3852,6 +3852,16 @@ export class LinuxBox extends DurableObject {
       return Response.json({ ok: true, warden: this.warden.stats(), events: this.warden.readRingbuf() });
     }
 
+    if (url.pathname === "/warden/pack" && request.method === "GET") {
+      return new Response(this.warden.packBytes, {
+        headers: {
+          "content-type": "application/octet-stream",
+          "x-warden-generation": String(this.warden.pack.generation),
+          "cache-control": "no-store",
+        },
+      });
+    }
+
     if (url.pathname === "/warden/reset" && request.method === "POST") {
       this.kwWarden?.reset();
       return Response.json({ ok: true, kwWarden: this.kwWarden?.snapshot() || null });

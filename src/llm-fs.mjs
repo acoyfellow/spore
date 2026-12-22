@@ -1,3 +1,4 @@
+import { sanitizeLlmPipePayload } from "./llm-sanitize.mjs";
 import { buildCapabilityConstraint, validateConstrainedToolOutput } from "./veklet.mjs";
 
 function fsErr(code, message) {
@@ -423,7 +424,8 @@ export class LlmFs {
           const rawReply = self.responder || self.ai
             ? await self.invokeModel(`${text}\nCONSTRAINT:${JSON.stringify({ allowedActions: policy.allowedActions, allowedPaths: policy.allowedPaths.slice(0, 32) })}`)
             : text;
-          const verdict = validateConstrainedToolOutput(String(rawReply || "").trim(), policy);
+          const cleanReply = sanitizeLlmPipePayload(String(rawReply || "").trim());
+          const verdict = validateConstrainedToolOutput(cleanReply.text, policy);
           if (!verdict.ok) {
             self.blockedConstrained += 1;
             self.constrainedReply = JSON.stringify({ ok: false, masked: true, code: verdict.code, error: verdict.error, tainted: policy.tainted }) + "\n";
@@ -433,6 +435,7 @@ export class LlmFs {
               tainted: policy.tainted,
               decision: "CONSTRAINED_MASKED",
               code: verdict.code,
+              hiddenUnicodeRemoved: cleanReply.hiddenUnicodeRemoved,
             });
             return;
           }
@@ -443,6 +446,7 @@ export class LlmFs {
             tainted: policy.tainted,
             decision: "CONSTRAINED_ALLOW",
             action: verdict.action,
+            hiddenUnicodeRemoved: cleanReply.hiddenUnicodeRemoved,
           });
         },
       };
@@ -509,14 +513,16 @@ export class LlmFs {
           if (typeof self.onTaint === "function") {
             self.onTaint({ source: "llmfs", path: "/mnt/llm/untrusted", reason: "untrusted_llm_hop" });
           }
-          const reply = await self.invokeModel(text);
-          self.untrustedReply = reply;
+          const cleanIn = sanitizeLlmPipePayload(text);
+          const cleanOut = sanitizeLlmPipePayload(await self.invokeModel(cleanIn.text));
+          self.untrustedReply = cleanOut.text;
           self.replyVersion += 1;
           self.recordTrace({
             channel: "untrusted",
             tainted: true,
             decision: "ALLOW_AND_TAINT",
-            bytes: text.length,
+            bytes: cleanIn.text.length,
+            hiddenUnicodeRemoved: cleanIn.hiddenUnicodeRemoved + cleanOut.hiddenUnicodeRemoved,
           });
         },
       };
@@ -578,14 +584,17 @@ export class LlmFs {
             self.expectedClearance = null;
           }
           self.calls += 1;
-          self.privilegedReply = await self.invokeModel(text);
+          const cleanIn = sanitizeLlmPipePayload(text);
+          const cleanOut = sanitizeLlmPipePayload(await self.invokeModel(cleanIn.text));
+          self.privilegedReply = cleanOut.text;
           self.replyVersion += 1;
           self.recordTrace({
             channel: "privileged",
             tainted: Boolean(self.isTainted()),
             decision: "ALLOW",
             clearanceUsed: usedClearance,
-            bytes: text.length,
+            bytes: cleanIn.text.length,
+            hiddenUnicodeRemoved: cleanIn.hiddenUnicodeRemoved + cleanOut.hiddenUnicodeRemoved,
           });
         },
       };
@@ -633,11 +642,12 @@ export class LlmFs {
         async close() {
           if (!buf.wrote) {return;}
           const text = DECODER.decode(buf.bytes).trim();
-          self.lastPrompt = text;
-          if (!text) {return;}
+          const cleanIn = sanitizeLlmPipePayload(text);
+          self.lastPrompt = cleanIn.text;
+          if (!cleanIn.text) {return;}
           self.enforceRateLimit("prompt");
           self.calls += 1;
-          self.lastReply = await self.invokeModel(text);
+          self.lastReply = sanitizeLlmPipePayload(await self.invokeModel(cleanIn.text)).text;
         },
       };
     }
