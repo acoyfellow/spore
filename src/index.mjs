@@ -7,6 +7,7 @@ import { DirtyPageBitset, createVirtualPageTable } from "./delta-overlay.mjs";
 import { executeSporeGraph } from "./core/graph.mjs";
 import { parseWasmHex, runWasmViaLoader, runWasmWithHostIO } from "./wasm-fast-tier.mjs";
 import {accountHandler} from "./mcp-account.mjs";
+import { maybeAutoCreateOnGitPush } from "./git-push-create.mjs";
 import {exportWorkspace,importWorkspace} from "./core/live.mjs";
 import {forkBatch,forkNames} from "./spores/fork.mjs";
 import {socialKey} from "./spores/social-key.mjs";
@@ -6815,11 +6816,26 @@ async function handleGitRoutes(request, env, url, ctx = null) {
       }
     );
   }
-  const target = await resolveAuthorizedBoxTarget(box, request, env, {
-    requireManage: isWrite,
-    routeOwner: pushOwnerHandle,
-    action: isWrite ? "git_push" : "git_read",
-  });
+  const resolveGitTarget = () =>
+    resolveAuthorizedBoxTarget(box, request, env, {
+      requireManage: isWrite,
+      routeOwner: pushOwnerHandle,
+      action: isWrite ? "git_push" : "git_read",
+    });
+  let target = await resolveGitTarget();
+  if (isWrite && !target.ok && target.code === "NOT_FOUND" && pushOwnerHandle) {
+    target = await maybeAutoCreateOnGitPush({
+      isWrite,
+      target,
+      box,
+      routeOwner: pushOwnerHandle,
+      resolveIdentity: () => resolveIdentityWithCrew(request, env),
+      getProfile: async (key, value) =>
+        (await callBoxRegistryRoute(env, "GET", `/profile?${key}=${encodeURIComponent(value)}`)).data?.profile,
+      createSpore: async (owner, body) => (await createRegisteredSpore(env, owner, body)).json(),
+      resolveTarget: resolveGitTarget,
+    });
+  }
   if (!target.ok) {
     return gitAuthErrorResponse({
       status: target.status || 401,
