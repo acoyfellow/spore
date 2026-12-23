@@ -1,0 +1,6 @@
+Package {
+    name: "blood_warden_wasm"
+    version: "0.1.0"
+    entry: "blood_warden_wasm.main"
+    ffi: Ffi { symbols: ["warden_check_path", "warden_check_lobe_range"] }
+}

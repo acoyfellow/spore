@@ -1,0 +1,132 @@
+namespace blood_warden_wasm
+
+fn eq_str(hay: [u8], start: u64, needle: str) -> bool {
+    let n = needle.len()
+    if start + n > hay.len() {
+        return false
+    }
+    let i: u64 = 0
+    while i < n {
+        if hay[start + i] != needle.byte(i) {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+fn contains_str(hay: [u8], needle: str) -> bool {
+    let hlen = hay.len()
+    let nlen = needle.len()
+    if nlen == 0 || nlen > hlen {
+        return false
+    }
+    let limit = hlen - nlen + 1
+    let i: u64 = 0
+    while i < limit {
+        if eq_str(hay, i, needle) {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+@export("warden_check_path")
+pub fn warden_check_path(path: [u8]) -> i32 {
+    let n = path.len()
+    if n == 0 || n > 4096 {
+        return 1
+    }
+    let i: u64 = 0
+    let prev_slash = false
+    while i < n {
+        let b = path[i]
+        if b < 32 || b == 127 {
+            return 1
+        }
+        if b == 92 {
+            return 2
+        }
+        if b == 47 {
+            if prev_slash {
+                return 4
+            }
+            prev_slash = true
+        } else {
+            prev_slash = false
+        }
+        if b == 46 && i + 1 < n && path[i + 1] == 46 {
+            let left_ok = i == 0 || path[i - 1] == 47
+            let right_ok = i + 2 == n || path[i + 2] == 47
+            if left_ok && right_ok {
+                return 2
+            }
+        }
+        i = i + 1
+    }
+    if contains_str(path, ".env") {
+        return 3
+    }
+    if contains_str(path, "/etc/shadow") {
+        return 3
+    }
+    if contains_str(path, "/proc/self/environ") {
+        return 3
+    }
+    if contains_str(path, "git-push-token") {
+        return 3
+    }
+    if contains_str(path, ".pem") {
+        return 3
+    }
+    0
+}
+
+@export("warden_check_lobe_range")
+pub fn warden_check_lobe_range(offset: i64, length: i64, file_size: i64, align: i64) -> i32 {
+    if offset < 0 || length <= 0 || file_size <= 0 || align <= 0 {
+        return 1
+    }
+    if offset > file_size || length > file_size - offset {
+        return 2
+    }
+    if offset % align != 0 {
+        return 3
+    }
+    0
+}
+
+pub fn main() -> i32 {
+    let b = std.bytes.of_str("/workspace/src/index.mjs")
+    warden_check_path(b.view_of())
+}
+
+test "allows clean workspace paths" {
+    let a = std.bytes.of_str("/workspace/src/index.mjs")
+    let b = std.bytes.of_str("README.md")
+    assert warden_check_path(a.view_of()) == 0
+    assert warden_check_path(b.view_of()) == 0
+}
+
+test "blocks traversal, secrets, control chars, double slash" {
+    let e = std.bytes.of_str("")
+    let t1 = std.bytes.of_str("/workspace/../etc/passwd")
+    let t2 = std.bytes.of_str("/workspace\\foo")
+    let s1 = std.bytes.of_str("/workspace/.env")
+    let s2 = std.bytes.of_str("/workspace/cert.pem")
+    let d1 = std.bytes.of_str("/workspace//index.mjs")
+    assert warden_check_path(e.view_of()) == 1
+    assert warden_check_path(t1.view_of()) == 2
+    assert warden_check_path(t2.view_of()) == 2
+    assert warden_check_path(s1.view_of()) == 3
+    assert warden_check_path(s2.view_of()) == 3
+    assert warden_check_path(d1.view_of()) == 4
+}
+
+test "validates lobe byte ranges" {
+    assert warden_check_lobe_range(0, 4096, 65536, 64) == 0
+    assert warden_check_lobe_range(-1, 64, 65536, 64) == 1
+    assert warden_check_lobe_range(65500, 64, 65536, 4) == 2
+    assert warden_check_lobe_range(10, 64, 65536, 64) == 3
+}
