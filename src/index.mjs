@@ -310,6 +310,7 @@ import {
   dispatchTrunkSync,
 } from "./trunk-sync.mjs";
 import { buildRuntimeStarterFiles, isUntouchedBlankScaffold } from "./spores/runtime-seed-files.mjs";
+import { shadowCheckWardenPath } from "./blood-wasm-guard.mjs";
 import {
   PageIfcTracker,
   RAM_PAGE_BYTES,
@@ -4251,6 +4252,15 @@ export class LinuxBox extends DurableObject {
         normalizeWorkspacePath(rel);
       } catch (error) {
         return Response.json({ ok: false, error: String(error?.message || error) }, { status: 400 });
+      }
+      const shadow = shadowCheckWardenPath(rel);
+      if (!shadow.ok) {
+        this.eventsHub.broadcast({
+          type: "blood_warden_shadow_flag",
+          box: this.boxName,
+          path: rel,
+          code: shadow.code,
+        });
       }
       if (request.method === "GET") {
         let bytes = this.workspaceStore.readFile(rel);

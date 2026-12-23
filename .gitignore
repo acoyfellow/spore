@@ -11,3 +11,5 @@ domain/node_modules/
 
 .pi/
 .guardrail/
+
+.blood/
