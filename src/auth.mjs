@@ -448,7 +448,7 @@ export async function resolveIdentity(request, env) {
       try {
         pathname = new URL(request.url).pathname;
       } catch {
-        pathname = "";
+        // invalid URL stays empty and fails closed below
       }
       if (!isGitSmartHttpPath(pathname)) {
         return {
