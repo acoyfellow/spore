@@ -9432,6 +9432,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           "/docs/cell",
           "/docs/bindings",
           "/docs/languages",
+          "/docs/benchmarks",
           "/docs/limits",
           "/docs/gvx",
         ].includes(url.pathname.replace(/\/+$/, ""))) &&
