@@ -27,7 +27,8 @@ import {
   starIcon,
 } from "./icons";
 import { AvatarUploadMount } from "./avatar-upload";
-import { ContribCosmicMount, buildContribCosmWire, type ContribCell, type ContribGraphPayload } from "./contrib-cosmic";
+import { ContribCosmicMount, buildContribCosmWire } from "./contrib-cosmic";
+import type { ContribCell, ContribGraphPayload } from "./contrib-cosmic";
 import type { FeedBoxItem } from "./stage-community";
 
 export type ProfileTab = "overview" | "repositories" | "starred";

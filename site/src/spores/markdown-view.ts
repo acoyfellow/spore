@@ -422,7 +422,7 @@ export function renderEffectMarkdown<M>(
   docPath?: string
 ) {
   const cleaned = sanitizeMarkdownForEffectParser(String(rawMarkdown || ""));
-  let doc: ReturnType<typeof MarkdownParser.parseMarkdown> | null = null;
+  let doc: ReturnType<typeof MarkdownParser.parseMarkdown> | null;
   try {
     doc = MarkdownParser.parseMarkdown(cleaned);
   } catch {
