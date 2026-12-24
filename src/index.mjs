@@ -7819,7 +7819,7 @@ async function handlePreviewRoutes(request, env, url) {
       const rel=path.split('/').map(encodeURIComponent).join('/');
       const asset=await stub.fetch(`https://spore.internal/files/${rel}?box=${encodeURIComponent(target.box)}`);
       return asset.ok ? new Uint8Array(await asset.arrayBuffer()) : null;
-    }}) : output);
+    }}) : output, { isPublic: target.record?.visibility === 'public' });
     const scoutOpt = url.searchParams.get("scout");
     const isHtmlRes = (res.headers.get("content-type") || "").includes("text/html");
     if (request.method === "GET" && isHtmlRes && scoutOpt !== "0") {
@@ -8076,7 +8076,7 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
     }
     const options={env,owner,boxName:name,fileMap:active.fileMap || {},request,subpath,appBase,origin:url.origin};
     const output=await serveBoxLivePreview(options);
-    const res=isolatePreview(target.record?.visibility==='private' ? await privateModules(output,options) : output);
+    const res=isolatePreview(target.record?.visibility==='private' ? await privateModules(output,options) : output, { isPublic: target.record?.visibility === 'public' });
     const headers = new Headers(res.headers);
     if (res.status === 101) {return res;}
     headers.set("x-spore-rail-release", String(active.id));

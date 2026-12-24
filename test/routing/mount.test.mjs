@@ -63,6 +63,9 @@ test('opaque origin policy preserves guest CSP and content, including SVG',async
   assert.equal(res.headers.get('Cache-Control'),'private, no-store');
   assert.equal(res.headers.get('Content-Type'),'image/svg+xml');
   assert.equal(await res.text(),'<svg/>');
+  const pubRes = isolatePreview(new Response('<html/>',{headers:{'Content-Type':'text/html'}}), { isPublic: true });
+  assert.equal(pubRes.headers.get('Cache-Control'),'public, max-age=0, must-revalidate');
+  assert.equal(pubRes.headers.get('Content-Security-Policy'),'sandbox allow-scripts allow-forms');
 });
 
 test('diff preview links require resolved owners and a real branch relation',async()=>{
