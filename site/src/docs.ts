@@ -16,6 +16,7 @@ export type DocSlug =
   | "snapshots"
   | "swarms"
   | "languages"
+  | "benchmarks"
   | "limits"
   | "gvx";
 
@@ -111,6 +112,13 @@ export const DOC_PAGES: ReadonlyArray<DocPageMeta> = [
     label: "Languages",
     title: "Languages & polyglot runtimes",
     summary: "Every language and binary staged inside Linux 7.3 aarch64 right now, how to invoke it, and honest status for experimental runners.",
+  },
+  {
+    slug: "benchmarks",
+    path: "/docs/benchmarks",
+    label: "Benchmarks",
+    title: "Benchmarks & comparison",
+    summary: "Live measured Spore Durable Object latency alongside honest, dated numbers for E2B, Modal, Daytona, Vercel Sandbox, Fly Sprites, Cloudflare Containers, and GitHub Codespaces.",
   },
   {
     slug: "limits",
@@ -363,6 +371,41 @@ const sectionHeading = <M>(h: Html.H<M>, id: string, title: string) =>
     .class("text-lg font-semibold tracking-tight text-[var(--sp-text)] m-0 pt-2 scroll-mt-24")
     .children(title);
 
+const benchTable = <M>(
+  h: Html.H<M>,
+  headers: ReadonlyArray<string>,
+  rows: ReadonlyArray<ReadonlyArray<string>>
+) =>
+  h.div
+    .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] overflow-x-auto")
+    .children(
+      h.table.class("w-full min-w-[640px] border-collapse text-left text-xs").children(
+        h.thead.class("border-b border-[var(--sp-hairline)] bg-[var(--sp-subtle)]/50 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--sp-text-muted)]").children(
+          h.tr.children(
+            ...headers.map((col) => h.th.class("px-3.5 py-2.5 whitespace-nowrap").children(col))
+          )
+        ),
+        h.tbody.class("divide-y divide-[var(--sp-hairline)]").children(
+          ...rows.map((row) =>
+            h.tr
+              .key(row[0] || "")
+              .class("align-top")
+              .children(
+                ...row.map((cell, idx) =>
+                  h.td
+                    .class(
+                      idx === 0
+                        ? "px-3.5 py-2.5 font-mono font-medium text-[var(--sp-text)] whitespace-nowrap"
+                        : "px-3.5 py-2.5 text-[var(--sp-text-subtle)]"
+                    )
+                    .children(cell)
+                )
+              )
+          )
+        )
+      )
+    );
+
 const kvTable = <M>(
   h: Html.H<M>,
   headers: readonly [string, string],
@@ -595,6 +638,61 @@ const renderPageBody = <M>(h: Html.H<M>, p: DocsProps<M>, origin: string) => {
             ["CI runner + artifact store", "Parallel DO swarm (/api/swarm) + Ed25519 receipt chain + R2"],
             ["Local dotfiles / API secrets in .env", "Host-side net_policy headers that never enter Linux guest memory"],
           ]
+        )
+      );
+  }
+
+  if (p.slug === "benchmarks") {
+    return h.div
+      .class("flex flex-col gap-6 text-sm leading-relaxed")
+      .children(
+        h.p.class("text-[var(--sp-text-subtle)] m-0").children(
+          "Every Spore number below was measured live against spore.customer0.dev on 2026-12-24T11:42:45Z. Competitor figures are explicitly labeled with dated external benchmark runs or published vendor specs so you can see where Spore wins today and where we still need to optimize."
+        ),
+        sectionHeading(h, "bench-spore-live", "Spore live measured receipt (2026-12-24)"),
+        benchTable(
+          h,
+          ["Metric", "Measured value", "How measured"],
+          [
+            ["Linux 7.3 kernel boot inside DO", "138 ms p50 (134 / 138 / 146 ms)", "bootMs returned on 3 fresh boxes (uname -srm -> Linux 7.3.4+ aarch64)"],
+            ["Fresh box cold end-to-end RTT", "818 ms p50 (804 / 818 / 868 ms)", "Full HTTPS create + DO cold start + kernel boot + command output"],
+            ["Warm command exec inside DO", "0–1 ms server (194 ms p50 RTT)", "5 consecutive /api/exec runs on warm box after 1 warmup"],
+            ["Idle cost per dormant repo/box", "$0 / month", "Hibernating Durable Object + SQLite; zero running containers"],
+            ["Workspace & RAM rewind", "25 SQLite steps + 4 KiB SHA-256 RAM deltas", "Built into /api/rewind and /api/snapshot/* with Ed25519 receipts"],
+          ]
+        ),
+        sectionHeading(h, "bench-competitors", "Multi-platform sandbox comparison"),
+        benchTable(
+          h,
+          ["Platform (isolation)", "Cold start (source & date)", "Idle billing", "Persistence & rewind", "Compute ceiling"],
+          [
+            ["Spore (Linux 7.3 Wasm in Cloudflare DO)", "138 ms kernel boot / 818 ms E2E (Measured 2026-12-24)", "$0 idle (hibernating DO)", "Durable SQLite + Git + 4 KiB RAM delta rewind", "64 MiB guest RAM, static aarch64, 0 containers"],
+            ["E2B (Firecracker microVM)", "264 ms median create-to-exec (Lizard Oct 2026; ~150 ms vendor)", "Billed while sandbox alive unless paused", "Filesystem snapshot pause/resume", "Multi-GB RAM, full x86_64 Docker images"],
+            ["Daytona (Docker / Kata)", "819 ms median create-to-exec (Lizard Oct 2026; <90 ms vendor)", "Billed while running; stopped sandboxes store disk", "Persistent volumes + snapshots", "Multi-GB RAM, full OCI containers"],
+            ["Modal (gVisor container)", "929 ms median create-to-exec (Lizard Oct 2026; sub-1s cached)", "$0 idle between invocations", "Modal Volumes + memory snapshots", "Multi-GB RAM, NVIDIA GPUs, Python/OCI"],
+            ["Vercel Sandbox (Firecracker microVM)", "~600 ms median TTI (MarkTechPost Aug 2026)", "$0 idle CPU billing", "Ephemeral session FS (snapshot beta)", "Multi-GB RAM, Node/Python focus"],
+            ["Fly.io Sprites / Machines (Firecracker)", "100–500 ms warm resume / 1–2 s cold (Published 2026)", "$0 idle CPU (storage billed)", "Persistent NVMe rootfs + checkpoints", "Multi-GB RAM, full OCI / Linux"],
+            ["Cloudflare Containers (Container on Workers)", "~1–3 s cold container start (Published 2026)", "$0 idle CPU ($5/mo Workers Paid base)", "Ephemeral container FS + DO/R2 state", "Multi-GB RAM, arbitrary OCI images"],
+            ["GitHub Codespaces (Azure VM + Docker)", "10–45 s cold boot (Published)", "Auto-stop after idle; storage billed", "Persistent VM disk + prebuilds", "Up to 64 GB RAM, full devcontainer"],
+          ]
+        ),
+        sectionHeading(h, "bench-differentiate", "Where Spore differentiates vs. where to optimize"),
+        kvTable(
+          h,
+          ["Dimension", "Honest verdict & engineering focus"],
+          [
+            ["Differentiation: One primitive", "Git host + live Linux DO + Worker preview + MCP + Ed25519 receipts at one URL (/:owner/:repo). No separate CI, sandbox, or preview deploy stack."],
+            ["Differentiation: Zero-idle economics", "Dormant repos cost $0 CPU and stay addressable over Git, HTTP, and MCP at any scale without container orchestration."],
+            ["Differentiation: Kernel-level agent safety", "kw_warden taint tracking and single-use Ed25519 Tool Passports enforce write fences inside the VFS, not just prompts."],
+            ["Optimize #1: Cold E2E gap (818 ms -> <250 ms)", "Kernel boot is already 138 ms, but ~680 ms goes to cold DO instantiation and initrd load. Pre-warmed initrd snapshots and DO placement are the #1 lever to beat E2B (264 ms) end-to-end."],
+            ["Optimize #2: Heavy RAM / GPU ceiling", "Spore's 64 MiB Wasm DO is intentionally light; workloads needing multi-GB RAM, JIT, or GPUs should route cleanly to the local gvx bridge (/docs/gvx) or container peers."],
+          ]
+        ),
+        calloutBox(
+          h,
+          "Methodology",
+          "No synthetic or cherry-picked marketing numbers. Spore timings were captured from a live production deploy; competitor rows cite independent 2026 cold-start runs (Lizard Oct 2026, MarkTechPost Aug 2026) and official vendor pricing docs.",
+          "note"
         )
       );
   }
@@ -1074,7 +1172,7 @@ const DOC_SIDEBAR_GROUPS: ReadonlyArray<{
   { title: "Get started", slugs: ["install", "concepts", "cell"] },
   { title: "Connect", slugs: ["mcp", "api", "git", "bindings"] },
   { title: "Operations", slugs: ["storage", "network", "snapshots", "swarms"] },
-  { title: "Reference", slugs: ["languages", "limits", "gvx"] },
+  { title: "Reference", slugs: ["benchmarks", "languages", "limits", "gvx"] },
 ];
 
 const DOC_ON_THIS_PAGE: Readonly<Record<DocSlug, ReadonlyArray<{ readonly id: string; readonly label: string }>>> = {
@@ -1134,6 +1232,11 @@ const DOC_ON_THIS_PAGE: Readonly<Record<DocSlug, ReadonlyArray<{ readonly id: st
     { id: "lang-mcp", label: "Run via MCP" },
     { id: "lang-example", label: "Run via HTTP" },
   ],
+  benchmarks: [
+    { id: "bench-spore-live", label: "Spore live receipt" },
+    { id: "bench-competitors", label: "8-platform comparison" },
+    { id: "bench-differentiate", label: "Differentiate & optimize" },
+  ],
   limits: [
     { id: "limits-table", label: "Runtime & platform limits" },
     { id: "limits-errors", label: "Common errors & fixes" },
@@ -1157,6 +1260,7 @@ const DOC_RELATED_LABS: Readonly<Record<DocSlug, ReadonlyArray<{ readonly label:
   snapshots: [{ label: "World 3D Rewind", href: "/acoyfellow/world3d" }, { label: "Universes 3D", href: "/acoyfellow/universes" }],
   swarms: [{ label: "Swarm 3D Map", href: "/acoyfellow/swarm3d" }, { label: "Heisenbug Roulette", href: "/acoyfellow/heisen" }],
   languages: [{ label: "Polyglot 11-Language Lab", href: "/acoyfellow/polyglot" }, { label: "Blood CLI Suite", href: "/acoyfellow/blood" }],
+  benchmarks: [{ label: "Polyglot 11-Language Lab", href: "/acoyfellow/polyglot" }, { label: "Kernel 3D", href: "/acoyfellow/kernel3d" }],
   limits: [{ label: "Killjoy Crash Test", href: "/acoyfellow/killjoy" }, { label: "Local gvx Bridge", href: "/docs/gvx" }],
   gvx: [{ label: "Kernel 3D", href: "/acoyfellow/kernel3d" }, { label: "Gaussian Splat 3D", href: "/acoyfellow/splat" }],
 };
@@ -1173,7 +1277,8 @@ const DOC_NEXT_CARDS: Readonly<Record<DocSlug, ReadonlyArray<DocSlug>>> = {
   network: ["mcp", "limits", "concepts", "cell"],
   snapshots: ["swarms", "storage", "limits", "concepts"],
   swarms: ["snapshots", "network", "limits", "api"],
-  languages: ["limits", "bindings", "api", "gvx"],
+  benchmarks: ["limits", "concepts", "languages", "gvx"],
+  languages: ["benchmarks", "limits", "bindings", "api"],
   limits: ["gvx", "languages", "network", "storage"],
   gvx: ["limits", "languages", "api", "swarms"],
 };

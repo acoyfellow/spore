@@ -27,6 +27,7 @@ import {
   starIcon,
 } from "./icons";
 import { AvatarUploadMount } from "./avatar-upload";
+import { ContribCosmicMount, buildContribCosmWire, type ContribCell, type ContribGraphPayload } from "./contrib-cosmic";
 import type { FeedBoxItem } from "./stage-community";
 
 export type ProfileTab = "overview" | "repositories" | "starred";
@@ -795,7 +796,7 @@ const buildContributionGraph = (
   let totalContributions = 0;
   let activeDays = 0;
   let maxCount = 0;
-  const weeks: Array<Array<{ key: string; count: number; future: boolean; label: string }>> = [];
+  const rawWeeks: Array<Array<{ key: string; count: number; future: boolean; label: string }>> = [];
   const monthMarkers: Array<{ weekIndex: number; label: string }> = [];
   let lastMonth = -1;
 
@@ -822,7 +823,7 @@ const buildContributionGraph = (
       const label = `${CONTRIB_MONTHS[dt.getUTCMonth()]} ${dt.getUTCDate()}, ${dt.getUTCFullYear()}`;
       col.push({ key, count, future, label });
     }
-    weeks.push(col);
+    rawWeeks.push(col);
   }
 
   const levelFor = (c: number) => {
@@ -835,70 +836,88 @@ const buildContributionGraph = (
     return 4;
   };
 
-  return h.section.class("flex flex-col gap-2.5").children(
-    h.div.class("flex items-baseline justify-between gap-2 flex-wrap").children(
-      h.h2.class("text-sm font-semibold text-[var(--sp-text)] m-0").children(
-        `${totalContributions} ${totalContributions === 1 ? "contribution" : "contributions"} in the last year`
+  const weeks: Array<Array<ContribCell>> = rawWeeks.map((col) =>
+    col.map((cell) => ({
+      ...cell,
+      level: cell.future ? 0 : levelFor(cell.count),
+    }))
+  );
+
+  const payload: ContribGraphPayload = {
+    totalContributions,
+    activeDays,
+    totalWeeks,
+    weeks,
+    monthMarkers,
+  };
+
+  const cosmWire = buildContribCosmWire(payload);
+  const railDays = ["", "Mon", "", "Wed", "", "Fri", ""];
+
+  return h.section
+    .class("flex flex-col gap-2.5 w-full")
+    .attr("data-cosm", cosmWire)
+    .children(
+      h.div.class("flex items-baseline justify-between gap-2 flex-wrap").children(
+        h.h2.class("text-sm font-semibold text-[var(--sp-text)] m-0").children(
+          `${totalContributions.toLocaleString()} ${totalContributions === 1 ? "contribution" : "contributions"} in the last year`
+        ),
+        h.span.class("text-xs text-[var(--sp-text-muted)] font-mono").children(
+          `${activeDays.toLocaleString()} active ${activeDays === 1 ? "day" : "days"}`
+        )
       ),
-      h.span.class("text-xs text-[var(--sp-text-muted)] font-mono").children(
-        `${activeDays} active ${activeDays === 1 ? "day" : "days"}`
-      )
-    ),
-    h.div.class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-base)] p-3.5 flex flex-col gap-2.5").children(
-      h.div.class("overflow-x-auto pb-1").children(
-        h.div.class("inline-flex flex-col gap-1 min-w-max").children(
-          h.div.class("flex items-center pl-7 h-3.5 relative text-[10px] font-mono text-[var(--sp-text-muted)]").children(
-            ...monthMarkers.map((m) =>
-              h.span
-                .attr("style", `position:absolute;left:${28 + m.weekIndex * 13}px;`)
-                .children(m.label)
+      h.div
+        .class("relative rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-base)] p-3.5 sm:p-4 flex flex-col gap-3 w-full")
+        .onMount(ContribCosmicMount({ payloadJson: JSON.stringify(payload) }))
+        .children(
+          h.div
+            .attr("data-contrib-tooltip", "")
+            .attr("role", "tooltip")
+            .attr("hidden", "")
+            .class(
+              "pointer-events-none absolute z-30 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-text)] text-[var(--sp-base)] px-2.5 py-1 text-[11px] font-mono font-medium shadow-md whitespace-nowrap"
             )
-          ),
-          h.div.class("flex items-start gap-1.5").children(
-            h.div.class("w-6 shrink-0 grid grid-rows-7 gap-[3px] text-[9.5px] leading-[10px] font-mono text-[var(--sp-text-muted)] select-none").children(
-              h.span.children(""),
-              h.span.children("Mon"),
-              h.span.children(""),
-              h.span.children("Wed"),
-              h.span.children(""),
-              h.span.children("Fri"),
-              h.span.children("")
-            ),
-            h.div.class("flex gap-[3px]").children(
-              ...weeks.map((col) =>
-                h.div.class("grid grid-rows-7 gap-[3px]").children(
-                  ...col.map((cell) =>
-                    h.span
-                      .attr(
-                        "title",
-                        cell.future
-                          ? ""
-                          : `${cell.count === 0 ? "No" : cell.count} ${cell.count === 1 ? "contribution" : "contributions"} on ${cell.label}`
-                      )
-                      .class(
-                        cell.future
-                          ? "w-[10px] h-[10px] rounded-[2px] opacity-0"
-                          : `w-[10px] h-[10px] rounded-[2px] ${CONTRIB_LEVELS[levelFor(cell.count)]}`
-                      )
-                      .children("")
-                  )
+            .children(""),
+          h.div.class("flex items-start gap-2 w-full min-w-0").children(
+            h.div
+              .attr("data-contrib-rail", "")
+              .class("w-7 shrink-0 flex flex-col text-[10px] font-mono text-[var(--sp-text-muted)] select-none")
+              .children(
+                ...railDays.map((label) =>
+                  h.span.attr("data-rail-day", "").class("block h-[14px] leading-[14px]").children(label)
                 )
+              ),
+            h.div
+              .attr("data-contrib-scroll", "")
+              .class("flex-1 min-w-0 overflow-x-auto overscroll-x-contain pb-1.5")
+              .children(
+                h.canvas
+                  .attr("data-contrib-canvas", "")
+                  .attr("tabindex", "0")
+                  .attr("role", "img")
+                  .attr(
+                    "aria-label",
+                    `${totalContributions.toLocaleString()} contributions across ${activeDays.toLocaleString()} active days in the last year. Use arrow keys or tap any day for details.`
+                  )
+                  .class("block cursor-pointer touch-pan-x focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sp-accent)] rounded")
+                  .children("")
               )
+          ),
+          h.div.class("flex items-center justify-between gap-2 flex-wrap text-[11px] text-[var(--sp-text-muted)]").children(
+            h.span
+              .attr("data-contrib-status", "")
+              .attr("aria-live", "polite")
+              .class("font-mono text-[11px]")
+              .children("Tap or hover any day for details"),
+            h.div.class("flex items-center gap-1.5 shrink-0").children(
+              h.span.children("Less"),
+              ...CONTRIB_LEVELS.map((cls) => h.span.class(`w-3 h-3 rounded-[2px] ${cls}`).children("")),
+              h.span.children("More")
             )
           )
         )
-      ),
-      h.div.class("flex items-center justify-between gap-2 text-[11px] text-[var(--sp-text-muted)]").children(
-        h.span.children("Based on repository creation and update activity"),
-        h.div.class("flex items-center gap-1 shrink-0").children(
-          h.span.children("Less"),
-          ...CONTRIB_LEVELS.map((cls) => h.span.class(`w-[10px] h-[10px] rounded-[2px] ${cls}`).children("")),
-          h.span.children("More")
-        )
-      )
-    )
-  );
-}
+    );
+};
 
   const overviewPanel = h.div.class("flex flex-col gap-8").children(
     h.section.class("flex flex-col gap-3").children(
