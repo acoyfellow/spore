@@ -2,6 +2,8 @@ import { previewFor,repoPath } from "../../../shared/canonical-route.mjs";
 import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
 import { fetchJsonDeduped, invalidateDedupedGet } from "../app/fetch-dedupe";
+import { buildRepoCosm2Wire, renderCosm2StatusElement } from "./cosm2";
+import { verifyReceipt, type ProveReceiptRecord, type VerifyReceiptResult } from "./prove-verify";
 
 interface BoxMetaPayload {
   ok?: boolean;
@@ -17,6 +19,7 @@ interface BoxMetaPayload {
     labTags?: ReadonlyArray<string>;
     createdAt?: string;
     updatedAt?: string;
+    proveReceipt?: ProveReceiptRecord | null;
   };
 }
 
@@ -25,7 +28,7 @@ interface GitStatusPayload {
   backend?: string;
   defaultBranch?: string;
   remote?: string;
-  commits?: ReadonlyArray<{ hash?: string; message?: string; author?: { name?: string } }>;
+  commits?: ReadonlyArray<{ hash?: string; message?: string; author?: { name?: string; timestamp?: number | string } }>;
 }
 
 const STAR_PATH =
@@ -559,7 +562,10 @@ export const RepoMetaRailMount = Mount.make(
           tags: [] as string[],
           gitBackend: "cloudflare-artifacts",
           defaultBranch: "main",
-          latestCommit: null as { hash: string; message: string; author: string } | null,
+          updatedAt: "",
+          latestCommit: null as { hash: string; message: string; author: string; timestamp?: number | string } | null,
+          proveReceipt: null as ProveReceiptRecord | null,
+          proveResult: null as VerifyReceiptResult | null,
           copiedClone: false,
           copiedAgent: false,
         };
@@ -710,6 +716,73 @@ export const RepoMetaRailMount = Mount.make(
           }
           host.append(liveSec);
 
+          const cosmSec = document.createElement("section");
+          cosmSec.className = "flex flex-col gap-2 py-4 border-b border-[var(--sp-hairline)] min-w-0";
+          const fmtAge = (ts?: number | string) => {
+            const ms = typeof ts === "number" ? (ts < 1e12 ? ts * 1000 : ts) : Date.parse(String(ts || ""));
+            if (!Number.isFinite(ms) || ms <= 0) {return "none";}
+            const d = Math.max(0, Math.round((Date.now() - ms) / 1000));
+            if (d < 60) {return "now";}
+            if (d < 3600) {return `${Math.floor(d / 60)}m`;}
+            if (d < 86400) {return `${Math.floor(d / 3600)}h`;}
+            return `${Math.floor(d / 86400)}d`;
+          };
+          const verifyStatus = state.proveResult
+            ? state.proveResult.ok
+              ? "PASS"
+              : state.proveResult.code
+            : state.proveReceipt
+              ? "attached"
+              : "none";
+          try {
+            const wire = buildRepoCosm2Wire({
+              visibility: state.visibility,
+              branch: state.defaultBranch,
+              headSha: state.latestCommit?.hash,
+              lastPush: fmtAge(state.latestCommit?.timestamp ?? state.updatedAt),
+              verifyStatus,
+            });
+            cosmSec.append(renderCosm2StatusElement(wire));
+          } catch {}
+
+          if (state.proveReceipt) {
+            const rec = state.proveReceipt;
+            const rId = rec.receipt?.id || rec.receiptId || "";
+            const rUrl = rec.receiptUrl || (rId ? `https://prove.customer0.dev/r/${encodeURIComponent(rId)}` : "");
+            const badge = document.createElement("div");
+            badge.className = "rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-surface)] px-2.5 py-2 flex flex-col gap-1 min-w-0";
+            badge.setAttribute("data-prove-receipt-badge", "1");
+
+            const topRow = document.createElement("div");
+            topRow.className = "flex items-center justify-between gap-2 text-[11px] font-mono min-w-0";
+            const statusPill = document.createElement("span");
+            if (state.proveResult?.ok) {
+              statusPill.className = "font-semibold text-emerald-500 tabular-nums truncate";
+              const ctrl = state.proveResult.controls;
+              statusPill.textContent = `prove PASS · ${state.proveResult.verifyMs.toFixed(2)} ms${ctrl ? ` · ${ctrl.caught}/${ctrl.planted}` : ""}`;
+            } else if (state.proveResult && !state.proveResult.ok) {
+              statusPill.className = "font-semibold text-rose-500 truncate";
+              statusPill.textContent = `prove ${state.proveResult.code}`;
+            } else {
+              statusPill.className = "font-medium text-[var(--sp-text-subtle)] truncate";
+              statusPill.textContent = "prove.receipt.v1 · unverified";
+            }
+            topRow.append(statusPill);
+
+            if (rUrl) {
+              const link = document.createElement("a");
+              link.href = rUrl;
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              link.className = "text-[11px] font-mono text-[var(--sp-accent)] hover:underline truncate";
+              link.textContent = rId ? `r/${rId} ↗` : "receipt ↗";
+              topRow.append(link);
+            }
+            badge.append(topRow);
+            cosmSec.append(badge);
+          }
+          host.append(cosmSec);
+
           if (langs.length > 0) {
             const langSec = document.createElement("section");
             langSec.className = "flex flex-col gap-2.5 pt-4";
@@ -790,7 +863,21 @@ export const RepoMetaRailMount = Mount.make(
             if (data.box.description) {state.description = data.box.description;}
             if (data.box.image) {state.runtime = data.box.image;}
             if (data.box.visibility) {state.visibility = data.box.visibility;}
+            if (data.box.updatedAt) {state.updatedAt = data.box.updatedAt;}
             if (Array.isArray(data.box.labTags)) {state.tags = [...data.box.labTags];}
+            if (data.box.proveReceipt) {
+              state.proveReceipt = data.box.proveReceipt;
+              if (data.box.proveReceipt.receipt && data.box.proveReceipt.publicKey) {
+                void verifyReceipt(data.box.proveReceipt.receipt as unknown as Record<string, unknown>, {
+                  publicKey: data.box.proveReceipt.publicKey,
+                }).then((vr) => {
+                  if (!disposed) {
+                    state.proveResult = vr;
+                    render();
+                  }
+                });
+              }
+            }
             render();
           })
           .catch(() => undefined);
@@ -807,6 +894,7 @@ export const RepoMetaRailMount = Mount.make(
                 hash: String(head.hash),
                 message: String(head.message || "").split("\n")[0] || "(commit)",
                 author: String(head.author?.name || ""),
+                timestamp: head.author?.timestamp,
               };
             }
             render();

@@ -111,6 +111,20 @@ function normalizeBoxDescription(raw) {
     .slice(0, 280);
 }
 
+function normalizeProveReceipt(value) {
+  if (value === null || value === "") {return null;}
+  let parsed = value;
+  if (typeof parsed === "string") {
+    const trimmed = parsed.trim();
+    if (!trimmed) {return null;}
+    try {parsed = JSON.parse(trimmed);} catch {return null;}
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {return null;}
+  const encoded = JSON.stringify(parsed);
+  if (encoded.length > 16384) {return null;}
+  return parsed;
+}
+
 function rowToRecord(row) {
   if (!row) {return null;}
   return {
@@ -126,6 +140,7 @@ function rowToRecord(row) {
     sharedWith: parseJsonArray(row.shared_with),
     artifactsRepoId: row.artifacts_repo_id ? String(row.artifacts_repo_id) : "",
     description: normalizeBoxDescription(row.description),
+    proveReceipt: normalizeProveReceipt(row.prove_receipt),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -236,6 +251,7 @@ export function serializeBoxForCaller(record, identity) {
     isLab: record.isLab,
     labTags: record.labTags,
     description: normalizeBoxDescription(record.description),
+    proveReceipt: normalizeProveReceipt(record.proveReceipt),
     branchCount: Number(record.branchCount || 0),
     sharedWith: manageCheck.allow ? record.sharedWith : [],
     ownerEmail: manageCheck.allow ? record.ownerEmail : undefined,
@@ -278,6 +294,9 @@ export class BoxRegistryStore {
         this.sql.exec("ALTER TABLE box_registry ADD COLUMN description TEXT NOT NULL DEFAULT ''");
       } catch {
       }
+      try {
+        this.sql.exec("ALTER TABLE box_registry ADD COLUMN prove_receipt TEXT NOT NULL DEFAULT ''");
+      } catch {}
     }
   }
 
@@ -509,6 +528,10 @@ export class BoxRegistryStore {
       patch.description !== undefined
         ? normalizeBoxDescription(patch.description)
         : normalizeBoxDescription(record.description);
+    const nextProveReceipt =
+      patch.proveReceipt !== undefined
+        ? normalizeProveReceipt(patch.proveReceipt)
+        : normalizeProveReceipt(record.proveReceipt);
     const updatedAt = new Date().toISOString();
 
     const updated = {
@@ -518,17 +541,19 @@ export class BoxRegistryStore {
       labTags: nextTags,
       sharedWith: nextShared,
       description: nextDescription,
+      proveReceipt: nextProveReceipt,
       updatedAt,
     };
 
     if (this.sql) {
       this.sql.exec(
-        `UPDATE box_registry SET visibility = ?, is_lab = ?, lab_tags = ?, shared_with = ?, description = ?, updated_at = ? WHERE id = ?`,
+        `UPDATE box_registry SET visibility = ?, is_lab = ?, lab_tags = ?, shared_with = ?, description = ?, prove_receipt = ?, updated_at = ? WHERE id = ?`,
         updated.visibility,
         updated.isLab ? 1 : 0,
         JSON.stringify(updated.labTags),
         JSON.stringify(updated.sharedWith),
         updated.description,
+        updated.proveReceipt ? JSON.stringify(updated.proveReceipt) : "",
         updated.updatedAt,
         updated.id
       );
