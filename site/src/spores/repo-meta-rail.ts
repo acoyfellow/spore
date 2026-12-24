@@ -3,7 +3,8 @@ import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
 import { fetchJsonDeduped, invalidateDedupedGet } from "../app/fetch-dedupe";
 import { buildRepoCosm2Wire, renderCosm2StatusElement } from "./cosm2";
-import { verifyReceipt, type ProveReceiptRecord, type VerifyReceiptResult } from "./prove-verify";
+import { verifyReceipt } from "./prove-verify";
+import type { ProveReceiptRecord, VerifyReceiptResult } from "./prove-verify";
 
 interface BoxMetaPayload {
   ok?: boolean;

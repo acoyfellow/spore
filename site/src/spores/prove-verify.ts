@@ -308,7 +308,7 @@ export async function verifyReceipt(
     return fail("BAD_SIG", `Ed25519 signature must be 64 bytes, got ${sigBytes.length}`);
   }
 
-  let sigValid = false;
+  let sigValid: boolean;
   try {
     sigValid = await getSubtle().verify({ name: "Ed25519" }, publicKey, sigBytes, digest);
   } catch {
