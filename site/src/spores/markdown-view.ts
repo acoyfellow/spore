@@ -351,6 +351,69 @@ export function renderMarkdownIntoElement(
   }
 }
 
+function sanitizeHtmlSegment(segment: string): string {
+  let out = segment.replace(/<!--[\s\S]*?-->/g, "");
+  out = out.replace(/<video\b([^>]*)>[\s\S]*?<\/video>/gi, (_, attrs: string) => {
+    const srcM = attrs.match(/\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+    const posterM = attrs.match(/\bposter\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+    const src = String(srcM?.[1] || srcM?.[2] || "").trim();
+    const poster = String(posterM?.[1] || posterM?.[2] || "").trim();
+    const parts: string[] = [];
+    if (poster) {parts.push(`![Video preview](${poster})`);}
+    if (src) {parts.push(`[Watch video](${src})`);}
+    return parts.join("\n\n");
+  });
+  out = out.replace(/<img\b([^>]*?)\s*\/?>/gi, (_, attrs: string) => {
+    const srcM = attrs.match(/\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+    const altM = attrs.match(/\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    const src = String(srcM?.[1] || srcM?.[2] || "").trim();
+    if (!src) {return "";}
+    const alt = String(altM?.[1] || altM?.[2] || "Image").trim().replace(/[\[\]]/g, "");
+    return `![${alt}](${src})`;
+  });
+  out = out.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (_, attrs: string, inner: string) => {
+    const hrefM = attrs.match(/\bhref\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+    const href = String(hrefM?.[1] || hrefM?.[2] || "").trim();
+    const label = sanitizeHtmlSegment(inner).replace(/\s+/g, " ").trim();
+    if (!href) {return label;}
+    return `[${label || href}](${href})`;
+  });
+  out = out.replace(/<br\s*\/?>/gi, "\n");
+  out = out.replace(/<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:\s[^<>]*)?\s*\/?>/g, "");
+  return out;
+}
+
+export function sanitizeMarkdownForEffectParser(rawMarkdown: string): string {
+  const lines = String(rawMarkdown || "").replaceAll("\r\n", "\n").split("\n");
+  const out: string[] = [];
+  let inFence = false;
+  let fenceChar = "";
+  for (const line of lines) {
+    const trimmed = line.trimStart();
+    if (!inFence && (trimmed.startsWith("```") || trimmed.startsWith("~~~"))) {
+      inFence = true;
+      fenceChar = trimmed.slice(0, 3);
+      out.push(line);
+      continue;
+    }
+    if (inFence) {
+      out.push(line);
+      if (trimmed.startsWith(fenceChar)) {
+        inFence = false;
+        fenceChar = "";
+      }
+      continue;
+    }
+    const parts = line.split(/(`[^`]+`)/g);
+    out.push(
+      parts
+        .map((part, idx) => (idx % 2 === 1 ? part : sanitizeHtmlSegment(part)))
+        .join("")
+    );
+  }
+  return out.join("\n");
+}
+
 export function renderEffectMarkdown<M>(
   h: Html.H<M>,
   rawMarkdown: string,
@@ -358,7 +421,22 @@ export function renderEffectMarkdown<M>(
   ownerHandle?: string,
   docPath?: string
 ) {
-  const doc = MarkdownParser.parseMarkdown(String(rawMarkdown || ""));
+  const cleaned = sanitizeMarkdownForEffectParser(String(rawMarkdown || ""));
+  let doc: ReturnType<typeof MarkdownParser.parseMarkdown> | null = null;
+  try {
+    doc = MarkdownParser.parseMarkdown(cleaned);
+  } catch {
+    try {
+      doc = MarkdownParser.parseMarkdown(cleaned.replace(/[<>]/g, ""));
+    } catch {
+      doc = null;
+    }
+  }
+  if (!doc) {
+    return h.pre
+      .class("m-0 p-5 sm:p-6 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-[var(--sp-text-subtle)]")
+      .children(String(rawMarkdown || ""));
+  }
   const imgCtx: MarkdownImageContext = { boxName, ownerHandle, docPath };
   return Markdown.view(h, doc, {
     views: {
