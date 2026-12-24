@@ -10438,11 +10438,32 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       });
     }
     if (url.pathname === "/api/hacktron/broker/audit" && request.method === "GET") {
+      const identity = await resolveIdentity(request, env);
+      const allowed = Boolean(identity?.localDevAllowed || (identity?.authenticated && identity?.user?.isAdmin));
+      if (!allowed) {
+        return Response.json(
+          {
+            ok: false,
+            code: identity?.authenticated ? "FORBIDDEN_ADMIN_REQUIRED" : "AUTH_REQUIRED",
+            error: "Admin authentication required to inspect Worker binding names.",
+          },
+          { status: identity?.authenticated ? 403 : 401, headers: { "cache-control": "no-store" } },
+        );
+      }
       const audit = auditExecutionEnvSecrets(env);
       return Response.json(audit, { headers: { "cache-control": "no-store" } });
     }
     if (url.pathname === "/api/hacktron/broker/demo" && request.method === "POST") {
+      const identity = await resolveIdentity(request, env);
+      const canSeeBindingNames = Boolean(identity?.localDevAllowed || (identity?.authenticated && identity?.user?.isAdmin));
       const result = await runZeroSecretBrokerDemo({ env });
+      if (!canSeeBindingNames && result?.envAudit && Array.isArray(result.envAudit.leakedSecretKeys)) {
+        result.envAudit = {
+          ...result.envAudit,
+          leakedSecretKeys: [],
+          redactedForPublic: true,
+        };
+      }
       return Response.json(result, { headers: { "cache-control": "no-store" } });
     }
     if (url.pathname === "/api/hacktron/jsg-lab/run" && request.method === "POST") {
