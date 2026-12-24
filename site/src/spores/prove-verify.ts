@@ -180,7 +180,7 @@ export function canonicalReceiptPayload(receipt: Record<string, unknown>): strin
 
 export async function sha256(input: string | Uint8Array): Promise<Uint8Array> {
   const bytes = typeof input === "string" ? encoder.encode(input) : input;
-  const buf = await getSubtle().digest("SHA-256", bytes);
+  const buf = await getSubtle().digest("SHA-256", bytes as BufferSource);
   return new Uint8Array(buf);
 }
 
@@ -207,7 +207,7 @@ export async function importPublicKey(keyInput: string | Uint8Array | CryptoKey)
   } else {
     throw new Error("Unsupported public key format");
   }
-  return getSubtle().importKey("spki", spkiBytes, { name: "Ed25519" }, true, ["verify"]);
+  return getSubtle().importKey("spki", spkiBytes as BufferSource, { name: "Ed25519" }, true, ["verify"]);
 }
 
 export function decodeReceiptHeader(value: string | Record<string, unknown>): Record<string, unknown> {
@@ -310,7 +310,7 @@ export async function verifyReceipt(
 
   let sigValid: boolean;
   try {
-    sigValid = await getSubtle().verify({ name: "Ed25519" }, publicKey, sigBytes, digest);
+    sigValid = await getSubtle().verify({ name: "Ed25519" }, publicKey, sigBytes as BufferSource, digest as BufferSource);
   } catch {
     sigValid = false;
   }
@@ -390,7 +390,7 @@ export async function verifyReceipt(
     code: "PASS",
     receiptId: receipt.id,
     payloadSha256: digestHex,
-    issuedAt: receipt.issuedAt,
+    issuedAt: String(receipt.issuedAt),
     cosmCardBytes: cosmBytes,
     controls: {
       blinded: controls.blinded,
