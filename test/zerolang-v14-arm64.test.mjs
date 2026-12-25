@@ -8,14 +8,14 @@ import {spawnSync} from 'node:child_process';
 import {ZERO, ZERO_ASSETS, ZERO_VERSION, ZERO_TARGETS, ZERO_LEAF_HEX, ZERO_ARM64_LEAF_HEX, ZERO_ARM64_TRAP_HEX, ZERO_ARM64_TRAP_BYTES, ZERO_ARM64_TRAP_OFFSET, ZERO_VERIFY, ZERO_VERIFY_ARM64, zeroAsset, zeroReleaseUrl, loadZero} from '../src/zerolang.mjs';
 
 const CHECKSUMS = {
-  'zero-darwin-arm64': 'd596001081b8771ec6cfed65da58dac425d649f8c1aaa6d3997500fee94d0ebb',
-  'zero-linux-arm64': '88a627753f3bbc762908ca0e611c5269a9eadc43292097b946eebd96f04da19c',
-  'zero-linux-musl-arm64': '2b17d4951cf1af5ef491ca3c3abe53238c698b36f433fe76cebea73a6b85146e',
-  'zero-linux-x64': '163157e831984df62d3690da4a25bdd789a3ddd3797da9fbf669ca565401544d',
+  'zero-darwin-arm64': 'd71228af2870c9488137cddc7c69e82a6248ccdaff7593247ea281c5a5810662',
+  'zero-linux-arm64': '5268c99b9d2fc991ea58185073d4dbc3d826cf59a4aecbd0be171f4d16b3f4ec',
+  'zero-linux-musl-arm64': '556af1f70db29ded561c287a0643e4edd29432a34ef6c29de425b55b16dffc2f',
+  'zero-linux-x64': 'c960ac463503a89fc8ebef24eaf0fba69d18e7fbd30a14458aadb5f6effc9a31',
 };
 const CANDIDATES = [process.env.ZERO_BIN, '/tmp/zero-v14-verify/zero-darwin-arm64', join(process.cwd(), 'zero-darwin-arm64')].filter(Boolean);
 const ZERO_BIN = CANDIDATES.find(path => existsSync(path));
-const SKIP = ZERO_BIN ? false : 'no pinned Zero v0.14.0 binary on this host';
+const SKIP = ZERO_BIN ? false : 'no pinned Zero v0.18.1 binary on this host';
 const ASSET = ZERO_BIN ? Object.keys(CHECKSUMS).find(name => ZERO_BIN.endsWith(name)) : null;
 
 function parseJson(text) {
@@ -33,17 +33,17 @@ function zero(args) {
   return {status: r.status, body: parseJson(r.stdout || r.stderr)};
 }
 
-test('Zero v0.14.0 pins four release assets by size and SHA-256', () => {
-  assert.equal(ZERO_VERSION, '0.14.0');
-  assert.equal(ZERO.version, '0.14.0');
+test('Zero v0.18.1 pins four release assets by size and SHA-256', () => {
+  assert.equal(ZERO_VERSION, '0.18.1');
+  assert.equal(ZERO.version, '0.18.1');
   assert.deepEqual(Object.keys(ZERO_ASSETS).sort(), Object.keys(CHECKSUMS).sort());
   for (const [name, sha256] of Object.entries(CHECKSUMS)) {
     const pin = zeroAsset(name);
-    assert.equal(pin.version, '0.14.0');
+    assert.equal(pin.version, '0.18.1');
     assert.equal(pin.asset, name);
     assert.equal(pin.sha256, sha256);
     assert.ok(Number.isInteger(pin.size) && pin.size > 0);
-    assert.equal(zeroReleaseUrl(name).endsWith(`/download/v0.14.0/${name}`), true);
+    assert.equal(zeroReleaseUrl(name).endsWith(`/download/v0.18.1/${name}`), true);
     assert.equal(zeroReleaseUrl(name).startsWith('https:'), true);
   }
   assert.equal(ZERO.sha256, CHECKSUMS[ZERO.asset]);
@@ -76,16 +76,16 @@ test('Zero loader enforces the per-asset pin and never caches a bad download', a
   await assert.rejects(loadZero({fetchImpl, allowRelease: true, asset: 'zero-darwin-arm64'}), /Zero checksum mismatch/);
   assert.equal(seen.length, 2);
   assert.equal(seen[0], zeroReleaseUrl('zero-darwin-arm64'));
-  assert.equal(seen[0].endsWith('/v0.14.0/zero-darwin-arm64'), true);
+  assert.equal(seen[0].endsWith('/v0.18.1/zero-darwin-arm64'), true);
   const keys = [];
   const bucket = {get: async key => {keys.push(key); return null;}};
   await assert.rejects(loadZero({bucket, allowRelease: false, asset: 'zero-linux-x64'}), /Zero unavailable/);
-  assert.deepEqual(keys, ['zerolang/v0.14.0/zero-linux-x64']);
+  assert.deepEqual(keys, ['zerolang/v0.18.1/zero-linux-x64']);
   await assert.rejects(loadZero({allowRelease: false}), /Zero unavailable/);
   await assert.rejects(loadZero({allowRelease: true, fetchImpl: async () => ({ok: false}), asset: 'zero-linux-arm64'}), /Zero release unavailable/);
 });
 
-test('pinned Zero v0.14.0 binary matches the SHA-256 pin for its asset', {skip: SKIP}, () => {
+test('pinned Zero v0.18.1 binary matches the SHA-256 pin for its asset', {skip: SKIP}, () => {
   assert.ok(ASSET, `unknown Zero asset for ${ZERO_BIN}`);
   const bytes = readFileSync(ZERO_BIN);
   assert.equal(bytes.length, ZERO_ASSETS[ASSET].size);
@@ -94,7 +94,7 @@ test('pinned Zero v0.14.0 binary matches the SHA-256 pin for its asset', {skip: 
   assert.equal(createHash('sha256').update(bytes).digest('hex'), CHECKSUMS[ASSET]);
   const {body} = zero(['--version', '--json']);
   assert.equal(body.name, 'zero');
-  assert.equal(body.version, '0.14.0');
+  assert.equal(body.version, '0.18.1');
   assert.equal(body.contract, 'v1');
 });
 
@@ -192,7 +192,7 @@ test('ARM64 PIE program verifies, runs and fuzzes clean', {skip: SKIP}, () => {
     assert.equal(verified.body.abi, ZERO_TARGETS.arm64.abi);
     assert.equal(verified.body.elf.elf.machine, 183);
     const elf = join(dir, 'app');
-    const run = zero(['run-elf', '--elf', elf, '--json']);
+    const run = zero(['run-elf', '--elf', elf, '--project', dir, '--json']);
     assert.equal(run.status, 0);
     assert.equal(run.body.ok, true);
     assert.equal(run.body.mode, 'elf');
