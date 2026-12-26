@@ -5,11 +5,11 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const pins = {
-  zero:'c960ac463503a89fc8ebef24eaf0fba69d18e7fbd30a14458aadb5f6effc9a31',
-  'guest-exec':'2ee49c923d54e3bff8c505599a882c5f34314c95b72eb49da1417a9fe3722351',
+  zero:'adcc07325ce762a45d3f6f5f8b1c156a964884b7fab65f35f2f23bef5dfc4f84',
+  'guest-exec':'ad9ccb6bddcb857f0c5d0d1473ef13753ea3b74256797c974ee642a56fad267d',
 };
 export function evaluateZero(file, {dir=process.env.ZERO_DIR, input='', action='run', repeat=1, expected}={}) {
-  if(process.platform!=='linux'||process.arch!=='x64'||!dir) {throw new Error('Set ZERO_DIR to the pinned linux-x64 v0.18.1 tools');}
+  if(process.platform!=='linux'||process.arch!=='x64'||!dir) {throw new Error('Set ZERO_DIR to the pinned linux-x64 v0.18.2 tools');}
   if(!['check','run','test','bench'].includes(action)||!Number.isInteger(repeat)||repeat<1||repeat>20||! /^(?:[\da-f]{2}){0,4096}$/i.test(input)) {throw new Error('Invalid action, repeats or input hex');}
   if(['test','bench'].includes(action)&&! /^-?\d+$/.test(String(expected))) {throw new Error('Expected decimal result required');}
   const root=realpathSync(dir);
@@ -27,7 +27,7 @@ export function evaluateZero(file, {dir=process.env.ZERO_DIR, input='', action='
   const v=call(['verify-leaf','--file',realpathSync(file)]);
   const hex=v.leaf.hex.replaceAll(' ','');
   if(v.code!=='verified'||! /^(?:[a-f0-9]{2}){1,128}$/i.test(hex)) {throw new Error('No verified leaf');}
-  const proof={language:'zero',version:'0.18.1',target:'linux-x64',digest:v.leaf.sha256,bytes:v.leaf.bytes,verified:true};
+  const proof={language:'zero',version:'0.18.2',target:'linux-x64',digest:v.leaf.sha256,bytes:v.leaf.bytes,verified:true};
   if(action==='check') {return {...proof,ok:true,executed:false};}
   const wallUs=[];let result;
   for(let i=0;i<(action==='bench'?repeat:1);i++) {

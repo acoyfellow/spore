@@ -1,9 +1,9 @@
-export const ZERO_VERSION = '0.18.1';
+export const ZERO_VERSION = '0.18.2';
 export const ZERO_ASSETS = Object.freeze({
-  'zero-darwin-arm64': Object.freeze({size: 18632816, sha256: 'd71228af2870c9488137cddc7c69e82a6248ccdaff7593247ea281c5a5810662'}),
-  'zero-linux-arm64': Object.freeze({size: 19922056, sha256: '5268c99b9d2fc991ea58185073d4dbc3d826cf59a4aecbd0be171f4d16b3f4ec'}),
-  'zero-linux-musl-arm64': Object.freeze({size: 16977112, sha256: '556af1f70db29ded561c287a0643e4edd29432a34ef6c29de425b55b16dffc2f'}),
-  'zero-linux-x64': Object.freeze({size: 20471224, sha256: 'c960ac463503a89fc8ebef24eaf0fba69d18e7fbd30a14458aadb5f6effc9a31'}),
+  'zero-darwin-arm64': Object.freeze({size: 25452064, sha256: '5130eab4bfc93a2f261c1dc0807db8596679b16d290ee2c9df6b211aacf5a788'}),
+  'zero-linux-arm64': Object.freeze({size: 26255472, sha256: '6abdebd769530d73e44a60bc43b7a3b20fb0a272e3a51cb3639efa083802ba8b'}),
+  'zero-linux-musl-arm64': Object.freeze({size: 22483376, sha256: 'f2bdcfed64e12c90737e20466d103edda6c89e4a4acfee5e16843d075f098312'}),
+  'zero-linux-x64': Object.freeze({size: 26873608, sha256: 'adcc07325ce762a45d3f6f5f8b1c156a964884b7fab65f35f2f23bef5dfc4f84'}),
 });
 export const ZERO_DEFAULT_ASSET = 'zero-linux-musl-arm64';
 export const ZERO = Object.freeze({
