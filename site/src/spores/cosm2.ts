@@ -286,22 +286,45 @@ export function buildRepoCosm2Wire(opts: {
   return wire;
 }
 
-export function renderCosm2StatusElement(wire: string): HTMLElement {
+export interface RenderCosm2StatusOptions {
+  readonly hasProveReceipt?: boolean;
+}
+
+let cosm2PanelSeq = 0;
+
+export function renderCosm2StatusElement(wire: string, opts?: RenderCosm2StatusOptions): HTMLElement {
   const ast = parseCOSM(wire);
   const byteLen = new TextEncoder().encode(wire).length;
   const wrap = document.createElement("div");
   wrap.className = "rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-recessed)] p-2.5 flex flex-col gap-2 min-w-0";
   wrap.setAttribute("data-cosm2-card", "1");
 
+  const panelId = `cosm2-info-panel-${++cosm2PanelSeq}`;
+
   const header = document.createElement("div");
   header.className = "flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--sp-text-muted)] min-w-0";
-  const tag = document.createElement("span");
-  tag.className = "font-semibold text-[var(--sp-text)]";
-  tag.textContent = "COSM/2";
+
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className =
+    "inline-flex items-center gap-1 px-1.5 py-0.5 -ml-1 rounded border border-transparent hover:border-[var(--sp-hairline)] hover:bg-[var(--sp-surface)] font-semibold text-[var(--sp-text)] cursor-pointer transition-colors focus:outline-none focus:ring-1 focus:ring-[var(--sp-accent)]";
+  trigger.title = "~200 B text wire that renders live cards across Spore, chat, and terminal";
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.setAttribute("aria-controls", panelId);
+  trigger.setAttribute("data-cosm2-trigger", "1");
+
+  const tagLabel = document.createElement("span");
+  tagLabel.textContent = "COSM/2";
+  const tagHint = document.createElement("span");
+  tagHint.className = "text-[10px] text-[var(--sp-text-muted)]";
+  tagHint.setAttribute("aria-hidden", "true");
+  tagHint.textContent = "?";
+  trigger.append(tagLabel, tagHint);
+
   const size = document.createElement("span");
   size.className = "tabular-nums shrink-0";
   size.textContent = `${byteLen} B / ${MAX_COSM_CARD_BYTES} B`;
-  header.append(tag, size);
+  header.append(trigger, size);
   wrap.append(header);
 
   const grid = document.createElement("div");
@@ -328,5 +351,112 @@ export function renderCosm2StatusElement(wire: string): HTMLElement {
     grid.append(cell);
   }
   wrap.append(grid);
+
+  const panel = document.createElement("div");
+  panel.id = panelId;
+  panel.hidden = true;
+  panel.setAttribute("role", "region");
+  panel.setAttribute("aria-label", "What is COSM/2?");
+  panel.setAttribute("data-cosm2-panel", "1");
+  panel.className =
+    "rounded-md border border-[var(--sp-hairline)] bg-[var(--sp-surface)] p-2.5 flex flex-col gap-2 text-xs min-w-0 overflow-hidden";
+
+  const panelTop = document.createElement("div");
+  panelTop.className = "flex items-center justify-between gap-2 min-w-0";
+  const panelTitle = document.createElement("span");
+  panelTitle.className = "font-semibold text-[var(--sp-text)] text-[11.5px]";
+  panelTitle.textContent = "What is COSM/2?";
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className =
+    "text-[11px] font-mono text-[var(--sp-text-muted)] hover:text-[var(--sp-text)] px-1 rounded cursor-pointer";
+  closeBtn.setAttribute("aria-label", "Close COSM/2 info");
+  closeBtn.textContent = "×";
+  panelTop.append(panelTitle, closeBtn);
+
+  const desc = document.createElement("p");
+  desc.className = "m-0 text-[11.5px] leading-relaxed text-[var(--sp-text-subtle)]";
+  desc.textContent =
+    "This card is drawn from a ~200-byte COSM/2 wire — no HTML or JS inside the card, and the exact same wire renders in chat, terminal, and browser.";
+
+  const wireBox = document.createElement("div");
+  wireBox.className = "rounded border border-[var(--sp-hairline)] bg-[var(--sp-recessed)] p-2 flex flex-col gap-1.5 min-w-0";
+  const wireHead = document.createElement("div");
+  wireHead.className = "flex items-center justify-between gap-2 text-[10.5px] font-mono text-[var(--sp-text-muted)]";
+  const wireMeta = document.createElement("span");
+  wireMeta.className = "tabular-nums";
+  wireMeta.textContent = `Raw wire (${byteLen} B)`;
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className =
+    "px-1.5 py-0.5 rounded border border-[var(--sp-hairline)] bg-[var(--sp-surface)] text-[10.5px] font-mono text-[var(--sp-text)] hover:border-[var(--sp-control-hover)] cursor-pointer shrink-0";
+  copyBtn.setAttribute("data-cosm2-copy", "1");
+  copyBtn.textContent = "Copy";
+  copyBtn.addEventListener("click", () => {
+    const clip = globalThis.navigator?.clipboard;
+    if (clip && typeof clip.writeText === "function") {
+      void clip.writeText(wire).then(
+        () => {
+          copyBtn.textContent = "Copied ✓";
+          globalThis.setTimeout(() => {
+            copyBtn.textContent = "Copy";
+          }, 1500);
+        },
+        () => {
+          copyBtn.textContent = "Copy failed";
+        }
+      );
+    }
+  });
+  wireHead.append(wireMeta, copyBtn);
+
+  const wirePre = document.createElement("pre");
+  wirePre.className =
+    "m-0 text-[11px] font-mono leading-snug text-[var(--sp-text)] whitespace-pre-wrap break-all overflow-x-auto";
+  wirePre.setAttribute("data-cosm2-wire", "1");
+  wirePre.textContent = wire;
+  wireBox.append(wireHead, wirePre);
+
+  const links = document.createElement("div");
+  links.className = "flex flex-col gap-1 pt-0.5 text-[11.5px]";
+  const linkItems: Array<readonly [string, string]> = [
+    ["Try the COSM Lab →", "https://cosmic.customer0.dev/cosm"],
+    ["Read the overview →", "https://coey.dev/cosm"],
+  ];
+  if (opts?.hasProveReceipt) {
+    linkItems.push(["How verification works →", "https://prove.customer0.dev"]);
+  }
+  for (const [label, href] of linkItems) {
+    const a = document.createElement("a");
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.className = "text-[var(--sp-accent)] hover:underline underline-offset-2 font-mono text-[11px] truncate";
+    a.textContent = label;
+    links.append(a);
+  }
+
+  panel.append(panelTop, desc, wireBox, links);
+  wrap.append(panel);
+
+  const setOpen = (open: boolean) => {
+    panel.hidden = !open;
+    trigger.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+  trigger.addEventListener("click", () => {
+    setOpen(Boolean(panel.hidden));
+  });
+  closeBtn.addEventListener("click", () => {
+    setOpen(false);
+    trigger.focus();
+  });
+  wrap.addEventListener("keydown", (ev: KeyboardEvent) => {
+    if (ev.key === "Escape" && !panel.hidden) {
+      ev.stopPropagation();
+      setOpen(false);
+      trigger.focus();
+    }
+  });
+
   return wrap;
 }

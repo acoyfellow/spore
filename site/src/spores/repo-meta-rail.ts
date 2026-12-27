@@ -743,7 +743,7 @@ export const RepoMetaRailMount = Mount.make(
               lastPush: fmtAge(state.latestCommit?.timestamp ?? state.updatedAt),
               verifyStatus,
             });
-            cosmSec.append(renderCosm2StatusElement(wire));
+            cosmSec.append(renderCosm2StatusElement(wire, { hasProveReceipt: Boolean(state.proveReceipt) }));
           } catch {}
 
           if (state.proveReceipt) {
