@@ -403,6 +403,12 @@ function buildUserObject({ sub, email, name, provider, scope, scopes }, env) {
   };
 }
 
+export function isGitSmartHttpPath(pathname) {
+  const clean = String(pathname || "").trim();
+  return /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(?:\.git)?\/(?:info\/refs|git-upload-pack|git-receive-pack)$/.test(clean)
+    || /^\/[A-Za-z0-9._-]+(?:\.git)?\/(?:info\/refs|git-upload-pack|git-receive-pack)$/.test(clean);
+}
+
 export async function resolveIdentity(request, env) {
   const cfg = getOAuthConfig(env);
   const localDevAllowed = isLoopbackRequest(request);
@@ -438,6 +444,25 @@ export async function resolveIdentity(request, env) {
   if (gitPushToken) {
     const provided = extractAuthToken(request);
     if (provided && timingSafeEqualStr(provided, gitPushToken)) {
+      let pathname = "";
+      try {
+        pathname = new URL(request.url).pathname;
+      } catch {
+        // invalid URL stays empty and fails closed below
+      }
+      if (!isGitSmartHttpPath(pathname)) {
+        return {
+          ...baseInfo,
+          authenticated: false,
+          authMode: "denied",
+          accessDenied: {
+            allow: false,
+            code: "GIT_TOKEN_ROUTE_FORBIDDEN",
+            reason: "SPORE_GIT_PUSH_TOKEN is restricted to Git Smart HTTP routes. Use a Crew Passport or session cookie for API/MCP access.",
+          },
+          user: null,
+        };
+      }
       return {
         ...baseInfo,
         authenticated: true,
@@ -449,6 +474,7 @@ export async function resolveIdentity(request, env) {
           role: "admin",
           isAdmin: true,
           provider: "git-token",
+          scopes: ["git:read", "git:write"],
         },
       };
     }

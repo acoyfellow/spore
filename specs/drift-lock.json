@@ -3,9 +3,9 @@
   "entries": {
     "auth-session": {
       "spec": "specs/auth-session.spec.mjs",
-      "specSha256": "8d2a1fbd8a4ddac5ddc2efd9de3774070203202c08daa50b5c9671ff0220a55a",
+      "specSha256": "30e942a115f1119c8149914bb21ba643b14b91d877aa4cb23f0b69f660c41fcb",
       "ownerFiles": {
-        "src/auth.mjs": "f46e09bd0c4a1e73e422811ff36e94565a4d7366b86cd32024f1ffaf13b4d45c"
+        "src/auth.mjs": "9da0caca340ea092ae716dd925facc279a9ef2ee1d12ca565319eb0f4022a822"
       }
     },
     "box-rbac-registry": {

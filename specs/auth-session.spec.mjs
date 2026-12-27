@@ -9,12 +9,14 @@ export const spec = {
     requirePkceStateMatch: true,
     allowOpenRedirect: false,
     allowRevokedSessionReplay: false,
+    allowGitTokenOffGitRoutes: false,
   },
   brokenConfig: {
     allowOffLoopbackDevLogin: true,
     requirePkceStateMatch: true,
     allowOpenRedirect: false,
     allowRevokedSessionReplay: false,
+    allowGitTokenOffGitRoutes: false,
   },
   expectedBrokenInvariant: "NoOffLoopbackDevLogin",
 
@@ -28,6 +30,7 @@ export const spec = {
       sessionSource: "none",
       lastOriginLoopback: true,
       nextPath: "/",
+      gitTokenOnNonGitRoute: false,
     };
   },
 
@@ -94,6 +97,14 @@ export const spec = {
         next: { ...s },
       });
     }
+    out.push({
+      action: "git_token_git_route",
+      next: { ...s, gitTokenOnNonGitRoute: false },
+    });
+    out.push({
+      action: cfg.allowGitTokenOffGitRoutes ? "git_token_non_git_bug" : "git_token_non_git_rejected",
+      next: { ...s, gitTokenOnNonGitRoute: Boolean(cfg.allowGitTokenOffGitRoutes) },
+    });
     if (s.sessionActive) {
       out.push({
         action: "expire_session",
@@ -133,6 +144,9 @@ export const spec = {
     },
     DeletedAccountRevokesPriorSession(s) {
       return !(s.accountRevoked && s.sessionActive);
+    },
+    NoGitTokenOffGitRoutes(s) {
+      return !s.gitTokenOnNonGitRoute;
     },
   },
 };
