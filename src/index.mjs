@@ -5649,7 +5649,11 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
 
   let repoBox = "";
   const branch = parseBranchPath(url.pathname);
-  const ownerRepo = branch?.kind === "branch" ? branch : parseWorkspace(cleanPath) || parseCanonicalOwnerRepoRoute(cleanPath);
+  const ssrFileRoute = parseFileRoute(cleanPath);
+  const ownerRepo =
+    branch?.kind === "branch"
+      ? branch
+      : parseWorkspace(cleanPath) || parseCanonicalOwnerRepoRoute(cleanPath) || ssrFileRoute;
   if (ownerRepo) {
     repoBox = ownerRepo.name;
   } else if (extraBoot?.externalPreview?.boxName) {
@@ -5678,11 +5682,16 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
             regularFiles.find((f) => !f.path.includes(".spore/")) ||
             regularFiles[0] ||
             null;
-          const selectedPath = (preferred ? preferred.path.replace(/^\/+/, "") : null);
+          const requestedBlobPath =
+            ssrFileRoute?.view === "blob" && ssrFileRoute.filePath
+              ? ssrFileRoute.filePath.replace(/^\/+/, "")
+              : null;
+          const selectedPath = requestedBlobPath || (preferred ? preferred.path.replace(/^\/+/, "") : null);
           let fileContent = null;
+          const BINARY_EXT_RE = /\.(mp4|m4v|webm|mov|mp3|wav|ogg|m4a|flac|png|jpe?g|gif|webp|avif|ico|bmp|pdf|wasm|woff2?|ttf|otf|zip|gz|tar|bin|gguf|lobe|sqlite|db)$/i;
           const readOne = async (relPath) => {
             const clean = String(relPath || "").replace(/^\/+/, "");
-            if (!clean) {return null;}
+            if (!clean || BINARY_EXT_RE.test(clean)) {return null;}
             const enc = clean.split("/").map(encodeURIComponent).join("/");
             const r = await stub.fetch(
               new Request(`${internalOrigin}/files/${enc}?box=${encodeURIComponent(target.box)}`)
@@ -9976,9 +9985,20 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         ? await readGitView(env, target.box, fileRoute, { repoId: target.record?.artifactsRepoId || "" }).catch(() => ({ status: 503 }))
         : { status: 404 };
       if (fileRoute.view !== "raw") {
-        const { owner, name, filePath, ref } = fileRoute;
+        const { owner, name, filePath, ref, view } = fileRoute;
         if (result.status === 404) {return serveNotFound(request, env, url, { owner, repo: name });}
         if (result.status !== 200) {return new Response("Git unavailable", { status: 503 });}
+        if ((view === "blob" || view === "tree") && (ref === "HEAD" || ref === "main")) {
+          const seoOpts = buildSporePlayerSeo({
+            origin: url.origin,
+            boxName: target.box || name,
+            title: filePath ? `${filePath} · ${owner}/${name}` : `${owner}/${name} · Repository`,
+            description: target.record?.description || "",
+            path: buildFileRoute(fileRoute),
+            isUnclaimed: false,
+          });
+          return serveHydratedSpaHtml(request, env, url, null, seoOpts, null, target);
+        }
         return serveHydratedSpaHtml(request, env, url, { gitPage: gitPage(fileRoute, result) }, {
           title: `${filePath || name} @ ${ref} · ${owner}/${name}`,
           path: buildFileRoute(fileRoute),
