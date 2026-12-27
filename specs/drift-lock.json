@@ -57,7 +57,7 @@
       "spec": "specs/community-explore-profile.spec.mjs",
       "specSha256": "ece9d3952c30d91bce2cbb06a50b763a7c679beac4b65f86d7706db13dcc14e6",
       "ownerFiles": {
-        "site/src/spores/stage-community.ts": "a2b5e88b5b8980146c843f484e1b80fb6000bdc8da8c0ab05902ab2c603c26d8",
+        "site/src/spores/stage-community.ts": "fec2ae04bb30635a7885691b19cd42aa6c08d928bf75bc96734ef3b13cfdd8f3",
         "site/src/spores/stage-profile.ts": "3ada8aa1fb41b6f6272a4907aaebc2602c54e71b6088326d830b362abc51c827",
         "site/src/spores/stage-repo.ts": "c425e849410bb753ed92849a8ce66c078776b1a57e42ca33621855e613a08224",
         "src/community.mjs": "958bd03c0c9d841d245eedb433584e5263257f9abc6f8988f61adf068f42db29"

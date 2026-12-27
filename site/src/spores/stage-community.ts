@@ -1,6 +1,8 @@
 import type * as Html from "effect/ui/html/Html";
 import type { ActiveLabId } from "../droplet";
-import { LAB_CATALOG, OFFICIAL_STARTER_IDS } from "../labs-catalog";
+import { LAB_CATALOG } from "../labs-catalog";
+import { FEATURED_REPOS } from "./featured-repos";
+import type { FeaturedRepoEntry } from "./featured-repos";
 import type { LabCatalogEntry, LabCategoryId } from "../labs-catalog";
 import { FleetCanvasToggleMount } from "./fleet-canvas";
 import { arrowRightIcon, forkIcon, repoIcon, starIcon } from "./icons";
@@ -87,12 +89,13 @@ export function renderCommunityFeedView<M>(
   }
 ) {
   const visibleCommunity = st.items.filter((item) => matchesBoxQuery(item, st.query));
-  const officialSporePool = LAB_CATALOG.filter((item) => OFFICIAL_STARTER_IDS.has(item.id));
-  const visibleSpore = officialSporePool.filter((item) => matchesSporeRepo(item, st.query));
+  const qNeedle = st.query.trim().toLowerCase();
+  const visibleSpore = FEATURED_REPOS.filter((item) =>
+    !qNeedle || `${item.name} ${item.title} ${item.summary} ${item.badge} ${item.runtime} ${item.tags.join(" ")}`.toLowerCase().includes(qNeedle)
+  );
   const showCommunity = st.scope === "all" || st.scope === "community";
   const showSpore = st.scope === "all" || st.scope === "spore";
-  const featuredSpore = [...visibleSpore].sort((a, b) => a.featuredRank - b.featuredRank);
-  const sporeList = featuredSpore;
+  const sporeList = visibleSpore;
 
   const boxCard = (item: FeedBoxItem) =>
     h.article
@@ -159,9 +162,9 @@ export function renderCommunityFeedView<M>(
         )
       );
 
-  const sporeRepoCard = (item: LabCatalogEntry) =>
+  const sporeRepoCard = (item: FeaturedRepoEntry) =>
     h.article
-      .key(`spore-repo-${item.id}`)
+      .key(`spore-official-${item.ownerHandle}-${item.name}`)
       .class(
         "group relative sp-surface p-5 hover:border-[var(--sp-control-hover)] hover:bg-[var(--sp-hover)]/40 transition-colors flex flex-col justify-between gap-4 cursor-pointer"
       )
@@ -173,11 +176,11 @@ export function renderCommunityFeedView<M>(
               h.button
                 .attr("type", "button")
                 .class("relative z-10 inline-flex items-center min-h-6 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer shrink-0")
-                .on("click", opts.onOpenProfile("spore"))
-                .children("spore"),
+                .on("click", opts.onOpenProfile(item.ownerHandle))
+                .children(item.ownerHandle),
               h.span.class("text-[var(--sp-control)] shrink-0").children("/"),
               h.a
-                .attr("href", `/spore/${encodeURIComponent(item.id)}`)
+                .attr("href", `/${encodeURIComponent(item.ownerHandle)}/${encodeURIComponent(item.name)}`)
                 .class(
                   "inline-flex items-center min-h-6 font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
                 )
@@ -185,40 +188,41 @@ export function renderCommunityFeedView<M>(
                   "click",
                   (ev) => {
                     if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                    return opts.onOpenLab(item.id);
+                    return opts.onOpenRepo(item.name, item.ownerHandle);
                   },
                   { preventDefault: true }
                 )
-                .children(item.id)
+                .children(item.name)
             ),
-            h.span.class("px-2 py-0.5 rounded-full text-[11px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-muted)] shrink-0").children(
-              "Live"
-            )
+            h.span
+              .class("px-2 py-0.5 rounded-full text-[11px] font-mono border border-[var(--sp-hairline)] bg-[var(--sp-surface)] text-[var(--sp-text-subtle)] shrink-0")
+              .children(item.badge)
+          ),
+          h.div.class("text-[13.5px] font-semibold text-[var(--sp-text)] tracking-tight leading-snug").children(
+            item.title
           ),
           h.p.class("m-0 text-sm text-[var(--sp-text-subtle)] leading-relaxed line-clamp-2").children(item.summary)
         ),
         h.div.class("flex items-center justify-between gap-3 text-xs text-[var(--sp-text-muted)]").children(
-          h.div.class("flex items-center gap-2.5 min-w-0 flex-wrap").children(
-            h.span.class("inline-flex items-center gap-1.5 truncate font-mono").children(
+          h.div.class("flex items-center gap-3 min-w-0 font-mono").children(
+            h.span.class("inline-flex items-center gap-1.5 truncate").children(
               h.span.class("w-2 h-2 rounded-full bg-[var(--sp-accent-dot)] shrink-0").children(""),
-              h.span.class("truncate").children("linux-do")
+              h.span.class("truncate").children(item.runtime)
             ),
             ...item.tags.slice(0, 2).map((tag) =>
-              h.span
-                .key(tag)
-                .class("px-1.5 py-0.5 rounded text-[11px] font-mono bg-[var(--sp-subtle)] text-[var(--sp-text-muted)]")
-                .children(tag)
+              h.span.key(tag).class("hidden sm:inline px-1.5 py-0.5 rounded bg-[var(--sp-subtle)] text-[10.5px] text-[var(--sp-text-muted)]").children(tag)
             )
           ),
-          h.span.class("text-[var(--sp-text-muted)] opacity-50 group-hover:opacity-100 group-hover:text-[var(--sp-text)] group-hover:translate-x-0.5 transition-all shrink-0").children(
-            arrowRightIcon(h)
+          h.span.class("inline-flex items-center gap-1 font-mono text-[var(--sp-text-muted)] group-hover:text-[var(--sp-text)] shrink-0").children(
+            "Open",
+            arrowRightIcon(h, "w-3 h-3")
           )
         )
       );
 
   const scopeTabs: ReadonlyArray<{ readonly id: ExploreScope; readonly label: string; readonly count: number }> = [
     { id: "all", label: "All", count: visibleCommunity.length + visibleSpore.length },
-    { id: "spore", label: "@spore", count: visibleSpore.length },
+    { id: "spore", label: "Featured", count: visibleSpore.length },
     { id: "community", label: "Community", count: visibleCommunity.length },
   ];
 
@@ -315,11 +319,11 @@ export function renderCommunityFeedView<M>(
               stars: b.stars,
             })),
             ...visibleSpore.slice(0, 24).map((s) => ({
-              id: s.id,
-              name: s.id,
-              owner: "spore",
-              href: "/spore/" + encodeURIComponent(s.id),
-              runtime: "linux-do",
+              id: s.name,
+              name: s.name,
+              owner: s.ownerHandle,
+              href: "/" + encodeURIComponent(s.ownerHandle) + "/" + encodeURIComponent(s.name),
+              runtime: s.runtime,
               stars: 1,
             })),
           ]),
@@ -337,7 +341,7 @@ export function renderCommunityFeedView<M>(
       ? h.section.class("flex flex-col gap-3.5").children(
           h.div.class("flex items-baseline justify-between gap-4").children(
             h.h2.class("m-0 text-sm font-semibold tracking-tight text-[var(--sp-text)]").children(
-              "Official @spore starters"
+              "Featured Spores"
             ),
             h.a
               .attr("href", "/acoyfellow")

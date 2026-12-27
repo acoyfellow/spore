@@ -2,8 +2,9 @@ import type * as Html from "effect/ui/html/Html";
 import { animatedSporeMark, appShell } from "./chrome";
 import type { AuthState, SavedBox, TopBarProps } from "./chrome";
 import type { ActiveLabId } from "./droplet";
-import { LAB_CATALOG, OFFICIAL_STARTER_IDS } from "./labs-catalog";
-import type { LabCatalogEntry } from "./labs-catalog";
+import { LAB_CATALOG } from "./labs-catalog";
+import { FEATURED_REPOS } from "./spores/featured-repos";
+import type { FeaturedRepoEntry } from "./spores/featured-repos";
 import {
   arrowRightIcon,
   cloudIcon,
@@ -126,35 +127,18 @@ function renderCommunityCard<M>(
 
 function renderFeaturedSporeCard<M>(
   h: Html.H<M>,
-  item: LabCatalogEntry,
+  item: FeaturedRepoEntry,
   opts: {
     onOpenProfile: (handle: string) => M;
     onOpenRepo: (boxName: string, owner?: string) => M;
   }
 ) {
-  const legacyAlias: Record<string, string> = {
-    aigw: "lab-aigw",
-    cell: "lab-cell",
-    detonate: "lab-detonate",
-    grounding: "lab-grounding",
-    "heist-os": "lab-heist-os",
-    iceberg: "lab-iceberg",
-    ifcverify: "lab-ifcverify",
-    llmfs: "lab-llmfs",
-    mailfs: "lab-mailfs",
-    memfs: "lab-memfs",
-    nats: "lab-nats",
-    queues: "lab-queues",
-    savetree: "lab-savetree-root",
-    "train-do": "lab-train-do",
-    tui: "lab-tui-live",
-    workflows: "lab-workflows",
-  };
-  const repoSlug = legacyAlias[item.id] || item.id;
+  const repoSlug = item.name;
+  const owner = item.ownerHandle || "acoyfellow";
   return h.article
-    .key(`home-spore-${item.id}`)
-    .attr("data-scout-entity", `spore:${item.id}`)
-    .attr("data-scout-href", `/acoyfellow/${encodeURIComponent(repoSlug)}`)
+    .key(`home-spore-${owner}-${repoSlug}`)
+    .attr("data-scout-entity", `spore:${repoSlug}`)
+    .attr("data-scout-href", `/${encodeURIComponent(owner)}/${encodeURIComponent(repoSlug)}`)
     .class(
       "group relative sp-surface p-5 hover:border-[var(--sp-control-hover)] hover:bg-[var(--sp-hover)]/40 transition-colors flex flex-col justify-between gap-4 cursor-pointer"
     )
@@ -166,11 +150,11 @@ function renderFeaturedSporeCard<M>(
             h.button
               .attr("type", "button")
               .class("relative z-10 inline-flex items-center min-h-6 text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer shrink-0")
-              .on("click", opts.onOpenProfile("acoyfellow"))
-              .children("acoyfellow"),
+              .on("click", opts.onOpenProfile(owner))
+              .children(owner),
             h.span.class("text-[var(--sp-control)] shrink-0").children("/"),
             h.a
-              .attr("href", `/acoyfellow/${encodeURIComponent(repoSlug)}`)
+              .attr("href", `/${encodeURIComponent(owner)}/${encodeURIComponent(repoSlug)}`)
               .class(
                 "inline-flex items-center min-h-6 font-mono font-semibold text-[14.5px] text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0"
               )
@@ -178,7 +162,7 @@ function renderFeaturedSporeCard<M>(
                 "click",
                 (ev) => {
                   if (ev.meta || ev.ctrl || ev.shift || ev.alt || ev.button !== 0) {return undefined;}
-                  return opts.onOpenRepo(repoSlug, "acoyfellow");
+                  return opts.onOpenRepo(repoSlug, owner);
                 },
                 { preventDefault: true }
               )
@@ -189,14 +173,14 @@ function renderFeaturedSporeCard<M>(
             .children(item.badge)
         ),
         h.div.class("text-[13.5px] font-semibold text-[var(--sp-text)] tracking-tight leading-snug").children(
-          item.shortTitle
+          item.title
         ),
         h.p.attr("data-scout-field", "description").class("m-0 text-sm text-[var(--sp-text-subtle)] leading-relaxed line-clamp-2").children(item.summary)
       ),
       h.div.class("flex items-center justify-between gap-3 text-xs text-[var(--sp-text-muted)]").children(
         h.span.class("inline-flex items-center gap-1.5 font-mono truncate").children(
           h.span.class("w-2 h-2 rounded-full bg-[var(--sp-accent-dot)] shrink-0").children(""),
-          h.span.class("truncate").children("linux-do")
+          h.span.class("truncate").children(item.runtime)
         ),
         h.span.class("text-[var(--sp-text-muted)] opacity-50 group-hover:opacity-100 group-hover:text-[var(--sp-text)] group-hover:translate-x-0.5 transition-all shrink-0").children(
           arrowRightIcon(h)
@@ -206,9 +190,7 @@ function renderFeaturedSporeCard<M>(
 }
 
 function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
-  const featured = LAB_CATALOG.filter((item) => OFFICIAL_STARTER_IDS.has(item.id)).sort(
-    (a, b) => a.featuredRank - b.featuredRank
-  );
+  const featured = FEATURED_REPOS;
   const communityItems = p.community.items.slice(0, 6);
 
   return appShell(
@@ -495,9 +477,7 @@ function renderLoggedInHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
     : p.boxes;
 
   const starredItems = p.community.items.filter((item) => item.starredByViewer);
-  const officialFeatured = LAB_CATALOG.filter((item) => OFFICIAL_STARTER_IDS.has(item.id)).sort(
-    (a, b) => a.featuredRank - b.featuredRank
-  );
+  const officialFeatured = FEATURED_REPOS;
 
   const leftRail = h.aside
     .attr("aria-label", "Your spores")
