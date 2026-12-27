@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BLOOD_PINS, evaluateBlood } from "../scripts/languages/blood.mjs";
 
-test("BLOOD_PINS locks darwin-arm64 and linux-arm64 v0.0.23 digests", () => {
-  assert.equal(BLOOD_PINS["darwin-arm64"], "afa1d66753c45e036ff0764befcddab2395ea34f7819cd72b9e70ff7fcab03e3");
-  assert.equal(BLOOD_PINS["linux-arm64"], "58787b4af1d1a2a8b778aaa78e596a35dfcaf8ba29c133a1e56e534521871297");
+test("BLOOD_PINS locks darwin-arm64 and linux-arm64 v0.0.25 digests", () => {
+  assert.equal(BLOOD_PINS["darwin-arm64"], "50913458f1b8177e8a094bb49efec55f5c7d13c6fedd06feef828207a2eba1c6");
+  assert.equal(BLOOD_PINS["linux-arm64"], "aaa7315603a5396171a94babf95bfb3b499df3a542764e7154ce1366ef841580");
 });
 
 test("evaluateBlood refuses missing BLOOD_DIR", () => {
