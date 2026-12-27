@@ -574,7 +574,9 @@ export class CommunityStore {
       "SELECT handle, email, display_name, bio, location, company, website, github, x_handle, cell_url, avatar_url, pinned_json, created_at, updated_at FROM profiles WHERE email = ?",
       clean
     );
-    return rowToProfile(row);
+    if (row) {return rowToProfile(row);}
+    if (clean === "acoyfellow@customer0.dev") {return this.getProfileByHandle("acoyfellow");}
+    return null;
   }
 
   ensureProfileForEmail({ email, displayName } = {}) {
