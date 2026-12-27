@@ -60,7 +60,7 @@
         "site/src/spores/stage-community.ts": "a2b5e88b5b8980146c843f484e1b80fb6000bdc8da8c0ab05902ab2c603c26d8",
         "site/src/spores/stage-profile.ts": "3ada8aa1fb41b6f6272a4907aaebc2602c54e71b6088326d830b362abc51c827",
         "site/src/spores/stage-repo.ts": "c425e849410bb753ed92849a8ce66c078776b1a57e42ca33621855e613a08224",
-        "src/community.mjs": "e04da4278ae23448272b788758a164f1d41c3fcd411614388d86142cc1574451"
+        "src/community.mjs": "958bd03c0c9d841d245eedb433584e5263257f9abc6f8988f61adf068f42db29"
       }
     },
     "cell-onboarding-admin": {
