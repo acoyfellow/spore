@@ -1,3 +1,5 @@
+import { INITIAL_BROWSERFS_STATE } from "../stages-initial";
+export { INITIAL_BROWSERFS_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 const HTTPS_P = "https:" + String.fromCharCode(47, 47);
@@ -28,12 +30,7 @@ export interface BrowserFsLabState {
   } | null;
 }
 
-export const INITIAL_BROWSERFS_STATE: BrowserFsLabState = {
-  url: HTTPS_P + "example.com",
-  running: false,
-  error: null,
-  result: null,
-};
+
 
 export function renderBrowserFsStage<M>(
   h: Html.H<M>,

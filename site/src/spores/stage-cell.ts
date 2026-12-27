@@ -1,3 +1,5 @@
+import { INITIAL_CELL_STATE } from "./stage-wave-initial";
+export { INITIAL_CELL_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 const HTTPS_P = "https:" + String.fromCharCode(47, 47);
@@ -155,19 +157,7 @@ export const CELL_BINDINGS: ReadonlyArray<CellBindingOption> = [
 
 const ESSENTIAL_IDS = new Set(["durable_objects", "r2", "ai", "worker_loaders", "analytics_engine"]);
 
-export const INITIAL_CELL_STATE: CellLabState = {
-  workerName: "spore-cell",
-  accountId: "",
-  cellUrl: "",
-  enabledBindings: ["durable_objects", "r2", "analytics_engine", "ai", "worker_loaders"],
-  busy: false,
-  error: null,
-  notice: null,
-  wranglerPreview: "",
-  cfConfigTs: "",
-  progressiveScopeUrl: "",
-  connectedCellUrl: null,
-};
+
 
 const QUICK_DEPLOY_SNIPPET = [
   `git clone ${HTTPS_P}github.com/acoyfellow/spore.git && cd spore`,

@@ -1,3 +1,5 @@
+import { INITIAL_TRACES_STATE } from "../stages-initial";
+export { INITIAL_TRACES_STATE };
 import type * as Html from "effect/ui/html/Html";
 import { StickyScrollMount } from "../chat-scroll";
 
@@ -44,16 +46,7 @@ export interface TraceToolsState {
   } | null;
 }
 
-export const INITIAL_TRACES_STATE: TraceToolsState = {
-  running: false,
-  mode: "all",
-  error: null,
-  wallMs: null,
-  sequenceCompiler: null,
-  loopBreaker: null,
-  skillGradients: null,
-  report: null,
-};
+
 
 export function renderTracesStage<M>(
   h: Html.H<M>,

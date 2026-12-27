@@ -1,3 +1,5 @@
+import { INITIAL_ICEBERG_STATE } from "./stage-wave-initial";
+export { INITIAL_ICEBERG_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface IcebergLabState {
@@ -12,11 +14,7 @@ export interface IcebergLabState {
   } | null;
 }
 
-export const INITIAL_ICEBERG_STATE: IcebergLabState = {
-  running: false,
-  error: null,
-  result: null,
-};
+
 
 export function renderIcebergStage<M>(
   h: Html.H<M>,

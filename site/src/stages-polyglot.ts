@@ -1,3 +1,5 @@
+import { INITIAL_POLYGLOT_STATE } from "./stages-initial";
+export { INITIAL_POLYGLOT_STATE };
 import languages from "../../shared/language-lab.json";
 import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";
@@ -47,30 +49,7 @@ export interface PolyglotState {
   readonly fieldNote: ReadonlyArray<PolyglotFieldNoteItem>;
 }
 
-export const INITIAL_POLYGLOT_STATE: PolyglotState = {
-  loading: false,
-  error: null,
-  wallMs: null,
-  results: [],
-  pipe: null,
-  fieldNote: [
-    {
-      tier: "Tier 1 — Core Agent Workhorses",
-      langs: "QuickJS (JS), MicroPython, SQLite3, BusyBox sh",
-      why: "Highest LLM first-shot accuracy, lowest syscall tax, zero JIT overhead. QuickJS handles JSON/MCP schemas cleanly; MicroPython covers Pythonic data shaping in 578 KB; SQLite3 gives agents deterministic relational storage and query verification.",
-    },
-    {
-      tier: "Tier 2 — Embedded Specialist Power",
-      langs: "Lua 5.4 (283 KB), Janet (789 KB), TinyCC (C)",
-      why: "Lua is the smallest full scripting VM for sandboxed hooks and config filters. Janet ships a built-in PEG parser that beats fragile regexes for log/protocol extraction. TinyCC compiles and runs real ARM64 C repros in milliseconds.",
-    },
-    {
-      tier: "Tier 3 — Prebuilt Static & Safe Systems Tools",
-      langs: "Blood (bgrep/bfd/bdu/bjq/bawk), Static Rust (355 KB), Static Go (1.5 MB)",
-      why: "Ship prebuilt ARM64 binaries via R2 lazy mounts instead of running heavy compilers in 64 MiB. Blood delivers zero-unsafe drop-in replacements for rg, fd, du, jq, and awk over a 3-file lazy glibc 2.36 overlay; Rust wins on footprint; Go unlocks existing infra CLIs with GOMAXPROCS=1.",
-    },
-  ],
-};
+
 
 interface LangSpec {
   readonly id: string;

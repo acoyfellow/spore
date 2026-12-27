@@ -1,3 +1,5 @@
+import { INITIAL_GROUNDING_STATE } from "./stages-initial";
+export { INITIAL_GROUNDING_STATE };
 import type { Html } from "effect/ui/html";
 
 export interface GroundingContradiction {
@@ -43,12 +45,7 @@ export interface GroundingState {
   } | null;
 }
 
-export const INITIAL_GROUNDING_STATE: GroundingState = {
-  running: false,
-  customClaimText: '"port":9090',
-  error: null,
-  data: null,
-};
+
 
 export function renderGroundingStage<Msg>(
   h: Html.H<Msg>,

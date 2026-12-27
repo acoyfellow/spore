@@ -1,3 +1,6 @@
+import { INITIAL_MARIOVM_STATE, MARIOVM_PRESETS } from "./stage-wave-initial";
+export { MARIOVM_PRESETS };
+export { INITIAL_MARIOVM_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface MarioVmFreezeView {
@@ -37,19 +40,9 @@ export interface MarioVmLabState {
   readonly result: MarioVmRunView | null;
 }
 
-export const MARIOVM_PRESETS: ReadonlyArray<{ readonly id: string; readonly label: string; readonly dsl: string; readonly gas: number }> = [
-  { id: "policy", label: "Policy DSL", dsl: "set budget 10; set cost 3; sub budget cost; yield; if tainted deny; allow;", gas: 64 },
-  { id: "freeze", label: "Amber Freeze/Resume", dsl: "set x 10; set y 3; add x y; mul x y; yield; sub x y; if tainted deny; allow;", gas: 64 },
-  { id: "loop", label: "Infinite Loop Gas Trap", dsl: "set x 1; loop;", gas: 32 },
-];
 
-export const INITIAL_MARIOVM_STATE: MarioVmLabState = {
-  dsl: MARIOVM_PRESETS[0].dsl,
-  gasLimit: MARIOVM_PRESETS[0].gas,
-  running: false,
-  error: null,
-  result: null,
-};
+
+
 
 function shortHex(value: string) {
   return value.length > 96 ? `${value.slice(0, 96)}…` : value;

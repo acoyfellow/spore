@@ -1,3 +1,5 @@
+import { INITIAL_ASSAY_STATE } from "./stages-initial";
+export { INITIAL_ASSAY_STATE };
 import type { Html } from "effect/ui/html";
 
 export interface AssayAttempt {
@@ -71,12 +73,7 @@ export const DEFAULT_ASSAY_CUSTOM_CODE = `function normalizeSlug(input) {
 }
 `;
 
-export const INITIAL_ASSAY_STATE: AssayState = {
-  running: false,
-  customCode: DEFAULT_ASSAY_CUSTOM_CODE,
-  error: null,
-  data: null,
-};
+
 
 export function renderAssayStage<Msg>(
   h: Html.H<Msg>,

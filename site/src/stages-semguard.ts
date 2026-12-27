@@ -1,3 +1,5 @@
+import { INITIAL_SEMGUARD_STATE } from "./stages-initial";
+export { INITIAL_SEMGUARD_STATE };
 import type { Html } from "effect/ui/html";
 
 export interface SemguardViolation {
@@ -67,12 +69,7 @@ export const DEFAULT_SEMGUARD_RULE_UI = `% Only app::config may read environment
 ref(From, To, _, File, Line), startsWith(To, "std::env::var"), !within(From, "app::config")
 `;
 
-export const INITIAL_SEMGUARD_STATE: SemguardState = {
-  running: false,
-  customRule: DEFAULT_SEMGUARD_RULE_UI,
-  error: null,
-  data: null,
-};
+
 
 export function renderSemguardStage<Msg>(
   h: Html.H<Msg>,

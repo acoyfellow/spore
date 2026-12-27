@@ -1,3 +1,5 @@
+import { INITIAL_ALLOWLIST_FORM } from "./stages-initial";
+export { INITIAL_ALLOWLIST_FORM };
 import { loginHref } from "./app/login-link";
 import type { Html } from "effect/ui/html";
 import { StickyScrollMount } from "./chat-scroll";
@@ -49,15 +51,7 @@ export interface AllowlistFormState {
   readonly error: string | null;
 }
 
-export const INITIAL_ALLOWLIST_FORM: AllowlistFormState = {
-  url: "",
-  methods: ["GET", "POST"],
-  headerName: "",
-  headerValue: "",
-  note: "",
-  busy: false,
-  error: null,
-};
+
 
 export const ALL_HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"] as const;
 

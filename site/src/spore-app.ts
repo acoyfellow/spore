@@ -7,7 +7,8 @@ import { Html } from "effect/ui/html";
 import type { DocSlug } from './docs-meta';
 import type { AdminOverviewData, AdminState } from './admin';
 import type { DemoPageState, VerifiedRunResult } from './demo';
-import { getAdminMod, getDemoMod, getDocsMod, getDropletMod, getSketchMod, preloadLazyViewForPage } from './lazy-views';
+import { getAdminMod, getDemoMod, getDocsMod, getDropletMod, getSketchMod, getWaveRenderMod, preloadLazyViewForPage } from './lazy-views';
+import { INITIAL_ALLOWLIST_FORM, INITIAL_ASSAY_STATE, INITIAL_BROWSERFS_STATE, INITIAL_CADICAL_STATE, INITIAL_CAM_STATE, INITIAL_CRASH_STATE, INITIAL_DETONATE_STATE, INITIAL_FAULT_STATE, INITIAL_GROUNDING_STATE, INITIAL_GUI_LAB_STATE, INITIAL_HEISEN_STATE, INITIAL_KPATCH_STATE, INITIAL_LLMFS_STATE, INITIAL_MULTIPLAYER_STATE, INITIAL_NATS_STATE, INITIAL_OSCILLOSCOPE_STATE, INITIAL_PASSPORT_STATE, INITIAL_POLYGLOT_STATE, INITIAL_PROOF_STATE, INITIAL_REDTEAMC_STATE, INITIAL_REGRET_STATE, INITIAL_SAVETREE_STATE, INITIAL_SEMGUARD_STATE, INITIAL_SKIN_STATE, INITIAL_SPLIT_STATE, INITIAL_SWARMFS_STATE, INITIAL_SYNTH_STATE, INITIAL_TCC_STATE, INITIAL_THESIS_STATE, INITIAL_TIMETRAVEL_STATE, INITIAL_TOOLSHED_STATE, INITIAL_TRACES_STATE, INITIAL_TUI_STATE, INITIAL_V8SIDECAR_STATE, INITIAL_VALKEY_STATE, INITIAL_XRAY_STATE } from "./stages-initial";
 
 const INITIAL_ADMIN_STATE: AdminState = {
   loading: false,
@@ -63,15 +64,7 @@ import type {
   SporeRuntimeId,
   StarterImageId,
 } from './droplet';
-import { INITIAL_CRASH_STATE, INITIAL_REGRET_STATE, INITIAL_TOOLSHED_STATE } from './stages';
 import type { CrashStageState, RegretStageState, ToolShedStageState } from './stages';
-import {
-  INITIAL_DETONATE_STATE,
-  INITIAL_FAULT_STATE,
-  INITIAL_HEISEN_STATE,
-  INITIAL_SPLIT_STATE,
-  INITIAL_VALKEY_STATE,
-} from './stages-unhinged';
 import type {
   DetonateState,
   FaultDiskState,
@@ -79,15 +72,6 @@ import type {
   SplitBrainState,
   ValkeyStageState,
 } from './stages-unhinged';
-import {
-  INITIAL_CADICAL_STATE,
-  INITIAL_LLMFS_STATE,
-  INITIAL_NATS_STATE,
-  INITIAL_REDTEAMC_STATE,
-  INITIAL_SWARMFS_STATE,
-  INITIAL_TCC_STATE,
-  INITIAL_XRAY_STATE,
-} from './stages-unhinged2';
 import type {
   CadicalState,
   LlmFsState,
@@ -97,45 +81,23 @@ import type {
   TccRenderState,
   XrayState,
 } from './stages-unhinged2';
-import { INITIAL_POLYGLOT_STATE } from './stages-polyglot';
 import type { PolyglotState } from './stages-polyglot';
-import { INITIAL_ASSAY_STATE } from './stages-assay';
 import type { AssayState } from './stages-assay';
-import { INITIAL_PASSPORT_STATE } from './stages-passport';
 import type { PassportState } from './stages-passport';
-import { INITIAL_SEMGUARD_STATE } from './stages-semguard';
 import type { SemguardState } from './stages-semguard';
-import { INITIAL_GROUNDING_STATE } from './stages-grounding';
 import type { GroundingState } from './stages-grounding';
-import { INITIAL_THESIS_STATE } from './stages-thesis';
 import type { ThesisState } from './stages-thesis';
-import { INITIAL_GUI_LAB_STATE } from './stages-gui';
 import type { GuiAppId, GuiLabState } from './stages-gui';
-import { INITIAL_SYNTH_STATE } from './spores/stage-synth';
 import type { SynthLabState } from './spores/stage-synth';
-import { INITIAL_KPATCH_STATE } from './spores/stage-kpatch';
 import type { KpatchLabState } from './spores/stage-kpatch';
-import { INITIAL_SAVETREE_STATE } from './spores/stage-savetree';
 import type { SaveTreeLabState } from './spores/stage-savetree';
-import { INITIAL_BROWSERFS_STATE } from './spores/stage-browserfs';
 import type { BrowserFsLabState } from './spores/stage-browserfs';
-import { INITIAL_OSCILLOSCOPE_STATE } from './spores/stage-oscilloscope';
 import type { OscilloscopeLabState } from './spores/stage-oscilloscope';
-import { INITIAL_CAM_STATE } from './spores/stage-cam';
 import type { CamLabState } from './spores/stage-cam';
-import { INITIAL_PROOF_STATE } from './spores/stage-proof';
 import type { ProofBundleView, ProofLabState } from './spores/stage-proof';
-import { INITIAL_TRACES_STATE } from './spores/stage-traces';
 import type { TraceToolsState } from './spores/stage-traces';
-import { INITIAL_V8SIDECAR_STATE } from './spores/stage-v8sidecar';
 import type { V8SidecarState } from './spores/stage-v8sidecar';
-import {
-  INITIAL_WAVE_HUB_STATE,
-  applyWaveActionResult,
-  applyWaveFieldChange,
-  markWaveBusy,
-  renderWaveLabStage,
-} from './spores/stage-wave-interactive';
+import { INITIAL_WAVE_HUB_STATE, applyWaveActionResult, applyWaveFieldChange, markWaveBusy } from './spores/stage-wave-interactive';
 import type { WaveHubState } from './spores/stage-wave-interactive';
 import { renderCommunityFeedView } from "./spores/stage-community";
 import { renderPublicProfileView } from "./spores/stage-profile";
@@ -146,15 +108,8 @@ import type { SporeShellState } from "./spores/spore-shell";
 
 import type { SketchState } from "./sketch";
 import { getLabEntry, resolveLabBoxName } from "./labs-catalog";
-import { INITIAL_ALLOWLIST_FORM } from './box-drawer';
 import type { AllowlistFormState, NetAllowlistRule, NetLogEntry } from './box-drawer';
 import type { BoxConsoleTab } from "./droplet";
-import {
-  INITIAL_MULTIPLAYER_STATE,
-  INITIAL_SKIN_STATE,
-  INITIAL_TIMETRAVEL_STATE,
-  INITIAL_TUI_STATE,
-} from './stages-wave3';
 import type {
   MultiplayerState,
   SkinState,
@@ -3691,25 +3646,25 @@ export const SporeApp = Html.component({
               ? appShell(
                   h,
                   { nav: { ...sharedNav, activeBox: null, activeNav: "cell" }, showFooter: true },
-                  renderWaveLabStage(
+                  (() => { const m = getWaveRenderMod(); if (!m) { void preloadLazyViewForPage("cell"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); } return m.renderWaveLabStage(
                     h,
                     "cell",
                     typed.waveHub,
                     (action, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
                     (field, value) => AppMessage.WaveFieldChanged({ field, value })
-                  )
+                  ); })()
                 )
             : typed.page === "offline"
               ? appShell(
                   h,
                   { nav: { ...sharedNav, activeBox: null, activeNav: "offline" }, showFooter: true },
-                  renderWaveLabStage(
+                  (() => { const m = getWaveRenderMod(); if (!m) { void preloadLazyViewForPage("offline"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); } return m.renderWaveLabStage(
                     h,
                     "offline",
                     typed.waveHub,
                     (action, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
                     (field, value) => AppMessage.WaveFieldChanged({ field, value })
-                  )
+                  ); })()
                 )
             : typed.page === "sketch"
               ? (() => { const m = getSketchMod(); if (!m) { void preloadLazyViewForPage("sketch"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); } return m.renderSketchPage(h, (typed.sketch as SketchState | null) ?? m.INITIAL_SKETCH_STATE, {

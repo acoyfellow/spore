@@ -3,9 +3,10 @@ import * as adminMod from "./admin";
 import * as demoMod from "./demo";
 import * as sketchMod from "./sketch";
 import * as dropletMod from "./droplet";
+import * as waveRenderMod from "./spores/stage-wave-render";
 import { registerSsrLazyViews } from "./lazy-views";
 
-registerSsrLazyViews({ docs: docsMod, admin: adminMod, demo: demoMod, sketch: sketchMod, droplet: dropletMod });
+registerSsrLazyViews({ docs: docsMod, admin: adminMod, demo: demoMod, sketch: sketchMod, droplet: dropletMod, waveRender: waveRenderMod });
 import { Effect } from "effect";
 import { HtmlServer } from "effect/ui/html";
 import type { ServerBootPayload, Theme } from "./app/state";

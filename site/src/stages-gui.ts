@@ -1,3 +1,5 @@
+import { INITIAL_GUI_LAB_STATE } from "./stages-initial";
+export { INITIAL_GUI_LAB_STATE };
 import type * as Html from "effect/ui/html/Html";
 import { StickyScrollMount } from "./chat-scroll";
 
@@ -35,37 +37,7 @@ export interface GuiLabState {
   readonly error: string | null;
 }
 
-export const INITIAL_GUI_LAB_STATE: GuiLabState = {
-  box: "lab-gui",
-  busy: false,
-  running: false,
-  appId: "hud",
-  theme: "spore",
-  epoch: 0,
-  bootMs: null,
-  compileMs: null,
-  binaryBytes: null,
-  reloads: 0,
-  rollbacks: 0,
-  connected: false,
-  focused: false,
-  width: 480,
-  height: 320,
-  frames: 0,
-  fps: 0,
-  evSent: 0,
-  prompt: "",
-  showSource: false,
-  source: "",
-  messages: [
-    {
-      id: "m0",
-      role: "agent",
-      text: "Ready. Boot the pure-DO /dev/fb0 OS or pick a prompt to compile and hot-reload native aarch64 C apps with tcc while keeping the right framebuffer live.",
-    },
-  ],
-  error: null,
-};
+
 
 const QUICK_PROMPTS = [
   "Switch OS to cyberpunk neon theme",

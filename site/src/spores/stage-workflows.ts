@@ -1,3 +1,5 @@
+import { INITIAL_WORKFLOW_STATE } from "./stage-wave-initial";
+export { INITIAL_WORKFLOW_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface WorkflowStep {
@@ -36,19 +38,7 @@ export interface WorkflowLabState {
   readonly wallMs: number | null;
 }
 
-export const INITIAL_WORKFLOW_STATE: WorkflowLabState = {
-  running: false,
-  error: null,
-  runId: null,
-  status: null,
-  task: "",
-  steps: [],
-  candidates: [],
-  winnerId: null,
-  candidateDiff: "",
-  committedPath: null,
-  wallMs: null,
-};
+
 
 const STEP_ACCENTS: Record<string, string> = {
   completed: "border-[#16a34a]/50 text-[#15803d] dark:text-[#84ff4e] bg-[#16a34a]/5",

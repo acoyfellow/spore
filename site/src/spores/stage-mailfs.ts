@@ -1,3 +1,5 @@
+import { INITIAL_MAILFS_STATE } from "./stage-wave-initial";
+export { INITIAL_MAILFS_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface MailFsLabState {
@@ -15,11 +17,7 @@ export interface MailFsLabState {
   } | null;
 }
 
-export const INITIAL_MAILFS_STATE: MailFsLabState = {
-  running: false,
-  error: null,
-  result: null,
-};
+
 
 export function renderMailFsStage<M>(
   h: Html.H<M>,

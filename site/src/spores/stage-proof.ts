@@ -1,3 +1,5 @@
+import { INITIAL_PROOF_STATE } from "../stages-initial";
+export { INITIAL_PROOF_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface ProofBundleView {
@@ -31,14 +33,7 @@ export interface ProofLabState {
   } | null;
 }
 
-export const INITIAL_PROOF_STATE: ProofLabState = {
-  preset: "primes",
-  running: false,
-  verifying: false,
-  error: null,
-  bundle: null,
-  verifyResult: null,
-};
+
 
 const PRESETS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "primes", label: "Prime Sieve (C / tcc)" },

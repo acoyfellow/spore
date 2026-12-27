@@ -1,3 +1,5 @@
+import { INITIAL_TIMETRAVEL_STATE, INITIAL_TUI_STATE, INITIAL_MULTIPLAYER_STATE, INITIAL_SKIN_STATE } from "./stages-initial";
+export { INITIAL_TIMETRAVEL_STATE, INITIAL_TUI_STATE, INITIAL_MULTIPLAYER_STATE, INITIAL_SKIN_STATE };
 import type { Html } from "effect/ui/html";
 
 export interface TimeTravelFrame {
@@ -28,20 +30,7 @@ export interface TimeTravelState {
   readonly ptyEpoch: number;
 }
 
-export const INITIAL_TIMETRAVEL_STATE: TimeTravelState = {
-  box: "lab-timetravel",
-  loading: false,
-  takingOver: false,
-  error: null,
-  totalMs: null,
-  frames: [],
-  selectedStep: 2,
-  forkedBox: null,
-  forkedStep: null,
-  forkedMs: null,
-  forkedFiles: null,
-  ptyEpoch: 0,
-};
+
 
 export interface TuiState {
   readonly box: string;
@@ -59,21 +48,7 @@ export interface TuiState {
   readonly pendingCmd: string | null;
 }
 
-export const INITIAL_TUI_STATE: TuiState = {
-  box: "lab-tui-live",
-  seeded: false,
-  loading: false,
-  hibernated: false,
-  error: null,
-  generation: null,
-  dirtyPages: null,
-  compressedBytes: null,
-  saveMs: null,
-  restoreMs: null,
-  screenSnapshot: null,
-  ptyEpoch: 1,
-  pendingCmd: null,
-};
+
 
 export interface MultiplayerState {
   readonly roomBox: string;
@@ -86,16 +61,7 @@ export interface MultiplayerState {
   readonly bobEpoch: number;
 }
 
-export const INITIAL_MULTIPLAYER_STATE: MultiplayerState = {
-  roomBox: "lab-mp-live",
-  peers: 2,
-  bobForkedBox: null,
-  forking: false,
-  forkMs: null,
-  filesCopied: null,
-  error: null,
-  bobEpoch: 1,
-};
+
 
 export interface SkinState {
   readonly box: string;
@@ -111,19 +77,7 @@ export interface SkinState {
   readonly rewindMs: number | null;
 }
 
-export const INITIAL_SKIN_STATE: SkinState = {
-  box: "lab-skin-live",
-  loading: false,
-  error: null,
-  html: "",
-  generation: null,
-  saveMs: null,
-  execMs: null,
-  autoRewound: false,
-  brickError: null,
-  restoredGeneration: null,
-  rewindMs: null,
-};
+
 
 type PtySlot<M> = (h: Html.H<M>) => Html.Element<M, never, Html.EventsOf<"div">, HTMLDivElement, "div">;
 

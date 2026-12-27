@@ -1,3 +1,5 @@
+import { INITIAL_AIGW_STATE } from "./stage-wave-initial";
+export { INITIAL_AIGW_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface AiGwLabState {
@@ -14,11 +16,7 @@ export interface AiGwLabState {
   } | null;
 }
 
-export const INITIAL_AIGW_STATE: AiGwLabState = {
-  running: false,
-  error: null,
-  result: null,
-};
+
 
 export function renderAiGwStage<M>(
   h: Html.H<M>,

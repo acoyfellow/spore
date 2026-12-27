@@ -1,3 +1,5 @@
+import { INITIAL_PASSPORT_STATE } from "./stages-initial";
+export { INITIAL_PASSPORT_STATE };
 import type { Html } from "effect/ui/html";
 
 export interface PassportStep {
@@ -67,12 +69,7 @@ export interface PassportState {
   } | null;
 }
 
-export const INITIAL_PASSPORT_STATE: PassportState = {
-  running: false,
-  amount: "25",
-  error: null,
-  data: null,
-};
+
 
 export function renderPassportStage<Msg>(
   h: Html.H<Msg>,

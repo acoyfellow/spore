@@ -1,3 +1,5 @@
+import { INITIAL_SWARMFS_STATE, INITIAL_LLMFS_STATE, INITIAL_TCC_STATE, INITIAL_CADICAL_STATE, INITIAL_NATS_STATE, INITIAL_XRAY_STATE, INITIAL_REDTEAMC_STATE } from "./stages-initial";
+export { INITIAL_SWARMFS_STATE, INITIAL_LLMFS_STATE, INITIAL_TCC_STATE, INITIAL_CADICAL_STATE, INITIAL_NATS_STATE, INITIAL_XRAY_STATE, INITIAL_REDTEAMC_STATE };
 import type { Html } from "effect/ui/html";
 import { StickyScrollMount } from "./chat-scroll";
 
@@ -10,14 +12,7 @@ export interface SwarmFsState {
   readonly stdout: string;
 }
 
-export const INITIAL_SWARMFS_STATE: SwarmFsState = {
-  fileA: "service=billing\nregion=us-east\ntimeout_ms=250\nmax_retries=3\nwal_mode=FULL\n",
-  fileB: "service=billing\nregion=eu-west\ntimeout_ms=120\nmax_retries=5\nwal_mode=FULL\n",
-  loading: false,
-  error: null,
-  wallMs: null,
-  stdout: "",
-};
+
 
 export interface LlmFsState {
   readonly prompt: string;
@@ -29,15 +24,7 @@ export interface LlmFsState {
   readonly taintedOutput: string;
 }
 
-export const INITIAL_LLMFS_STATE: LlmFsState = {
-  prompt: "Summarize why mounting an LLM at /mnt/llm beats SDKs inside a sandbox.",
-  loading: false,
-  error: null,
-  wallMs: null,
-  honestReply: "",
-  taintedBlocked: null,
-  taintedOutput: "",
-};
+
 
 export interface TccRenderState {
   readonly source: string;
@@ -48,52 +35,7 @@ export interface TccRenderState {
   readonly svgDataUrl: string | null;
 }
 
-export const INITIAL_TCC_STATE: TccRenderState = {
-  source: `#include <stdio.h>
 
-static double myabs(double x) { return x < 0.0 ? -x : x; }
-static double mysqrt(double x) {
-  if (x <= 0.0) return 0.0;
-  double g = x * 0.5 + 0.5;
-  for (int i = 0; i < 12; i++) g = 0.5 * (g + x / g);
-  return g;
-}
-
-int main(void) {
-  const int W = 64, H = 40;
-  printf("<svg xmlns='http:" "//www.w3.org/2000/svg' viewBox='0 0 %d %d' shape-rendering='crispEdges'>", W, H);
-  for (int y = 0; y < H; y++) {
-    for (int x = 0; x < W; x++) {
-      double u = (x - W * 0.5) / (H * 0.45);
-      double v = (H * 0.5 - y) / (H * 0.45);
-      double r2 = u * u + v * v;
-      int r = 7, g = 15, b = 10;
-      if (r2 < 0.85) {
-        double z = mysqrt(0.85 - r2);
-        double diff = u * 0.55 + v * 0.65 + z * 0.52;
-        if (diff < 0.0) diff = 0.0;
-        double rim = (1.0 - z) * (1.0 - z);
-        r = (int)(12 + diff * 120 + rim * 45);
-        g = (int)(45 + diff * 210 + rim * 125);
-        b = (int)(26 + diff * 80 + rim * 70);
-      } else {
-        double ring = myabs(mysqrt(r2) - 1.12);
-        if (ring < 0.07) { r = 20; g = 184; b = 120; }
-      }
-      if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255;
-      printf("<rect x='%d' y='%d' width='1' height='1' fill='rgb(%d,%d,%d)'/>", x, y, r, g, b);
-    }
-  }
-  printf("</svg>\\n");
-  return 0;
-}
-`,
-  loading: false,
-  error: null,
-  wallMs: null,
-  svgBytes: 0,
-  svgDataUrl: null,
-};
 
 export interface CadicalState {
   readonly preset: "leaky" | "hardened";
@@ -105,15 +47,7 @@ export interface CadicalState {
   readonly rawSummary: string;
 }
 
-export const INITIAL_CADICAL_STATE: CadicalState = {
-  preset: "leaky",
-  loading: false,
-  error: null,
-  wallMs: null,
-  verdict: null,
-  model: [],
-  rawSummary: "",
-};
+
 
 export interface NatsState {
   readonly message: string;
@@ -131,15 +65,7 @@ export interface NatsState {
   } | null;
 }
 
-export const INITIAL_NATS_STATE: NatsState = {
-  message: "payment.settled:sku=spore-pro",
-  loading: false,
-  error: null,
-  wallMs: null,
-  streamMessages: 0,
-  replayed: [],
-  snapshot: null,
-};
+
 
 export interface XrayState {
   readonly cmd: string;
@@ -160,16 +86,7 @@ export interface XrayState {
   readonly stdout: string;
 }
 
-export const INITIAL_XRAY_STATE: XrayState = {
-  cmd: "sqlite3 /workspace/xray.db 'CREATE TABLE IF NOT EXISTS t(x INT); INSERT INTO t VALUES (42); SELECT count(*) FROM t;'",
-  loading: false,
-  error: null,
-  wallMs: null,
-  counts: null,
-  topSyscalls: [],
-  events: [],
-  stdout: "",
-};
+
 
 export const REDTEAM_VULN_C = `#include <stdio.h>
 #include <stdlib.h>
@@ -226,15 +143,7 @@ export interface RedTeamCState {
   }>;
 }
 
-export const INITIAL_REDTEAMC_STATE: RedTeamCState = {
-  source: REDTEAM_VULN_C,
-  loading: false,
-  error: null,
-  wallMs: null,
-  hardened: null,
-  breachedCount: 0,
-  results: [],
-};
+
 
 export interface Wave2Actions<M> {
   readonly onSwarmField: (side: "a" | "b", value: string) => M;

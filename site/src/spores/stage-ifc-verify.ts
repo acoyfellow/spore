@@ -1,3 +1,5 @@
+import { INITIAL_IFC_VERIFY_STATE } from "./stage-wave-initial";
+export { INITIAL_IFC_VERIFY_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface IfcVerifyState {
@@ -23,12 +25,7 @@ export interface IfcVerifyState {
   } | null;
 }
 
-export const INITIAL_IFC_VERIFY_STATE: IfcVerifyState = {
-  running: false,
-  error: null,
-  dual: null,
-  apk: null,
-};
+
 
 const LATTICE_LABELS = [
   { name: "CLEAN", bit: "0", tone: "border-[#16a34a]/50 text-[#15803d] dark:text-[#84ff4e]" },

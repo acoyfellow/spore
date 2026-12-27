@@ -1,3 +1,5 @@
+import { INITIAL_SAVETREE_STATE } from "../stages-initial";
+export { INITIAL_SAVETREE_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface SaveTreeNode {
@@ -19,13 +21,7 @@ export interface SaveTreeLabState {
   readonly branches: ReadonlyArray<SaveTreeNode>;
 }
 
-export const INITIAL_SAVETREE_STATE: SaveTreeLabState = {
-  running: false,
-  error: null,
-  wallMs: null,
-  root: null,
-  branches: [],
-};
+
 
 function renderAsciiThumb<M>(h: Html.H<M>, grid: ReadonlyArray<string>, accentClass: string) {
   return h.pre

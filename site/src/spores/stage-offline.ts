@@ -1,3 +1,5 @@
+import { INITIAL_OFFLINE_STATE } from "./stage-wave-initial";
+export { INITIAL_OFFLINE_STATE };
 import type * as Html from "effect/ui/html/Html";
 import type { BrowserOfflineCaps } from "../offline-opfs";
 
@@ -10,14 +12,7 @@ export interface OfflineLabState {
   readonly syncMessage: string | null;
 }
 
-export const INITIAL_OFFLINE_STATE: OfflineLabState = {
-  caps: { wasm: false, sharedArrayBuffer: false, opfs: false, online: true },
-  cmd: "",
-  transcript: ["Spore-Offline shell. 0ms network latency. Type help."],
-  files: [],
-  syncing: false,
-  syncMessage: null,
-};
+
 
 function badge<M>(h: Html.H<M>, label: string, ok: boolean) {
   return h.span

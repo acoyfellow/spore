@@ -1,3 +1,5 @@
+import { INITIAL_KPATCH_STATE } from "../stages-initial";
+export { INITIAL_KPATCH_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface KpatchLabState {
@@ -18,11 +20,7 @@ export interface KpatchLabState {
   } | null;
 }
 
-export const INITIAL_KPATCH_STATE: KpatchLabState = {
-  running: false,
-  error: null,
-  result: null,
-};
+
 
 export function renderKpatchStage<M>(
   h: Html.H<M>,

@@ -1,3 +1,5 @@
+import { INITIAL_CFFS_STATE } from "./stage-wave-initial";
+export { INITIAL_CFFS_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface CfFsMatch {
@@ -36,12 +38,7 @@ export interface CfFsLabState {
   } | null;
 }
 
-export const INITIAL_CFFS_STATE: CfFsLabState = {
-  query: "deploy preview worker",
-  running: false,
-  error: null,
-  result: null,
-};
+
 
 const CARD = "border border-[#dce3d8] dark:border-[#1e3024] bg-white dark:bg-[#0b120d] p-3.5 flex flex-col gap-1 text-xs";
 

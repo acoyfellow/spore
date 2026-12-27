@@ -1,3 +1,5 @@
+import { INITIAL_MEMFS_STATE } from "./stage-wave-initial";
+export { INITIAL_MEMFS_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface MemFsMatch {
@@ -21,18 +23,7 @@ export interface MemFsLabState {
   readonly docBody: string;
 }
 
-export const INITIAL_MEMFS_STATE: MemFsLabState = {
-  running: false,
-  error: null,
-  engine: null,
-  docCount: 0,
-  query: "how do we stop secret exfiltration in the kernel",
-  matches: [],
-  unixPipeOut: "",
-  wallMs: null,
-  docTitle: "",
-  docBody: "",
-};
+
 
 function engineBadge(engine: string | null) {
   if (!engine) {return "engine: (idle)";}

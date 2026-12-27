@@ -1,3 +1,5 @@
+import { INITIAL_CAM_STATE } from "../stages-initial";
+export { INITIAL_CAM_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface CamLabState {
@@ -9,14 +11,7 @@ export interface CamLabState {
   readonly ascii: string;
 }
 
-export const INITIAL_CAM_STATE: CamLabState = {
-  filter: "sobel",
-  frame: 1,
-  running: false,
-  error: null,
-  wallMs: null,
-  ascii: "",
-};
+
 
 const FILTERS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "sobel", label: "Sobel Edge Detect" },

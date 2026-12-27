@@ -1,3 +1,5 @@
+import { INITIAL_QUEUES_STATE } from "./stage-wave-initial";
+export { INITIAL_QUEUES_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface QueuesLabState {
@@ -18,11 +20,7 @@ export interface QueuesLabState {
   } | null;
 }
 
-export const INITIAL_QUEUES_STATE: QueuesLabState = {
-  running: false,
-  error: null,
-  result: null,
-};
+
 
 export function renderQueuesStage<M>(
   h: Html.H<M>,

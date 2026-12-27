@@ -1,3 +1,5 @@
+import { INITIAL_OSCILLOSCOPE_STATE } from "../stages-initial";
+export { INITIAL_OSCILLOSCOPE_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface OscilloscopeLabState {
@@ -10,15 +12,7 @@ export interface OscilloscopeLabState {
   readonly label: string;
 }
 
-export const INITIAL_OSCILLOSCOPE_STATE: OscilloscopeLabState = {
-  box: "lab-oscilloscope",
-  fault: "steady",
-  running: false,
-  epoch: 0,
-  error: null,
-  compileMs: null,
-  label: "Steady Heartbeat",
-};
+
 
 const FAULTS: ReadonlyArray<{ id: string; label: string; danger?: boolean }> = [
   { id: "steady", label: "Steady Heartbeat" },

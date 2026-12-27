@@ -1,3 +1,5 @@
+import { INITIAL_SYNTH_STATE } from "../stages-initial";
+export { INITIAL_SYNTH_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface SynthLabState {
@@ -15,20 +17,7 @@ export interface SynthLabState {
   readonly source: string;
 }
 
-export const INITIAL_SYNTH_STATE: SynthLabState = {
-  preset: "bytebeat",
-  expr: "((t * ((t >> 12 | t >> 8) & 63 & t >> 4)) & 255) - 128",
-  running: false,
-  error: null,
-  wallMs: null,
-  binaryBytes: 0,
-  wavBytes: 0,
-  sampleRate: 22_050,
-  durationSec: 3,
-  peaks: [],
-  wavBase64: "",
-  source: "",
-};
+
 
 const PRESETS: ReadonlyArray<{ id: string; label: string; expr: string }> = [
   {

@@ -1,3 +1,5 @@
+import { INITIAL_GROVE_STATE } from "./stage-wave-initial";
+export { INITIAL_GROVE_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export type GroveLabId = "grove" | "det" | "qjs";
@@ -94,13 +96,7 @@ export interface GroveLabState {
   readonly qjs: QjsSnapRunView | null;
 }
 
-export const INITIAL_GROVE_STATE: GroveLabState = {
-  running: null,
-  error: null,
-  grove: null,
-  det: null,
-  qjs: null,
-};
+
 
 function shortHash(value: string | null | undefined) {
   if (!value) {return "(none)";}

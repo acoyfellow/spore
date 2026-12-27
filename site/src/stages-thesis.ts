@@ -1,3 +1,5 @@
+import { INITIAL_THESIS_STATE } from "./stages-initial";
+export { INITIAL_THESIS_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface ThesisPillarView {
@@ -61,13 +63,7 @@ export interface ThesisState {
   readonly data: ThesisResultData | null;
 }
 
-export const INITIAL_THESIS_STATE: ThesisState = {
-  running: false,
-  error: null,
-  amount: "25",
-  viewMode: "human",
-  data: null,
-};
+
 
 const PREVIEW_PILLARS = [
   {

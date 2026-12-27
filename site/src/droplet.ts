@@ -44,7 +44,7 @@ import { renderTracesStage } from './spores/stage-traces';
 import type { TraceToolsState } from './spores/stage-traces';
 import { renderV8SidecarStage } from './spores/stage-v8sidecar';
 import type { V8SidecarState } from './spores/stage-v8sidecar';
-import { renderWaveLabStage } from './spores/stage-wave-interactive';
+import { renderWaveLabStage } from './spores/stage-wave-render';
 import type { BoxDrawerTraceEntry, WaveHubState } from './spores/stage-wave-interactive';
 import { renderBoxDrawer } from './box-drawer';
 import type { AllowlistFormState, BoxDrawerProps, BoxDrawerTab, NetAllowlistRule, NetLogEntry } from './box-drawer';

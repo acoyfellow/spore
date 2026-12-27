@@ -1,3 +1,5 @@
+import { INITIAL_THREE_LABS_STATE } from "./stage-wave-initial";
+export { INITIAL_THREE_LABS_STATE };
 import type * as Html from 'effect/ui/html/Html';
 import { Mount } from 'effect/ui';
 import { Effect, Schema, Stream } from 'effect';
@@ -20,18 +22,7 @@ export interface ThreeLabsState {
   readonly results: Readonly<Record<string, Record<string, unknown> | undefined>>;
 }
 
-export const INITIAL_THREE_LABS_STATE: ThreeLabsState = {
-  running: null,
-  runSeq: 0,
-  error: null,
-  kernelBox: 'lab-kernel3d',
-  kernelCmd: 'ls -la /workspace /mnt/mcp && uname -a',
-  gravityB: '2.8',
-  splatPreset: 'torus-knot',
-  splatCode: '',
-  swarmSelectedBox: 'lab-swarm3d-alpha',
-  results: {},
-};
+
 
 type SceneData = Record<string, unknown>;
 

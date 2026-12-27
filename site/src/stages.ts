@@ -1,3 +1,5 @@
+import { INITIAL_REGRET_STATE, INITIAL_CRASH_STATE, INITIAL_TOOLSHED_STATE } from "./stages-initial";
+export { INITIAL_REGRET_STATE, INITIAL_CRASH_STATE, INITIAL_TOOLSHED_STATE };
 import type { Html } from "effect/ui/html";
 
 export interface RegretOutboxEntry {
@@ -109,42 +111,11 @@ export interface ToolShedStageState {
   readonly lastCallResult: string | null;
 }
 
-export const INITIAL_REGRET_STATE: RegretStageState = {
-  loading: false,
-  settling: false,
-  error: null,
-  wallMs: null,
-  branches: [],
-  settled: null,
-};
 
-export const INITIAL_CRASH_STATE: CrashStageState = {
-  url: "https:" + "//docs.mcp.cloudflare.com/mcp",
-  loading: false,
-  error: null,
-  wallMs: null,
-  discoveredTools: 0,
-  summary: null,
-  reportHash: null,
-  tools: [],
-};
 
-export const INITIAL_TOOLSHED_STATE: ToolShedStageState = {
-  name: "word_stats",
-  source: [
-    "#!/bin/sh",
-    "# description: Count lines, words, and bytes with uppercase preview",
-    "# inputs: input",
-    "# sample: spore turns shell pipes into mcp tools",
-    String.raw`printf "%s" "$TOOL_INPUT" | awk '{w+=NF; c+=length($0)} END {printf "words=%d chars=%d\n", w, c}'`,
-  ].join("\n"),
-  sampleInput: "spore turns shell pipes into mcp tools",
-  publishing: false,
-  calling: false,
-  error: null,
-  published: null,
-  lastCallResult: null,
-};
+
+
+
 
 export interface StageActions<M> {
   readonly onForkRegret: () => M;

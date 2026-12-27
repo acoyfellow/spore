@@ -1,3 +1,5 @@
+import { INITIAL_V8SIDECAR_STATE } from "../stages-initial";
+export { INITIAL_V8SIDECAR_STATE };
 import type * as Html from "effect/ui/html/Html";
 
 export interface V8SidecarState {
@@ -35,16 +37,7 @@ for (let i = 2; i <= N; i++) {
 }
 return { n: N, primes: count };`;
 
-export const INITIAL_V8SIDECAR_STATE: V8SidecarState = {
-  preset: "sieve",
-  code: DEFAULT_V8_CODE,
-  running: false,
-  error: null,
-  wallMs: null,
-  speedupX: null,
-  v8: null,
-  qjs: null,
-};
+
 
 const PRESETS: ReadonlyArray<{ id: string; label: string; code: string }> = [
   { id: "sieve", label: "Prime Sieve (N=250k)", code: DEFAULT_V8_CODE },

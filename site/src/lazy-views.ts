@@ -3,6 +3,7 @@ import type * as AdminMod from "./admin";
 import type * as DemoMod from "./demo";
 import type * as SketchMod from "./sketch";
 import type * as DropletMod from "./droplet";
+import type * as WaveRenderMod from "./spores/stage-wave-render";
 
 export interface LazyViewsRegistry {
   docs: typeof DocsMod | null;
@@ -10,6 +11,7 @@ export interface LazyViewsRegistry {
   demo: typeof DemoMod | null;
   sketch: typeof SketchMod | null;
   droplet: typeof DropletMod | null;
+  waveRender: typeof WaveRenderMod | null;
 }
 
 const cache: LazyViewsRegistry = {
@@ -18,6 +20,7 @@ const cache: LazyViewsRegistry = {
   demo: null,
   sketch: null,
   droplet: null,
+  waveRender: null,
 };
 
 const inflight = new Map<keyof LazyViewsRegistry, Promise<void>>();
@@ -28,6 +31,7 @@ export function registerSsrLazyViews(mods: LazyViewsRegistry): void {
   cache.demo = mods.demo;
   cache.sketch = mods.sketch;
   cache.droplet = mods.droplet;
+  cache.waveRender = mods.waveRender;
 }
 
 export function getDocsMod(): typeof DocsMod | null {
@@ -50,12 +54,18 @@ export function getDropletMod(): typeof DropletMod | null {
   return cache.droplet;
 }
 
+export function getWaveRenderMod(): typeof WaveRenderMod | null {
+  return cache.waveRender;
+}
+
 export function preloadLazyViewForPage(page: string): Promise<void> {
   let key: keyof LazyViewsRegistry | null = null;
   if (page === "docs" || page === "admin" || page === "demo" || page === "sketch") {
     key = page;
   } else if (page === "labs" || page === "box" || page === "new" || page === "droplet") {
     key = "droplet";
+  } else if (page === "cell" || page === "offline" || page === "waveRender") {
+    key = "waveRender";
   }
   if (!key) {
     return Promise.resolve();
@@ -79,6 +89,8 @@ export function preloadLazyViewForPage(page: string): Promise<void> {
       cache.sketch = await import("./sketch");
     } else if (target === "droplet") {
       cache.droplet = await import("./droplet");
+    } else if (target === "waveRender") {
+      cache.waveRender = await import("./spores/stage-wave-render");
     }
     if (typeof window !== "undefined") {
       window.dispatchEvent(new PopStateEvent("popstate"));

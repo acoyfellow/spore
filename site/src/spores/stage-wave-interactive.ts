@@ -1,38 +1,36 @@
 import { isBinaryRichPath } from "./rich-file-view";
 import {afterRename} from "../app/repo-path";
 import {boxMetaUrl} from "../app/repo-path";
-import type { Html } from "effect/ui/html";
 import { fetchTextDeduped, invalidateDedupedGet } from "../app/fetch-dedupe";
-import { renderCellStage, INITIAL_CELL_STATE } from './stage-cell';
+import { INITIAL_CELL_STATE } from './stage-wave-initial';
 import type { CellLabState } from './stage-cell';
-import { renderWorkflowsStage, INITIAL_WORKFLOW_STATE } from './stage-workflows';
+import { INITIAL_WORKFLOW_STATE } from './stage-wave-initial';
 import type { WorkflowLabState } from './stage-workflows';
-import { renderMemFsStage, INITIAL_MEMFS_STATE } from './stage-memfs';
+import { INITIAL_MEMFS_STATE } from './stage-wave-initial';
 import type { MemFsLabState } from './stage-memfs';
-import { renderQueuesStage, INITIAL_QUEUES_STATE } from './stage-queues';
+import { INITIAL_QUEUES_STATE } from './stage-wave-initial';
 import type { QueuesLabState } from './stage-queues';
-import { renderIcebergStage, INITIAL_ICEBERG_STATE } from './stage-iceberg';
+import { INITIAL_ICEBERG_STATE } from './stage-wave-initial';
 import type { IcebergLabState } from './stage-iceberg';
-import { renderMailFsStage, INITIAL_MAILFS_STATE } from './stage-mailfs';
+import { INITIAL_MAILFS_STATE } from './stage-wave-initial';
 import type { MailFsLabState } from './stage-mailfs';
-import { renderAiGwStage, INITIAL_AIGW_STATE } from './stage-aigw';
+import { INITIAL_AIGW_STATE } from './stage-wave-initial';
 import type { AiGwLabState } from './stage-aigw';
-import { renderGroveStage, INITIAL_GROVE_STATE } from './stage-grove';
+import { INITIAL_GROVE_STATE } from './stage-wave-initial';
 import type { GroveLabState } from './stage-grove';
-import { renderIfcVerifyStage, INITIAL_IFC_VERIFY_STATE } from './stage-ifc-verify';
+import { INITIAL_IFC_VERIFY_STATE } from './stage-wave-initial';
 import type { IfcVerifyState } from './stage-ifc-verify';
-import { renderOfflineStage, INITIAL_OFFLINE_STATE } from './stage-offline';
+import { INITIAL_OFFLINE_STATE } from './stage-wave-initial';
 import type { OfflineLabState } from './stage-offline';
-import { renderCfFsStage, INITIAL_CFFS_STATE } from './stage-cffs';
+import { INITIAL_CFFS_STATE } from './stage-wave-initial';
 import type { CfFsLabState } from './stage-cffs';
-import { renderMarioVmStage, INITIAL_MARIOVM_STATE, MARIOVM_PRESETS } from './stage-mariovm';
+import { INITIAL_MARIOVM_STATE, MARIOVM_PRESETS } from './stage-wave-initial';
 import type { MarioVmLabState } from './stage-mariovm';
-import { renderTier10Stage, INITIAL_TIER10_STATE } from './stage-tier10';
+import { INITIAL_TIER10_STATE } from './stage-wave-initial';
 import type { Tier10LabId, Tier10LabState } from './stage-tier10';
-import { renderThreeLabStage, INITIAL_THREE_LABS_STATE } from './stage-three-labs';
+import { INITIAL_THREE_LABS_STATE } from './stage-wave-initial';
 import type { ThreeLabId, ThreeLabsState } from './stage-three-labs';
 import {
-  renderMarionetteStage,
   INITIAL_MARIONETTE_STATE,
   CIRCUIT_SCENARIOS,
   POLICY_ATTACK_PRESETS,
@@ -1829,111 +1827,3 @@ export function applyWaveActionResult(
   }
 }
 
-export function renderWaveLabStage<M>(
-  h: Html.H<M>,
-  lab: string,
-  st: WaveHubState,
-  onAction: (action: string, arg?: string) => M,
-  onField: (field: string, value: string) => M
-) {
-  switch (lab) {
-    case "cell":
-      return renderCellStage(h, st.cell, {
-        onWorkerName: (v) => onField("cell.workerName", v),
-        onAccountId: (v) => onField("cell.accountId", v),
-        onCellUrl: (v) => onField("cell.cellUrl", v),
-        onToggleBinding: (id) => onField("cell.toggleBinding", id),
-        onGeneratePlan: () => onAction("cell.plan"),
-        onConnectCell: () => onAction("cell.connect"),
-        onDisconnectCell: () => onAction("cell.disconnect"),
-      });
-    case "cffs":
-      return renderCfFsStage(h, st.cffs, {
-        onQueryChange: (v) => onField("cffs.query", v),
-        onRun: () => onAction("cffs.run"),
-      });
-    case "mariovm":
-      return renderMarioVmStage(h, st.mariovm, {
-        onDslChange: (v) => onField("mariovm.dsl", v),
-        onGasChange: (v) => onField("mariovm.gas", v),
-        onRun: () => onAction("mariovm.run"),
-        onPreset: (id) => onField("mariovm.preset", id),
-      });
-    case "xnu-edge":
-    case "killjoy":
-    case "heist-os":
-    case "cast-mario":
-    case "talkto":
-    case "train-do":
-      return renderTier10Stage(h, lab, st.tier10, {
-        onRun: (id) => onAction("tier10.run", id),
-        onField,
-      });
-    case "kernel3d":
-    case "universes":
-    case "splat":
-    case "world3d":
-    case "swarm3d":
-      return renderThreeLabStage(h, lab, st.three, {
-        onRun: (id, extra) => onAction("three.run", extra !== undefined ? `${id}::${extra}` : id),
-        onField,
-      });
-    case "circuit":
-    case "policy-circuit":
-    case "divergence":
-      return renderMarionetteStage(h, lab, st.marionette, {
-        onRun: (id, extra) => onAction("marionette.run", extra !== undefined ? `${id}::${extra}` : id),
-        onField,
-      });
-    case "workflows":
-      return renderWorkflowsStage(h, st.workflows, {
-        onStart: () => onAction("workflows.start"),
-        onApprove: () => onAction("workflows.approve"),
-        onReject: () => onAction("workflows.reject"),
-      });
-    case "memfs":
-      return renderMemFsStage(h, st.memfs, {
-        onQueryChange: (v) => onField("memfs.query", v),
-        onSearch: () => onAction("memfs.search"),
-        onDocTitle: (v) => onField("memfs.docTitle", v),
-        onDocBody: (v) => onField("memfs.docBody", v),
-        onUpsert: () => onAction("memfs.upsert"),
-      });
-    case "queues":
-      return renderQueuesStage(h, st.queues, {
-        onRunDemo: () => onAction("queues.demo"),
-        onReplayDlq: () => onAction("queues.replay"),
-      });
-    case "iceberg":
-      return renderIcebergStage(h, st.iceberg, {
-        onRun: () => onAction("iceberg.run"),
-      });
-    case "mailfs":
-      return renderMailFsStage(h, st.mailfs, {
-        onRun: () => onAction("mailfs.run"),
-      });
-    case "aigw":
-      return renderAiGwStage(h, st.aigw, {
-        onRun: () => onAction("aigw.run"),
-      });
-    case "grove":
-      return renderGroveStage(h, st.grove, {
-        onRunGrove: () => onAction("grove.run"),
-        onRunDet: () => onAction("grove.det"),
-        onRunQjsSnap: () => onAction("grove.qjs"),
-      });
-    case "ifcverify":
-      return renderIfcVerifyStage(h, st.ifcverify, {
-        onRunDual: () => onAction("ifc.dual"),
-        onRunApk: () => onAction("ifc.apk", "rg"),
-      });
-    case "offline":
-      return renderOfflineStage(h, st.offline, {
-        onCmdChange: (v) => onField("offline.cmd", v),
-        onRunLocal: () => onAction("offline.run"),
-        onSyncToCell: () => onAction("offline.sync"),
-      });
-    default:
-      return h.div.class("p-4 text-xs text-[#4e6154]").children("Select a lab to run.");
-  }
-}
