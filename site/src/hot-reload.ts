@@ -108,6 +108,7 @@ export function startProdHotReloadWatcher(options: HotReloadWatcherOptions): () 
   let announced = false;
   let stopped = false;
   let timer: ReturnType<typeof setInterval> | null = null;
+  let bootTimer: ReturnType<typeof setTimeout> | null = null;
 
   const adopt = (raw: string) => {
     const next = raw.trim();
@@ -151,7 +152,10 @@ export function startProdHotReloadWatcher(options: HotReloadWatcherOptions): () 
   } catch {}
 
   timer = setInterval(() => {
-    void probe();
+    bootTimer = setTimeout(() => {
+    bootTimer = null;
+    if (!stopped && document.visibilityState !== "hidden") {void probe();}
+  }, 5_000);
   }, intervalMs);
   const handle = timer as unknown as { unref?: () => void };
   if (typeof handle.unref === "function") {handle.unref();}
@@ -167,6 +171,10 @@ export function startProdHotReloadWatcher(options: HotReloadWatcherOptions): () 
     try {
       document.removeEventListener("visibilitychange", onVisibility);
     } catch {}
+    if (bootTimer !== null) {
+      clearTimeout(bootTimer);
+      bootTimer = null;
+    }
     if (timer !== null) {
       clearInterval(timer);
       timer = null;
