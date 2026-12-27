@@ -7,7 +7,7 @@ import { Html } from "effect/ui/html";
 import type { DocSlug } from './docs-meta';
 import type { AdminOverviewData, AdminState } from './admin';
 import type { DemoPageState, VerifiedRunResult } from './demo';
-import { getAdminMod, getDemoMod, getDocsMod, getDropletMod, getSketchMod, getWaveRenderMod, preloadLazyViewForPage } from './lazy-views';
+import { getAccountMod, getAdminMod, getDemoMod, getDocsMod, getDropletMod, getExploreMod, getHomeMod, getProfileMod, getSketchMod, getWaveRenderMod, preloadLazyViewForPage } from './lazy-views';
 import { INITIAL_ALLOWLIST_FORM, INITIAL_ASSAY_STATE, INITIAL_BROWSERFS_STATE, INITIAL_CADICAL_STATE, INITIAL_CAM_STATE, INITIAL_CRASH_STATE, INITIAL_DETONATE_STATE, INITIAL_FAULT_STATE, INITIAL_GROUNDING_STATE, INITIAL_GUI_LAB_STATE, INITIAL_HEISEN_STATE, INITIAL_KPATCH_STATE, INITIAL_LLMFS_STATE, INITIAL_MULTIPLAYER_STATE, INITIAL_NATS_STATE, INITIAL_OSCILLOSCOPE_STATE, INITIAL_PASSPORT_STATE, INITIAL_POLYGLOT_STATE, INITIAL_PROOF_STATE, INITIAL_REDTEAMC_STATE, INITIAL_REGRET_STATE, INITIAL_SAVETREE_STATE, INITIAL_SEMGUARD_STATE, INITIAL_SKIN_STATE, INITIAL_SPLIT_STATE, INITIAL_SWARMFS_STATE, INITIAL_SYNTH_STATE, INITIAL_TCC_STATE, INITIAL_THESIS_STATE, INITIAL_TIMETRAVEL_STATE, INITIAL_TOOLSHED_STATE, INITIAL_TRACES_STATE, INITIAL_TUI_STATE, INITIAL_V8SIDECAR_STATE, INITIAL_VALKEY_STATE, INITIAL_XRAY_STATE } from "./stages-initial";
 
 const INITIAL_ADMIN_STATE: AdminState = {
@@ -35,7 +35,6 @@ const INITIAL_DEMO_STATE: DemoPageState = {
   copiedKey: null,
   result: null,
 };
-import { renderHomePage } from './home';
 import { renderNotFound } from "./not-found";
 import { renderRepoSectionView } from "./spores/repo-section-view";
 import type { RepoSectionBootData } from "./spores/repo-section-view";
@@ -99,9 +98,6 @@ import type { TraceToolsState } from './spores/stage-traces';
 import type { V8SidecarState } from './spores/stage-v8sidecar';
 import { INITIAL_WAVE_HUB_STATE, applyWaveActionResult, applyWaveFieldChange, markWaveBusy } from './spores/stage-wave-interactive';
 import type { WaveHubState } from './spores/stage-wave-interactive';
-import { renderCommunityFeedView } from "./spores/stage-community";
-import { renderPublicProfileView } from "./spores/stage-profile";
-import { renderAccountView } from "./spores/stage-account";
 import type { RepoActions } from "./spores/stage-repo";
 import { reduceSporeShellState, renderSporeShellView, resetSporeShellForBox } from "./spores/spore-shell";
 import type { SporeShellState } from "./spores/spore-shell";
@@ -3456,7 +3452,7 @@ export const SporeApp = Html.component({
               ? appShell(
                   h,
                   { nav: { ...sharedNav, activeBox: null, activeNav: "explore" }, showFooter: true },
-                  renderCommunityFeedView(h, typed.waveHub.community, {
+                  (() => { const m = getExploreMod(); if (!m) { void preloadLazyViewForPage("explore"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); } return m.renderCommunityFeedView(h, typed.waveHub.community, {
                     onQuery: (v) => AppMessage.WaveFieldChanged({ field: "community.query", value: v }),
                     onSort: (s) => AppMessage.WaveFieldChanged({ field: "community.sort", value: s }),
                     onScope: (scope) => AppMessage.WaveFieldChanged({ field: "community.scope", value: scope }),
@@ -3472,13 +3468,13 @@ export const SporeApp = Html.component({
                       navigator.clipboard?.writeText(`git clone ${cloneUrl}`).catch(() => {});
                       return AppMessage.WaveFieldChanged({ field: "community.copiedBox", value: boxName });
                     },
-                  })
+                  }); })()
                 )
             : typed.page === "account"
               ? appShell(
                   h,
                   { nav: { ...sharedNav, activeBox: null, activeNav: "account" }, showFooter: true },
-                  renderAccountView(h, {
+                  (() => { const m = getAccountMod(); if (!m) { void preloadLazyViewForPage("account"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); } return m.renderAccountView(h, {
                     auth: typed.auth,
                     theme: typed.theme,
                     profile: typed.waveHub.profile,
@@ -3495,7 +3491,7 @@ export const SporeApp = Html.component({
                       AppMessage.WaveFieldChanged({ field: "accountDelete.ack", value: checked ? "1" : "0" }),
                     onDeletePhraseChange: (value) => AppMessage.WaveFieldChanged({ field: "accountDelete.phrase", value }),
                     onConfirmDeleteAll: () => AppMessage.WaveActionTriggered({ action: "account.deleteConfirm", arg: "" }),
-                  })
+                  }); })()
                 )
             : typed.page === "repo"
               ? (() => {
@@ -3609,7 +3605,7 @@ export const SporeApp = Html.component({
               ? appShell(
                   h,
                   { nav: { ...sharedNav, activeBox: null, activeNav: "profile" }, showFooter: true },
-                  renderPublicProfileView(h, typed.waveHub.profile, {
+                  (() => { const m = getProfileMod(); if (!m) { void preloadLazyViewForPage("profile"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); } return m.renderPublicProfileView(h, typed.waveHub.profile, {
                     onTabChange: (tab) => AppMessage.WaveFieldChanged({ field: "profile.tab", value: tab }),
                     onQueryChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.query", value: v }),
                     onVisibilityFilterChange: (v) => AppMessage.WaveFieldChanged({ field: "profile.visFilter", value: v }),
@@ -3640,7 +3636,7 @@ export const SporeApp = Html.component({
                     onOpenLab: (id) => AppMessage.SelectedLab({ lab: id }),
                     onStarBox: (boxName,owner) => AppMessage.WaveActionTriggered({ action: "community.star", arg: `${owner}/${boxName}` }),
                     onBackToExplore: () => AppMessage.NavigatedExplore(),
-                  })
+                  }); })()
                 )
             : typed.page === "cell"
               ? appShell(
@@ -3795,7 +3791,7 @@ export const SporeApp = Html.component({
                     onRailAction: (action) => AppMessage.WaveActionTriggered({ action, arg: typed.box || "" }),
                     onDoOsAction: (action, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
                   }); })()
-                : renderHomePage(h, {
+                : (() => { const m = getHomeMod(); if (!m) { void preloadLazyViewForPage("home"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); } return m.renderHomePage(h, {
                     nav: sharedNav,
                     auth: typed.auth,
                     boxes: typed.boxes,
@@ -3815,7 +3811,7 @@ export const SporeApp = Html.component({
                     onDemo: () => AppMessage.NavigatedDemo(),
                     onCell: () => AppMessage.NavigatedCell(),
                     onStar: (boxName,owner) => AppMessage.WaveActionTriggered({ action: "community.star", arg: `${owner}/${boxName}` }),
-                  })
+                  }); })()
       );
   },
 });

@@ -13,7 +13,6 @@ import type { TermEvent } from '../term';
 import { INITIAL_AUTH_STATE } from '../chrome';
 import type { SavedBox } from '../chrome';
 import type { SnapshotItem } from '../droplet';
-import { runWaveActionAsync } from '../spores/stage-wave-interactive';
 import type { WaveHubState } from '../spores/stage-wave-interactive';
 import { attachSporeEventsSocket } from "../spores/spore-events";
 import { attachDisplayCanvas } from "../display-embed";
@@ -1635,6 +1634,7 @@ export const RunWaveActionCmd = Command.make(
   },
   ({ action, arg, waveHub, activeBox, owner }) =>
     Effect.promise(async () => {
+      const { runWaveActionAsync } = await import('../spores/stage-wave-runner');
       const payload = await runWaveActionAsync(action, arg, waveHub as WaveHubState, activeBox, owner);
       return AppMessage.WaveActionDone({ action, arg, payload, owner, activeBox });
     })

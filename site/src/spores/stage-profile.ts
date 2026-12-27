@@ -87,31 +87,8 @@ export interface ProfilePageState {
   readonly savedNotice: string | null;
 }
 
-export const INITIAL_PROFILE_STATE: ProfilePageState = {
-  loading: false,
-  handle: "",
-  tab: "overview",
-  query: "",
-  visibilityFilter: "all",
-  sort: "updated",
-  previewPublic: false,
-  editing: false,
-  profile: null,
-  editHandle: "",
-  editDisplayName: "",
-  editBio: "",
-  editCompany: "",
-  editLocation: "",
-  editWebsite: "",
-  editGithub: "",
-  editXHandle: "",
-  editCellUrl: "",
-  saving: false,
-  busyBox: null,
-  copiedLink: false,
-  error: null,
-  savedNotice: null,
-};
+import { INITIAL_PROFILE_STATE } from "./stage-wave-initial";
+export { INITIAL_PROFILE_STATE };
 
 const HTTPS_PREFIX = "https:" + String.fromCharCode(47, 47);
 const HTTP_PREFIX = "http:" + String.fromCharCode(47, 47);

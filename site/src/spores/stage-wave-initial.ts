@@ -13,6 +13,63 @@ import type { MarioVmLabState } from "./stage-mariovm";
 import type { Tier10LabState } from "./stage-tier10";
 import type { ThreeLabsState } from "./stage-three-labs";
 import type { MarionetteLabState, PolicyAttackPreset } from "./stage-marionette";
+import type { CommunityFeedState } from "./stage-community";
+import type { ProfilePageState } from "./stage-profile";
+import type { AccountDeleteState } from "./stage-account";
+
+export const INITIAL_COMMUNITY_STATE: CommunityFeedState = {
+  loading: false,
+  query: "",
+  sort: "trending",
+  scope: "all",
+  category: "all",
+  items: [],
+  copiedBox: null,
+  forkingBox: null,
+  error: null,
+};
+
+export const INITIAL_PROFILE_STATE: ProfilePageState = {
+  loading: false,
+  handle: "",
+  tab: "overview",
+  query: "",
+  visibilityFilter: "all",
+  sort: "updated",
+  previewPublic: false,
+  editing: false,
+  profile: null,
+  editHandle: "",
+  editDisplayName: "",
+  editBio: "",
+  editCompany: "",
+  editLocation: "",
+  editWebsite: "",
+  editGithub: "",
+  editXHandle: "",
+  editCellUrl: "",
+  saving: false,
+  busyBox: null,
+  copiedLink: false,
+  error: null,
+  savedNotice: null,
+};
+
+export const INITIAL_ACCOUNT_DELETE_STATE: AccountDeleteState = {
+  open: false,
+  loadingPreview: false,
+  deleting: false,
+  handle: "",
+  email: "",
+  requiredPhrase: "",
+  challengeToken: "",
+  counts: null,
+  boxNames: [],
+  acknowledged: false,
+  typedPhrase: "",
+  error: null,
+  receipt: null,
+};
 
 export const MARIOVM_PRESETS: ReadonlyArray<{ readonly id: string; readonly label: string; readonly dsl: string; readonly gas: number }> = [
   { id: "policy", label: "Policy DSL", dsl: "set budget 10; set cost 3; sub budget cost; yield; if tainted deny; allow;", gas: 64 },

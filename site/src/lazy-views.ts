@@ -4,6 +4,10 @@ import type * as DemoMod from "./demo";
 import type * as SketchMod from "./sketch";
 import type * as DropletMod from "./droplet";
 import type * as WaveRenderMod from "./spores/stage-wave-render";
+import type * as HomeMod from "./home";
+import type * as ExploreMod from "./spores/stage-community";
+import type * as ProfileMod from "./spores/stage-profile";
+import type * as AccountMod from "./spores/stage-account";
 
 export interface LazyViewsRegistry {
   docs: typeof DocsMod | null;
@@ -12,6 +16,10 @@ export interface LazyViewsRegistry {
   sketch: typeof SketchMod | null;
   droplet: typeof DropletMod | null;
   waveRender: typeof WaveRenderMod | null;
+  home: typeof HomeMod | null;
+  explore: typeof ExploreMod | null;
+  profile: typeof ProfileMod | null;
+  account: typeof AccountMod | null;
 }
 
 const cache: LazyViewsRegistry = {
@@ -21,6 +29,10 @@ const cache: LazyViewsRegistry = {
   sketch: null,
   droplet: null,
   waveRender: null,
+  home: null,
+  explore: null,
+  profile: null,
+  account: null,
 };
 
 const inflight = new Map<keyof LazyViewsRegistry, Promise<void>>();
@@ -32,35 +44,35 @@ export function registerSsrLazyViews(mods: LazyViewsRegistry): void {
   cache.sketch = mods.sketch;
   cache.droplet = mods.droplet;
   cache.waveRender = mods.waveRender;
+  cache.home = mods.home;
+  cache.explore = mods.explore;
+  cache.profile = mods.profile;
+  cache.account = mods.account;
 }
 
-export function getDocsMod(): typeof DocsMod | null {
-  return cache.docs;
-}
-
-export function getAdminMod(): typeof AdminMod | null {
-  return cache.admin;
-}
-
-export function getDemoMod(): typeof DemoMod | null {
-  return cache.demo;
-}
-
-export function getSketchMod(): typeof SketchMod | null {
-  return cache.sketch;
-}
-
-export function getDropletMod(): typeof DropletMod | null {
-  return cache.droplet;
-}
-
-export function getWaveRenderMod(): typeof WaveRenderMod | null {
-  return cache.waveRender;
-}
+export function getDocsMod(): typeof DocsMod | null { return cache.docs; }
+export function getAdminMod(): typeof AdminMod | null { return cache.admin; }
+export function getDemoMod(): typeof DemoMod | null { return cache.demo; }
+export function getSketchMod(): typeof SketchMod | null { return cache.sketch; }
+export function getDropletMod(): typeof DropletMod | null { return cache.droplet; }
+export function getWaveRenderMod(): typeof WaveRenderMod | null { return cache.waveRender; }
+export function getHomeMod(): typeof HomeMod | null { return cache.home; }
+export function getExploreMod(): typeof ExploreMod | null { return cache.explore; }
+export function getProfileMod(): typeof ProfileMod | null { return cache.profile; }
+export function getAccountMod(): typeof AccountMod | null { return cache.account; }
 
 export function preloadLazyViewForPage(page: string): Promise<void> {
   let key: keyof LazyViewsRegistry | null = null;
-  if (page === "docs" || page === "admin" || page === "demo" || page === "sketch") {
+  if (
+    page === "docs" ||
+    page === "admin" ||
+    page === "demo" ||
+    page === "sketch" ||
+    page === "home" ||
+    page === "explore" ||
+    page === "profile" ||
+    page === "account"
+  ) {
     key = page;
   } else if (page === "labs" || page === "box" || page === "new" || page === "droplet") {
     key = "droplet";
@@ -79,19 +91,16 @@ export function preloadLazyViewForPage(page: string): Promise<void> {
   }
   const target = key;
   const p = (async () => {
-    if (target === "docs") {
-      cache.docs = await import("./docs");
-    } else if (target === "admin") {
-      cache.admin = await import("./admin");
-    } else if (target === "demo") {
-      cache.demo = await import("./demo");
-    } else if (target === "sketch") {
-      cache.sketch = await import("./sketch");
-    } else if (target === "droplet") {
-      cache.droplet = await import("./droplet");
-    } else if (target === "waveRender") {
-      cache.waveRender = await import("./spores/stage-wave-render");
-    }
+    if (target === "docs") cache.docs = await import("./docs");
+    else if (target === "admin") cache.admin = await import("./admin");
+    else if (target === "demo") cache.demo = await import("./demo");
+    else if (target === "sketch") cache.sketch = await import("./sketch");
+    else if (target === "droplet") cache.droplet = await import("./droplet");
+    else if (target === "waveRender") cache.waveRender = await import("./spores/stage-wave-render");
+    else if (target === "home") cache.home = await import("./home");
+    else if (target === "explore") cache.explore = await import("./spores/stage-community");
+    else if (target === "profile") cache.profile = await import("./spores/stage-profile");
+    else if (target === "account") cache.account = await import("./spores/stage-account");
     if (typeof window !== "undefined") {
       window.dispatchEvent(new PopStateEvent("popstate"));
     }

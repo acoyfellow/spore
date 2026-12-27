@@ -46,21 +46,8 @@ export interface AccountDeleteState {
   readonly receipt: AccountDeleteReceipt | null;
 }
 
-export const INITIAL_ACCOUNT_DELETE_STATE: AccountDeleteState = {
-  open: false,
-  loadingPreview: false,
-  deleting: false,
-  handle: "",
-  email: "",
-  requiredPhrase: "",
-  challengeToken: "",
-  counts: null,
-  boxNames: [],
-  acknowledged: false,
-  typedPhrase: "",
-  error: null,
-  receipt: null,
-};
+import { INITIAL_ACCOUNT_DELETE_STATE } from "./stage-wave-initial";
+export { INITIAL_ACCOUNT_DELETE_STATE };
 
 export function renderAccountView<M>(
   h: Html.H<M>,

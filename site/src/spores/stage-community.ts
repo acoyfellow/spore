@@ -35,17 +35,8 @@ export interface CommunityFeedState {
   readonly error: string | null;
 }
 
-export const INITIAL_COMMUNITY_STATE: CommunityFeedState = {
-  loading: false,
-  query: "",
-  sort: "trending",
-  scope: "all",
-  category: "all",
-  items: [],
-  copiedBox: null,
-  forkingBox: null,
-  error: null,
-};
+import { INITIAL_COMMUNITY_STATE } from "./stage-wave-initial";
+export { INITIAL_COMMUNITY_STATE };
 
 const SORTS: ReadonlyArray<{ readonly id: CommunitySort; readonly label: string }> = [
   { id: "trending", label: "Trending" },
