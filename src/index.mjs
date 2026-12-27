@@ -1,3 +1,4 @@
+import { buildMcpWwwAuthenticate, handleMcpOAuthRequest } from "./mcp-oauth.mjs";
 import { TypecheckFs } from "./typecheck-fs.mjs";
 import { ScoutWarmForkCache } from "./scout-warm-fork.mjs";
 import { AdapterFs } from "./adapter-fs.mjs";
@@ -8825,6 +8826,8 @@ export default {
 };
 
 async function handleSporeWorkerFetch(request, env, ctx) {
+    const mcpOAuth = await handleMcpOAuthRequest(request, env, resolveIdentity);
+    if (mcpOAuth) {return mcpOAuth;}
     const privateGate = await enforcePrivateModeGate(request, env);
     if (privateGate) {return privateGate;}
     const url = new URL(request.url);
@@ -10140,13 +10143,15 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           isPublicBox: isPublicShowcaseBox,
         });
         if (!pubCheck.allow) {
+          const status = pubCheck.status || 401;
+          const headers = status === 401 ? { "www-authenticate": buildMcpWwwAuthenticate(url.origin), "cache-control": "no-store" } : { "cache-control": "no-store" };
           return Response.json(
             {
               ok: false,
               code: pubCheck.code || "AUTH_REQUIRED",
               error: pubCheck.error || "MCP requires an authenticated session, break-glass token, or scoped Crew Passport.",
             },
-            { status: pubCheck.status || 401 }
+            { status, headers }
           );
         }
         const pubUrl = new URL(url.toString());
