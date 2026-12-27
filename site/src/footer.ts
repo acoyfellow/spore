@@ -1,5 +1,16 @@
 import type { Html } from "effect/ui/html";
 
+const HTTPS = "https:" + String.fromCharCode(47, 47);
+
+export const ECOSYSTEM_RING: ReadonlyArray<{ readonly label: string; readonly href: string }> = [
+  { label: "COSM", href: `${HTTPS}coey.dev/cosm` },
+  { label: "Cosmic", href: `${HTTPS}cosmic.customer0.dev` },
+  { label: "Cosmic Browser", href: `${HTTPS}cosmic.customer0.dev/browser` },
+  { label: "cosm-ui", href: `${HTTPS}cosm-ui.customer0.dev` },
+  { label: "Cloudterm", href: `${HTTPS}cloudterm.customer0.dev` },
+  { label: "Prove", href: `${HTTPS}prove.customer0.dev` },
+];
+
 const DRAGON_BODY: ReadonlyArray<readonly [number, number]> = [
   [28, 0], [30, 0], [26, 2], [28, 2], [30, 2], [32, 2], [24, 4], [26, 4], [28, 4], [30, 4], [32, 4], [34, 4],
   [0, 6], [22, 6], [24, 6], [26, 6], [28, 6], [30, 6], [0, 8], [2, 8], [20, 8], [22, 8], [24, 8], [26, 8],
@@ -144,5 +155,17 @@ export const siteFooter = <M>(h: Html.H<M>) =>
                 .class("inline-flex items-center min-h-6 hover:text-[var(--sp-text)] no-underline transition-colors")
                 .children("Source")
             )
+        ),
+      h.nav
+        .attr("aria-label", "Ecosystem")
+        .class("mt-4 pt-3 border-t border-[var(--sp-hairline)] flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--sp-text-subtle)]")
+        .children(
+          h.span.class("font-medium text-[var(--sp-text)]").children("Ecosystem"),
+          ...ECOSYSTEM_RING.map((item) =>
+            h.a
+              .attrs({ href: item.href, target: "_blank", rel: "noopener noreferrer" })
+              .class("inline-flex items-center min-h-6 hover:text-[var(--sp-text)] no-underline transition-colors")
+              .children(item.label)
+          )
         )
     );
