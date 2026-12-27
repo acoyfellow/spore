@@ -1,8 +1,8 @@
 import type { FileRoute } from "../../../shared/canonical-route.mjs";
 import { parseRepoSection, retired, parseCanonicalOwnerRepoRoute, parseBranchPath, parseWorkspace, buildFileRoute, parseFileRoute, parseCanonicalProfileRoute, profileTitle, profilePath, profileQuery } from "../../../shared/canonical-route.mjs";
 import { syncCloudtermTheme } from '../term';
-import { DOC_PAGES, docPathFromSlug, docSlugFromPath } from '../docs';
-import type { DocSlug } from '../docs';
+import { DOC_PAGES, docPathFromSlug, docSlugFromPath } from '../docs-meta';
+import type { DocSlug } from '../docs-meta';
 import type { ActiveLabId, BoxTab } from '../droplet';
 import { getLabEntry } from '../labs-catalog';
 

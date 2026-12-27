@@ -1,3 +1,11 @@
+import * as docsMod from "./docs";
+import * as adminMod from "./admin";
+import * as demoMod from "./demo";
+import * as sketchMod from "./sketch";
+import * as dropletMod from "./droplet";
+import { registerSsrLazyViews } from "./lazy-views";
+
+registerSsrLazyViews({ docs: docsMod, admin: adminMod, demo: demoMod, sketch: sketchMod, droplet: dropletMod });
 import { Effect } from "effect";
 import { HtmlServer } from "effect/ui/html";
 import type { ServerBootPayload, Theme } from "./app/state";

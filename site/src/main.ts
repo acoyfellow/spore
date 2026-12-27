@@ -1,3 +1,4 @@
+import { preloadLazyViewForPage } from "./lazy-views";
 import { installProfileIntent } from './app/profile-intent';
 import { syncLoginLinks } from "./app/login-link";
 import { attachDraft } from "./app/git-draft";
@@ -107,9 +108,11 @@ if (rootEl && !breakoutIfNestedInSameOriginIframe()) {
     },
   });
   const hasServerDom = Boolean(ssrState && rootEl.firstElementChild);
-  const layer = hasServerDom
-    ? HtmlHydrate.hydrate(SporeApp, props, rootEl, ssrState!)
-    : BrowserHost.mount(SporeApp, props, rootEl);
-  Effect.runFork(Layer.launch(layer));
+  void preloadLazyViewForPage(initialRoute.page).then(() => {
+    const layer = hasServerDom
+      ? HtmlHydrate.hydrate(SporeApp, props, rootEl, ssrState!)
+      : BrowserHost.mount(SporeApp, props, rootEl);
+    Effect.runFork(Layer.launch(layer));
+  });
   if (bootPayload?.gitPage?.route.view === "edit") {requestAnimationFrame(()=>attachDraft(rootEl,bootPayload));}
 }

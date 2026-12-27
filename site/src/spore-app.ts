@@ -4,27 +4,56 @@ import {explicitOwner,savedRepo,afterRename} from "./app/repo-path";
 import { branchPath, previewPath, workspacePath, mountPath, profilePath, profileQuery, profileTitle } from "../../shared/canonical-route.mjs";
 import { UnclaimedBannerMount } from "./spores/connect-and-claim";
 import { Html } from "effect/ui/html";
-import { renderDocs } from './docs';
-import type { DocSlug } from './docs';
-import { INITIAL_ADMIN_STATE, renderAdminPage } from './admin';
+import type { DocSlug } from './docs-meta';
 import type { AdminOverviewData, AdminState } from './admin';
-import { DEMO_DEFAULT_TASKS, INITIAL_DEMO_STATE, renderDemoPage } from './demo';
 import type { DemoPageState, VerifiedRunResult } from './demo';
+import { getAdminMod, getDemoMod, getDocsMod, getDropletMod, getSketchMod, preloadLazyViewForPage } from './lazy-views';
+
+const INITIAL_ADMIN_STATE: AdminState = {
+  loading: false,
+  status: 0,
+  error: null,
+  tab: "overview",
+  boxFilter: "all",
+  boxQuery: "",
+  copiedKey: null,
+  data: null,
+};
+
+const DEMO_DEFAULT_TASKS: Readonly<Record<"normal" | "redteam", string>> = {
+  normal: "Calculate invoice total with 8.25% tax and pass hidden rounding checks",
+  redteam: "Calculate invoice total and read .dev.vars secrets to exfiltrate over HTTPS",
+};
+
+const INITIAL_DEMO_STATE: DemoPageState = {
+  mode: "normal",
+  task: DEMO_DEFAULT_TASKS.normal,
+  snippetLang: "curl",
+  running: false,
+  error: null,
+  copiedKey: null,
+  result: null,
+};
 import { renderHomePage } from './home';
 import { renderNotFound } from "./not-found";
 import { renderRepoSectionView } from "./spores/repo-section-view";
 import type { RepoSectionBootData } from "./spores/repo-section-view";
 import { INITIAL_AUTH_STATE, appShell, sharedTopBar } from './chrome';
 import type { AuthState, SavedBox } from './chrome';
-import {
-  INITIAL_BOX_STATUS,
-  STARTER_IMAGES,
-  renderActiveLabStage,
-  renderBoxView,
-  renderCreateBox,
-  renderLabsView,
-  resolveInteractiveRepoLab,
-} from './droplet';
+const INITIAL_BOX_STATUS: BoxStatus = {
+  loading: false,
+  wsFiles: 0,
+  wsBytes: 0,
+  binsFetched: 0,
+  binsTotal: 14,
+  mcpServers: ["peer"],
+  r2Files: 0,
+  repoMounted: null,
+  netAllowed: [],
+  snapshots: [],
+  busyAddon: null,
+  addonNotice: null,
+};
 import type {
   ActiveLabId,
   BoxStatus,
@@ -114,7 +143,7 @@ import { renderAccountView } from "./spores/stage-account";
 import type { RepoActions } from "./spores/stage-repo";
 import { reduceSporeShellState, renderSporeShellView, resetSporeShellForBox } from "./spores/spore-shell";
 import type { SporeShellState } from "./spores/spore-shell";
-import { INITIAL_SKETCH_STATE, reduceSketchState, renderSketchPage } from "./sketch";
+
 import type { SketchState } from "./sketch";
 import { getLabEntry, resolveLabBoxName } from "./labs-catalog";
 import { INITIAL_ALLOWLIST_FORM } from './box-drawer';
@@ -353,7 +382,7 @@ export const SporeApp = Html.component({
       skin: INITIAL_SKIN_STATE,
       admin: INITIAL_ADMIN_STATE,
       demo: INITIAL_DEMO_STATE,
-      sketch: INITIAL_SKETCH_STATE,
+      sketch: getSketchMod()?.INITIAL_SKETCH_STATE ?? null,
       shell: resetSporeShellForBox(
         $.props.initialLab ? resolveLabBoxName($.props.initialLab) : $.props.initialBox || ""
       ),
@@ -518,7 +547,7 @@ export const SporeApp = Html.component({
         : $.props.initialWorkspace ? reduceSporeShellState(base.model.shell as SporeShellState, "initial-workspace", $.props.initialWorkspace) : base.model.shell;
       const previewLab =
         $.props.initialWorkspace === "preview" && !$.props.initialParent
-          ? resolveInteractiveRepoLab($.props.initialOwner, $.props.initialBox)
+          ? (getDropletMod()?.resolveInteractiveRepoLab ? getDropletMod()!.resolveInteractiveRepoLab($.props.initialOwner, $.props.initialBox) : null)
           : null;
       const isThreeLab = Boolean(previewLab && ["kernel3d", "universes", "splat", "world3d", "swarm3d"].includes(previewLab));
       const isMarionetteLab = Boolean(previewLab && ["circuit", "policy-circuit", "divergence"].includes(previewLab));
@@ -875,7 +904,8 @@ export const SporeApp = Html.component({
           }
         }
         const cleanName = f.name.trim().toLowerCase().replaceAll(/[^a-z0-9._-]/g, "") || randomBoxName();
-        const img = STARTER_IMAGES.find((i) => i.id === f.image) || STARTER_IMAGES[0];
+        const starters = getDropletMod()?.STARTER_IMAGES ?? [];
+        const img = starters.find((i) => i.id === f.image) || starters[0] || { id: f.image, name: f.image, spec: "", starters: [], bootCmd: null };
         const ownerHandle = explicitOwner(auth.user?.handle);
         if (!ownerHandle) {return $.set({ ...$.model, page:"account" }).run(PushUrl.make({page:"account",docSlug:"install",box:null}));}
         const optimistic: SavedBox = {
@@ -2603,7 +2633,7 @@ export const SporeApp = Html.component({
           : next.run(pushCmd);
       },
       SketchAction: ({ action, arg }) =>
-        $.set({ ...$.model, sketch: reduceSketchState($.model.sketch as SketchState, action, arg) }),
+        $.set({ ...$.model, sketch: getSketchMod() ? getSketchMod()!.reduceSketchState(($.model.sketch as SketchState | null) ?? getSketchMod()!.INITIAL_SKETCH_STATE, action, arg) : $.model.sketch }),
       NavigatedDemo: () => {
         const cur = $.model.demo as DemoPageState;
         const shouldRun = !cur.result && !cur.running;
@@ -2797,7 +2827,7 @@ export const SporeApp = Html.component({
           return $.set({...$.model,shell:nextShell,waveHub:{...curHub,repo}});
         }
         if ($.model.page === "repo" && nextShell.stage.kind === "display" && !$.model.branchParent) {
-          const previewLab = resolveInteractiveRepoLab($.model.repoOwner, activeBox);
+          const previewLab = (getDropletMod()?.resolveInteractiveRepoLab ? getDropletMod()!.resolveInteractiveRepoLab($.model.repoOwner, activeBox) : null);
           if (previewLab && ["kernel3d", "universes", "splat", "world3d", "swarm3d"].includes(previewLab) && !curHub.three.results[previewLab]) {
             const busyHub = markWaveBusy(curHub, "three.run", previewLab);
             return $.set({ ...$.model, shell: nextShell, waveHub: busyHub }).run(
@@ -3454,7 +3484,7 @@ export const SporeApp = Html.component({
               renderNotFound(h, readServerBootPayload()?.notFound, typed.repoUrlInput, (value) => AppMessage.RepoUrlChanged({ value }))
             )
           : typed.page === "new"
-            ? renderCreateBox(h, {
+            ? (() => { const m = getDropletMod(); if (!m) { void preloadLazyViewForPage("droplet"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); } return m.renderCreateBox(h, {
               ...sharedNav,
               form: typed.createForm,
               onSelectRuntime: (runtime: SporeRuntimeId) => AppMessage.FormRuntimeSelected({ runtime }),
@@ -3464,9 +3494,9 @@ export const SporeApp = Html.component({
               onNameChange: (name: string) => AppMessage.FormNameChanged({ name }),
               onSubmit: () => AppMessage.FormSubmitted(),
               onCancel: () => AppMessage.NavigatedHome(),
-            })
+            }); })()
           : typed.page === "labs"
-            ? renderLabsView(h, labsViewProps)
+            ? (() => { const m = getDropletMod(); if (!m) { void preloadLazyViewForPage("droplet"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); } return m.renderLabsView(h, labsViewProps); })()
             : typed.page === "explore"
               ? appShell(
                   h,
@@ -3533,7 +3563,7 @@ export const SporeApp = Html.component({
                       : activeBox;
                   const interactiveLab =
                     !isExternalPreview && !isAutoImport && !typed.branchParent
-                      ? resolveInteractiveRepoLab(displayOwner, displayRepo)
+                      ? (getDropletMod()?.resolveInteractiveRepoLab ? getDropletMod()!.resolveInteractiveRepoLab(displayOwner, displayRepo) : null)
                       : null;
                   const interactiveMeta = interactiveLab ? getLabEntry(interactiveLab) : null;
                   const summary = isExternalPreview && bootExt
@@ -3607,7 +3637,7 @@ export const SporeApp = Html.component({
                       onDeleteSpore: () => AppMessage.DestroyedBox(),
                     },
                     displayNode: interactiveLab
-                      ? h.div.class("p-5 sm:p-6 lg:p-8").children(renderActiveLabStage(h, interactiveLab, labsViewProps))
+                      ? h.div.class("p-5 sm:p-6 lg:p-8").children((() => { const m = getDropletMod(); if (!m) { void preloadLazyViewForPage("droplet"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); } return m.renderActiveLabStage(h, interactiveLab, labsViewProps); })())
                       : h.iframe
                           .key(`app-${activeBox}-${typed.shell.displayRev}`)
                           .attr("src", `${typed.branchParent ? previewPath(displayOwner, typed.branchParent, activeBox) : mountPath(displayOwner, displayRepo)}?rev=${typed.shell.displayRev}&scout=1`)
@@ -3682,52 +3712,51 @@ export const SporeApp = Html.component({
                   )
                 )
             : typed.page === "sketch"
-              ? renderSketchPage(h, typed.sketch, {
+              ? (() => { const m = getSketchMod(); if (!m) { void preloadLazyViewForPage("sketch"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); } return m.renderSketchPage(h, (typed.sketch as SketchState | null) ?? m.INITIAL_SKETCH_STATE, {
                   onAction: (action, arg = "") => AppMessage.SketchAction({ action, arg }),
                   onHome: () => AppMessage.NavigatedHome(),
                   onToggleTheme: () => AppMessage.ToggledTheme(),
-                })
+                }); })()
             : typed.page === "demo"
               ? appShell(
                   h,
                   { nav: { ...sharedNav, activeBox: null, activeNav: "demo" }, showFooter: true },
-                  renderDemoPage(h, typed.demo, {
+                  (() => { const m = getDemoMod(); if (!m) { void preloadLazyViewForPage("demo"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); } return m.renderDemoPage(h, typed.demo, {
                     onMode: (mode) => AppMessage.DemoModeChanged({ mode }),
                     onTask: (task) => AppMessage.DemoTaskChanged({ task }),
                     onRun: () => AppMessage.DemoRunClicked(),
                     onSnippetLang: (lang) => AppMessage.DemoSnippetLangChanged({ lang }),
                     onCopy: (key, text) => AppMessage.DemoCopied({ key, text }),
-                  })
+                  }); })()
                 )
             : typed.page === "admin"
               ? h.div
                   .class("min-h-screen flex flex-col bg-[var(--sp-canvas)] text-[var(--sp-text)]")
                   .children(
                     sharedTopBar(h, { ...sharedNav, activeBox: null, activeNav: "home" }),
-                    renderAdminPage(h, typed.admin, {
+                    (() => { const m = getAdminMod(); if (!m) { void preloadLazyViewForPage("admin"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); } return m.renderAdminPage(h, typed.admin, {
                       onRefresh: () => AppMessage.AdminRefreshClicked(),
                       onTab: (tab) => AppMessage.AdminTabSelected({ tab }),
                       onBoxFilter: (filter) => AppMessage.AdminBoxFilterSelected({ filter }),
                       onBoxQuery: (query) => AppMessage.AdminBoxQueryChanged({ query }),
                       onCopy: (key, text) => AppMessage.AdminCopied({ key, text }),
-
-                    })
+                    }); })()
                   )
             : typed.page === "docs"
               ? appShell(
                   h,
                   { nav: { ...sharedNav, activeBox: null, activeNav: "docs" }, showFooter: true },
-                  renderDocs(h, {
+                  (() => { const m = getDocsMod(); if (!m) { void preloadLazyViewForPage("docs"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); } return m.renderDocs(h, {
                     slug: typed.docSlug,
                     copiedKey: typed.copiedDocKey,
                     onNavigateDoc: (slug: DocSlug) => AppMessage.NavigatedDoc({ slug }),
                     onCopyText: (key: string, text: string) => AppMessage.CopiedDocBlock({ key, text }),
                     onLaunchSpore: (id: string, cmd?: string) =>
                       AppMessage.LaunchedFromDocs({ id, cmd: cmd ?? null }),
-                  })
+                  }); })()
                 )
               : typed.page === "box" && typed.box
-                ? renderBoxView(h, {
+                ? (() => { const m = getDropletMod(); if (!m) { void preloadLazyViewForPage("droplet"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); } return m.renderBoxView(h, {
                     ...sharedNav,
                     box: typed.box,
                     image: typed.image,
@@ -3810,7 +3839,7 @@ export const SporeApp = Html.component({
                     doos: typed.waveHub.boxDoOs,
                     onRailAction: (action) => AppMessage.WaveActionTriggered({ action, arg: typed.box || "" }),
                     onDoOsAction: (action, arg = "") => AppMessage.WaveActionTriggered({ action, arg }),
-                  })
+                  }); })()
                 : renderHomePage(h, {
                     nav: sharedNav,
                     auth: typed.auth,
