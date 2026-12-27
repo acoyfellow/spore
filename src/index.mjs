@@ -4263,7 +4263,7 @@ export class LinuxBox extends DurableObject {
           code: shadow.code,
         });
       }
-      if (request.method === "GET") {
+      if (request.method === "GET" || request.method === "HEAD") {
         let bytes = this.workspaceStore.readFile(rel);
         if (!bytes) {
           const cowState = await this.loadCowBaseState();
@@ -4281,12 +4281,77 @@ export class LinuxBox extends DurableObject {
             { status: 403, headers: { "x-warden-action": verdict.action, "x-warden-gen": String(verdict.generation) } }
           );
         }
-        return new Response(bytes, {
-          headers: {
-            "content-type": "application/octet-stream",
-            "x-warden-action": verdict.action,
-            "x-warden-gen": String(verdict.generation),
-          },
+        const ext = (String(rel).split("/").pop() || "").split(".").pop()?.toLowerCase() || "";
+        const mimeMap = {
+          mp4: "video/mp4",
+          m4v: "video/mp4",
+          webm: "video/webm",
+          mov: "video/quicktime",
+          ogv: "video/ogg",
+          mp3: "audio/mpeg",
+          wav: "audio/wav",
+          ogg: "audio/ogg",
+          m4a: "audio/mp4",
+          aac: "audio/aac",
+          flac: "audio/flac",
+          opus: "audio/opus",
+          png: "image/png",
+          jpg: "image/jpeg",
+          jpeg: "image/jpeg",
+          gif: "image/gif",
+          webp: "image/webp",
+          avif: "image/avif",
+          ico: "image/x-icon",
+          bmp: "image/bmp",
+          svg: "image/svg+xml",
+          pdf: "application/pdf",
+          wasm: "application/wasm",
+          woff2: "font/woff2",
+          woff: "font/woff",
+          ttf: "font/ttf",
+          otf: "font/otf",
+          json: "application/json; charset=utf-8",
+          csv: "text/csv; charset=utf-8",
+          tsv: "text/tab-separated-values; charset=utf-8",
+          md: "text/markdown; charset=utf-8",
+          txt: "text/plain; charset=utf-8",
+        };
+        const contentType = mimeMap[ext] || "application/octet-stream";
+        const total = bytes.byteLength;
+        const baseHeaders = {
+          "content-type": contentType,
+          "accept-ranges": "bytes",
+          "x-warden-action": verdict.action,
+          "x-warden-gen": String(verdict.generation),
+        };
+        if (ext === "svg" || ext === "html" || ext === "htm") {
+          baseHeaders["content-security-policy"] = "sandbox";
+        }
+        const rangeHeader = request.headers.get("range");
+        if (rangeHeader && /^bytes=/i.test(rangeHeader)) {
+          const spec = rangeHeader.replace(/^bytes=/i, "").split(",")[0].trim();
+          const [startStr, endStr] = spec.split("-");
+          const start = startStr === "" ? Math.max(0, total - Number(endStr)) : Number(startStr);
+          let end = endStr === "" || startStr === "" ? total - 1 : Number(endStr);
+          if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || start >= total) {
+            return new Response(null, {
+              status: 416,
+              headers: { ...baseHeaders, "content-range": `bytes */${total}` },
+            });
+          }
+          if (end >= total) {end = total - 1;}
+          const slice = bytes.subarray(start, end + 1);
+          return new Response(request.method === "HEAD" ? null : slice, {
+            status: 206,
+            headers: {
+              ...baseHeaders,
+              "content-range": `bytes ${start}-${end}/${total}`,
+              "content-length": String(slice.byteLength),
+            },
+          });
+        }
+        return new Response(request.method === "HEAD" ? null : bytes, {
+          headers: { ...baseHeaders, "content-length": String(total) },
         });
       }
       if (request.method === "PUT") {

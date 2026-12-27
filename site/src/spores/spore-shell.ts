@@ -9,6 +9,7 @@ import type { SavedBox } from "../chrome";
 import { ArtifactsGitPanelMount } from "./artifacts-git-ui";
 import { GitHubSyncMount, TrunkMirrorMount } from "./github-sync-ui";
 import { RepoMarkdownMount, renderEffectMarkdown } from "./markdown-view";
+import { renderRichFileView, richFileKind } from "./rich-file-view";
 import { LatestCommitBarMount, RepoMetaRailMount, StarButtonMount } from "./repo-meta-rail";
 import { ConnectPopoverMount, WatchPopoverMount } from "./connect-and-claim";
 import { attachEmbeddedPty } from "../pty-embed";
@@ -1582,7 +1583,20 @@ export function renderSporeShellView<M>(
           ? h.div.class("flex-1 flex items-center justify-center text-xs text-[var(--sp-text-muted)]").children(
               "Select a file from Explorer to inspect or edit it."
             )
-          : h.div.class(shell.codeWordWrap ? "sp-code-scroll sp-code-wrap" : "sp-code-scroll").children(
+          : (() => {
+              const richKind = richFileKind(path, activeText);
+              if (richKind) {
+                const fileMeta = repo.files.find((f) => String(f.path || "").replace(/^\/+/, "") === String(path || "").replace(/^\/+/, ""));
+                return renderRichFileView(h, {
+                  kind: richKind,
+                  path,
+                  boxName: meta.boxName,
+                  ownerHandle: meta.ownerHandle,
+                  fileContent: activeText,
+                  fileSize: typeof fileMeta?.size === "number" ? fileMeta.size : null,
+                });
+              }
+              return h.div.class(shell.codeWordWrap ? "sp-code-scroll sp-code-wrap" : "sp-code-scroll").children(
               h.div.attr("aria-hidden", "true").class("sp-code-gutter tabular-nums").children(
                 ...lines.map((_, i) => h.div.key(`ln-${i}`).children(String(i + 1)))
               ),
@@ -1610,7 +1624,8 @@ export function renderSporeShellView<M>(
                   .on("input", (ev) => repoActions.onDraftChange(ev.value))
                   .class("sp-code-ta")
               )
-            )
+            );
+            })()
     );
   };
 

@@ -1,3 +1,4 @@
+import { isBinaryRichPath } from "./rich-file-view";
 import {afterRename} from "../app/repo-path";
 import {boxMetaUrl} from "../app/repo-path";
 import type { Html } from "effect/ui/html";
@@ -876,9 +877,13 @@ export async function runWaveActionAsync(
         const selectedPath: string | null = preferred ? preferred.path.replace(/^\/+/, "") : null;
         let fileContent: string | null = null;
         if (selectedPath) {
-          const encoded = selectedPath.split("/").map((seg) => encodeURIComponent(seg)).join("/");
-          const res = await fetchTextDeduped(`/api/files/${encoded}${q}`);
-          fileContent = res.ok ? res.text : null;
+          if (isBinaryRichPath(selectedPath)) {
+            fileContent = "";
+          } else {
+            const encoded = selectedPath.split("/").map((seg) => encodeURIComponent(seg)).join("/");
+            const res = await fetchTextDeduped(`/api/files/${encoded}${q}`);
+            fileContent = res.ok ? res.text : null;
+          }
         }
         const out = {
           ok: true,
@@ -902,6 +907,9 @@ export async function runWaveActionAsync(
     case "repo.open": {
       const box = st.repo.box || activeBox || "default";
       const path = arg.replace(/^\/+/, "");
+      if (isBinaryRichPath(path)) {
+        return { ok: true, path, content: "" };
+      }
       const encPath = path.split("/").map(encodeURIComponent).join("/");
       const res = await fetch(`/api/files/${encPath}${repoQuery(box)}`).catch(() => null);
       if (!res || !res.ok) {
