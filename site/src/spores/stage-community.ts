@@ -3,7 +3,7 @@ import type { ActiveLabId } from "../droplet";
 import { LAB_CATALOG } from "../labs-catalog";
 import { FEATURED_REPOS } from "./featured-repos";
 import type { FeaturedRepoEntry } from "./featured-repos";
-import type { LabCatalogEntry, LabCategoryId } from "../labs-catalog";
+import type { LabCategoryId } from "../labs-catalog";
 import { FleetCanvasToggleMount } from "./fleet-canvas";
 import { arrowRightIcon, forkIcon, repoIcon, starIcon } from "./icons";
 
