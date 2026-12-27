@@ -9973,7 +9973,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         routeOwner: fileRoute.owner, action: "git_read",
       });
       const result = target.ok && (target.record || target.showcaseOwner)
-        ? await readGitView(env, target.box, fileRoute).catch(() => ({ status: 503 }))
+        ? await readGitView(env, target.box, fileRoute, { repoId: target.record?.artifactsRepoId || "" }).catch(() => ({ status: 503 }))
         : { status: 404 };
       if (fileRoute.view !== "raw") {
         const { owner, name, filePath, ref } = fileRoute;
