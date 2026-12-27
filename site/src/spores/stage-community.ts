@@ -61,14 +61,6 @@ function matchesBoxQuery(item: FeedBoxItem, query: string): boolean {
   );
 }
 
-function matchesSporeRepo(item: LabCatalogEntry, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (needle === "") {return true;}
-  const hay = [item.id, item.title, item.shortTitle, item.summary, "spore", "@spore", ...item.tags]
-    .join(" ")
-    .toLowerCase();
-  return hay.includes(needle);
-}
 
 export function renderCommunityFeedView<M>(
   h: Html.H<M>,
