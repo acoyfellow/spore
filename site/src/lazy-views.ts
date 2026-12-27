@@ -8,6 +8,7 @@ import type * as HomeMod from "./home";
 import type * as ExploreMod from "./spores/stage-community";
 import type * as ProfileMod from "./spores/stage-profile";
 import type * as AccountMod from "./spores/stage-account";
+import type * as RepoMod from "./spores/spore-shell";
 
 export interface LazyViewsRegistry {
   docs: typeof DocsMod | null;
@@ -20,6 +21,7 @@ export interface LazyViewsRegistry {
   explore: typeof ExploreMod | null;
   profile: typeof ProfileMod | null;
   account: typeof AccountMod | null;
+  repo: typeof RepoMod | null;
 }
 
 const cache: LazyViewsRegistry = {
@@ -33,6 +35,7 @@ const cache: LazyViewsRegistry = {
   explore: null,
   profile: null,
   account: null,
+  repo: null,
 };
 
 const inflight = new Map<keyof LazyViewsRegistry, Promise<void>>();
@@ -48,6 +51,7 @@ export function registerSsrLazyViews(mods: LazyViewsRegistry): void {
   cache.explore = mods.explore;
   cache.profile = mods.profile;
   cache.account = mods.account;
+  cache.repo = mods.repo;
 }
 
 export function getDocsMod(): typeof DocsMod | null { return cache.docs; }
@@ -60,6 +64,7 @@ export function getHomeMod(): typeof HomeMod | null { return cache.home; }
 export function getExploreMod(): typeof ExploreMod | null { return cache.explore; }
 export function getProfileMod(): typeof ProfileMod | null { return cache.profile; }
 export function getAccountMod(): typeof AccountMod | null { return cache.account; }
+export function getRepoMod(): typeof RepoMod | null { return cache.repo; }
 
 export function preloadLazyViewForPage(page: string): Promise<void> {
   let key: keyof LazyViewsRegistry | null = null;
@@ -71,7 +76,8 @@ export function preloadLazyViewForPage(page: string): Promise<void> {
     page === "home" ||
     page === "explore" ||
     page === "profile" ||
-    page === "account"
+    page === "account" ||
+    page === "repo"
   ) {
     key = page;
   } else if (page === "labs" || page === "box" || page === "new" || page === "droplet") {
@@ -101,6 +107,7 @@ export function preloadLazyViewForPage(page: string): Promise<void> {
     else if (target === "explore") cache.explore = await import("./spores/stage-community");
     else if (target === "profile") cache.profile = await import("./spores/stage-profile");
     else if (target === "account") cache.account = await import("./spores/stage-account");
+    else if (target === "repo") cache.repo = await import("./spores/spore-shell");
     if (typeof window !== "undefined") {
       window.dispatchEvent(new PopStateEvent("popstate"));
     }

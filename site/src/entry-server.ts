@@ -8,9 +8,10 @@ import * as homeMod from "./home";
 import * as exploreMod from "./spores/stage-community";
 import * as profileMod from "./spores/stage-profile";
 import * as accountMod from "./spores/stage-account";
+import * as repoMod from "./spores/spore-shell";
 import { registerSsrLazyViews } from "./lazy-views";
 
-registerSsrLazyViews({ docs: docsMod, admin: adminMod, demo: demoMod, sketch: sketchMod, droplet: dropletMod, waveRender: waveRenderMod, home: homeMod, explore: exploreMod, profile: profileMod, account: accountMod });
+registerSsrLazyViews({ docs: docsMod, admin: adminMod, demo: demoMod, sketch: sketchMod, droplet: dropletMod, waveRender: waveRenderMod, home: homeMod, explore: exploreMod, profile: profileMod, account: accountMod, repo: repoMod });
 import { Effect } from "effect";
 import { HtmlServer } from "effect/ui/html";
 import type { ServerBootPayload, Theme } from "./app/state";

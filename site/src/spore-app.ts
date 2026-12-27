@@ -2,12 +2,11 @@ import { invalidateDedupedGet } from "./app/fetch-dedupe";
 import {workspaceDraftKey, persistWorkspaceDraft, restoreWorkspaceDraft} from "./app/workspace-draft";
 import {explicitOwner,savedRepo,afterRename} from "./app/repo-path";
 import { branchPath, previewPath, workspacePath, mountPath, profilePath, profileQuery, profileTitle } from "../../shared/canonical-route.mjs";
-import { UnclaimedBannerMount } from "./spores/connect-and-claim";
 import { Html } from "effect/ui/html";
 import type { DocSlug } from './docs-meta';
 import type { AdminOverviewData, AdminState } from './admin';
 import type { DemoPageState, VerifiedRunResult } from './demo';
-import { getAccountMod, getAdminMod, getDemoMod, getDocsMod, getDropletMod, getExploreMod, getHomeMod, getProfileMod, getSketchMod, getWaveRenderMod, preloadLazyViewForPage } from './lazy-views';
+import { getAccountMod, getAdminMod, getDemoMod, getDocsMod, getDropletMod, getExploreMod, getHomeMod, getProfileMod, getRepoMod, getSketchMod, getWaveRenderMod, preloadLazyViewForPage } from './lazy-views';
 import { INITIAL_ALLOWLIST_FORM, INITIAL_ASSAY_STATE, INITIAL_BROWSERFS_STATE, INITIAL_CADICAL_STATE, INITIAL_CAM_STATE, INITIAL_CRASH_STATE, INITIAL_DETONATE_STATE, INITIAL_FAULT_STATE, INITIAL_GROUNDING_STATE, INITIAL_GUI_LAB_STATE, INITIAL_HEISEN_STATE, INITIAL_KPATCH_STATE, INITIAL_LLMFS_STATE, INITIAL_MULTIPLAYER_STATE, INITIAL_NATS_STATE, INITIAL_OSCILLOSCOPE_STATE, INITIAL_PASSPORT_STATE, INITIAL_POLYGLOT_STATE, INITIAL_PROOF_STATE, INITIAL_REDTEAMC_STATE, INITIAL_REGRET_STATE, INITIAL_SAVETREE_STATE, INITIAL_SEMGUARD_STATE, INITIAL_SKIN_STATE, INITIAL_SPLIT_STATE, INITIAL_SWARMFS_STATE, INITIAL_SYNTH_STATE, INITIAL_TCC_STATE, INITIAL_THESIS_STATE, INITIAL_TIMETRAVEL_STATE, INITIAL_TOOLSHED_STATE, INITIAL_TRACES_STATE, INITIAL_TUI_STATE, INITIAL_V8SIDECAR_STATE, INITIAL_VALKEY_STATE, INITIAL_XRAY_STATE } from "./stages-initial";
 
 const INITIAL_ADMIN_STATE: AdminState = {
@@ -36,7 +35,6 @@ const INITIAL_DEMO_STATE: DemoPageState = {
   result: null,
 };
 import { renderNotFound } from "./not-found";
-import { renderRepoSectionView } from "./spores/repo-section-view";
 import type { RepoSectionBootData } from "./spores/repo-section-view";
 import { INITIAL_AUTH_STATE, appShell, sharedTopBar } from './chrome';
 import type { AuthState, SavedBox } from './chrome';
@@ -99,8 +97,8 @@ import type { V8SidecarState } from './spores/stage-v8sidecar';
 import { INITIAL_WAVE_HUB_STATE, applyWaveActionResult, applyWaveFieldChange, markWaveBusy } from './spores/stage-wave-interactive';
 import type { WaveHubState } from './spores/stage-wave-interactive';
 import type { RepoActions } from "./spores/stage-repo";
-import { reduceSporeShellState, renderSporeShellView, resetSporeShellForBox } from "./spores/spore-shell";
-import type { SporeShellState } from "./spores/spore-shell";
+import { reduceSporeShellState, resetSporeShellForBox } from "./spores/spore-shell-state";
+import type { SporeShellState } from "./spores/spore-shell-state";
 
 import type { SketchState } from "./sketch";
 import { getLabEntry, resolveLabBoxName } from "./labs-catalog";
@@ -3042,7 +3040,8 @@ export const SporeApp = Html.component({
     const typed = model as AppModel;
     const sectionData = typed.repoSection as RepoSectionBootData | null;
     if (sectionData && typed.page === "repo") {
-      return renderRepoSectionView(h, sectionData, AppMessage.WaveFieldChanged({ field: "noop", value: "" }));
+      const repoModSec = getRepoMod(); if (!repoModSec) { void preloadLazyViewForPage("repo"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); }
+      return repoModSec.renderRepoSectionView(h, sectionData, AppMessage.WaveFieldChanged({ field: "noop", value: "" }));
     }
     const snapshot = typed.gitPage as ServerBootPayload["gitPage"];
     if (snapshot && typed.page === "repo") {
@@ -3524,11 +3523,13 @@ export const SporeApp = Html.component({
                       : interactiveMeta
                         ? interactiveMeta.summary
                         : "Live Git repository with an instant preview and shell.";
+                  const repoMod = getRepoMod();
+                  if (!repoMod) { void preloadLazyViewForPage("repo"); return h.div.class("p-8 text-sm text-[var(--sp-text-muted)]").children("Loading…"); }
                   const externalBanner = isExternalPreview && bootExt
                     ? h.div
                         .key(`unclaimed-banner-${bootExt.boxName}-${bootExt.status || "ready"}`)
                         .onMount(
-                          UnclaimedBannerMount({
+                          repoMod.UnclaimedBannerMount({
                             boxName: bootExt.boxName,
                             host: bootExt.host,
                             repoPath: bootExt.repoPath,
@@ -3541,7 +3542,7 @@ export const SporeApp = Html.component({
                         )
                         .children("")
                     : undefined;
-                  return renderSporeShellView(h, {
+                  return repoMod.renderSporeShellView(h, {
                     meta: {
                       ownerHandle: displayOwner,
                       displayName: displayRepo,
