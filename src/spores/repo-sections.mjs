@@ -1,5 +1,6 @@
 import {inspectPolicy} from "./pull-policy.mjs";
 import { getGitEngineRepoStatus } from "../git-engine.mjs";
+import { isArtifactsBound, readArtifactsTreeFiles, resolveArtifactsRepoName } from "../artifacts-git.mjs";
 import {historyPack,historyPacks,resolveRefOid} from "./git-history.mjs";
 import { extractFilesFromCommit } from "../git-smart-http.mjs";
 import { repoSectionPath } from "../../shared/canonical-route.mjs";
@@ -23,7 +24,117 @@ function parseCommitObject(bytes) {
   return { tree, parents, author, message };
 }
 
-async function readGitCommitList(env, box, ref = "HEAD", limit = 30) {
+
+function formatArtifactsAuthor(author) {
+  if (!author) {return "";}
+  if (typeof author === "string") {return author;}
+  const name = String(author.name || "").trim();
+  const email = String(author.email || "").trim();
+  return name && email ? `${name} <${email}>` : name || email;
+}
+
+async function openArtifactsRepo(env, box, repoId = "") {
+  if (!isArtifactsBound(env)) {return null;}
+  const repoName = await resolveArtifactsRepoName({ boxName: box, repoId });
+  const repo = await env.ARTIFACTS.get(repoName).catch(() => null);
+  if (!repo) {return null;}
+  const info = await repo.info().catch(() => null);
+  const defaultBranch = String(info?.defaultBranch || "main");
+  return { repo, defaultBranch };
+}
+
+async function readArtifactsCommitList(env, box, ref = "HEAD", limit = 30, repoId = "") {
+  const opened = await openArtifactsRepo(env, box, repoId);
+  if (!opened) {return null;}
+  const resolvedRef = ref === "HEAD" ? opened.defaultBranch : ref;
+  const rows = await opened.repo.log({ ref: resolvedRef, limit }).catch(() => null);
+  if (!Array.isArray(rows) || rows.length === 0) {return null;}
+  return rows.map((c) => {
+    const sha = String(c?.hash || "").toLowerCase();
+    return {
+      sha,
+      shortSha: sha.slice(0, 7),
+      author: formatArtifactsAuthor(c?.author),
+      message: String(c?.message || "").trim(),
+      parents: Array.isArray(c?.parents) ? c.parents.map(String) : [],
+    };
+  });
+}
+
+async function readArtifactsCommitDetail(env, box, sha, repoId = "") {
+  if (typeof sha !== "string" || !/^[a-f0-9]{7,40}$/i.test(sha)) {return null;}
+  const opened = await openArtifactsRepo(env, box, repoId);
+  if (!opened) {return null;}
+  let rows = await opened.repo.log({ ref: sha.toLowerCase(), limit: 1 }).catch(() => null);
+  if (!Array.isArray(rows) || rows.length === 0) {
+    const recent = await opened.repo.log({ ref: opened.defaultBranch, limit: 100 }).catch(() => null);
+    const match = Array.isArray(recent)
+      ? recent.find((c) => String(c?.hash || "").toLowerCase().startsWith(sha.toLowerCase()))
+      : null;
+    rows = match ? [match] : null;
+  }
+  if (!Array.isArray(rows) || rows.length === 0) {return null;}
+  const head = rows[0];
+  const oid = String(head?.hash || "").toLowerCase();
+  if (!oid) {return null;}
+  const parents = Array.isArray(head?.parents) ? head.parents.map(String) : [];
+  const curSnap = await readArtifactsTreeFiles({ repo: opened.repo, ref: oid, maxFiles: 500 }).catch(() => null);
+  const parentSnap = parents[0]
+    ? await readArtifactsTreeFiles({ repo: opened.repo, ref: parents[0], maxFiles: 500 }).catch(() => null)
+    : { ok: true, files: {} };
+  const changed = curSnap?.ok ? changedFiles(parentSnap?.files || {}, curSnap.files || {}) : [];
+  return {
+    sha: oid,
+    shortSha: oid.slice(0, 7),
+    tree: String(head?.treeHash || ""),
+    parents,
+    author: formatArtifactsAuthor(head?.author),
+    message: String(head?.message || "").trim(),
+    changed,
+  };
+}
+
+async function compareArtifactsRefs(env, box, base, baseRef, headRef, repoId = "") {
+  const opened = await openArtifactsRepo(env, box, repoId);
+  if (!opened) {return null;}
+  const leftRef = baseRef === "HEAD" ? opened.defaultBranch : baseRef;
+  const rightRef = headRef === "HEAD" ? opened.defaultBranch : headRef;
+  const [leftLog, rightLog] = await Promise.all([
+    opened.repo.log({ ref: leftRef, limit: 1 }).catch(() => null),
+    opened.repo.log({ ref: rightRef, limit: 40 }).catch(() => null),
+  ]);
+  if (!Array.isArray(leftLog) || !leftLog.length || !Array.isArray(rightLog) || !rightLog.length) {
+    return null;
+  }
+  const baseOid = String(leftLog[0]?.hash || "").toLowerCase();
+  const headOid = String(rightLog[0]?.hash || "").toLowerCase();
+  if (!baseOid || !headOid) {return null;}
+  const [leftSnap, rightSnap] = await Promise.all([
+    readArtifactsTreeFiles({ repo: opened.repo, ref: baseOid, maxFiles: 500 }).catch(() => null),
+    readArtifactsTreeFiles({ repo: opened.repo, ref: headOid, maxFiles: 500 }).catch(() => null),
+  ]);
+  const changed = leftSnap?.ok && rightSnap?.ok ? changedFiles(leftSnap.files || {}, rightSnap.files || {}) : [];
+  const commits = [];
+  for (const c of rightLog) {
+    const sha = String(c?.hash || "").toLowerCase();
+    if (sha === baseOid) {break;}
+    commits.push({
+      sha,
+      shortSha: sha.slice(0, 7),
+      author: formatArtifactsAuthor(c?.author),
+      message: String(c?.message || "").trim(),
+      parents: Array.isArray(c?.parents) ? c.parents.map(String) : [],
+    });
+  }
+  return {
+    status: 200,
+    data: { ...base, baseOid, headOid, mergeBase: baseOid, commits, changed, overlap: [] },
+  };
+}
+
+async function readGitCommitList(env, box, ref = "HEAD", limit = 30, repoId = "") {
+  const art = await readArtifactsCommitList(env, box, ref, limit, repoId).catch(() => null);
+  if (art) {return art;}
   const status = await getGitEngineRepoStatus(env,box);
   if (!status.ok) {
     if (status.status === 404) {return null;}
@@ -56,7 +167,9 @@ async function readGitCommitList(env, box, ref = "HEAD", limit = 30) {
   return commits;
 }
 
-async function readGitCommitDetail(env, box, sha) {
+async function readGitCommitDetail(env, box, sha, repoId = "") {
+  const art = await readArtifactsCommitDetail(env, box, sha, repoId).catch(() => null);
+  if (art) {return art;}
   const status = await getGitEngineRepoStatus(env,box);
   if (!status.ok && status.status !== 404) {throw new Error('Git status unavailable');}
   if (!status.exists) {return null;}
@@ -90,7 +203,7 @@ async function readDoJson(env, box, path) {
   return res.json().catch(() => null);
 }
 
-export async function loadRepoSectionData({ env, box, route }) {
+export async function loadRepoSectionData({ env, box, route, repoId = "" }) {
   const { kind, owner, name } = route;
   const base = {
     route,
@@ -101,19 +214,19 @@ export async function loadRepoSectionData({ env, box, route }) {
   };
 
   if (kind === "commits") {
-    const commits = await readGitCommitList(env, box, route.ref, 40).catch(()=>undefined);
+    const commits = await readGitCommitList(env, box, route.ref, 40, repoId).catch(()=>undefined);
     if (!commits) {return {status:commits === null ? 404 : 503,data:null};}
     return { status: 200, data: { ...base, commits } };
   }
   if (kind === "commit") {
-    const commit = await readGitCommitDetail(env, box, route.sha).catch(()=>undefined);
+    const commit = await readGitCommitDetail(env, box, route.sha, repoId).catch(()=>undefined);
     if (commit === undefined) {return {status:503,data:null};}
     if (!commit) {return { status: 404, data: null };}
     return { status: 200, data: { ...base, commit, canonicalPath:repoSectionPath({...route,sha:commit.sha}) } };
   }
   if (kind === "compare") {
     if (!route.head) {return {status:200,data:base};}
-    return compareRefs(env,box,base,route.base,route.head);
+    return compareRefs(env,box,base,route.base,route.head,repoId);
   }
   if (kind === "pulls" || kind === "pull_new" || kind === "pull") {
     const collab = await readDoJson(env, box, `/collab?box=${encodeURIComponent(box)}&kind=pull${route.id ? "&id="+encodeURIComponent(route.id) : ""}`);
@@ -122,7 +235,7 @@ export async function loadRepoSectionData({ env, box, route }) {
     if (kind === "pull") {
       const item = items.find((it) => String(it.id) === String(route.id));
       if (!item) {return { status: 404, data: null };}
-      if (route.tab !== 'overview') {return compareRefs(env,box,{...base,item},item.baseRef,item.headRef);}
+      if (route.tab !== 'overview') {return compareRefs(env,box,{...base,item},item.baseRef,item.headRef,repoId);}
       return { status: 200, data: { ...base, item } };
     }
     return { status: 200, data: { ...base, items } };
@@ -263,7 +376,9 @@ export async function runPullPolicy(env,box,pull,expected) {
   return saved.status===201 ? 201 : 503;
 }
 
-async function compareRefs(env,box,base,baseRef,headRef) {
+async function compareRefs(env,box,base,baseRef,headRef,repoId="") {
+  const art = await compareArtifactsRefs(env, box, base, baseRef, headRef, repoId).catch(() => null);
+  if (art) {return art;}
   const missing = {status:404,data:null};
   const unavailable = {status:503,data:null};
   if (!baseRef || !headRef) {return missing;}

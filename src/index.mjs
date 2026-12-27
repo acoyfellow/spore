@@ -9962,7 +9962,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         action: "git_read",
       });
       if (!target.ok || !(target.record || target.showcaseOwner)) {return serveNotFound(request, env, url, { owner: repoSection.owner, repo: repoSection.name });}
-      const loaded = await loadRepoSectionData({ env, box: target.box, route: repoSection });
+      const loaded = await loadRepoSectionData({ env, box: target.box, route: repoSection, repoId: target.record?.artifactsRepoId || "" });
       if (loaded.data && repoSection.kind==="pull" && repoSection.tab==="checks") {
         loaded.data.canCheck=Boolean(target.record && canManageBox(target.record,target.identity).allow);
       }
