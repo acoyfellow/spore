@@ -50,7 +50,7 @@ export function resolveMarkdownImageUrl(url: string, ctx?: MarkdownImageContext)
   if (resolved.length === 0) {return "";}
   const encodedRel = resolved.map((seg) => encodeURIComponent(seg)).join("/");
   const cleanOwner = ownerHandle || "acoyfellow";
-  return `/apps/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(boxName)}/${encodedRel}`;
+  return `/api/files/${encodedRel}?box=${encodeURIComponent(boxName)}&owner=${encodeURIComponent(cleanOwner)}`;
 }
 
 function appendInlineNodes(
