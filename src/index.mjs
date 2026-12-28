@@ -4192,78 +4192,79 @@ export class LinuxBox extends DurableObject {
         }
         isBlankOverlay = isUntouchedBlankScaffold(snap);
       }
-      if ((isEmptyOverlay || isBlankOverlay) && isArtifactsBound(this.env) && this.boxName && !this.gitBackfillChecked) {
-        this.gitBackfillChecked = true;
+      if ((isEmptyOverlay || isBlankOverlay) && isArtifactsBound(this.env) && this.boxName) {
         try {
           const repoId = String(url.searchParams.get("repoId") || "").trim();
           const repoName = await resolveArtifactsRepoName({ boxName: this.boxName, repoId });
           const repo = await this.env.ARTIFACTS.get(repoName);
-          let gitTree = await readArtifactsTreeFiles({ repo, ref: "main", maxFiles: 500, maxFileBytes: 10 * 1024 * 1024 }).catch(() => null);
-          if (!gitTree?.ok || !gitTree.files || Object.keys(gitTree.files).length === 0) {
-            gitTree = await readArtifactsTreeFiles({ repo, ref: "master", maxFiles: 500, maxFileBytes: 10 * 1024 * 1024 }).catch(() => null);
-          }
-          const gitPaths = gitTree?.ok && gitTree.files ? Object.keys(gitTree.files) : [];
-          if (gitPaths.length > 0 && !isUntouchedBlankScaffold(gitTree.files)) {
-            await this.enqueue(async () => {
-              const beforeMap = this.workspaceStore.captureMap();
-              const nextSet = new Set(gitPaths.map((k) => String(k).replace(/^\/+/, "")));
-              for (const existing of this.workspaceStore.listFiles()) {
-                const existingClean = String(existing?.path || "").replace(/^\/+/, "");
-                if (existingClean && !nextSet.has(existingClean)) {
-                  this.workspaceStore.deletePath(`/${existingClean}`);
-                }
-              }
-              for (const [relPath, bytes] of Object.entries(gitTree.files)) {
-                const clean = String(relPath || "").replace(/^\/+/, "");
-                if (!clean || clean.includes("..")) {continue;}
-                const data = bytes instanceof Uint8Array ? bytes : new TextEncoder().encode(String(bytes || ""));
-                this.workspaceStore.putFile(`/${clean}`, data);
-              }
-              this.workspaceStore.commitStep("git_sync", `sync ${this.boxName}`, "ALLOW", beforeMap);
-              await this.flushGuestFsCache();
-            });
-            const seal = await sealCommitImprint({
-              boxName: this.boxName,
-              commitOid: gitTree.headOid || `sync-${Date.now()}`,
-              fileMap: gitTree.files,
-            }).catch(() => null);
-            if (seal) {
-              await persistImprintSeal(this.env, this.boxName, seal).catch(() => ({ ok: false }));
+          let lazyTree = this.lazyArtifactsTreeCache && this.lazyArtifactsTreeCache.repoName === repoName ? this.lazyArtifactsTreeCache.tree : null;
+          let activeRef = this.lazyArtifactsTreeCache?.ref || "main";
+          if (!lazyTree) {
+            lazyTree = await readArtifactsTreePaths({ repo, ref: "main" }).catch(() => null);
+            activeRef = "main";
+            if (!lazyTree?.ok || !Array.isArray(lazyTree.entries) || lazyTree.entries.length === 0) {
+              lazyTree = await readArtifactsTreePaths({ repo, ref: "master" }).catch(() => null);
+              activeRef = "master";
             }
-            overlayFiles = this.workspaceStore.listFiles();
+            if (lazyTree?.ok && Array.isArray(lazyTree.entries) && lazyTree.entries.length > 0) {
+              this.lazyArtifactsTreeCache = { repoName, ref: activeRef, tree: lazyTree };
+            }
+          }
+          const lazyCount = lazyTree?.ok && Array.isArray(lazyTree.entries) ? lazyTree.entries.length : 0;
+          if (lazyCount > 0 && lazyCount <= 500 && !this.gitBackfillChecked) {
+            this.gitBackfillChecked = true;
+            const gitTree = await readArtifactsTreeFiles({ repo, ref: activeRef, maxFiles: 500, maxFileBytes: 10 * 1024 * 1024 }).catch(() => null);
+            const gitPaths = gitTree?.ok && gitTree.files ? Object.keys(gitTree.files) : [];
+            if (gitPaths.length > 0 && !isUntouchedBlankScaffold(gitTree.files)) {
+              await this.enqueue(async () => {
+                const beforeMap = this.workspaceStore.captureMap();
+                const nextSet = new Set(gitPaths.map((k) => String(k).replace(/^\/+/, "")));
+                for (const existing of this.workspaceStore.listFiles()) {
+                  const existingClean = String(existing?.path || "").replace(/^\/+/, "");
+                  if (existingClean && !nextSet.has(existingClean)) {
+                    this.workspaceStore.deletePath(`/${existingClean}`);
+                  }
+                }
+                for (const [relPath, bytes] of Object.entries(gitTree.files)) {
+                  const clean = String(relPath || "").replace(/^\/+/, "");
+                  if (!clean || clean.includes("..")) {continue;}
+                  const data = bytes instanceof Uint8Array ? bytes : new TextEncoder().encode(String(bytes || ""));
+                  this.workspaceStore.putFile(`/${clean}`, data);
+                }
+                this.workspaceStore.commitStep("git_sync", `sync ${this.boxName}`, "ALLOW", beforeMap);
+                await this.flushGuestFsCache();
+              });
+              const seal = await sealCommitImprint({
+                boxName: this.boxName,
+                commitOid: gitTree.headOid || `sync-${Date.now()}`,
+                fileMap: gitTree.files,
+              }).catch(() => null);
+              if (seal) {
+                await persistImprintSeal(this.env, this.boxName, seal).catch(() => ({ ok: false }));
+              }
+              overlayFiles = this.workspaceStore.listFiles();
+            }
+          } else if (lazyCount > 500 && !hasCowEntries) {
+            const baseOverlay = isBlankOverlay ? [] : overlayFiles;
+            const overlaySet = new Set(baseOverlay.map((f) => String(f.path || "").replace(/^\/+/, "")));
+            const mergedLazy = [...baseOverlay];
+            for (const entry of lazyTree.entries) {
+              const cleanPath = String(entry?.path || "").replace(/^\/+/, "");
+              if (!cleanPath || overlaySet.has(cleanPath)) {continue;}
+              mergedLazy.push({
+                path: `/${cleanPath}`,
+                kind: "file",
+                size: Number(entry?.size || 0),
+                updatedAt: 0,
+                artifactsBase: true,
+              });
+            }
+            mergedLazy.sort((a, b) => String(a.path).localeCompare(String(b.path)));
+            return Response.json({ ok: true, files: mergedLazy, lazyArtifacts: true, truncated: Boolean(lazyTree.truncated) });
           }
         } catch {}
       }
       if (!hasCowEntries) {
-        if ((overlayFiles.length === 0 || isBlankOverlay) && isArtifactsBound(this.env) && this.boxName) {
-          try {
-            const repoId = String(url.searchParams.get("repoId") || "").trim();
-            const repoName = await resolveArtifactsRepoName({ boxName: this.boxName, repoId });
-            const repo = await this.env.ARTIFACTS.get(repoName);
-            let lazyTree = await readArtifactsTreePaths({ repo, ref: "main" }).catch(() => null);
-            if (!lazyTree?.ok || !Array.isArray(lazyTree.entries) || lazyTree.entries.length === 0) {
-              lazyTree = await readArtifactsTreePaths({ repo, ref: "master" }).catch(() => null);
-            }
-            if (lazyTree?.ok && Array.isArray(lazyTree.entries) && lazyTree.entries.length > 0) {
-              const baseOverlay = isBlankOverlay ? [] : overlayFiles;
-              const overlaySet = new Set(baseOverlay.map((f) => String(f.path || "").replace(/^\/+/, "")));
-              const mergedLazy = [...baseOverlay];
-              for (const entry of lazyTree.entries) {
-                const cleanPath = String(entry?.path || "").replace(/^\/+/, "");
-                if (!cleanPath || overlaySet.has(cleanPath)) {continue;}
-                mergedLazy.push({
-                  path: `/${cleanPath}`,
-                  kind: "file",
-                  size: Number(entry?.size || 0),
-                  updatedAt: 0,
-                  artifactsBase: true,
-                });
-              }
-              mergedLazy.sort((a, b) => String(a.path).localeCompare(String(b.path)));
-              return Response.json({ ok: true, files: mergedLazy, lazyArtifacts: true, truncated: Boolean(lazyTree.truncated) });
-            }
-          } catch {}
-        }
         return Response.json({ ok: true, files: overlayFiles });
       }
       const overlayPaths = new Set(overlayFiles.map((f) => String(f.path || "").replace(/^\/+/, "")));
