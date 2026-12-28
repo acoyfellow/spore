@@ -12042,7 +12042,11 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         forwardHeaders.set("content-type", "application/json");
         forwardHeaders.delete("content-length");
       }
-      const doRes = await stub.fetch(new Request(`https:${String.fromCharCode(47, 47)}spore.internal${innerPath}${url.search}`, {
+      const forwardUrl = new URL(`https:${String.fromCharCode(47, 47)}spore.internal${innerPath}${url.search}`);
+      if (target.record?.artifactsRepoId && !forwardUrl.searchParams.has("repoId")) {
+        forwardUrl.searchParams.set("repoId", String(target.record.artifactsRepoId));
+      }
+      const doRes = await stub.fetch(new Request(forwardUrl.toString(), {
         method: request.method,
         headers: forwardHeaders,
         body: forwardBody,
