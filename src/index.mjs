@@ -313,7 +313,7 @@ import {
   decodeReceivePackBytes,
   dispatchTrunkSync,
 } from "./trunk-sync.mjs";
-import { buildRuntimeStarterFiles, isBlankOrScaffoldFileList, isUntouchedBlankScaffold } from "./spores/runtime-seed-files.mjs";
+import { buildRuntimeStarterFiles, isBlankOrScaffoldFileList, isUntouchedBlankScaffold, isUntouchedBlankScaffoldFile } from "./spores/runtime-seed-files.mjs";
 import { shadowCheckWardenPath } from "./blood-wasm-guard.mjs";
 import {
   PageIfcTracker,
@@ -5741,9 +5741,13 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
         if (filesRes.ok) {
           const filesJson = await filesRes.json().catch(() => null);
           let files = Array.isArray(filesJson?.files) ? filesJson.files : [];
+          let usedLazyArtifacts = Boolean(filesJson?.lazyArtifacts);
           if (isBlankOrScaffoldFileList(files) && isArtifactsBound(env)) {
             const lazy = await resolveLazyArtifactsList(env, target.box, target.record?.artifactsRepoId || "", files).catch(() => null);
-            if (lazy && lazy.files.length > files.length) {files = lazy.files;}
+            if (lazy && lazy.files.length > files.length) {
+              files = lazy.files;
+              usedLazyArtifacts = true;
+            }
           }
           const regularFiles = files.filter((f) => f && f.kind !== "dir" && typeof f.path === "string" && f.path.trim().length > 0);
           const preferred =
@@ -5762,6 +5766,13 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
           const readOne = async (relPath) => {
             const clean = String(relPath || "").replace(/^\/+/, "");
             if (!clean || BINARY_EXT_RE.test(clean)) {return null;}
+            if (usedLazyArtifacts && isArtifactsBound(env)) {
+              const artBytes = await readLazyArtifactsBlob(env, target.box, target.record?.artifactsRepoId || "", clean).catch(() => null);
+              if (artBytes) {
+                const txt = new TextDecoder().decode(artBytes);
+                return txt.length <= 128 * 1024 ? txt : null;
+              }
+            }
             const enc = clean.split("/").map(encodeURIComponent).join("/");
             const r = await stub.fetch(
               new Request(`${internalOrigin}/files/${enc}?box=${encodeURIComponent(target.box)}${repoIdParam}`)
@@ -5773,6 +5784,13 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
               return txt.length <= 128 * 1024 ? txt : null;
             }
             const txt = await r.text();
+            if (isArtifactsBound(env) && isUntouchedBlankScaffoldFile(clean, txt)) {
+              const artBytes = await readLazyArtifactsBlob(env, target.box, target.record?.artifactsRepoId || "", clean).catch(() => null);
+              if (artBytes) {
+                const artTxt = new TextDecoder().decode(artBytes);
+                return artTxt.length <= 128 * 1024 ? artTxt : null;
+              }
+            }
             return txt.length <= 128 * 1024 ? txt : null;
           };
           if (selectedPath) {
@@ -12116,10 +12134,23 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           }
         }
       }
-      if (doRes.status === 404 && (request.method === "GET" || request.method === "HEAD") && innerPath.startsWith("/files/") && isArtifactsBound(env)) {
-        const artBytes = await readLazyArtifactsBlob(env, target.box, target.record?.artifactsRepoId || "", decodeURIComponent(innerPath.slice("/files".length))).catch(() => null);
-        if (artBytes) {
-          doRes = new Response(request.method === "HEAD" ? null : artBytes, { status: 200, headers: { "content-type": "application/octet-stream", "content-length": String(artBytes.byteLength) } });
+      if ((request.method === "GET" || request.method === "HEAD") && innerPath.startsWith("/files/") && isArtifactsBound(env)) {
+        const reqRelPath = decodeURIComponent(innerPath.slice("/files".length));
+        let shouldReadArtifacts = doRes.status === 404;
+        if (!shouldReadArtifacts && doRes.ok && request.method === "GET") {
+          const cleanReqRel = String(reqRelPath || "").replace(/^\/+/, "");
+          if (cleanReqRel === "README.md" || cleanReqRel === "index.html" || cleanReqRel === "main.sh" || cleanReqRel === "spore.json") {
+            const doText = await doRes.clone().text().catch(() => "");
+            if (isUntouchedBlankScaffoldFile(cleanReqRel, doText)) {
+              shouldReadArtifacts = true;
+            }
+          }
+        }
+        if (shouldReadArtifacts) {
+          const artBytes = await readLazyArtifactsBlob(env, target.box, target.record?.artifactsRepoId || "", reqRelPath).catch(() => null);
+          if (artBytes) {
+            doRes = new Response(request.method === "HEAD" ? null : artBytes, { status: 200, headers: { "content-type": "application/octet-stream", "content-length": String(artBytes.byteLength) } });
+          }
         }
       }
       if (

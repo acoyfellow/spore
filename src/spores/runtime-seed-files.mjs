@@ -118,3 +118,26 @@ export function isUntouchedBlankScaffold(fileMap) {
   }
   return readmeText.includes("Durable Object spore (`blank`)") || (readmeText.includes("Zero-container") && readmeText.includes("blank"));
 }
+
+export function isUntouchedBlankScaffoldFile(rawPath, rawVal) {
+  const clean = String(rawPath || "").replace(/^\/+/, "");
+  if (!BLANK_SCAFFOLD_PATHS.has(clean)) {return false;}
+  const text = typeof rawVal === "string"
+    ? rawVal
+    : rawVal instanceof Uint8Array
+      ? new TextDecoder().decode(rawVal)
+      : "";
+  if (clean === "README.md") {
+    return text.includes("Durable Object spore (`blank`)") || (text.includes("Zero-container") && text.includes("blank"));
+  }
+  if (clean === "index.html") {
+    return text.includes("Durable Object spore.</p>") && text.includes("Zero-container") || text.includes("Live <strong>Linux 7.3 aarch64</strong> Durable Object spore.");
+  }
+  if (clean === "main.sh") {
+    return text.trim() === "#!/bin/sh\nuname -a\nls -la /workspace";
+  }
+  if (clean === "spore.json") {
+    return text.includes("\"starter\": \"blank\"") || text.includes("\"image\": \"blank\"");
+  }
+  return false;
+}

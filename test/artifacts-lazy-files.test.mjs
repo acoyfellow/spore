@@ -69,3 +69,12 @@ test("readArtifactsFileBlob uses repo.readFile fast path when available", async 
   const bytes = await readArtifactsFileBlob({ repo, ref: "main", path: "/README.md" });
   assert.equal(new TextDecoder().decode(bytes), "# my-ax real readme");
 });
+
+import { isUntouchedBlankScaffoldFile } from "../src/spores/runtime-seed-files.mjs";
+
+test("isUntouchedBlankScaffoldFile detects stale starter README.md vs real README.md", () => {
+  const stale = "# my-ax\n\nZero-container **Linux 7.3 aarch64** Durable Object spore (`blank`).\n";
+  assert.equal(isUntouchedBlankScaffoldFile("README.md", stale), true);
+  assert.equal(isUntouchedBlankScaffoldFile("/README.md", "# My AX\n\nReal repo readme.\n"), false);
+  assert.equal(isUntouchedBlankScaffoldFile("main.sh", "#!/bin/sh\nuname -a\nls -la /workspace\n"), true);
+});
