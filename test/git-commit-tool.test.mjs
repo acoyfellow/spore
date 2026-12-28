@@ -68,10 +68,12 @@ describe("git_commit: guards", () => {
     }
   });
 
-  it("rejects any commit into a trunk box such as rig", () => {
-    const r = evaluateCrewCommitTarget({ rawBranch: "rig/step-1", isBranchBox: false, agent: AGENT });
-    assert.equal(r.ok, false);
-    assert.equal(r.code, "FORBIDDEN_CREW_PUSH_TO_TRUNK");
+  it("allows feature-branch commits on a trunk repo while rejecting main/master", () => {
+    const ok = evaluateCrewCommitTarget({ rawBranch: "rig/step-1", isBranchBox: false, agent: AGENT });
+    assert.equal(ok.ok, true);
+    const blocked = evaluateCrewCommitTarget({ rawBranch: "main", isBranchBox: false, agent: AGENT });
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.code, "FORBIDDEN_CREW_PUSH_TO_MAIN");
   });
 
   it("requires a passport identity", () => {

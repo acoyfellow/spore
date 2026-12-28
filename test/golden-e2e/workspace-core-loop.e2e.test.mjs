@@ -96,10 +96,11 @@ test("workspace-core-loop: real git_commit guard refuses main, master and trunk 
   for (const [branch, isBranchBox, code] of [
     ["main", true, "FORBIDDEN_CREW_PUSH_TO_MAIN"],
     ["refs/heads/master", true, "FORBIDDEN_CREW_PUSH_TO_MAIN"],
-    ["rig/step-1", false, "FORBIDDEN_CREW_PUSH_TO_TRUNK"],
+    ["main", false, "FORBIDDEN_CREW_PUSH_TO_MAIN"],
   ]) {
     const res = evaluateCrewCommitTarget({ rawBranch: branch, isBranchBox, agent });
     assert.equal(res.code, code, branch);
   }
   assert.equal(evaluateCrewCommitTarget({ rawBranch: "rig/step-1", isBranchBox: true, agent }).ok, true);
+  assert.equal(evaluateCrewCommitTarget({ rawBranch: "rig/step-1", isBranchBox: false, agent }).ok, true);
 });

@@ -84,14 +84,20 @@ describe("Crew git push is feature-branch only", () => {
     );
   });
 
-  it("rejects any push to a trunk (non-branch) box, even to a feature ref", () => {
-    const res = evaluateCrewGitPush({
+  it("allows feature-branch pushes on a trunk (non-branch) repo while still blocking protected refs", () => {
+    const featRes = evaluateCrewGitPush({
       refUpdates: readReceivePackRefUpdates(receivePackBody("refs/heads/feat-x")),
       isBranchBox: false,
       requireRefs: true,
     });
-    assert.equal(res.allow, false);
-    assert.equal(res.code, "FORBIDDEN_CREW_PUSH_TO_TRUNK");
+    assert.equal(featRes.allow, true);
+    const mainRes = evaluateCrewGitPush({
+      refUpdates: readReceivePackRefUpdates(receivePackBody("refs/heads/main")),
+      isBranchBox: false,
+      requireRefs: true,
+    });
+    assert.equal(mainRes.allow, false);
+    assert.equal(mainRes.code, "FORBIDDEN_CREW_PUSH_TO_MAIN");
   });
 
   for (const protectedRef of PROTECTED_GIT_REFS) {

@@ -82,13 +82,19 @@ test("E2E golden path: git-smart-http clone, valid push, corrupt rejection & del
     requireRefs: true,
   });
   assert.equal(crewFeature.allow, true);
-  const crewTrunk = evaluateCrewGitPush({
+  const crewTrunkFeature = evaluateCrewGitPush({
     refUpdates: readReceivePackRefUpdates(crewFeatureBody),
     isBranchBox: false,
     requireRefs: true,
   });
-  assert.equal(crewTrunk.allow, false);
-  assert.equal(crewTrunk.code, "FORBIDDEN_CREW_PUSH_TO_TRUNK");
+  assert.equal(crewTrunkFeature.allow, true);
+  const crewTrunkMain = evaluateCrewGitPush({
+    refUpdates: readReceivePackRefUpdates(crewMainBody),
+    isBranchBox: false,
+    requireRefs: true,
+  });
+  assert.equal(crewTrunkMain.allow, false);
+  assert.equal(crewTrunkMain.code, "FORBIDDEN_CREW_PUSH_TO_MAIN");
   trace.push({
     action: "crew_push_feature_ref",
     state: {

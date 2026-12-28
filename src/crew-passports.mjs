@@ -136,15 +136,7 @@ export function evaluateCrewBoxOwnership({ agent, manageAllowed = false, isAnonS
   };
 }
 
-export function evaluateCrewGitPush({ refUpdates = [], isBranchBox = false, requireRefs = false } = {}) {
-  if (!isBranchBox) {
-    return {
-      allow: false,
-      status: 403,
-      code: "FORBIDDEN_CREW_PUSH_TO_TRUNK",
-      error: "Crew passports may only push to branch boxes, never to a trunk repo.",
-    };
-  }
+export function evaluateCrewGitPush({ refUpdates = [], requireRefs = false } = {}) {
   if (requireRefs && refUpdates.length === 0) {
     return {
       allow: false,
