@@ -207,7 +207,7 @@ describe("git_commit: end-to-end flow against a fake engine", () => {
   it("guards run before any engine or workspace access", async () => {
     let touched = false;
     const spy = { readRepoStatus: async () => { touched = true; }, readWorkspaceFiles: async () => { touched = true; } };
-    for (const [branch, isBranchBox] of [["main", true], ["rig/step-1", false]]) {
+    for (const [branch, isBranchBox] of [["main", true], ["master", false]]) {
       const res = await runCrewGitCommit({ agent: AGENT, box: "b", branch, message: "m", isBranchBox, deps: spy });
       assert.equal(res.ok, false);
     }
