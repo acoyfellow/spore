@@ -296,7 +296,9 @@ import {
   isArtifactsBound,
   mintArtifactsGitToken,
   proxyArtifactsGitHttp,
+  readArtifactsFileBlob,
   readArtifactsTreeFiles,
+  readArtifactsTreePaths,
   resolveArtifactsRepoName,
 } from "./artifacts-git.mjs";
 import {
@@ -4233,6 +4235,34 @@ export class LinuxBox extends DurableObject {
         } catch {}
       }
       if (!hasCowEntries) {
+        if ((overlayFiles.length === 0 || isBlankOverlay) && isArtifactsBound(this.env) && this.boxName) {
+          try {
+            const repoId = String(url.searchParams.get("repoId") || "").trim();
+            const repoName = await resolveArtifactsRepoName({ boxName: this.boxName, repoId });
+            const repo = this.env.ARTIFACTS.get(repoName);
+            let lazyTree = await readArtifactsTreePaths({ repo, ref: "main" }).catch(() => null);
+            if (!lazyTree?.ok || !Array.isArray(lazyTree.entries) || lazyTree.entries.length === 0) {
+              lazyTree = await readArtifactsTreePaths({ repo, ref: "master" }).catch(() => null);
+            }
+            if (lazyTree?.ok && Array.isArray(lazyTree.entries) && lazyTree.entries.length > 0) {
+              const overlaySet = new Set(overlayFiles.map((f) => String(f.path || "").replace(/^\/+/, "")));
+              const mergedLazy = [...overlayFiles];
+              for (const entry of lazyTree.entries) {
+                const cleanPath = String(entry?.path || "").replace(/^\/+/, "");
+                if (!cleanPath || overlaySet.has(cleanPath)) {continue;}
+                mergedLazy.push({
+                  path: `/${cleanPath}`,
+                  kind: "file",
+                  size: Number(entry?.size || 0),
+                  updatedAt: 0,
+                  artifactsBase: true,
+                });
+              }
+              mergedLazy.sort((a, b) => String(a.path).localeCompare(String(b.path)));
+              return Response.json({ ok: true, files: mergedLazy, lazyArtifacts: true, truncated: Boolean(lazyTree.truncated) });
+            }
+          } catch {}
+        }
         return Response.json({ ok: true, files: overlayFiles });
       }
       const overlayPaths = new Set(overlayFiles.map((f) => String(f.path || "").replace(/^\/+/, "")));
@@ -4271,11 +4301,22 @@ export class LinuxBox extends DurableObject {
       if (request.method === "GET" || request.method === "HEAD") {
         let bytes = this.workspaceStore.readFile(rel);
         if (!bytes) {
-          const cowState = await this.loadCowBaseState();
           const cleanRel = rel.replace(/^\/+/, "");
+          const cowState = await this.loadCowBaseState();
           const baseEntry = cowState?.entryByPath?.get(cleanRel) || null;
           if (baseEntry) {
             bytes = await readCowBaseBlob(this.env, cowState.meta, cleanRel, baseEntry);
+          }
+          if (!bytes && isArtifactsBound(this.env) && this.boxName) {
+            try {
+              const repoId = String(url.searchParams.get("repoId") || "").trim();
+              const repoName = await resolveArtifactsRepoName({ boxName: this.boxName, repoId });
+              const repo = this.env.ARTIFACTS.get(repoName);
+              bytes = await readArtifactsFileBlob({ repo, ref: "main", path: cleanRel }).catch(() => null);
+              if (!bytes) {
+                bytes = await readArtifactsFileBlob({ repo, ref: "master", path: cleanRel }).catch(() => null);
+              }
+            } catch {}
           }
         }
         if (!bytes) {return Response.json({ ok: false, error: "File not found" }, { status: 404 });}

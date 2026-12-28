@@ -16,7 +16,7 @@ const updateFields = {
 const execFields = {
   name: fields.name,
   cmd: {type:'string', minLength:1, maxLength:8192},
-  timeoutMs: {type:'number', minimum:100, maximum:60000},
+  timeoutMs: {type:'number', minimum:100, maximum:30000},
   verbose: {type:'boolean', default:false},
 };
 export const accountTools = [
@@ -44,7 +44,7 @@ export function accountHandler({identity,origin,profile,create,list,update,remov
     if (name==='list_boxes' && Object.keys(args).length>0) {return {ok:false,code:'INVALID_ARGUMENTS'};}
     if (isCreate && Object.keys(args).some(k=>!Object.hasOwn(fields,k) || (k==='empty' ? typeof args[k]!=='boolean' : typeof args[k]!=='string'))) {return {ok:false,code:'INVALID_ARGUMENTS'};}
     if (isUpdate && Object.keys(args).some(k=>!Object.hasOwn(updateFields,k) || typeof args[k]!=='string')) {return {ok:false,code:'INVALID_ARGUMENTS'};}
-    if (isExec && (Object.keys(args).some(k=>!Object.hasOwn(execFields,k)) || typeof args.name!=='string' || typeof args.cmd!=='string' || !args.cmd.trim() || args.cmd.length>8192 || (args.timeoutMs!==undefined && (!Number.isFinite(args.timeoutMs) || args.timeoutMs<100 || args.timeoutMs>60000)) || (args.verbose!==undefined && typeof args.verbose!=='boolean'))) {return {ok:false,code:'INVALID_ARGUMENTS'};}
+    if (isExec && (Object.keys(args).some(k=>!Object.hasOwn(execFields,k)) || typeof args.name!=='string' || typeof args.cmd!=='string' || !args.cmd.trim() || args.cmd.length>8192 || (args.timeoutMs!==undefined && (!Number.isFinite(args.timeoutMs) || args.timeoutMs<100 || args.timeoutMs>30000)) || (args.verbose!==undefined && typeof args.verbose!=='boolean'))) {return {ok:false,code:'INVALID_ARGUMENTS'};}
     if (isDelete && (Object.keys(args).some(k=>k!=='name' && k!=='confirm') || typeof args.name!=='string' || args.confirm!==true)) {return {ok:false,code:'INVALID_ARGUMENTS'};}
     const {runtime='linux-do',visibility='private',description='',empty=false}=args;
     const validName = typeof args.name==='string' && /^[a-z0-9][a-z0-9._-]{0,47}$/.test(args.name) && sanitizeRegistryBoxName(args.name)===args.name;

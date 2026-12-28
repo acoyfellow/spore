@@ -160,6 +160,77 @@ export async function seedArtifactsRepoFromFiles({
   return { seeded: res.ok, status: res.status, headOid: built.headOid, fileCount: paths.length };
 }
 
+
+export async function readArtifactsTreePaths({ repo, ref = "main", maxFiles = 10000 }) {
+  const commits = await repo.log({ ref, limit: 1 }).catch(() => []);
+  if (!Array.isArray(commits) || commits.length === 0) {
+    return { ok: true, headOid: "", commit: null, entries: [] };
+  }
+  const head = commits[0];
+  const rootTreeHash = String(head?.treeHash || "");
+  if (!rootTreeHash) {return { ok: false, headOid: "", commit: head, entries: [] };}
+  const entriesOut = [];
+  let truncated = false;
+
+  async function walk(treeHash, prefix) {
+    if (entriesOut.length >= maxFiles) {
+      truncated = true;
+      return;
+    }
+    const list = await repo.readTree(treeHash).catch(() => null);
+    if (!Array.isArray(list)) {return;}
+    for (const entry of list) {
+      if (entriesOut.length >= maxFiles) {
+        truncated = true;
+        return;
+      }
+      const name = String(entry?.name || "");
+      if (!name || name === ".git" || name.includes("..")) {continue;}
+      const rel = prefix ? `${prefix}/${name}` : name;
+      if (entry.type === "tree") {
+        await walk(entry.hash, rel);
+      } else if (entry.type === "blob" || entry.type === "exec") {
+        entriesOut.push({
+          path: rel,
+          hash: String(entry.hash || ""),
+          size: Number(entry.size || 0),
+        });
+      }
+    }
+  }
+
+  await walk(rootTreeHash, "");
+  return { ok: true, headOid: String(head.hash || ""), commit: head, entries: entriesOut, truncated };
+}
+
+export async function readArtifactsFileBlob({ repo, ref = "main", path = "", maxFileBytes = 10 * 1024 * 1024 }) {
+  const cleanPath = String(path || "").replace(/^\/+/, "");
+  if (!cleanPath || cleanPath.includes("..")) {return null;}
+  const segments = cleanPath.split("/").filter(Boolean);
+  if (segments.length === 0) {return null;}
+  const commits = await repo.log({ ref, limit: 1 }).catch(() => []);
+  if (!Array.isArray(commits) || commits.length === 0) {return null;}
+  let curHash = String(commits[0]?.treeHash || "");
+  if (!curHash) {return null;}
+  for (let i = 0; i < segments.length - 1; i += 1) {
+    const list = await repo.readTree(curHash).catch(() => null);
+    if (!Array.isArray(list)) {return null;}
+    const match = list.find((e) => e && e.name === segments[i] && e.type === "tree");
+    if (!match?.hash) {return null;}
+    curHash = match.hash;
+  }
+  const leafList = await repo.readTree(curHash).catch(() => null);
+  if (!Array.isArray(leafList)) {return null;}
+  const leafName = segments[segments.length - 1];
+  const entry = leafList.find((e) => e && e.name === leafName && (e.type === "blob" || e.type === "exec"));
+  if (!entry?.hash) {return null;}
+  const blob = await repo.readBlob(entry.hash).catch(() => null);
+  if (!blob) {return null;}
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  if (bytes.length > maxFileBytes) {return null;}
+  return bytes;
+}
+
 export async function readArtifactsTreeFiles({ repo, ref = "main", maxFiles = 500, maxFileBytes = 2 * 1024 * 1024 }) {
   const commits = await repo.log({ ref, limit: 1 }).catch(() => []);
   if (!Array.isArray(commits) || commits.length === 0) {
