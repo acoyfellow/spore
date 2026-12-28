@@ -179,6 +179,7 @@ export async function readArtifactsTreePaths({ repo, ref = "main", maxFiles = 10
     }
     const list = await repo.readTree(treeHash).catch(() => null);
     if (!Array.isArray(list)) {return;}
+    const subdirs = [];
     for (const entry of list) {
       if (entriesOut.length >= maxFiles) {
         truncated = true;
@@ -188,7 +189,7 @@ export async function readArtifactsTreePaths({ repo, ref = "main", maxFiles = 10
       if (!name || name === ".git" || name.includes("..")) {continue;}
       const rel = prefix ? `${prefix}/${name}` : name;
       if (entry.type === "tree") {
-        await walk(entry.hash, rel);
+        subdirs.push([entry.hash, rel]);
       } else if (entry.type === "blob" || entry.type === "exec") {
         entriesOut.push({
           path: rel,
@@ -196,6 +197,9 @@ export async function readArtifactsTreePaths({ repo, ref = "main", maxFiles = 10
           size: Number(entry.size || 0),
         });
       }
+    }
+    for (let i = 0; i < subdirs.length && !truncated; i += 8) {
+      await Promise.all(subdirs.slice(i, i + 8).map(([h, p]) => walk(h, p)));
     }
   }
 

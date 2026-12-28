@@ -4197,7 +4197,7 @@ export class LinuxBox extends DurableObject {
         try {
           const repoId = String(url.searchParams.get("repoId") || "").trim();
           const repoName = await resolveArtifactsRepoName({ boxName: this.boxName, repoId });
-          const repo = this.env.ARTIFACTS.get(repoName);
+          const repo = await this.env.ARTIFACTS.get(repoName);
           let gitTree = await readArtifactsTreeFiles({ repo, ref: "main", maxFiles: 500, maxFileBytes: 10 * 1024 * 1024 }).catch(() => null);
           if (!gitTree?.ok || !gitTree.files || Object.keys(gitTree.files).length === 0) {
             gitTree = await readArtifactsTreeFiles({ repo, ref: "master", maxFiles: 500, maxFileBytes: 10 * 1024 * 1024 }).catch(() => null);
@@ -4239,14 +4239,15 @@ export class LinuxBox extends DurableObject {
           try {
             const repoId = String(url.searchParams.get("repoId") || "").trim();
             const repoName = await resolveArtifactsRepoName({ boxName: this.boxName, repoId });
-            const repo = this.env.ARTIFACTS.get(repoName);
+            const repo = await this.env.ARTIFACTS.get(repoName);
             let lazyTree = await readArtifactsTreePaths({ repo, ref: "main" }).catch(() => null);
             if (!lazyTree?.ok || !Array.isArray(lazyTree.entries) || lazyTree.entries.length === 0) {
               lazyTree = await readArtifactsTreePaths({ repo, ref: "master" }).catch(() => null);
             }
             if (lazyTree?.ok && Array.isArray(lazyTree.entries) && lazyTree.entries.length > 0) {
-              const overlaySet = new Set(overlayFiles.map((f) => String(f.path || "").replace(/^\/+/, "")));
-              const mergedLazy = [...overlayFiles];
+              const baseOverlay = isBlankOverlay ? [] : overlayFiles;
+              const overlaySet = new Set(baseOverlay.map((f) => String(f.path || "").replace(/^\/+/, "")));
+              const mergedLazy = [...baseOverlay];
               for (const entry of lazyTree.entries) {
                 const cleanPath = String(entry?.path || "").replace(/^\/+/, "");
                 if (!cleanPath || overlaySet.has(cleanPath)) {continue;}
@@ -4311,7 +4312,7 @@ export class LinuxBox extends DurableObject {
             try {
               const repoId = String(url.searchParams.get("repoId") || "").trim();
               const repoName = await resolveArtifactsRepoName({ boxName: this.boxName, repoId });
-              const repo = this.env.ARTIFACTS.get(repoName);
+              const repo = await this.env.ARTIFACTS.get(repoName);
               bytes = await readArtifactsFileBlob({ repo, ref: "main", path: cleanRel }).catch(() => null);
               if (!bytes) {
                 bytes = await readArtifactsFileBlob({ repo, ref: "master", path: cleanRel }).catch(() => null);
