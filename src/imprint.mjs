@@ -176,10 +176,14 @@ export async function persistImprintSeal(env, box, seal) {
   }
   try {
     const stub = env.SPORE.get(env.SPORE.idFromName(box));
+    let payload = JSON.stringify({ seal, savedAt: Date.now() });
+    if (payload.length > 1_500_000 && seal && typeof seal === "object") {
+      payload = JSON.stringify({ seal: { ...seal, lineIndex: [] }, savedAt: Date.now() });
+    }
     const res = await stub.fetch(
       new Request(imprintUrl(box), {
         method: "PUT",
-        body: JSON.stringify({ seal, savedAt: Date.now() }),
+        body: payload,
       }),
     );
     if (!res.ok) {
