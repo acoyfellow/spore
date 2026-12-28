@@ -4,7 +4,7 @@ import fs from "node:fs";
 
 test("POST /api/boxes/:box/imprint/(seal|ask) enforces resolveAuthorizedBoxTarget with requireWrite on seal", () => {
   const src = fs.readFileSync("src/index.mjs", "utf8");
-  const start = src.indexOf('const imprintMatch = url.pathname.match(/^\\/api\\/boxes\\/([^/]+)\\/imprint\\/(seal|ask)$/);');
+  const start = src.indexOf(String.raw`const imprintMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/imprint\/(seal|ask)$/);`);
   assert.ok(start > 0, "imprint route handler missing");
   const block = src.slice(start, start + 1400);
   assert.match(block, /resolveAuthorizedBoxTarget\s*\(\s*box,\s*request,\s*env,\s*\{[\s\S]*requireWrite:\s*op === "seal"/);

@@ -4222,7 +4222,7 @@ export class LinuxBox extends DurableObject {
               fileMap: gitTree.files,
             }).catch(() => null);
             if (seal) {
-              await persistImprintSeal(this.env, this.boxName, seal).then((r) => { if (!r?.ok) console.warn("[imprint] persist failed", this.boxName, r?.error || "unknown"); }).catch((err) => { console.warn("[imprint] persist threw", this.boxName, err?.message || err); });
+              await persistImprintSeal(this.env, this.boxName, seal).catch(() => ({ ok: false }));
             }
             overlayFiles = this.workspaceStore.listFiles();
           }
@@ -7018,7 +7018,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
           commitOid: headOid || `push-${Date.now()}`,
           fileMap: files,
         });
-        await persistImprintSeal(env, resolvedBox, seal).then((r) => { if (!r?.ok) console.warn("[imprint] persist failed", resolvedBox, r?.error || "unknown"); }).catch((err) => { console.warn("[imprint] persist threw", resolvedBox, err?.message || err); });
+        await persistImprintSeal(env, resolvedBox, seal).catch(() => ({ ok: false }));
       },
     });
     if (proxied.ok && proxied.response) {
@@ -7115,7 +7115,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
         commitOid: typeof res.newOid === "string" && res.newOid ? res.newOid : `push-${Date.now()}`,
         fileMap: res.pushedFiles,
       });
-      await persistImprintSeal(env, resolvedBox, seal).then((r) => { if (!r?.ok) console.warn("[imprint] persist failed", resolvedBox, r?.error || "unknown"); }).catch((err) => { console.warn("[imprint] persist threw", resolvedBox, err?.message || err); });
+      await persistImprintSeal(env, resolvedBox, seal).catch(() => ({ ok: false }));
       emitSporeLiveEvent(env, ctx, {
         type: "git_pushed",
         box: resolvedBox,
