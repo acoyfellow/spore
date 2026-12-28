@@ -163,7 +163,7 @@ export function isInvitedViewer(record, identity) {
 export function canReadBox(record, identity) {
   if (!record) {return { allow: false, status: 404, code: "BOX_NOT_FOUND", role: "none" };}
   if (isBoxOwner(record, identity)) {return { allow: true, status: 200, code: "OK", role: "owner" };}
-  if (identity?.authenticated && identity?.user?.isAdmin) {return { allow: true, status: 200, code: "OK", role: "admin" };}
+  if (identity?.authenticated && (identity?.user?.isAdmin || identity?.user?.delegatorIsAdmin)) {return { allow: true, status: 200, code: "OK", role: "admin" };}
   if (isInvitedViewer(record, identity)) {return { allow: true, status: 200, code: "OK", role: "invited" };}
   if (record.visibility === "public") {return { allow: true, status: 200, code: "OK", role: "public" };}
   if (!identity?.authenticated) {
@@ -189,7 +189,7 @@ export function canManageBox(record, identity) {
   if (!identity?.authenticated || !identity?.user) {
     return { allow: false, status: 401, code: "AUTH_REQUIRED", error: "Sign in to manage boxes." };
   }
-  if (isBoxOwner(record, identity) || identity.user.isAdmin) {
+  if (isBoxOwner(record, identity) || identity.user.isAdmin || identity.user.delegatorIsAdmin) {
     return { allow: true, status: 200, code: "OK" };
   }
   return { allow: false, status: 403, code: "FORBIDDEN_NOT_OWNER", error: "Only the box owner can change settings." };

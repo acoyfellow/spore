@@ -229,6 +229,7 @@ import {
   handleLogoutResponse,
   handleOAuthCallback,
   injectBootPayloadIntoHtml,
+  isAdminEmail,
   isLoopbackRequest,
   isPrivateMode,
   isSessionRevokedByWatermark,
@@ -5398,6 +5399,7 @@ async function resolveIdentityWithCrew(request, env) {
         name: agent.displayName,
         role: agent.role,
         isAdmin: false,
+        delegatorIsAdmin: isAdminEmail(agent.ownerEmail, env),
         provider: "crew-passport",
       },
     };

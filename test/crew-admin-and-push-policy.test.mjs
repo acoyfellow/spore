@@ -8,7 +8,7 @@ import {
   evaluateCrewGitPush,
 } from "../src/crew-passports.mjs";
 import { readReceivePackRefUpdates, pktLine } from "../src/git-smart-http.mjs";
-import { isCowBranchRecord } from "../src/box-registry.mjs";
+import { canManageBox, canReadBox, isCowBranchRecord } from "../src/box-registry.mjs";
 
 const ZERO_OID = "0".repeat(40);
 const NEW_OID = "a".repeat(40);
@@ -188,5 +188,48 @@ describe("Role tool ceilings for the rig crew", () => {
       tools: ["read", "write"],
     });
     assert.equal(store.authorizeAction(noPush.agent, { box: "rig-a--branch-1", action: "git_push" }).code, "FORBIDDEN_AGENT_SCOPE");
+  });
+});
+
+describe("Admin-delegated crew passport box access preserves isAdmin=false", () => {
+  const privateBox = {
+    name: "my-ax",
+    visibility: "private",
+    ownerSub: "sub_other",
+    ownerEmail: "owner-alt@example.com",
+    sharedWith: [],
+  };
+
+  it("allows reading/managing private boxes when delegatorIsAdmin is true while still denying crew admin", () => {
+    const crewIdentity = {
+      authenticated: true,
+      authMode: "crew-passport",
+      user: {
+        sub: "agt_signet",
+        email: "admin@example.com",
+        isAdmin: false,
+        delegatorIsAdmin: true,
+        provider: "crew-passport",
+      },
+    };
+    assert.equal(canAdministerCrew(crewIdentity), false);
+    assert.equal(canReadBox(privateBox, crewIdentity).allow, true);
+    assert.equal(canManageBox(privateBox, crewIdentity).allow, true);
+  });
+
+  it("still denies private boxes for non-admin crew passports on unowned boxes", () => {
+    const nonAdminCrew = {
+      authenticated: true,
+      authMode: "crew-passport",
+      user: {
+        sub: "agt_other",
+        email: "stranger@example.com",
+        isAdmin: false,
+        delegatorIsAdmin: false,
+        provider: "crew-passport",
+      },
+    };
+    assert.equal(canReadBox(privateBox, nonAdminCrew).code, "FORBIDDEN_PRIVATE_BOX");
+    assert.equal(canManageBox(privateBox, nonAdminCrew).code, "FORBIDDEN_NOT_OWNER");
   });
 });
