@@ -8090,26 +8090,35 @@ async function handleRailAndOsRoutes(request, env, url, ctx = null) {
     const box = splitBoxRef(decodeURIComponent(imprintMatch[1]));
     const op = imprintMatch[2];
     const body = await request.json().catch(() => ({}));
+    const routeOwner = String(body?.owner || url.searchParams.get("owner") || "").trim();
+    const target = await resolveAuthorizedBoxTarget(box, request, env, {
+      routeOwner,
+      requireWrite: op === "seal",
+    });
+    if (!target.ok) {
+      return Response.json(target, { status: target.status || 401 });
+    }
+    const targetBox = target.box || box;
     if (op === "seal") {
-      const fileMap = await readBoxWorkspaceFileMap(env, box);
+      const fileMap = await readBoxWorkspaceFileMap(env, targetBox);
       const seal = await sealCommitImprint({
-        boxName: box,
+        boxName: targetBox,
         commitOid: typeof body.commitOid === "string" ? body.commitOid : `head-${Date.now()}`,
         fileMap,
       });
-      const persisted = await persistImprintSeal(env, box, seal);
+      const persisted = await persistImprintSeal(env, targetBox, seal);
       return Response.json({ ...seal, persisted: Boolean(persisted?.ok), zeroContainers: true });
     }
-    const loaded = await loadImprintSeal(env, box);
+    const loaded = await loadImprintSeal(env, targetBox);
     const seal = loaded?.seal || (await sealCommitImprint({
-      boxName: box,
+      boxName: targetBox,
       commitOid: typeof body.commitOid === "string" ? body.commitOid : `head-${Date.now()}`,
-      fileMap: await readBoxWorkspaceFileMap(env, box),
+      fileMap: await readBoxWorkspaceFileMap(env, targetBox),
     }));
     const answer = askSealedImprint(seal, typeof body.question === "string" ? body.question : "");
     return Response.json({
       ...answer,
-      box,
+      box: targetBox,
       fileCount: seal.fileCount,
       sealSource: loaded?.seal ? "persisted-do" : "live-workspace",
       commitOid: seal.commitOid,
