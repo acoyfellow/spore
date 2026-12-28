@@ -141,7 +141,8 @@ export async function handleMcpOAuthRequest(request, env, resolveIdentityFn) {
     p === "/.well-known/oauth-protected-resource/mcp" ||
     p === "/.well-known/oauth-authorization-server" ||
     p === "/.well-known/openid-configuration";
-  const isOAuth = p === "/oauth/register" || p === "/oauth/authorize" || p === "/oauth/token";
+  const isAuth = p === "/oauth/authorize" || p === "/oauth/auth/authorize";
+  const isOAuth = p === "/oauth/register" || isAuth || p === "/oauth/token";
 
   if (!isDiscovery && !isOAuth) {return null;}
 
@@ -211,7 +212,7 @@ export async function handleMcpOAuthRequest(request, env, resolveIdentityFn) {
   }
 
   // Authorization endpoint (GET consent / redirect to login; POST decision)
-  if (p === "/oauth/authorize" && request.method === "GET") {
+  if (isAuth && request.method === "GET") {
     const responseType = url.searchParams.get("response_type") || "";
     const clientId = url.searchParams.get("client_id") || "";
     const redirectUri = url.searchParams.get("redirect_uri") || "";
@@ -277,7 +278,7 @@ export async function handleMcpOAuthRequest(request, env, resolveIdentityFn) {
     );
   }
 
-  if (p === "/oauth/authorize" && request.method === "POST") {
+  if (isAuth && request.method === "POST") {
     const body = await parseTokenBody(request);
     const approval = await verifyTokenPayload(String(body.approval_token || ""), secret);
     if (!approval || approval.kind !== "mcp_approval" || !isAllowedRedirectUri(approval.redirect_uri)) {

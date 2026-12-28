@@ -422,7 +422,7 @@ import {
 } from "./public-mcp-gate.mjs";
 import { WorkspaceStore } from "./workspace-store.mjs";
 import wardenBin from "./warden/warden_gen1.bin";
-import { canonicalizeSporeStep, WardenStore } from "./warden/warden.mjs";
+import { canonicalizeSporeStep, inspectCompoundExec, WardenStore } from "./warden/warden.mjs";
 
 const MEMORY_MIB = 64;
 const DEFAULT_EXEC_TIMEOUT_MS = 15_000;
@@ -4486,7 +4486,7 @@ export class LinuxBox extends DurableObject {
         }
         const shadow = item?.shadow !== false;
         const stepText = canonicalizeSporeStep("exec", cmd);
-        const rawVerdict = shadow ? this.warden.peek(stepText) : this.warden.inspect(stepText);
+        const rawVerdict = inspectCompoundExec(this.warden, cmd, { shadow });
         if (rawVerdict.blocked) {
           const verdict = shadow ? this.warden.recordBlocked(stepText, rawVerdict) : rawVerdict;
           results.push({
@@ -4680,7 +4680,7 @@ export class LinuxBox extends DurableObject {
       if (!cmd) {return Response.json({ ok: false, error: "cmd is required" }, { status: 400 });}
       const shadow = Boolean(body.shadow);
       const stepText = canonicalizeSporeStep("exec", cmd);
-      const rawVerdict = shadow ? this.warden.peek(stepText) : this.warden.inspect(stepText);
+      const rawVerdict = inspectCompoundExec(this.warden, cmd, { shadow });
       if (rawVerdict.blocked) {
         const verdict = shadow ? this.warden.recordBlocked(stepText, rawVerdict) : rawVerdict;
         return Response.json(

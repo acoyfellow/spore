@@ -1,6 +1,7 @@
 export function isolatePreview(response, opts = {}) {
   if (response.status === 101) {return response;}
   const headers = new Headers(response.headers);
+  headers.delete('X-Frame-Options');
   headers.append('Content-Security-Policy','sandbox allow-scripts allow-forms');
   headers.set('X-Content-Type-Options','nosniff');
   headers.set('Referrer-Policy','no-referrer');

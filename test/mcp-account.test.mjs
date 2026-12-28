@@ -46,7 +46,7 @@ test("accountHandler supports exec_spore and create_spore empty: true", async ()
     list: async () => ({ ok: true, boxes: [] }),
     exec: async (_owner, routeOwner, name, payload) => {
       execCall = { routeOwner, name, payload };
-      return { ok: true, exitCode: 0, stdout: "ok\n", stderr: "" };
+      return { ok: true, exitCode: 0, stdout: "ok\n", stderr: "", execMs: 4, bootMs: 0, kernel: { records: 1 }, warden: { stepText: "bash echo ok" } };
     },
   });
   const created = await h("create_spore", { name: "empty-repo", empty: true });
@@ -57,7 +57,11 @@ test("accountHandler supports exec_spore and create_spore empty: true", async ()
   const ran = await h("exec_spore", { name: "empty-repo", cmd: "echo ok", timeoutMs: 5000 });
   assert.equal(ran.ok, true);
   assert.equal(ran.exitCode, 0);
+  assert.equal(ran.kernel, undefined);
+  assert.equal(ran.warden, undefined);
   assert.deepEqual(execCall, { routeOwner: "acoyfellow", name: "empty-repo", payload: { cmd: "echo ok", timeoutMs: 5000 } });
+  const ranVerbose = await h("exec_spore", { name: "empty-repo", cmd: "echo ok", verbose: true });
+  assert.equal(ranVerbose.kernel.records, 1);
   const badExec = await h("exec_spore", { name: "empty-repo", cmd: "   " });
   assert.equal(badExec.ok, false);
 });
