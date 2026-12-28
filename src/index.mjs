@@ -5740,7 +5740,11 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
         );
         if (filesRes.ok) {
           const filesJson = await filesRes.json().catch(() => null);
-          const files = Array.isArray(filesJson?.files) ? filesJson.files : [];
+          let files = Array.isArray(filesJson?.files) ? filesJson.files : [];
+          if (files.length <= 4 && isArtifactsBound(env)) {
+            const lazy = await resolveLazyArtifactsList(env, target.box, target.record?.artifactsRepoId || "", files).catch(() => null);
+            if (lazy && lazy.files.length > files.length) {files = lazy.files;}
+          }
           const regularFiles = files.filter((f) => f && f.kind !== "dir" && typeof f.path === "string" && f.path.trim().length > 0);
           const preferred =
             regularFiles.find((f) => /^\/?readme(\.md|\.txt)?$/i.test(f.path)) ||
@@ -5760,9 +5764,14 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
             if (!clean || BINARY_EXT_RE.test(clean)) {return null;}
             const enc = clean.split("/").map(encodeURIComponent).join("/");
             const r = await stub.fetch(
-              new Request(`${internalOrigin}/files/${enc}?box=${encodeURIComponent(target.box)}`)
+              new Request(`${internalOrigin}/files/${enc}?box=${encodeURIComponent(target.box)}${repoIdParam}`)
             );
-            if (!r.ok) {return null;}
+            if (!r.ok) {
+              const artBytes = await readLazyArtifactsBlob(env, target.box, target.record?.artifactsRepoId || "", clean).catch(() => null);
+              if (!artBytes) {return null;}
+              const txt = new TextDecoder().decode(artBytes);
+              return txt.length <= 128 * 1024 ? txt : null;
+            }
             const txt = await r.text();
             return txt.length <= 128 * 1024 ? txt : null;
           };
@@ -6080,6 +6089,50 @@ async function lookupUserCellUrl(env, email) {
   const reg = await callBoxRegistryRoute(env, "GET", `/cell?email=${encodeURIComponent(email)}`);
   const cellUrl = String(reg.data?.cell?.cellUrl || "");
   return isValidCellUrl(cellUrl) ? cellUrl : "";
+}
+
+
+async function resolveLazyArtifactsList(env, boxName, repoId, existingFiles = []) {
+  if (!isArtifactsBound(env) || !boxName) {return null;}
+  const repoName = await resolveArtifactsRepoName({ boxName, repoId });
+  const repo = await env.ARTIFACTS.get(repoName).catch(() => null);
+  if (!repo) {return null;}
+  let lazyTree = await readArtifactsTreePaths({ repo, ref: "main" }).catch(() => null);
+  if (!lazyTree?.ok || !Array.isArray(lazyTree.entries) || lazyTree.entries.length === 0) {
+    lazyTree = await readArtifactsTreePaths({ repo, ref: "master" }).catch(() => null);
+  }
+  if (!lazyTree?.ok || !Array.isArray(lazyTree.entries) || lazyTree.entries.length === 0) {
+    return null;
+  }
+  const base = existingFiles.length <= 4 ? [] : existingFiles;
+  const seen = new Set(base.map((f) => String(f?.path || "").replace(/^\/+/, "")));
+  const merged = [...base];
+  for (const entry of lazyTree.entries) {
+    const cleanPath = String(entry?.path || "").replace(/^\/+/, "");
+    if (!cleanPath || seen.has(cleanPath)) {continue;}
+    merged.push({
+      path: `/${cleanPath}`,
+      kind: "file",
+      size: Number(entry?.size || 0),
+      updatedAt: 0,
+      artifactsBase: true,
+    });
+  }
+  merged.sort((a, b) => String(a.path).localeCompare(String(b.path)));
+  return { files: merged, truncated: Boolean(lazyTree.truncated) };
+}
+
+async function readLazyArtifactsBlob(env, boxName, repoId, relPath) {
+  if (!isArtifactsBound(env) || !boxName || !relPath) {return null;}
+  const repoName = await resolveArtifactsRepoName({ boxName, repoId });
+  const repo = await env.ARTIFACTS.get(repoName).catch(() => null);
+  if (!repo) {return null;}
+  const cleanRel = String(relPath || "").replace(/^\/+/, "");
+  let bytes = await readArtifactsFileBlob({ repo, ref: "main", path: cleanRel }).catch(() => null);
+  if (!bytes) {
+    bytes = await readArtifactsFileBlob({ repo, ref: "master", path: cleanRel }).catch(() => null);
+  }
+  return bytes;
 }
 
 async function handleCellForwarding(request, env, url) {
@@ -12048,11 +12101,27 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       if (target.record?.artifactsRepoId && !forwardUrl.searchParams.has("repoId")) {
         forwardUrl.searchParams.set("repoId", String(target.record.artifactsRepoId));
       }
-      const doRes = await stub.fetch(new Request(forwardUrl.toString(), {
+      let doRes = await stub.fetch(new Request(forwardUrl.toString(), {
         method: request.method,
         headers: forwardHeaders,
         body: forwardBody,
       }));
+      if (innerPath === "/files" && request.method === "GET" && doRes.ok && isArtifactsBound(env)) {
+        const doJson = await doRes.clone().json().catch(() => null);
+        const doFiles = Array.isArray(doJson?.files) ? doJson.files : [];
+        if (doFiles.length <= 4) {
+          const lazy = await resolveLazyArtifactsList(env, target.box, target.record?.artifactsRepoId || "", doFiles).catch(() => null);
+          if (lazy && lazy.files.length > doFiles.length) {
+            doRes = Response.json({ ok: true, files: lazy.files, lazyArtifacts: true, truncated: lazy.truncated });
+          }
+        }
+      }
+      if (doRes.status === 404 && (request.method === "GET" || request.method === "HEAD") && innerPath.startsWith("/files/") && isArtifactsBound(env)) {
+        const artBytes = await readLazyArtifactsBlob(env, target.box, target.record?.artifactsRepoId || "", decodeURIComponent(innerPath.slice("/files".length))).catch(() => null);
+        if (artBytes) {
+          doRes = new Response(request.method === "HEAD" ? null : artBytes, { status: 200, headers: { "content-type": "application/octet-stream", "content-length": String(artBytes.byteLength) } });
+        }
+      }
       if (
         doRes.status === 404 &&
         (request.method === "GET" || request.method === "HEAD") &&
