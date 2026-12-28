@@ -45,18 +45,22 @@ function positionFixedPopover(anchor: HTMLElement | null, pop: HTMLElement, maxW
   const clampedLeft = Math.max(inset, Math.min(rawLeft, vw - inset - panelW));
   pop.style.left = `${Math.round(clampedLeft)}px`;
   pop.style.right = "auto";
-  const topAnchor = anchorRect && anchorRect.height > 0 ? anchorRect.bottom + 8 : 112;
+  const topAnchor = anchorRect && anchorRect.height > 0 ? anchorRect.bottom + 8 : 56;
   const spaceBelow = vh - topAnchor - inset;
-  const spaceAbove = (anchorRect && anchorRect.height > 0 ? anchorRect.top : 112) - inset - 8;
+  const spaceAbove = (anchorRect && anchorRect.height > 0 ? anchorRect.top : 56) - inset - 8;
   const popHeight = pop.offsetHeight || 280;
   if (spaceBelow < Math.min(popHeight, 220) && spaceAbove > spaceBelow) {
-    const topPos = Math.max(inset, (anchorRect?.top ?? 112) - 8 - Math.min(popHeight, spaceAbove));
+    const topPos = Math.max(inset, (anchorRect?.top ?? 56) - 8 - Math.min(popHeight, spaceAbove));
     pop.style.top = `${Math.round(topPos)}px`;
     pop.style.maxHeight = `${Math.max(160, Math.round(spaceAbove))}px`;
   } else {
     pop.style.top = `${Math.round(Math.max(inset, topAnchor))}px`;
     pop.style.maxHeight = `${Math.max(160, Math.round(Math.max(spaceBelow, vh - topAnchor - inset)))}px`;
   }
+}
+
+function visibleAnchor(trigger: HTMLElement | null): HTMLElement | null {
+  return trigger && trigger.offsetWidth > 0 ? trigger : document.getElementById("btn-repo-more") || trigger;
 }
 
 function broadcastCloseOtherPopovers(source: string): void {
@@ -229,9 +233,7 @@ export const WatchPopoverMount = Mount.make(
 
         const reposition = () => {
           if (subOpen && activePop) {
-            const fallback = document.getElementById("btn-repo-more") || activeAnchor;
-            const anchor = activeAnchor && activeAnchor.offsetWidth > 0 ? activeAnchor : fallback;
-            positionFixedPopover(anchor, activePop, 320);
+            positionFixedPopover(visibleAnchor(activeAnchor), activePop, 320);
           }
         };
 
@@ -247,7 +249,7 @@ export const WatchPopoverMount = Mount.make(
           if (subOpen && ev.key === "Escape") {
             subOpen = false;
             render();
-            activeAnchor?.focus();
+            visibleAnchor(activeAnchor)?.focus();
           }
         };
 
@@ -467,7 +469,7 @@ export const ConnectPopoverMount = Mount.make(
 
         const reposition = () => {
           if (open && activePop) {
-            positionFixedPopover(activeTrigger, activePop, 400);
+            positionFixedPopover(visibleAnchor(activeTrigger), activePop, 400);
           }
         };
 
@@ -483,7 +485,7 @@ export const ConnectPopoverMount = Mount.make(
           if (open && ev.key === "Escape") {
             open = false;
             render();
-            activeTrigger?.focus();
+            visibleAnchor(activeTrigger)?.focus();
           }
         };
 
@@ -515,7 +517,25 @@ export const ConnectPopoverMount = Mount.make(
           trigger.id = "btn-shell-connect";
           trigger.setAttribute("aria-expanded", open ? "true" : "false");
           trigger.className = "sp-btn sp-btn-primary sp-header-action shrink-0";
-          trigger.textContent = "Connect ▾";
+          const plugSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          plugSvg.setAttribute("viewBox", "0 0 24 24");
+          plugSvg.setAttribute("fill", "none");
+          plugSvg.setAttribute("stroke", "currentColor");
+          plugSvg.setAttribute("stroke-width", "2");
+          plugSvg.setAttribute("stroke-linecap", "round");
+          plugSvg.setAttribute("stroke-linejoin", "round");
+          plugSvg.setAttribute("aria-hidden", "true");
+          plugSvg.setAttribute("class", "sp-repo-menu-icon w-4 h-4 shrink-0");
+          const plugPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          plugPath.setAttribute("d", "M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z");
+          plugSvg.append(plugPath);
+          const triggerLabel = document.createElement("span");
+          triggerLabel.textContent = "Connect";
+          const triggerCaret = document.createElement("span");
+          triggerCaret.className = "sp-repo-menu-caret";
+          triggerCaret.setAttribute("aria-hidden", "true");
+          triggerCaret.textContent = "▾";
+          trigger.append(plugSvg, triggerLabel, triggerCaret);
           trigger.onclick = (ev) => {
             ev.stopPropagation();
             const next = !open;
@@ -548,7 +568,7 @@ export const ConnectPopoverMount = Mount.make(
           popClose.onclick = () => {
             open = false;
             render();
-            activeTrigger?.focus();
+            visibleAnchor(activeTrigger)?.focus();
           };
           popHeader.append(popTitle, popClose);
           pop.append(popHeader);
