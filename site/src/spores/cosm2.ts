@@ -423,9 +423,6 @@ export function renderCosm2StatusElement(wire: string, opts?: RenderCosm2StatusO
     ["Try the COSM Lab →", "https://cosmic.customer0.dev/cosm"],
     ["Read the overview →", "https://coey.dev/cosm"],
   ];
-  if (opts?.hasProveReceipt) {
-    linkItems.push(["How verification works →", "https://prove.customer0.dev"]);
-  }
   for (const [label, href] of linkItems) {
     const a = document.createElement("a");
     a.href = href;

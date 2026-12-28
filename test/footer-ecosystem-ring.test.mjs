@@ -11,7 +11,6 @@ const EXPECTED_ECOSYSTEM_LINKS = [
   `${HTTPS}cosmic.customer0.dev/browser`,
   `${HTTPS}cosm-ui.customer0.dev`,
   `${HTTPS}cloudterm.customer0.dev`,
-  `${HTTPS}prove.customer0.dev`,
 ];
 
 test("SSR footer renders unified ecosystem ring links", async () => {

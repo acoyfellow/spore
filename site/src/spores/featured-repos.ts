@@ -19,15 +19,6 @@ export const FEATURED_REPOS: ReadonlyArray<FeaturedRepoEntry> = [
     tags: ["lobe", "lfm2", "wasm-simd", "durable-objects"],
   },
   {
-    name: "prove",
-    ownerHandle: "acoyfellow",
-    badge: "Verification",
-    title: "Shared Verification & Admission Engine",
-    summary: "https://prove.customer0.dev — Lane-based code verification, proofs, and admission gates.",
-    runtime: "worker",
-    tags: ["prove", "verification", "receipts"],
-  },
-  {
     name: "cosm-ui-ultra",
     ownerHandle: "acoyfellow",
     badge: "Ultra · 57 KB Wasm",
@@ -94,7 +85,6 @@ export const FEATURED_REPOS: ReadonlyArray<FeaturedRepoEntry> = [
 
 export const PROFILE_PINNED_REPOS: ReadonlyArray<string> = [
   "lobe",
-  "prove",
   "cosm-ui-ultra",
   "cosmic",
   "cloudterm",

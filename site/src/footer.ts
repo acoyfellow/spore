@@ -8,7 +8,6 @@ export const ECOSYSTEM_RING: ReadonlyArray<{ readonly label: string; readonly hr
   { label: "Cosmic Browser", href: `${HTTPS}cosmic.customer0.dev/browser` },
   { label: "cosm-ui", href: `${HTTPS}cosm-ui.customer0.dev` },
   { label: "Cloudterm", href: `${HTTPS}cloudterm.customer0.dev` },
-  { label: "Prove", href: `${HTTPS}prove.customer0.dev` },
 ];
 
 const DRAGON_BODY: ReadonlyArray<readonly [number, number]> = [

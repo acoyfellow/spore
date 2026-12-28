@@ -115,7 +115,6 @@ test("COSM/2 badge trigger, collapsible panel, raw wire, links, and Escape handl
     assert.deepEqual(hrefsWithProve, [
       "https://cosmic.customer0.dev/cosm",
       "https://coey.dev/cosm",
-      "https://prove.customer0.dev",
     ]);
   } finally {
     restore();
