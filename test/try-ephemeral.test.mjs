@@ -17,6 +17,9 @@ import {
   TRY_MAX_BOX_NAME_LENGTH,
   TRY_PREVIEW_OWNER,
   TRY_TTL_SECONDS,
+  extractTryToken,
+  mintTryToken,
+  verifyTryToken,
 } from "../src/try-ephemeral.mjs";
 
 const root = join(import.meta.dirname, "..");
@@ -140,4 +143,22 @@ test("try urls keep the anonymous preview route reachable", () => {
   assert.equal(urls.previewUrl, ORIGIN + "/apps/anon/try-1a2b3c4d/");
   assert.match(indexSource, /mount\.kind === "apps" && owner === TRY_PREVIEW_OWNER/);
   assert.match(indexSource, /ANON_OWNER_SUB/);
+});
+
+test("mintTryToken + verifyTryToken + buildTryPayload scope ephemeral pass to one try-* box", async () => {
+  const secret = "test-try-secret-0123456789";
+  const now = 1_700_000_000_000;
+  const token = await mintTryToken({ box: "try-deadbeef", secret, ttlSeconds: 3600, nowMs: now });
+  assert.ok(token.startsWith("try1."));
+  assert.equal(await verifyTryToken({ token, expectedBox: "try-deadbeef", secret, nowMs: now + 1000 }), true);
+  assert.equal(await verifyTryToken({ token, expectedBox: "try-otherbox", secret, nowMs: now + 1000 }), false);
+  assert.equal(await verifyTryToken({ token, expectedBox: "try-deadbeef", secret: "wrong-secret", nowMs: now + 1000 }), false);
+  assert.equal(await verifyTryToken({ token, expectedBox: "try-deadbeef", secret, nowMs: now + 3_700_000 }), false);
+  assert.equal(await verifyTryToken({ token: token.slice(0, -1) + (token.endsWith("A") ? "B" : "A"), expectedBox: "try-deadbeef", secret, nowMs: now + 1000 }), false);
+  const payload = buildTryPayload({ origin: "https://spore.customer0.dev", box: "try-deadbeef", tryToken: token });
+  assert.equal(payload.tryToken, token);
+  assert.ok(payload.execUrl.includes("try_token=" + encodeURIComponent(token)));
+  assert.ok(payload.mcpUrl.includes("try_token=" + encodeURIComponent(token)));
+  assert.equal(extractTryToken(new Request(payload.execUrl)), token);
+  assert.equal(extractTryToken(new Request("https://spore.customer0.dev/api/exec?box=try-deadbeef", { headers: { authorization: "Bearer " + token } })), token);
 });

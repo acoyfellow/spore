@@ -405,7 +405,11 @@ import {
   sanitizeTryBoxName,
   TRY_CORS_HEADERS,
   TRY_PREVIEW_OWNER,
+  TRY_BOX_PREFIX,
   TRY_TTL_SECONDS,
+  extractTryToken,
+  mintTryToken,
+  verifyTryToken,
 } from "./try-ephemeral.mjs";
 import { clampTimeoutMs, normalizeWorkspacePath, sanitizeBoxName } from "./shell.mjs";
 import { buildExecAuditReceipt, normalizeExecCapabilities } from "./exec-audit.mjs";
@@ -5418,10 +5422,20 @@ async function resolveAuthorizedBoxTarget(
         ))
   );
   const allowPublicShadowExec = effectiveAction === "exec" && !requireManage && !requireWrite && isPublicShadowDemo;
+  const rawTryToken = !identity?.authenticated ? extractTryToken(request) : "";
+  const tryTokenSecret = rawTryToken ? resolveSessionSecret(env, request) : "";
+  const validTryPass = Boolean(
+    rawTryToken &&
+      tryTokenSecret &&
+      !requireManage &&
+      cleanRaw.startsWith(TRY_BOX_PREFIX) &&
+      (await verifyTryToken({ token: rawTryToken, expectedBox: cleanRaw, secret: tryTokenSecret }))
+  );
   if (
     closedDefault &&
     !identity?.authenticated &&
     !allowPublicShadowExec &&
+    !validTryPass &&
     (requireManage || requireWrite || effectiveAction === "exec" || effectiveAction === "write" || effectiveAction === "append_log" || effectiveAction === "record_verdict" || effectiveAction === "merge")
   ) {
     return {
@@ -5448,6 +5462,14 @@ async function resolveAuthorizedBoxTarget(
         };
       }
       const isAnonScratch = String(reg.data.record.ownerSub || "") === ANON_OWNER_SUB;
+      if (validTryPass && !isAnonScratch) {
+        return {
+          ok: false,
+          status: 403,
+          code: "FORBIDDEN_TRY_SCOPE",
+          error: "Ephemeral try pass is only valid for anonymous try boxes.",
+        };
+      }
       const isCrew = identity?.authMode === "crew-passport" && Boolean(actor);
       if (isCrew && effectiveAction !== "read" && effectiveAction !== "git_read") {
         const ownership = evaluateCrewBoxOwnership({
@@ -8742,7 +8764,7 @@ async function createRegisteredSpore(env,identity,body) {
     description: body.description,
     identity,
   });
-  if (reg.ok && !reg.data?.existed && reg.data?.box?.doName && env.SPORE) {
+  if (!body.empty && reg.ok && !reg.data?.existed && reg.data?.box?.doName && env.SPORE) {
     const doName = reg.data.box.doName;
     const starterFiles = buildRuntimeStarterFiles({
       name: reg.data.box.name || body.name,
@@ -9859,8 +9881,10 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         actor: "anon",
         detail: String(request?.cf?.colo || "local"),
       });
+      const trySecret = resolveSessionSecret(env, request);
+      const tryToken = trySecret ? await mintTryToken({ box: tryDoName, secret: trySecret, ttlSeconds: TRY_TTL_SECONDS }) : "";
       return Response.json(
-        buildTryPayload({ origin: url.origin, box: tryDoName, ttlSeconds: TRY_TTL_SECONDS }),
+        buildTryPayload({ origin: url.origin, box: tryDoName, ttlSeconds: TRY_TTL_SECONDS, tryToken }),
         { status: 201, headers: TRY_CORS_HEADERS }
       );
     }
@@ -10144,7 +10168,22 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       if (identity?.crewError) {
         return Response.json(identity.crewError, { status: identity.crewError.status || 401 });
       }
-      if (!identity?.authenticated && String(env?.SPORE_OPEN_MODE || "").trim() !== "1") {
+      const mcpTryToken = !identity?.authenticated ? extractTryToken(request) : "";
+      const mcpQueryBox = sanitizeBoxName(url.searchParams.get("box") || "");
+      const mcpTrySecret = mcpTryToken ? resolveSessionSecret(env, request) : "";
+      const hasValidMcpTryPass = Boolean(
+        mcpTryToken &&
+          mcpTrySecret &&
+          mcpQueryBox.startsWith(TRY_BOX_PREFIX) &&
+          (await verifyTryToken({ token: mcpTryToken, expectedBox: mcpQueryBox, secret: mcpTrySecret }))
+      );
+      if (!identity?.authenticated && mcpTryToken && !hasValidMcpTryPass) {
+        return Response.json(
+          { ok: false, code: "AUTH_REQUIRED", error: "Invalid or expired ephemeral try pass." },
+          { status: 401, headers: { "cache-control": "no-store" } }
+        );
+      }
+      if (!identity?.authenticated && !hasValidMcpTryPass && String(env?.SPORE_OPEN_MODE || "").trim() !== "1") {
         let rawBodyText = "";
         let rpcBody = null;
         if (request.method === "POST") {
@@ -10223,6 +10262,19 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           list:async owner=>(await callBoxRegistry(env,'list',{identity:owner})).data,
           update:async (owner,routeOwner,name,patch)=>(await callBoxRegistry(env,'update',{name,routeOwner,patch,identity:owner})).data,
           remove:async (owner,routeOwner,name)=>(await callBoxRegistry(env,'delete',{name,routeOwner,identity:owner})).data,
+          exec:async (owner,routeOwner,name,payload)=>{
+            if (!env?.SPORE) {return {ok:false,code:'EXEC_UNAVAILABLE',error:'SPORE Durable Object binding unavailable.'};}
+            const reg=await callBoxRegistry(env,'get',{name,routeOwner,identity:owner});
+            if (!reg.data?.found || !reg.data?.record) {return {ok:false,code:'NOT_FOUND',error:'Repository not found.'};}
+            if (!reg.data?.manageCheck?.allow) {return {ok:false,code:'FORBIDDEN_NOT_OWNER',error:'Only the box owner can run commands in this repo.'};}
+            const doName=reg.data.record.doName;
+            const internalOrigin=['https:','','spore.internal'].join('/');
+            const stub=env.SPORE.get(env.SPORE.idFromName(doName));
+            const res=await stub.fetch(new Request(`${internalOrigin}/exec?box=${encodeURIComponent(doName)}`,{method:'POST',headers:{'content-type':'application/json','x-spore-box':doName},body:JSON.stringify(payload)}));
+            const body=await res.json().catch(()=>null);
+            if (!body || typeof body!=='object') {return {ok:false,code:'EXEC_FAILED',error:`Exec returned HTTP ${res.status}`};}
+            return {...body,ok:Boolean(res.ok && body.ok!==false),box:name,ownerHandle:routeOwner};
+          },
         });
         if (account) {return handleMcpRequest(request,env,url,{account});}
       }

@@ -6,6 +6,7 @@ export const TRY_PREVIEW_OWNER = "anon";
 export const TRY_MAX_BOX_NAME_LENGTH = 48;
 export const TRY_RATE_WINDOW_MS = 60 * 1000;
 export const TRY_RATE_MAX_PER_IP = 20;
+export const TRY_TOKEN_PREFIX = "try1.";
 
 export const TRY_CORS_HEADERS = Object.freeze({
   "access-control-allow-origin": "*",
@@ -13,6 +14,106 @@ export const TRY_CORS_HEADERS = Object.freeze({
   "access-control-allow-headers": "content-type",
   "cache-control": "no-store",
 });
+
+function bytesToBase64Url(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function base64UrlToBytes(input) {
+  const clean = String(input || "").trim();
+  if (!clean || !/^[A-Za-z0-9_-]+$/.test(clean)) {return null;}
+  const padded = clean.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (clean.length % 4)) % 4);
+  try {
+    const binary = atob(padded);
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      out[i] = binary.charCodeAt(i);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function timingSafeEqualBytes(a, b) {
+  if (!a || !b || a.length !== b.length) {return false;}
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
+async function signTryPayload(payloadB64, secret) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(String(secret)),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode("try1:" + payloadB64));
+  return new Uint8Array(sig);
+}
+
+export async function mintTryToken({ box = "", secret = "", ttlSeconds = TRY_TTL_SECONDS, nowMs = Date.now() } = {}) {
+  const cleanBox = String(box || "").trim();
+  const cleanSecret = String(secret || "").trim();
+  if (!cleanBox.startsWith(TRY_BOX_PREFIX) || !cleanSecret) {return "";}
+  const ttl = Math.max(60, Math.min(86400, Number(ttlSeconds) || TRY_TTL_SECONDS));
+  const payloadBytes = new TextEncoder().encode(JSON.stringify({ box: cleanBox, exp: Math.floor(nowMs + ttl * 1000) }));
+  const payloadB64 = bytesToBase64Url(payloadBytes);
+  const sigBytes = await signTryPayload(payloadB64, cleanSecret);
+  return TRY_TOKEN_PREFIX + payloadB64 + "." + bytesToBase64Url(sigBytes);
+}
+
+export async function verifyTryToken({ token = "", expectedBox = "", secret = "", nowMs = Date.now() } = {}) {
+  const raw = String(token || "").trim();
+  const cleanBox = String(expectedBox || "").trim();
+  const cleanSecret = String(secret || "").trim();
+  if (!raw.startsWith(TRY_TOKEN_PREFIX) || !cleanBox.startsWith(TRY_BOX_PREFIX) || !cleanSecret) {return false;}
+  const rest = raw.slice(TRY_TOKEN_PREFIX.length);
+  const dot = rest.indexOf(".");
+  if (dot <= 0 || dot === rest.length - 1 || rest.indexOf(".", dot + 1) !== -1) {return false;}
+  const payloadB64 = rest.slice(0, dot);
+  const sigB64 = rest.slice(dot + 1);
+  const payloadBytes = base64UrlToBytes(payloadB64);
+  const providedSig = base64UrlToBytes(sigB64);
+  if (!payloadBytes || !providedSig) {return false;}
+  const expectedSig = await signTryPayload(payloadB64, cleanSecret);
+  if (!timingSafeEqualBytes(providedSig, expectedSig)) {return false;}
+  let parsed;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(payloadBytes));
+  } catch {
+    return false;
+  }
+  if (!parsed || typeof parsed !== "object") {return false;}
+  if (String(parsed.box || "") !== cleanBox) {return false;}
+  return Number.isFinite(Number(parsed.exp)) && Number(parsed.exp) > nowMs;
+}
+
+export function extractTryToken(request) {
+  if (!request) {return "";}
+  try {
+    const parsed = new URL(request.url);
+    const fromQuery = String(parsed.searchParams.get("try_token") || "").trim();
+    if (fromQuery.startsWith(TRY_TOKEN_PREFIX)) {return fromQuery;}
+  } catch {
+    return "";
+  }
+  const auth = String(request.headers?.get?.("authorization") || "").trim();
+  if (/^bearer\s+/i.test(auth)) {
+    const bearer = auth.replace(/^bearer\s+/i, "").trim();
+    if (bearer.startsWith(TRY_TOKEN_PREFIX)) {return bearer;}
+  }
+  return "";
+}
 
 export function randomTrySuffix(byteCount = 4) {
   const size = Math.max(2, Math.min(16, Number(byteCount) || 4));
@@ -42,24 +143,26 @@ export function buildTryBoxName(raw = "") {
   return TRY_BOX_PREFIX + randomTrySuffix();
 }
 
-export function buildTryUrls({ origin = "", box = "" } = {}) {
+export function buildTryUrls({ origin = "", box = "", tryToken = "" } = {}) {
   const base = String(origin || "").replace(/\/+$/, "");
   const cleanBox = String(box || "").trim();
   const encodedBox = encodeURIComponent(cleanBox);
+  const tokenParam = tryToken ? "&try_token=" + encodeURIComponent(String(tryToken)) : "";
   return {
-    mcpUrl: base + "/mcp?box=" + encodedBox + "&mode=compact",
+    mcpUrl: base + "/mcp?box=" + encodedBox + "&mode=compact" + tokenParam,
     previewUrl: base + "/apps/" + TRY_PREVIEW_OWNER + "/" + encodedBox + "/",
     claimUrl: base + "/auth/login?next=" + encodeURIComponent("/apps/" + TRY_PREVIEW_OWNER + "/" + cleanBox + "/"),
-    execUrl: base + "/api/exec?box=" + encodedBox,
+    execUrl: base + "/api/exec?box=" + encodedBox + tokenParam,
   };
 }
 
-export function buildTryPayload({ origin = "", box = "", ttlSeconds = TRY_TTL_SECONDS } = {}) {
+export function buildTryPayload({ origin = "", box = "", ttlSeconds = TRY_TTL_SECONDS, tryToken = "" } = {}) {
   return {
     ok: true,
     box,
     ttlSeconds,
-    ...buildTryUrls({ origin, box }),
+    ...(tryToken ? { tryToken } : {}),
+    ...buildTryUrls({ origin, box, tryToken }),
   };
 }
 

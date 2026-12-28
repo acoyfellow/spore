@@ -6,19 +6,26 @@ const fields = {
   runtime: {type:'string', enum:listRuntimes().map(r=>r.id), default:'linux-do'},
   visibility: {type:'string', enum:['private','public'], default:'private'},
   description: {type:'string', maxLength:240},
+  empty: {type:'boolean', default:false},
 };
 const updateFields = {
   name: fields.name,
   visibility: fields.visibility,
   description: fields.description,
 };
+const execFields = {
+  name: fields.name,
+  cmd: {type:'string', minLength:1, maxLength:8192},
+  timeoutMs: {type:'number', minimum:100, maximum:60000},
+};
 export const accountTools = [
-  {name:'create_spore',description:'Create a new repo for the signed-in owner. Private by default. Does not overwrite. Use the returned mcpUrl to edit files.',inputSchema:{type:'object',properties:fields,required:['name'],additionalProperties:false}},
+  {name:'create_spore',description:'Create a new repo for the signed-in owner. Private by default. Does not overwrite. Pass empty: true to skip the initial starter commit. Use the returned mcpUrl to edit files.',inputSchema:{type:'object',properties:fields,required:['name'],additionalProperties:false}},
   {name:'list_boxes',description:'List accessible repositories, runtimes, and exact MCP, app, Git and source URLs. Unlike list_spores this lists actual boxes.',inputSchema:{type:'object',properties:{},additionalProperties:false}},
   {name:'update_spore',description:'Update visibility or description of an existing repo owned by the signed-in owner.',inputSchema:{type:'object',properties:updateFields,required:['name'],additionalProperties:false}},
+  {name:'exec_spore',description:'Run a shell or QuickJS command inside an existing repo owned by the signed-in owner. Returns exitCode, stdout, and stderr.',inputSchema:{type:'object',properties:execFields,required:['name','cmd'],additionalProperties:false}},
   {name:'delete_spore',description:'Delete an existing repo owned by the signed-in owner. Requires confirm: true.',inputSchema:{type:'object',properties:{name:fields.name,confirm:{type:'boolean'}},required:['name','confirm'],additionalProperties:false}},
 ];
-export function accountHandler({identity,origin,profile,create,list,update,remove}) {
+export function accountHandler({identity,origin,profile,create,list,update,remove,exec}) {
   if (!identity?.authenticated || !identity.user?.email || identity.authMode==='crew-passport' || identity.agent) {return null;}
   const describe = box => {
     const {name,ownerHandle,visibility,description,canManage}=box;
@@ -29,19 +36,20 @@ export function accountHandler({identity,origin,profile,create,list,update,remov
   return async (name,args) => {
     const isCreate=name==='create_spore';
     const isUpdate=name==='update_spore';
+    const isExec=name==='exec_spore';
     const isDelete=name==='delete_spore';
-    if (!isCreate && !isUpdate && !isDelete && name!=='list_boxes') {return {ok:false,code:'INVALID_ARGUMENTS'};}
+    if (!isCreate && !isUpdate && !isExec && !isDelete && name!=='list_boxes') {return {ok:false,code:'INVALID_ARGUMENTS'};}
     if (!args || typeof args!=='object' || Array.isArray(args)) {return {ok:false,code:'INVALID_ARGUMENTS'};}
     if (name==='list_boxes' && Object.keys(args).length>0) {return {ok:false,code:'INVALID_ARGUMENTS'};}
-    if (isCreate && Object.keys(args).some(k=>!Object.hasOwn(fields,k) || typeof args[k]!=='string')) {return {ok:false,code:'INVALID_ARGUMENTS'};}
+    if (isCreate && Object.keys(args).some(k=>!Object.hasOwn(fields,k) || (k==='empty' ? typeof args[k]!=='boolean' : typeof args[k]!=='string'))) {return {ok:false,code:'INVALID_ARGUMENTS'};}
     if (isUpdate && Object.keys(args).some(k=>!Object.hasOwn(updateFields,k) || typeof args[k]!=='string')) {return {ok:false,code:'INVALID_ARGUMENTS'};}
+    if (isExec && (Object.keys(args).some(k=>!Object.hasOwn(execFields,k)) || typeof args.name!=='string' || typeof args.cmd!=='string' || !args.cmd.trim() || args.cmd.length>8192 || (args.timeoutMs!==undefined && (!Number.isFinite(args.timeoutMs) || args.timeoutMs<100 || args.timeoutMs>60000)))) {return {ok:false,code:'INVALID_ARGUMENTS'};}
     if (isDelete && (Object.keys(args).some(k=>k!=='name' && k!=='confirm') || typeof args.name!=='string' || args.confirm!==true)) {return {ok:false,code:'INVALID_ARGUMENTS'};}
-    const {runtime='linux-do',visibility='private',description=''}=args;
+    const {runtime='linux-do',visibility='private',description='',empty=false}=args;
     const validName = typeof args.name==='string' && /^[a-z0-9][a-z0-9._-]{0,47}$/.test(args.name) && sanitizeRegistryBoxName(args.name)===args.name;
-    if ((isCreate || isUpdate || isDelete) && !validName) {return {ok:false,code:'INVALID_ARGUMENTS'};}
+    if ((isCreate || isUpdate || isExec || isDelete) && !validName) {return {ok:false,code:'INVALID_ARGUMENTS'};}
     if (isCreate && (!fields.visibility.enum.includes(visibility) || normalizeRuntimeId(runtime)!==runtime || description.length>240)) {return {ok:false,code:'INVALID_ARGUMENTS'};}
     if (isUpdate && ((args.visibility!==undefined && !fields.visibility.enum.includes(args.visibility)) || (args.description!==undefined && args.description.length>240) || (args.visibility===undefined && args.description===undefined))) {return {ok:false,code:'INVALID_ARGUMENTS'};}
-    // The Git service principal has a synthetic email. Only its server-issued admin subject selects the registered profile.
     const git=identity.authMode==='git-token';
     if (git && (!identity.user.isAdmin || identity.user.sub!=='acoyfellow')) {return {ok:false,code:'INVALID_PRINCIPAL'};}
     const p=await profile(git?'handle':'email',git?identity.user.sub:identity.user.email);
@@ -60,13 +68,19 @@ export function accountHandler({identity,origin,profile,create,list,update,remov
       if (!data?.ok || !data.box) {return {ok:false,code:data?.code||'UPDATE_FAILED'};}
       return {ok:true,box:describe(data.box)};
     }
+    if (isExec) {
+      if (typeof exec!=='function') {return {ok:false,code:'EXEC_UNAVAILABLE'};}
+      const data=await exec(owner,p.handle,args.name,{cmd:args.cmd,...(args.timeoutMs!==undefined?{timeoutMs:args.timeoutMs}:{})});
+      if (!data?.ok) {return {ok:false,code:data?.code||'EXEC_FAILED',...(data?.error?{error:data.error}:{})};}
+      return data;
+    }
     if (isDelete) {
       if (typeof remove!=='function') {return {ok:false,code:'DELETE_UNAVAILABLE'};}
       const data=await remove(owner,p.handle,args.name);
       if (!data?.ok) {return {ok:false,code:data?.code||'DELETE_FAILED'};}
       return {ok:true,deleted:true,name:args.name,ownerHandle:p.handle};
     }
-    const data=await create(owner,{name:args.name,runtime,visibility,description,image:'blank'});
+    const data=await create(owner,{name:args.name,runtime,visibility,description,image:'blank',empty:Boolean(empty)});
     if (!data?.ok || !data.box) {return {ok:false,code:data?.code||'CREATE_FAILED'};}
     if (data.box.ownerHandle!==p.handle || data.box.name!==args.name) {return {ok:false,code:'OWNER_ROUTE_MISMATCH'};}
     return {ok:true,created:!data.existed,box:describe(data.box)};

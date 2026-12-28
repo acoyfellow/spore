@@ -13,7 +13,7 @@ function setup(auth=identity){
  return async(method,name,args={},suffix='')=>{const url=new URL(origin+'/mcp'+suffix);const r=await handleMcpRequest(new Request(url,{method:'POST',body:JSON.stringify({jsonrpc:'2.0',id:1,method,params:{name,arguments:args}})}),{},url,{account});return r.json();};
 }
 test('account discovery, private default and exact routes; repeated create never changes visibility',async()=>{
- const rpc=setup();assert.deepEqual((await rpc('tools/list')).result.tools.map(t=>t.name),['create_spore','list_boxes','update_spore','delete_spore']);
+ const rpc=setup();assert.deepEqual((await rpc('tools/list')).result.tools.map(t=>t.name),['create_spore','list_boxes','update_spore','exec_spore','delete_spore']);
  const create=async p=>(await rpc('tools/call','create_spore',{name:'orbit',...p})).result.structuredContent;
  const a=await create({});assert.equal(a.created,true);assert.equal(a.box.mcpUrl,origin+'/mcp?owner=acoyfellow&box=orbit');
  const b=await create({visibility:'public'});assert.equal(b.created,false);assert.equal(b.box.visibility,'private');
@@ -30,4 +30,34 @@ test('reject invalid arguments, owner overrides, scoped credentials and anonymou
  const rpc=setup();for(const bad of [{name:'a/b'},{owner:'other'},{visibility:'unknown'},{runtime:'bad'},{name:'x'.repeat(49)}]){assert.equal((await rpc('tools/call','create_spore',{name:'abc',...bad})).result.isError,true);}
  assert.equal(accountHandler({identity:{...identity,authMode:'crew-passport'}}),null);assert.equal(accountHandler({}),null);
  assert.equal((await rpc('tools/call','list_boxes')).result.structuredContent.boxes.length,0);
+});
+
+test("accountHandler supports exec_spore and create_spore empty: true", async () => {
+  let createdBody = null;
+  let execCall = null;
+  const h = accountHandler({
+    identity: { authenticated: true, authMode: "oauth", user: { email: "jordan@example.com", sub: "u1" } },
+    origin: "https://spore.customer0.dev",
+    profile: async () => ({ email: "jordan@example.com", handle: "acoyfellow" }),
+    create: async (_owner, body) => {
+      createdBody = body;
+      return { ok: true, existed: false, box: { name: body.name, ownerHandle: "acoyfellow", visibility: body.visibility, description: body.description, canManage: true, labTags: ["runtime:linux-do"] } };
+    },
+    list: async () => ({ ok: true, boxes: [] }),
+    exec: async (_owner, routeOwner, name, payload) => {
+      execCall = { routeOwner, name, payload };
+      return { ok: true, exitCode: 0, stdout: "ok\n", stderr: "" };
+    },
+  });
+  const created = await h("create_spore", { name: "empty-repo", empty: true });
+  assert.equal(created.ok, true);
+  assert.equal(createdBody.empty, true);
+  const badEmpty = await h("create_spore", { name: "empty-repo", empty: "yes" });
+  assert.equal(badEmpty.ok, false);
+  const ran = await h("exec_spore", { name: "empty-repo", cmd: "echo ok", timeoutMs: 5000 });
+  assert.equal(ran.ok, true);
+  assert.equal(ran.exitCode, 0);
+  assert.deepEqual(execCall, { routeOwner: "acoyfellow", name: "empty-repo", payload: { cmd: "echo ok", timeoutMs: 5000 } });
+  const badExec = await h("exec_spore", { name: "empty-repo", cmd: "   " });
+  assert.equal(badExec.ok, false);
 });
