@@ -162,6 +162,46 @@ export async function seedArtifactsRepoFromFiles({
 
 
 export async function readArtifactsTreePaths({ repo, ref = "main", maxFiles = 10000 }) {
+  if (typeof repo?.readTreeAtPath === "function") {
+    const entriesOut = [];
+    let cursor = undefined;
+    let truncated = false;
+    let okFast = false;
+    for (let page = 0; page < 20 && entriesOut.length < maxFiles; page += 1) {
+      const listing = await repo.readTreeAtPath({
+        ref,
+        path: "",
+        recursive: true,
+        limit: Math.min(1000, maxFiles - entriesOut.length),
+        ...(cursor ? { cursor } : {}),
+      }).catch(() => null);
+      if (!listing || !Array.isArray(listing.entries)) {break;}
+      okFast = true;
+      for (const entry of listing.entries) {
+        if (entriesOut.length >= maxFiles) {
+          truncated = true;
+          break;
+        }
+        const rel = String(entry?.path || "").replace(/^\/+/, "");
+        if (!rel || rel === ".git" || rel.startsWith(".git/") || rel.includes("..")) {continue;}
+        if (entry.type === "blob" || entry.type === "exec") {
+          entriesOut.push({
+            path: rel,
+            hash: String(entry.hash || ""),
+            size: Number(entry.size || 0),
+          });
+        }
+      }
+      if (!listing.cursor || !listing.truncated) {
+        truncated = truncated || Boolean(listing.truncated);
+        break;
+      }
+      cursor = listing.cursor;
+    }
+    if (okFast && entriesOut.length > 0) {
+      return { ok: true, headOid: "", commit: null, entries: entriesOut, truncated };
+    }
+  }
   const commits = await repo.log({ ref, limit: 1 }).catch(() => []);
   if (!Array.isArray(commits) || commits.length === 0) {
     return { ok: true, headOid: "", commit: null, entries: [] };
@@ -210,6 +250,14 @@ export async function readArtifactsTreePaths({ repo, ref = "main", maxFiles = 10
 export async function readArtifactsFileBlob({ repo, ref = "main", path = "", maxFileBytes = 10 * 1024 * 1024 }) {
   const cleanPath = String(path || "").replace(/^\/+/, "");
   if (!cleanPath || cleanPath.includes("..")) {return null;}
+  if (typeof repo?.readFile === "function") {
+    const directBlob = await repo.readFile({ ref, path: cleanPath }).catch(() => null);
+    if (directBlob) {
+      const directBytes = new Uint8Array(await directBlob.arrayBuffer());
+      if (directBytes.length <= maxFileBytes) {return directBytes;}
+      return null;
+    }
+  }
   const segments = cleanPath.split("/").filter(Boolean);
   if (segments.length === 0) {return null;}
   const commits = await repo.log({ ref, limit: 1 }).catch(() => []);

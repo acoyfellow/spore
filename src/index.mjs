@@ -313,7 +313,7 @@ import {
   decodeReceivePackBytes,
   dispatchTrunkSync,
 } from "./trunk-sync.mjs";
-import { buildRuntimeStarterFiles, isUntouchedBlankScaffold } from "./spores/runtime-seed-files.mjs";
+import { buildRuntimeStarterFiles, isBlankOrScaffoldFileList, isUntouchedBlankScaffold } from "./spores/runtime-seed-files.mjs";
 import { shadowCheckWardenPath } from "./blood-wasm-guard.mjs";
 import {
   PageIfcTracker,
@@ -4181,7 +4181,7 @@ export class LinuxBox extends DurableObject {
       const hasCowEntries = Boolean(cowState && Array.isArray(cowState.treeEntries) && cowState.treeEntries.length > 0);
       const isEmptyOverlay = overlayFiles.length === 0 && !hasCowEntries;
       let isBlankOverlay = false;
-      if (!isEmptyOverlay && overlayFiles.length > 0 && overlayFiles.length <= 4 && !hasCowEntries) {
+      if (!isEmptyOverlay && overlayFiles.length > 0 && isBlankOrScaffoldFileList(overlayFiles) && !hasCowEntries) {
         const snap = Object.create(null);
         for (const f of overlayFiles) {
           const clean = String(f?.path || "").replace(/^\/+/, "");
@@ -5741,7 +5741,7 @@ async function preloadSsrRouteData(request, env, url, identity, extraBoot = null
         if (filesRes.ok) {
           const filesJson = await filesRes.json().catch(() => null);
           let files = Array.isArray(filesJson?.files) ? filesJson.files : [];
-          if (files.length <= 4 && isArtifactsBound(env)) {
+          if (isBlankOrScaffoldFileList(files) && isArtifactsBound(env)) {
             const lazy = await resolveLazyArtifactsList(env, target.box, target.record?.artifactsRepoId || "", files).catch(() => null);
             if (lazy && lazy.files.length > files.length) {files = lazy.files;}
           }
@@ -6104,7 +6104,7 @@ async function resolveLazyArtifactsList(env, boxName, repoId, existingFiles = []
   if (!lazyTree?.ok || !Array.isArray(lazyTree.entries) || lazyTree.entries.length === 0) {
     return null;
   }
-  const base = existingFiles.length <= 4 ? [] : existingFiles;
+  const base = isBlankOrScaffoldFileList(existingFiles) ? [] : existingFiles;
   const seen = new Set(base.map((f) => String(f?.path || "").replace(/^\/+/, "")));
   const merged = [...base];
   for (const entry of lazyTree.entries) {
@@ -12109,7 +12109,7 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       if (innerPath === "/files" && request.method === "GET" && doRes.ok && isArtifactsBound(env)) {
         const doJson = await doRes.clone().json().catch(() => null);
         const doFiles = Array.isArray(doJson?.files) ? doJson.files : [];
-        if (doFiles.length <= 4) {
+        if (isBlankOrScaffoldFileList(doFiles)) {
           const lazy = await resolveLazyArtifactsList(env, target.box, target.record?.artifactsRepoId || "", doFiles).catch(() => null);
           if (lazy && lazy.files.length > doFiles.length) {
             doRes = Response.json({ ok: true, files: lazy.files, lazyArtifacts: true, truncated: lazy.truncated });

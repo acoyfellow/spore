@@ -83,12 +83,29 @@ export function buildRuntimeStarterFiles({ name, runtime, image = "blank" } = {}
 }
 
 const BLANK_SCAFFOLD_PATHS = new Set(["README.md", "index.html", "main.sh", "spore.json"]);
+const SHELL_HISTORY_PATHS = new Set([".ash_history", ".bash_history", ".sh_history"]);
+
+export function isBlankOrScaffoldFileList(files) {
+  if (!Array.isArray(files) || files.length === 0) {return true;}
+  let nonHistoryCount = 0;
+  for (const f of files) {
+    const clean = String(typeof f === "string" ? f : f?.path || "").replace(/^\/+/, "");
+    if (!clean || SHELL_HISTORY_PATHS.has(clean)) {continue;}
+    nonHistoryCount += 1;
+    if (!BLANK_SCAFFOLD_PATHS.has(clean)) {return false;}
+  }
+  return nonHistoryCount <= 4;
+}
 
 export function isUntouchedBlankScaffold(fileMap) {
   const entries = fileMap instanceof Map ? Array.from(fileMap.entries()) : Object.entries(fileMap || {});
-  if (entries.length === 0 || entries.length > 4) {return false;}
+  const significant = entries.filter(([rawPath]) => {
+    const clean = String(rawPath || "").replace(/^\/+/, "");
+    return clean && !SHELL_HISTORY_PATHS.has(clean);
+  });
+  if (significant.length === 0 || significant.length > 4) {return false;}
   let readmeText = "";
-  for (const [rawPath, rawVal] of entries) {
+  for (const [rawPath, rawVal] of significant) {
     const clean = String(rawPath || "").replace(/^\/+/, "");
     if (!BLANK_SCAFFOLD_PATHS.has(clean)) {return false;}
     if (clean === "README.md") {
