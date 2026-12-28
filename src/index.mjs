@@ -7089,6 +7089,18 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     const res = await handleGitReceivePack({ request, url, box: resolvedBox, existingFileMap: fileMap, bodyBytes: body });
     if (res.ok && res.pushedFiles) {
       const stub = env.SPORE.get(env.SPORE.idFromName(resolvedBox));
+      const baseEntries = fileMap instanceof Map ? Object.fromEntries(fileMap) : (fileMap || {});
+      const nextSet = new Set(Object.keys(res.pushedFiles));
+      for (const oldPath of Object.keys(baseEntries)) {
+        if (!nextSet.has(oldPath)) {
+          const encodedPath = oldPath.split("/").map(encodeURIComponent).join("/");
+          await stub.fetch(
+            new Request(`https:${String.fromCharCode(47, 47)}spore.internal/files/${encodedPath}?box=${encodeURIComponent(resolvedBox)}`, {
+              method: "DELETE",
+            }),
+          );
+        }
+      }
       for (const [relPath, content] of Object.entries(res.pushedFiles)) {
         const encodedPath = relPath.split("/").map(encodeURIComponent).join("/");
         await stub.fetch(
@@ -7098,12 +7110,10 @@ async function handleGitRoutes(request, env, url, ctx = null) {
           }),
         );
       }
-      const baseEntries = fileMap instanceof Map ? Object.fromEntries(fileMap) : (fileMap || {});
-      const mergedMap = { ...baseEntries, ...res.pushedFiles };
       const seal = await sealCommitImprint({
         boxName: resolvedBox,
         commitOid: typeof res.newOid === "string" && res.newOid ? res.newOid : `push-${Date.now()}`,
-        fileMap: mergedMap,
+        fileMap: res.pushedFiles,
       });
       await persistImprintSeal(env, resolvedBox, seal).catch(() => null);
       emitSporeLiveEvent(env, ctx, {

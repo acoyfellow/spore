@@ -97,6 +97,10 @@ test("detectPreviewEntrypoint prefers a real JS worker entrypoint", () => {
     mode: "worker-js",
     entryPath: "worker.js",
   });
+  assert.deepEqual(detectPreviewEntrypoint({ "src/worker.mjs": "onmessage = (e) => postMessage(e.data);", "index.html": "<h1>x</h1>" }), {
+    mode: "static-html",
+    entryPath: "index.html",
+  });
 });
 
 test("detectPreviewEntrypoint finds static HTML workspaces", () => {

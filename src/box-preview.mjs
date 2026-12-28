@@ -79,12 +79,22 @@ function readCustomViewSpec(workspace) {
   }
 }
 
+function isWorkerModuleEntry(raw) {
+  const text = toText(raw);
+  const hasDefaultExport = /\bexport\s+default\b/.test(text) || /\bexport\s*\{[^}]*\bas\s+default\b/.test(text);
+  if (hasDefaultExport) {return true;}
+  const looksLikeBrowserWebWorker = /\b(?:self\.)?onmessage\s*=|\bself\.addEventListener\s*\(\s*["']message["']|\bpostMessage\s*\(|\bimportScripts\s*\(/.test(text);
+  return !looksLikeBrowserWebWorker;
+}
+
 export function detectPreviewEntrypoint(fileMap) {
   const workspace = normalizeWorkspace(fileMap);
   const customView = readCustomViewSpec(workspace);
   if (customView) {return customView;}
   for (const candidate of WORKER_ENTRY_CANDIDATES) {
-    if (workspace.has(candidate)) {return { mode: "worker-js", entryPath: candidate };}
+    if (workspace.has(candidate) && isWorkerModuleEntry(workspace.get(candidate))) {
+      return { mode: "worker-js", entryPath: candidate };
+    }
   }
   for (const candidate of STATIC_ENTRY_CANDIDATES) {
     if (workspace.has(candidate)) {return { mode: "static-html", entryPath: candidate };}
