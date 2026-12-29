@@ -8017,6 +8017,9 @@ async function handlePreviewRoutes(request, env, url) {
       });
     }
   }
+  if (/^\/apps\/[^/]+\/[^/]+$/.test(url.pathname)) {
+    return Response.redirect(`${url.origin}${url.pathname}/${url.search}`, 308);
+  }
   const preview = parseBranchPath(url.pathname);
   const mount = preview?.kind === "previews" ? preview : parseMount(url.pathname);
   if (mount?.kind === "apps" || mount?.kind === "previews") {
