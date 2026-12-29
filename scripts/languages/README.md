@@ -39,8 +39,8 @@ Extract the verified release archive into `BLOOD_DIR` (the CLI checks the
 pinned `blood` binary SHA-256 before running):
 
 ```
-BLOOD_DIR=/path/to/blood-0.0.23 node scripts/languages/blood.mjs examples/blood/main.blood check
-BLOOD_DIR=/path/to/blood-0.0.23 node scripts/languages/blood.mjs examples/blood/main.blood test
-BLOOD_DIR=/path/to/blood-0.0.23 node scripts/languages/blood.mjs examples/blood/main.blood run "hello from blood on spore"
-BLOOD_DIR=/path/to/blood-0.0.23 node scripts/languages/blood.mjs examples/blood/main.blood bench "hello from blood on spore" 5
+BLOOD_DIR=/path/to/blood-0.0.26 node scripts/languages/blood.mjs examples/blood/main.blood check
+BLOOD_DIR=/path/to/blood-0.0.26 node scripts/languages/blood.mjs examples/blood/main.blood test
+BLOOD_DIR=/path/to/blood-0.0.26 node scripts/languages/blood.mjs examples/blood/main.blood run "hello from blood on spore"
+BLOOD_DIR=/path/to/blood-0.0.26 node scripts/languages/blood.mjs examples/blood/main.blood bench "hello from blood on spore" 5
 ```

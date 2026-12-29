@@ -5,8 +5,8 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 export const BLOOD_PINS = {
-  "darwin-arm64": "50913458f1b8177e8a094bb49efec55f5c7d13c6fedd06feef828207a2eba1c6",
-  "linux-arm64": "aaa7315603a5396171a94babf95bfb3b499df3a542764e7154ce1366ef841580",
+  "darwin-arm64": "24396022cdd65d8bbf61c8f4d4e3e091847107a4add767a15f679929cf5aef7b",
+  "linux-arm64": "8d0df82d3051b200ef1c2b041ec62920c60455dab84893e99ebab2fb51ef47a0",
 };
 
 export function evaluateBlood(file, { dir = process.env.BLOOD_DIR, action = "run", repeat = 1, expected } = {}) {
@@ -16,7 +16,7 @@ export function evaluateBlood(file, { dir = process.env.BLOOD_DIR, action = "run
     throw new Error(`Unsupported Blood target: ${target}`);
   }
   if (!dir) {
-    throw new Error(`Set BLOOD_DIR to the pinned Blood v0.0.25 (${target}) toolchain`);
+    throw new Error(`Set BLOOD_DIR to the pinned Blood v0.0.26 (${target}) toolchain`);
   }
   if (!["check", "test", "run", "bench"].includes(action) || !Number.isInteger(repeat) || repeat < 1 || repeat > 20) {
     throw new Error("Invalid action or repeat count");
@@ -46,7 +46,7 @@ export function evaluateBlood(file, { dir = process.env.BLOOD_DIR, action = "run
   const checkRes = call(["check"]);
   const meta = {
     language: "blood",
-    version: "0.0.25",
+    version: "0.0.26",
     target,
     digest: actualHash,
     checkMs: checkRes.wallMs,
