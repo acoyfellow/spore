@@ -128,6 +128,28 @@ function displayHost(url: string): string {
   return url.replace(HTTPS_PREFIX, "").replace(HTTP_PREFIX, "").replace(/\/+$/, "");
 }
 
+
+function formatUpdatedLabel(iso?: string): string {
+  const raw = String(iso || "").trim();
+  if (!raw) {return "";}
+  const ts = Date.parse(raw);
+  if (!Number.isFinite(ts) || ts <= 0) {return "";}
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) {return "Updated just now";}
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) {return `Updated ${diffMin}m ago`;}
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) {return `Updated ${diffHr}h ago`;}
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 30) {return `Updated ${diffDay}d ago`;}
+  const d = new Date(ts);
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const sameYear = d.getUTCFullYear() === new Date().getUTCFullYear();
+  return sameYear
+    ? `Updated ${months[d.getUTCMonth()]} ${d.getUTCDate()}`
+    : `Updated ${months[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+}
+
 function runtimeFromBox(b: ProfileBoxItem): string {
   const tags = Array.isArray(b.tags) ? b.tags : Array.isArray(b.labTags) ? b.labTags : [];
   const found = tags.find((t: string) => String(t).startsWith("runtime:"));
@@ -1022,7 +1044,7 @@ const buildContributionGraph = (
                     b.description
                       ? h.p.class("text-xs text-[var(--sp-text-subtle)] m-0 leading-relaxed max-w-2xl").children(b.description)
                       : h.span.class("hidden").children(""),
-                    h.div.class("flex items-center gap-3.5 text-[11px] font-mono text-[var(--sp-text-muted)]").children(
+                    h.div.class("flex items-center gap-3.5 flex-wrap text-[11px] font-mono text-[var(--sp-text-muted)]").children(
                       h.span.class("inline-flex items-center gap-1.5").children(
                         h.span.class("w-2 h-2 rounded-full bg-[var(--sp-accent-dot)]").children(""),
                         rt
@@ -1030,7 +1052,14 @@ const buildContributionGraph = (
                       h.span.class("inline-flex items-center gap-1 tabular-nums").children(
                         forkIcon(h, "w-3 h-3"),
                         String(b.forks || 0)
-                      )
+                      ),
+                      (() => {
+                        const iso = b.updatedAt || b.createdAt || "";
+                        const label = formatUpdatedLabel(iso);
+                        return label
+                          ? h.time.attr("datetime", iso).attr("title", iso).class("tabular-nums").children(label)
+                          : h.span.class("hidden").children("");
+                      })()
                     )
                   ),
                   h.div.class("relative z-10 flex items-center gap-1.5 shrink-0").children(
@@ -1085,7 +1114,7 @@ const buildContributionGraph = (
                     b.description
                       ? h.p.class("text-xs text-[var(--sp-text-subtle)] m-0 leading-relaxed max-w-2xl").children(b.description)
                       : h.span.class("hidden").children(""),
-                    h.div.class("flex items-center gap-3.5 text-[11px] font-mono text-[var(--sp-text-muted)]").children(
+                    h.div.class("flex items-center gap-3.5 flex-wrap text-[11px] font-mono text-[var(--sp-text-muted)]").children(
                       h.span.class("inline-flex items-center gap-1.5").children(
                         h.span.class("w-2 h-2 rounded-full bg-[var(--sp-accent-dot)]").children(""),
                         runtimeFromBox(b)
@@ -1093,7 +1122,14 @@ const buildContributionGraph = (
                       h.span.class("inline-flex items-center gap-1 tabular-nums").children(
                         forkIcon(h, "w-3 h-3"),
                         String(b.forks || 0)
-                      )
+                      ),
+                      (() => {
+                        const iso = b.updatedAt || b.createdAt || "";
+                        const label = formatUpdatedLabel(iso);
+                        return label
+                          ? h.time.attr("datetime", iso).attr("title", iso).class("tabular-nums").children(label)
+                          : h.span.class("hidden").children("");
+                      })()
                     )
                   ),
                   starButton(b)
