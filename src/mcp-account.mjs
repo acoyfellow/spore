@@ -20,7 +20,7 @@ const execFields = {
   verbose: {type:'boolean', default:false},
 };
 export const accountTools = [
-  {name:'create_spore',description:'Create a new repo for the signed-in owner. Private by default. Does not overwrite. Pass empty: true to skip the initial starter commit. Use the returned mcpUrl to edit files.',inputSchema:{type:'object',properties:fields,required:['name'],additionalProperties:false}},
+  {name:'create_spore',description:'Create a new repo for the signed-in owner. Private by default. Does not overwrite. Empty by default (0 starter files so git push works cleanly). Pass empty: false to include starter template files. Use the returned mcpUrl to edit files.',inputSchema:{type:'object',properties:fields,required:['name'],additionalProperties:false}},
   {name:'list_boxes',description:'List accessible repositories, runtimes, and exact MCP, app, Git and source URLs. Unlike list_spores this lists actual boxes.',inputSchema:{type:'object',properties:{},additionalProperties:false}},
   {name:'update_spore',description:'Update visibility or description of an existing repo owned by the signed-in owner.',inputSchema:{type:'object',properties:updateFields,required:['name'],additionalProperties:false}},
   {name:'exec_spore',description:'Run a shell or QuickJS command inside an existing repo owned by the signed-in owner. Returns exitCode, stdout, and stderr.',inputSchema:{type:'object',properties:execFields,required:['name','cmd'],additionalProperties:false}},
@@ -46,7 +46,7 @@ export function accountHandler({identity,origin,profile,create,list,update,remov
     if (isUpdate && Object.keys(args).some(k=>!Object.hasOwn(updateFields,k) || typeof args[k]!=='string')) {return {ok:false,code:'INVALID_ARGUMENTS'};}
     if (isExec && (Object.keys(args).some(k=>!Object.hasOwn(execFields,k)) || typeof args.name!=='string' || typeof args.cmd!=='string' || !args.cmd.trim() || args.cmd.length>8192 || (args.timeoutMs!==undefined && (!Number.isFinite(args.timeoutMs) || args.timeoutMs<100 || args.timeoutMs>30000)) || (args.verbose!==undefined && typeof args.verbose!=='boolean'))) {return {ok:false,code:'INVALID_ARGUMENTS'};}
     if (isDelete && (Object.keys(args).some(k=>k!=='name' && k!=='confirm') || typeof args.name!=='string' || args.confirm!==true)) {return {ok:false,code:'INVALID_ARGUMENTS'};}
-    const {runtime='linux-do',visibility='private',description='',empty=false}=args;
+    const {runtime='linux-do',visibility='private',description='',empty=true}=args;
     const validName = typeof args.name==='string' && /^[a-z0-9][a-z0-9._-]{0,47}$/.test(args.name) && sanitizeRegistryBoxName(args.name)===args.name;
     if ((isCreate || isUpdate || isExec || isDelete) && !validName) {return {ok:false,code:'INVALID_ARGUMENTS'};}
     if (isCreate && (!fields.visibility.enum.includes(visibility) || normalizeRuntimeId(runtime)!==runtime || description.length>240)) {return {ok:false,code:'INVALID_ARGUMENTS'};}

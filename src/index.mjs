@@ -8880,7 +8880,8 @@ async function createRegisteredSpore(env,identity,body) {
     description: body.description,
     identity,
   });
-  if (!body.empty && reg.ok && !reg.data?.existed && reg.data?.box?.doName && env.SPORE) {
+  const shouldSeedStarter = body.empty === false || (body.empty !== true && typeof body.image === "string" && body.image !== "" && body.image !== "blank");
+  if (shouldSeedStarter && reg.ok && !reg.data?.existed && reg.data?.box?.doName && env.SPORE) {
     const doName = reg.data.box.doName;
     const starterFiles = buildRuntimeStarterFiles({
       name: reg.data.box.name || body.name,

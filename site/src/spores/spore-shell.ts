@@ -505,6 +505,79 @@ const SporeShellPtyMount = Mount.make(
     ).pipe(Effect.as(Component.noop))
 );
 
+const CopySnippetMount = Mount.make(
+  "CopySnippetMount",
+  { args: { text: Schema.String } },
+  (btn: HTMLElement, args) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const label = btn.querySelector<HTMLElement>("[data-copy-label]");
+        const idleText = label?.textContent || "Copy";
+        let timer: number | null = null;
+        let disposed = false;
+
+        const reset = () => {
+          timer = null;
+          btn.removeAttribute("data-copy-state");
+          if (label) {label.textContent = idleText;}
+        };
+        const show = (state: "copied" | "failed") => {
+          if (disposed) {return;}
+          if (timer !== null) {window.clearTimeout(timer);}
+          btn.setAttribute("data-copy-state", state);
+          if (label) {label.textContent = state === "copied" ? "Copied" : "Copy failed";}
+          timer = window.setTimeout(reset, 1600);
+        };
+        const onClick = () => {
+          if (!navigator.clipboard?.writeText) {
+            show("failed");
+            return;
+          }
+          navigator.clipboard.writeText(args.text).then(() => show("copied"), () => show("failed"));
+        };
+
+        btn.addEventListener("click", onClick);
+        return () => {
+          disposed = true;
+          if (timer !== null) {window.clearTimeout(timer);}
+          btn.removeEventListener("click", onClick);
+        };
+      }),
+      (stop) => Effect.sync(stop)
+    ).pipe(Effect.as(Component.noop))
+);
+
+const SHELL_HISTORY_PATHS = new Set([".ash_history", ".bash_history", ".sh_history"]);
+const SCAFFOLD_README_BASE_BYTES = 253;
+const SCAFFOLD_SEED_WINDOW_MS = 60_000;
+const SCAFFOLD_BYTES_BY_PATH: Readonly<Record<string, (nameLength: number) => number>> = {
+  "README.md": (n) => SCAFFOLD_README_BASE_BYTES + 3 * n,
+  "index.html": (n) => 419 + 2 * n,
+  "main.sh": () => 37,
+  "spore.json": (n) => 88 + n,
+};
+
+function listVisibleWorkFiles(files: RepoBrowserState["files"]): RepoBrowserState["files"] {
+  return files.filter((f) => f.kind !== "dir" && !SHELL_HISTORY_PATHS.has(f.path.replace(/^\/+/, "")));
+}
+
+function isUntouchedStarterScaffold(files: RepoBrowserState["files"]): boolean {
+  const readme = files.find((f) => f.path.replace(/^\/+/, "") === "README.md");
+  if (!readme) {return false;}
+  const nameLength = (readme.size - SCAFFOLD_README_BASE_BYTES) / 3;
+  if (!Number.isInteger(nameLength) || nameLength < 1) {return false;}
+  const sizesMatch = files.every((f) => SCAFFOLD_BYTES_BY_PATH[f.path.replace(/^\/+/, "")]?.(nameLength) === f.size);
+  if (!sizesMatch) {return false;}
+  const stamps = files.map((f) => parseUpdatedMs(f.updatedAt)).filter((ms) => ms > 0);
+  return stamps.length === 0 || Math.max(...stamps) - Math.min(...stamps) <= SCAFFOLD_SEED_WINDOW_MS;
+}
+
+function isEmptyOrUntouchedBlankScaffold(repo: RepoBrowserState): boolean {
+  if (repo.loading || repo.error || !repo.box) {return false;}
+  const files = listVisibleWorkFiles(repo.files);
+  return files.length === 0 || isUntouchedStarterScaffold(files);
+}
+
 export interface SporeSettingsHandlers<M> {
   readonly boxMeta: SavedBox | null;
   readonly shareEmailInput: string;
@@ -853,8 +926,100 @@ export function renderSporeShellView<M>(
       }));
   };
 
+  const renderCopyButton = (key: string, text: string, label: string, className: string) =>
+    h.button
+      .key(`copy-${key}-${text}`)
+      .attr("type", "button")
+      .attr("data-copy-snippet", key)
+      .class(`${className} data-[copy-state=copied]:text-[var(--sp-accent)] data-[copy-state=failed]:text-[var(--sp-danger)]`)
+      .onMount(CopySnippetMount({ text }))
+      .children(
+        copyIcon(h, "w-3.5 h-3.5 shrink-0"),
+        h.span.attr("data-copy-label", "1").attr("aria-live", "polite").children(label)
+      );
+
+  const renderSnippet = (key: string, title: string, code: string) =>
+    h.section.key(`snippet-${key}`).attr("aria-label", title).class("flex flex-col gap-2 min-w-0").children(
+      h.div.class("flex items-center justify-between gap-3 min-h-8").children(
+        h.h3.class("m-0 text-[13px] font-semibold text-[var(--sp-text)]").children(title),
+        renderCopyButton(key, code, "Copy", "sp-btn sp-btn-ghost sp-btn-xs shrink-0")
+      ),
+      h.pre
+        .class("m-0 px-3.5 py-3 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-recessed)] text-xs font-mono leading-relaxed text-[var(--sp-text)] whitespace-pre overflow-x-auto")
+        .children(code)
+    );
+
+  const renderEmptyRepositoryPane = () => {
+    const starterFiles = listVisibleWorkFiles(repo.files);
+    const mcpEndpoint = `${origin}/mcp?owner=${encodeURIComponent(meta.ownerHandle)}&box=${encodeURIComponent(meta.boxName)}`;
+    const pushLines = [`git remote add origin ${cloneUrl}`, "git push -u origin main"];
+
+    return h.div.class("h-full w-full overflow-y-auto bg-[var(--sp-base)]").children(
+      h.div
+        .id("shell-empty-repo")
+        .class("max-w-[760px] w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 flex flex-col gap-8")
+        .children(
+          h.div.class("flex flex-col gap-5").children(
+            h.div.class("flex flex-col gap-1.5").children(
+              h.h2.class("m-0 text-xl sm:text-2xl font-semibold tracking-tight text-[var(--sp-text)]").children("This spore is empty."),
+              h.p.class("m-0 text-sm text-[var(--sp-text-subtle)]").children("Push via Git or create a file to start building.")
+            ),
+            h.div.class("flex flex-wrap items-center gap-2").children(
+              h.button
+                .attr("type", "button")
+                .id("btn-shell-empty-new-file")
+                .class("sp-btn sp-btn-primary sp-btn-sm")
+                .on("click", opts.onShellAction("open-new-file"))
+                .children(plusIcon(h, "w-4 h-4 shrink-0"), h.span.children("Create a file")),
+              h.button
+                .attr("type", "button")
+                .id("btn-shell-empty-terminal")
+                .attr("aria-expanded", shell.terminal.open ? "true" : "false")
+                .class("sp-btn sp-btn-secondary sp-btn-sm")
+                .on("click", opts.onShellAction("toggle-terminal"))
+                .children(terminalIcon(h, "w-4 h-4 shrink-0"), h.span.children(shell.terminal.open ? "Hide terminal" : "Open terminal")),
+              renderCopyButton("clone", `git clone ${cloneUrl}`, "Copy clone command", "sp-btn sp-btn-secondary sp-btn-sm")
+            )
+          ),
+          h.div.class("flex flex-col gap-6 pt-6 border-t border-[var(--sp-hairline)]").children(
+            renderSnippet("push-existing", "Push an existing repository from your machine", pushLines.join("\n")),
+            renderSnippet(
+              "create-new",
+              "Or create a new repository on the command line",
+              ['git init -b main && git add . && git commit -m "init"', ...pushLines].join("\n")
+            ),
+            h.p.class("m-0 text-xs text-[var(--sp-text-subtle)]").children(
+              "First push? Run ",
+              h.code.class("font-mono text-[var(--sp-text)]").children("spore login"),
+              " once, or ",
+              h.a.attr("href", "/account").class("text-[var(--sp-accent)] hover:underline").children("create an access token"),
+              "."
+            ),
+            renderSnippet("mcp-endpoint", "MCP endpoint", mcpEndpoint)
+          ),
+          starterFiles.length > 0
+            ? h.details.id("shell-empty-starter-files").class("text-xs text-[var(--sp-text-muted)]").children(
+                h.summary.class("inline-flex items-center min-h-8 cursor-pointer hover:text-[var(--sp-text)] hover:underline").children("View legacy starter files"),
+                h.div.class("mt-1 flex flex-wrap gap-x-4 gap-y-1").children(
+                  ...starterFiles.map((f) => {
+                    const path = f.path.replace(/^\/+/, "");
+                    return h.button
+                      .key(`starter-${path}`)
+                      .attr("type", "button")
+                      .class("inline-flex items-center min-h-8 font-mono text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] hover:underline cursor-pointer")
+                      .on("click", opts.onShellAction("select-file", path))
+                      .children(path);
+                  })
+                )
+              )
+            : h.span.class("hidden").children("")
+        )
+    );
+  };
+
   const renderFilesHomePane = (dir: string) => {
     const cleanDir = dir.replace(/^\/+|\/+$/g, "");
+    if (!cleanDir && !opts.connectMeta?.readOnly && isEmptyOrUntouchedBlankScaffold(repo)) {return renderEmptyRepositoryPane();}
     const dirSegments = cleanDir ? cleanDir.split("/").filter(Boolean) : [];
     const parentDir = dirSegments.length > 1 ? dirSegments.slice(0, -1).join("/") : "";
     const entries = findTreeChildrenAt(tree, cleanDir);

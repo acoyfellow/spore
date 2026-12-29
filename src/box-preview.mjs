@@ -1,4 +1,5 @@
 import { gitClonePath, mountPath } from "../shared/canonical-route.mjs";
+import { isUntouchedBlankScaffold } from "./spores/runtime-seed-files.mjs";
 import {
   basePath,
   injectViteDevHtml,
@@ -130,6 +131,9 @@ export function detectPreviewEntrypoint(fileMap) {
     if (workspace.has(candidate) && isWorkerModuleEntry(workspace.get(candidate))) {
       return { mode: "worker-js", entryPath: candidate };
     }
+  }
+  if (isUntouchedBlankScaffold(workspace)) {
+    return { mode: "directory", entryPath: null };
   }
   for (const candidate of STATIC_ENTRY_CANDIDATES) {
     if (workspace.has(candidate)) {return { mode: "static-html", entryPath: candidate };}
@@ -751,6 +755,44 @@ function renderDirectoryPreviewHtml({ boxName, workspace, origin, owner, appBase
   const base = trimOrigin(origin);
   const cloneUrl = owner ? base + gitClonePath(owner,box) : "";
   const previewUrl = appBase ? base + basePath(appBase) + "/" : owner ? base + mountPath(owner,box) : "";
+  if (workspace.size === 0 || isUntouchedBlankScaffold(workspace)) {
+    const pushUrl = cloneUrl || `${base}/git/${encodeURIComponent(box)}.git`;
+    const repoUrl = owner ? `${base}/${encodeURIComponent(owner)}/${encodeURIComponent(box)}` : base;
+    return [
+      "<!doctype html>",
+      "<html lang=\"en\">",
+      "<head>",
+      "<meta charset=\"utf-8\" />",
+      "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />",
+      `<title>${escapeHtml(box)} · empty spore</title>`,
+      "<style>",
+      ":root{color-scheme:dark light;--bg:#0a0b0d;--card:#111317;--line:#22262e;--fg:#f4f4f5;--mut:#9ca3af;--acc:#22c55e;--code:#0d1117}",
+      "@media(prefers-color-scheme:light){:root{--bg:#f8f9fa;--card:#ffffff;--line:#e5e7eb;--fg:#111827;--mut:#6b7280;--acc:#15803d;--code:#f3f4f6}}",
+      "body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--fg);font:14px/1.6 system-ui,-apple-system,sans-serif}",
+      "main{width:100%;max-width:640px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:28px}",
+      ".badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);font:11px/1.2 ui-monospace,monospace;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}",
+      "h1{margin:14px 0 6px;font-size:20px;font-weight:600;letter-spacing:-.01em}",
+      "p{margin:0 0 18px;color:var(--mut)}",
+      "pre{margin:8px 0 16px;padding:12px 14px;border-radius:10px;background:var(--code);border:1px solid var(--line);font:12px/1.55 ui-monospace,monospace;overflow-x:auto}",
+      "a{color:var(--acc);text-decoration:none;font-weight:500}",
+      "a:hover{text-decoration:underline}",
+      "</style>",
+      "</head>",
+      "<body>",
+      "<main>",
+      `<span class="badge">empty spore · nothing deployed yet</span> <span class="badge">${workspace.size} files</span>`,
+      `<h1>${escapeHtml(box)} has no app yet</h1>`,
+      "<p>This box workspace is empty. Push code via Git or add files in the repository to render a live preview here.</p>",
+      "<div><strong>Push from local Git</strong></div>",
+      `<pre>git remote add origin ${escapeHtml(pushUrl)}\ngit push -u origin main</pre>`,
+      "<div><strong>Clone</strong></div>",
+      `<pre>git clone ${escapeHtml(pushUrl)}</pre>`,
+      `<p style="margin:0"><a href="${escapeHtml(repoUrl)}" target="_top">Open repository</a></p>`,
+      "</main>",
+      "</body>",
+      "</html>",
+    ].join("\n");
+  }
   const files = [...workspace.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const docsFile = findPrimaryDocsFile(workspace);
   const docsBlock = docsFile
