@@ -22,15 +22,23 @@ const MAX_EMBED_BYTES = 1_048_576;
 const WORKER_ENTRY_CANDIDATES = [
   "worker.js",
   "worker.mjs",
+  "worker.ts",
+  "worker.mts",
   "src/worker.js",
   "src/worker.mjs",
+  "src/worker.ts",
+  "src/worker.mts",
   "src/index.js",
   "src/index.mjs",
+  "src/index.ts",
+  "src/index.mts",
   "index.js",
   "index.mjs",
+  "index.ts",
+  "index.mts",
 ];
 const STATIC_ENTRY_CANDIDATES = ["index.html", "public/index.html"];
-const MODULE_EXTENSIONS = [".js", ".mjs", ".json"];
+const MODULE_EXTENSIONS = [".js", ".mjs", ".ts", ".mts", ".tsx", ".jsx", ".json"];
 const PREVIEW_HTML_CSP =
   "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' wss: https:; object-src 'none'; base-uri 'self'";
 
@@ -70,7 +78,7 @@ function readCustomViewSpec(workspace) {
     }
     const clean = normalizePath(view);
     if (!clean || !workspace.has(clean)) {return null;}
-    if (/\.(js|mjs)$/i.test(clean)) {return { mode: "worker-js", entryPath: clean };}
+    if (/\.(js|mjs|ts|mts)$/i.test(clean)) {return { mode: "worker-js", entryPath: clean };}
     if (/\.html?$/i.test(clean)) {return { mode: "static-html", entryPath: clean };}
     if (/\.(md|markdown|txt)$/i.test(clean)) {return { mode: "markdown-docs", entryPath: clean };}
     return null;
@@ -87,10 +95,37 @@ function isWorkerModuleEntry(raw) {
   return !looksLikeBrowserWebWorker;
 }
 
+
+function readWranglerMainEntry(workspace) {
+  for (const cfgName of ["wrangler.jsonc", "wrangler.json"]) {
+    const raw = workspace.get(cfgName);
+    if (!raw) {continue;}
+    try {
+      const jsoncRe = new RegExp(
+        `"(?:\\\\.|[^"\\\\])*"|${SLASH}\\*[\\s\\S]*?\\*${SLASH}|${SLASH}${SLASH}[^\\n]*`,
+        "g"
+      );
+      const stripped = toText(raw)
+        .replace(jsoncRe, (m) => (m.startsWith("\"") ? m : ""))
+        .replace(/,\s*([}\]])/g, "$1");
+      const parsed = JSON.parse(stripped);
+      const main = typeof parsed?.main === "string" ? normalizePath(parsed.main) : "";
+      if (main && workspace.has(main) && /\.(js|mjs|ts|mts)$/i.test(main)) {
+        return main;
+      }
+    } catch {}
+  }
+  return "";
+}
+
 export function detectPreviewEntrypoint(fileMap) {
   const workspace = normalizeWorkspace(fileMap);
   const customView = readCustomViewSpec(workspace);
   if (customView) {return customView;}
+  const wranglerMain = readWranglerMainEntry(workspace);
+  if (wranglerMain && isWorkerModuleEntry(workspace.get(wranglerMain))) {
+    return { mode: "worker-js", entryPath: wranglerMain };
+  }
   for (const candidate of WORKER_ENTRY_CANDIDATES) {
     if (workspace.has(candidate) && isWorkerModuleEntry(workspace.get(candidate))) {
       return { mode: "worker-js", entryPath: candidate };
@@ -451,8 +486,19 @@ async function runWorkerPreviewInLoader({
   }
 }
 
+function compileTsModuleText(text) {
+  return stripSimpleTypeScript(
+    String(text || "")
+      .replaceAll(/^\s*export\s+type\s+\{[^}]*\}(?:\s*from\s+[^;]+)?;?\s*$/gm, "")
+      .replaceAll(/\s+satisfies\s+[A-Za-z0-9_<>.|\s\[\]]+/g, "")
+  );
+}
+
 function toLoaderModuleValue(path, text) {
   const lower = String(path || "").toLowerCase();
+  if (lower.endsWith(".ts") || lower.endsWith(".mts") || lower.endsWith(".tsx") || lower.endsWith(".jsx")) {
+    return { js: compileTsModuleText(text) };
+  }
   if (lower.endsWith(".mjs")) {return { js: text };}
   if (lower.endsWith(".json")) {
     try {
@@ -464,14 +510,33 @@ function toLoaderModuleValue(path, text) {
   return text;
 }
 
+function registerLoaderAliases(modules, path, modVal) {
+  modules[path] = modVal;
+  const tsMatch = /^(.*)\.(ts|mts|tsx|jsx)$/i.exec(path);
+  if (tsMatch) {
+    const base = tsMatch[1];
+    const jsAlias = `${base}.js`;
+    const mjsAlias = `${base}.mjs`;
+    if (!(jsAlias in modules)) {modules[jsAlias] = modVal;}
+    if (!(mjsAlias in modules)) {modules[mjsAlias] = modVal;}
+    if (!(base in modules)) {modules[base] = modVal;}
+  }
+}
+
 function buildPreviewModules({ workspace, mode, entryPath }) {
   if (mode === "worker-js") {
     const modules = {};
     for (const [path, bytes] of workspace) {
-      if (isModulePath(path)) {modules[path] = toLoaderModuleValue(path, toText(bytes));}
+      if (isModulePath(path)) {
+        registerLoaderAliases(modules, path, toLoaderModuleValue(path, toText(bytes)));
+      }
     }
-    modules[entryPath] = toLoaderModuleValue(entryPath, toText(workspace.get(entryPath)));
-    return { mainModule: entryPath, modules };
+    const entryVal = toLoaderModuleValue(entryPath, toText(workspace.get(entryPath)));
+    registerLoaderAliases(modules, entryPath, entryVal);
+    const mainModule = /\.(ts|mts|tsx|jsx)$/i.test(entryPath)
+      ? entryPath.replace(/\.(ts|mts|tsx|jsx)$/i, ".js")
+      : entryPath;
+    return { mainModule, modules };
   }
   const routes = buildPreviewRoutes({ workspace, mode, entryPath, boxName: "box", origin: DEFAULT_ORIGIN });
   return { mainModule: PREVIEW_MAIN_MODULE, modules: { [PREVIEW_MAIN_MODULE]: buildRouteWorkerSource(routes) } };
