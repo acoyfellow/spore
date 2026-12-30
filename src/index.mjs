@@ -8215,10 +8215,12 @@ async function handlePreviewRoutes(request, env, url) {
   const preview = customMount ? null : parseBranchPath(url.pathname);
   const mount = customMount || (preview?.kind === "previews" ? preview : parseMount(url.pathname));
   if (mount?.kind === "apps" || mount?.kind === "previews") {
+    const t0 = Date.now();
     const { owner, name: box, subpath } = mount;
     let target = mount.parent
       ? await resolveBranchRoute(mount, (name, routeOwner) => resolveAuthorizedBoxTarget(name, request, env, { routeOwner }))
       : await resolveAuthorizedBoxTarget(box, request, env, { routeOwner: owner });
+    const tAuth = Date.now() - t0;
     if (!target.ok && !mount.parent && mount.kind === "apps" && owner === TRY_PREVIEW_OWNER) {
       const anonPreview = await resolveAuthorizedBoxTarget(box, request, env);
       if (anonPreview.ok && String(anonPreview.record?.ownerSub || "") === ANON_OWNER_SUB) {
@@ -8267,9 +8269,12 @@ async function handlePreviewRoutes(request, env, url) {
         setCachedPreviewFileMap(target.box, previewEpoch, fileMap);
       }
     }
+    const tFiles = Date.now() - t0 - tAuth;
     const appBase = mount.customDomain ? "" : (mount.parent ? previewPath(owner, mount.parent, box) : mountPath(owner, box)).slice(0, -1);
     const options={env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,previewEpoch};
     const output=await serveBoxLivePreview(options);
+    const tPreview = Date.now() - t0 - tAuth - tFiles;
+    const timingHeader = `auth;dur=${tAuth},files;dur=${tFiles},preview;dur=${tPreview},cache=${fileMap ? 1 : 0};desc="${previewEpoch}"`;
     const res=isolatePreview(target.record?.visibility==='private' ? await privateModules(output,{...options,read:async path=>{
       const stub=env.SPORE.get(env.SPORE.idFromName(target.box));
       const rel=path.split('/').map(encodeURIComponent).join('/');
@@ -8293,6 +8298,7 @@ async function handlePreviewRoutes(request, env, url) {
         }
         bodyHtml = injectPreviewClaimsBridge(bodyHtml, { boxName: box, owner, bridgeNonce });
       }
+      headers.set("server-timing", timingHeader);
       return new Response(
         injectPreviewScoutSensor(bodyHtml, box, {
           inline: includeInline,
@@ -8305,7 +8311,9 @@ async function handlePreviewRoutes(request, env, url) {
         }
       );
     }
-    return res;
+    const timedHeaders = new Headers(res.headers);
+    timedHeaders.set("server-timing", timingHeader);
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers: timedHeaders });
   }
   return null;
 }
