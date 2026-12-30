@@ -4303,14 +4303,19 @@ export class LinuxBox extends DurableObject {
         return Response.json({ ok: false, error: ensured.error || "Artifacts repo unavailable." }, { status: 404 });
       }
       const defaultBranch = String(body?.ref || ensured.info?.defaultBranch || "main");
-      const synced = await readArtifactsTreeFiles({
-        repo: ensured.repo,
-        ref: defaultBranch,
-        maxFiles: 1000,
-        maxFileBytes: 4 * 1024 * 1024,
-        skipOversized: true,
-        concurrency: 16,
-      });
+      let synced;
+      try {
+        synced = await readArtifactsTreeFiles({
+          repo: ensured.repo,
+          ref: defaultBranch,
+          maxFiles: 1000,
+          maxFileBytes: 1500 * 1024,
+          skipOversized: true,
+          concurrency: 16,
+        });
+      } catch (err) {
+        return Response.json({ ok: false, stage: "readArtifactsTreeFiles", error: String(err?.message || err) }, { status: 500 });
+      }
       if (!synced?.ok || !synced.headOid) {
         return Response.json({ ok: true, skipped: "empty_repo" });
       }
@@ -7091,7 +7096,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
       repo: ensured.repo,
       ref: defaultBranch,
       maxFiles: 1000,
-      maxFileBytes: 4 * 1024 * 1024,
+      maxFileBytes: 1500 * 1024,
       skipOversized: true,
     });
     const files = synced?.files || {};

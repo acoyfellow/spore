@@ -421,7 +421,7 @@ export async function proxyArtifactsGitHttp({
           repo,
           ref: defaultBranch,
           maxFiles: 1000,
-          maxFileBytes: 4 * 1024 * 1024,
+          maxFileBytes: 1500 * 1024,
           skipOversized: true,
         }).catch(() => null);
         if (synced && synced.ok && synced.headOid) {
