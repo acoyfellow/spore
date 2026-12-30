@@ -3,6 +3,7 @@ import { animatedSporeMark, appShell } from "./chrome";
 import type { AuthState, SavedBox, TopBarProps } from "./chrome";
 import type { ActiveLabId } from "./droplet";
 import { LAB_CATALOG } from "./labs-catalog";
+import { renderAgentConnectCard } from "./spores/agent-connect-card";
 import { FEATURED_REPOS } from "./spores/featured-repos";
 import type { FeaturedRepoEntry } from "./spores/featured-repos";
 import {
@@ -238,19 +239,6 @@ function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
             .id("btn-home-signin")
             .class("sp-btn sp-btn-secondary no-underline")
             .children("Sign in with Cloudflare"),
-          h.button
-            .attr("type", "button")
-            .id("btn-copy-agent-instruction-home")
-            .key("copy-agent-home-out")
-            .class("sp-btn sp-btn-ghost sp-btn-icon")
-            .onMount(
-              CopyAgentInstructionMount({
-                boxName: "demo",
-                repoSlug: "",
-                label: "Copy Agent Instruction",
-              })
-            )
-            .children(""),
           h.a
             .attr("href", "/explore")
             .id("btn-home-explore")
@@ -271,60 +259,7 @@ function renderLoggedOutHome<M>(h: Html.H<M>, p: HomePageProps<M>) {
         )
       ),
 
-    h.section
-      .attr("aria-label", "Point your agent")
-      .class("sp-surface p-5 sm:p-6 flex flex-col gap-3 max-w-3xl")
-      .children(
-        h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-          h.div.class("flex items-center gap-2").children(
-            terminalIcon(h, "w-4 h-4 text-[var(--sp-text-subtle)] shrink-0"),
-            h.h2.class("m-0 text-sm font-semibold text-[var(--sp-text)]").children("Point your agent in 10 seconds")
-          ),
-          h.a
-            .attr("href", "/SKILL.md")
-            .class("text-xs font-mono text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] no-underline")
-            .children("SKILL.md · /llms.txt →")
-        ),
-        h.div.class("grid grid-cols-1 gap-2").children(
-          ...[
-            {
-              id: "agent-cmd-claude",
-              label: "Claude Code",
-              cmd: "claude mcp add --transport http spore https://spore.customer0.dev/mcp?box=quickstart",
-            },
-            {
-              id: "agent-cmd-cursor",
-              label: "Cursor / MCP",
-              cmd: '{ "mcpServers": { "spore": { "url": "https://spore.customer0.dev/mcp?box=quickstart" } } }',
-            },
-            {
-              id: "agent-cmd-skill",
-              label: "Any Agent",
-              cmd: "curl -fsSL https://spore.customer0.dev/SKILL.md",
-            },
-          ].map((row) =>
-            h.div
-              .key(row.id)
-              .class("flex items-center justify-between gap-3 px-3 py-2 rounded-lg border border-[var(--sp-hairline)] bg-[var(--sp-base)] min-w-0")
-              .children(
-                h.div.class("flex items-center gap-3 min-w-0 flex-1").children(
-                  h.span.class("text-[11px] font-mono font-medium text-[var(--sp-text-subtle)] w-20 shrink-0").children(row.label),
-                  h.code.class("text-xs font-mono text-[var(--sp-text)] truncate").children(row.cmd)
-                ),
-                h.button
-                  .attr("type", "button")
-                  .class("sp-btn sp-btn-ghost sp-btn-sm shrink-0 text-xs font-mono")
-                  .on("click", () => {
-                    if (typeof navigator !== "undefined" && navigator.clipboard) {
-                      void navigator.clipboard.writeText(row.cmd);
-                    }
-                    return p.onBoxFilter(p.boxFilter);
-                  })
-                  .children("Copy")
-              )
-          )
-        )
-      ),
+    renderAgentConnectCard(h),
 
     h.section
       .attr("aria-label", "Featured runnable repositories")

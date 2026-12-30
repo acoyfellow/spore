@@ -173,6 +173,7 @@ import { runVekletLab } from "./veklet.mjs";
 import { runTriadSwarm } from "./spores/heal-swarm.mjs";
 import { buildBoxPreviewManifest, detectPreviewEntrypoint, serveBoxLivePreview } from "./box-preview.mjs";
 import { applyBoardClaim, applyBoardPost, buildBoardStatus, validBoardSessionId, validBoardTaskId } from "./board.mjs";
+import { buildInstallScript } from "./install-script.mjs";
 import { RailReleaseStore, runRailReleasePipeline } from "./rail-gate.mjs";
 import { buildPlan9BrowserFiles, runCdpBrowserAction } from "./browser-engine.mjs";
 import { DEFAULT_VFS_SERVICES, HotSwapVfsRegistry } from "./vfs-registry.mjs";
@@ -10375,7 +10376,17 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         { status: result.status || (result.ok ? 200 : 400), headers: { "cache-control": "no-store" } },
       );
     }
-    if (url.pathname === "/SKILL.md" || url.pathname === "/skill.md") {
+    if (url.pathname === "/install.sh" && (request.method === "GET" || request.method === "HEAD")) {
+      const body = buildInstallScript(url.origin);
+      return new Response(request.method === "HEAD" ? null : body, {
+        headers: {
+          "content-type": "text/x-shellscript; charset=utf-8",
+          "access-control-allow-origin": "*",
+          "cache-control": "public, max-age=300",
+        },
+      });
+    }
+        if (url.pathname === "/SKILL.md" || url.pathname === "/skill.md") {
       return new Response(buildSkillMd(url.origin), {
         headers: {
           "content-type": "text/markdown; charset=utf-8",
