@@ -1,8 +1,9 @@
 import { gitClonePath, mountPath } from "../shared/canonical-route.mjs";
 import { isUntouchedBlankScaffold } from "./spores/runtime-seed-files.mjs";
 import { PREVIEW_OBJECTS_ENV, readObjectBindings } from "./preview-objects.mjs";
-import { attachPreviewBindings, listAssetPaths, readAssetConfig, rebaseAssetUrls } from "./preview-assets.mjs";
-import { loadPrebuiltFiles, readPrebuiltEntries } from "./preview-prebuilt.mjs";
+import { attachPreviewBindings, readAssetConfig } from "./preview-assets.mjs";
+import { cspAllowsInlineScript, readPreflight, rebasePreviewHtml } from "./preview-urls.mjs";
+import { loadPrebuiltFiles } from "./preview-prebuilt.mjs";
 import { PREVIEW_COMPILER_VERSION, buildPreviewModuleGraph } from "./preview-modules.mjs";
 import {
   basePath,
@@ -237,6 +238,9 @@ export async function serveBoxLivePreview({
   }
   const loader = env?.LOADER;
   const method = String(request?.method || "GET").toUpperCase();
+
+  const preflight = mode === "worker-js" && appBase ? readPreflight(request) : null;
+  if (preflight) {return new Response(null, { status: 204, headers: { ...previewHeaders, ...preflight } });}
 
   if (mode === "worker-js") {
     if (!loader || typeof loader.get !== "function") {
@@ -529,7 +533,6 @@ async function runWorkerPreviewInLoader({
     });
     return serveRoute({ routes, subpath, method, previewHeaders: fallbackHeaders, box, mode: fallbackMode });
   };
-  const assets = readAssetConfig(config);
   const hasDocument = STATIC_ENTRY_CANDIDATES.some((candidate) => workspace.has(candidate)) || workspace.has("README.md");
   const isRoot = normalizeRoute(subpath) === "/";
   try {
@@ -578,12 +581,10 @@ async function runWorkerPreviewInLoader({
       }
     }
     const output = mergePreviewHeaders(response, previewHeaders);
-    if (!appBase || !assets || !isRead || !/^text\/html\b/i.test(output.headers.get("content-type") || "")) {return output;}
-    const names = [...workspace.keys(), ...readPrebuiltEntries(workspace).map(({ path }) => path)];
-    const assetUrls = listAssetPaths(names, assets).map((path) => `/${path.slice(assets.root.length)}`);
-    if (assetUrls.length === 0) {return output;}
+    if (!appBase || !isRead || !/^text\/html\b/i.test(output.headers.get("content-type") || "")) {return output;}
     for (const name of ["content-length", "etag"]) {output.headers.delete(name);}
-    const rebased = method === "HEAD" ? null : rebaseAssetUrls(await output.text(), appBase, assetUrls);
+    const inlineScript = cspAllowsInlineScript(output.headers.get("content-security-policy"));
+    const rebased = method === "HEAD" || !output.body ? null : rebasePreviewHtml(await output.text(), appBase, { inlineScript });
     return new Response(rebased, { status: output.status, statusText: output.statusText, headers: output.headers });
   } catch (error) {
     const errMessage = String(error?.message || error);

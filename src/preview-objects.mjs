@@ -1,4 +1,6 @@
 export const PREVIEW_OBJECTS_ENV = "__SPORE_PREVIEW_OBJECTS";
+export const PREVIEW_TICKET_HEADER = "x-spore-preview-ticket";
+const TICKET_MS = 10_000;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const isIdentifier = (value) => typeof value === "string" && IDENTIFIER.test(value);
 const LIMITS = Object.freeze({ bindings: 16, objects: 32, keyLength: 1024, idleMs: 24 * 60 * 60 * 1000 });
@@ -20,6 +22,7 @@ export function createPreviewObjectHost({ ctx, loadWorker, now = Date.now, limit
   const { sql } = ctx.storage;
   sql.exec("CREATE TABLE IF NOT EXISTS preview_objects (name TEXT PRIMARY KEY, used_at INTEGER NOT NULL)");
   const running = new Map();
+  const tickets = new Map();
 
   const remove = (name) => {
     running.delete(name);
@@ -27,7 +30,25 @@ export function createPreviewObjectHost({ ctx, loadWorker, now = Date.now, limit
     sql.exec("DELETE FROM preview_objects WHERE name = ?", name);
   };
 
-  return {
+  const host = {
+    issueTicket(object) {
+      const at = now();
+      for (const [id, { expires }] of tickets) {if (expires <= at) {tickets.delete(id);}}
+      const ticket = crypto.randomUUID();
+      tickets.set(ticket, { object, expires: at + TICKET_MS });
+      return ticket;
+    },
+
+    redeem(request) {
+      const ticket = request.headers.get(PREVIEW_TICKET_HEADER);
+      const issued = tickets.get(ticket);
+      tickets.delete(ticket);
+      if (!issued || issued.expires <= now()) {return new Response("Invalid preview ticket", { status: 403 });}
+      const headers = new Headers(request.headers);
+      headers.delete(PREVIEW_TICKET_HEADER);
+      return host.get(issued.object).fetch(new Request(request, { headers }));
+    },
+
     get({ target, className, key }) {
       if (!isIdentifier(className) || typeof key !== "string" || !key || key.length > limits.keyLength) {
         throw new TypeError("Invalid preview Durable Object name");
@@ -47,4 +68,5 @@ export function createPreviewObjectHost({ ctx, loadWorker, now = Date.now, limit
       return ctx.facets.get(name, async () => ({ class: loadWorker(target).getDurableObjectClass(className), id: key }));
     },
   };
+  return host;
 }

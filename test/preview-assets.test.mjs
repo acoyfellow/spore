@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { serveBoxLivePreview } from "../src/box-preview.mjs";
-import { attachPreviewBindings, listAssetPaths, readAssetConfig, rebaseAssetUrls } from "../src/preview-assets.mjs";
+import { attachPreviewBindings, listAssetPaths, readAssetConfig } from "../src/preview-assets.mjs";
 
 const config = { assets: { binding: "ASSETS", directory: "./site/dist" } };
 const typeFor = (path) => (path.endsWith(".html") ? "text/html" : "text/plain");
@@ -57,12 +57,6 @@ test("object and class Workers both receive the binding and keep their other env
     constructor(ctx, env) {this.seen = [ctx, env];}
   }
   assert.deepEqual(new (wrapPreviewWorker(Entry, addA))("ctx", { KEY: 2 }).seen, ["ctx", { KEY: 2, A: 1 }]);
-});
-
-test("only known asset urls are moved under the preview path", () => {
-  const html = '<head></head><script type="module" src="/a.js?v=1"></script><link href="/a.js"><a href="/a.js">x</a><img src="//cdn/a.js"><img src="/api/x">';
-  assert.equal(rebaseAssetUrls(html, "/apps/o/b", ["/a.js"]),
-    '<head><meta name="spore-app-base" content="/apps/o/b"></head><script type="module" src="/apps/o/b/a.js?v=1"></script><link href="/apps/o/b/a.js"><a href="/a.js">x</a><img src="//cdn/a.js"><img src="/api/x">');
 });
 
 test("previews hand assets to the isolate and leave custom-domain html untouched", async () => {

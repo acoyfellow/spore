@@ -172,7 +172,8 @@ import { runMarioVmLab } from "./spores/mario-vm.mjs";
 import { runVekletLab } from "./veklet.mjs";
 import { runTriadSwarm } from "./spores/heal-swarm.mjs";
 import { buildBoxPreviewManifest, detectPreviewEntrypoint, loadPreviewObjectWorker, serveBoxLivePreview } from "./box-preview.mjs";
-import { createPreviewObjectHost, previewObjectHostName } from "./preview-objects.mjs";
+import { PREVIEW_TICKET_HEADER, createPreviewObjectHost, previewObjectHostName } from "./preview-objects.mjs";
+import { cspAllowsInlineScript } from "./preview-urls.mjs";
 import { applyBoardClaim, applyBoardPost, buildBoardStatus, validBoardSessionId, validBoardTaskId } from "./board.mjs";
 import { buildInstallScript } from "./install-script.mjs";
 import { RailReleaseStore, runRailReleasePipeline } from "./rail-gate.mjs";
@@ -787,7 +788,7 @@ export class LinuxBox extends DurableObject {
     return this.registryServices;
   }
 
-  getPreviewObject(target, className, key) {
+  getPreviewObjectHost() {
     this.previewObjectHost ||= createPreviewObjectHost({
       ctx: this.ctx,
       loadWorker: (next) => loadPreviewObjectWorker({
@@ -797,7 +798,15 @@ export class LinuxBox extends DurableObject {
         objects: this.ctx.exports.PreviewObjects({ props: next }),
       }),
     });
-    return this.previewObjectHost.get({ target, className, key });
+    return this.previewObjectHost;
+  }
+
+  getPreviewObject(target, className, key) {
+    return this.getPreviewObjectHost().get({ target, className, key });
+  }
+
+  previewObjectTicket(target, className, key) {
+    return this.getPreviewObjectHost().issueTicket({ target, className, key });
   }
 
   previewObjectFetch(target, className, key, request) {
@@ -2216,6 +2225,7 @@ export class LinuxBox extends DurableObject {
   }
 
   async fetch(request) {
+    if (request.headers.has(PREVIEW_TICKET_HEADER)) {return this.getPreviewObjectHost().redeem(request);}
     const url = new URL(request.url);
     const currentVersion = resolveDeployVersion(this.env);
     if (this.vm && this.bootedWorkerVersion && this.bootedWorkerVersion !== currentVersion) {
@@ -7776,27 +7786,6 @@ async function handleCommunityRoutes(request, env, url) {
   return null;
 }
 
-function cspAllowsInlineScript(cspHeader) {
-  const raw = String(cspHeader || "").trim();
-  if (!raw) {return true;}
-  const policies = raw.split(",").map((p) => p.trim()).filter(Boolean);
-  for (const policy of policies) {
-    const dirs = policy.split(";").map((d) => d.trim()).filter(Boolean);
-    let scriptSrc = "";
-    let defaultSrc = "";
-    for (const d of dirs) {
-      const lower = d.toLowerCase();
-      if (lower.startsWith("script-src ") || lower === "script-src") {scriptSrc = lower;}
-      else if (lower.startsWith("default-src ") || lower === "default-src") {defaultSrc = lower;}
-    }
-    const effective = scriptSrc || defaultSrc;
-    if (effective && !effective.includes("'unsafe-inline'")) {
-      return false;
-    }
-  }
-  return true;
-}
-
 const PREVIEW_FILEMAP_CACHE = new Map();
 const PREVIEW_FILEMAP_CACHE_MAX_ENTRIES = 16;
 const PREVIEW_FILEMAP_CACHE_MAX_BYTES = 24 * 1024 * 1024;
@@ -9408,6 +9397,15 @@ async function handleControlPlaneRoutes(request, env, url, ctx = null) {
 export class PreviewObjects extends WorkerEntrypoint {
   host() {
     return this.env.SPORE.get(this.env.SPORE.idFromName(previewObjectHostName(this.ctx.props.scope)));
+  }
+
+  fetch(request) {
+    if (!request.headers.has(PREVIEW_TICKET_HEADER)) {return new Response("Invalid preview ticket", { status: 403 });}
+    return this.host().fetch(request);
+  }
+
+  objectTicket(className, key) {
+    return this.host().previewObjectTicket(this.ctx.props, className, key);
   }
 
   objectFetch(className, key, request) {

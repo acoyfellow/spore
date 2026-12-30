@@ -34,12 +34,18 @@ export function createPreviewNamespace(objects, className) {
     toString: () => [...new TextEncoder().encode(name)].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
     equals: (other) => other?.key === name,
   });
+  const fetchObject = async (id, request) => {
+    if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") {return objects.objectFetch(className, id.key, request);}
+    const headers = new Headers(request.headers);
+    headers.set("x-spore-preview-ticket", await objects.objectTicket(className, id.key));
+    return objects.fetch(new Request(request, { headers }));
+  };
   const get = (id) => new Proxy({}, {
     get(_target, property) {
       if (property === "id") {return id;}
       if (property === "name") {return id.name;}
       if (typeof property !== "string" || property === "then") {return undefined;}
-      if (property === "fetch") {return (input, init) => objects.objectFetch(className, id.key, new Request(input, init));}
+      if (property === "fetch") {return (input, init) => fetchObject(id, new Request(input, init));}
       return (...args) => objects.objectCall(className, id.key, property, args);
     },
   });
@@ -80,7 +86,6 @@ export function wrapPreviewWorker(worker, extend) {
 `;
 const MAX_ASSET_BYTES = 16 * 1024 * 1024;
 const MAX_ASSET_FILES = 1000;
-const ASSET_URL_ATTRIBUTE = /(<(?:script|link|img|source|video)\b[^>]*?\s(?:src|href|poster)=)(["'])(\/(?!\/)[^"']*)\2/gi;
 
 function toBuffer(content) {
   const view = typeof content === "string" ? new TextEncoder().encode(content) : content;
@@ -134,12 +139,4 @@ export { c${index} as ${name} };`),
     "export default wrapPreviewWorker(user.default, extend);",
   ].join("\n");
   return { mainModule: PREVIEW_MAIN, modules };
-}
-
-export function rebaseAssetUrls(html, appBase, assetPaths) {
-  const known = new Set(assetPaths);
-  const escaped = appBase.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
-  const rebased = html.replace(ASSET_URL_ATTRIBUTE, (match, head, quote, url) =>
-    known.has(url.replace(/[?#].*$/, "")) ? `${head}${quote}${escaped}${url}${quote}` : match);
-  return rebased.replace(/<head(?:\s[^>]*)?>/i, (head) => `${head}<meta name="spore-app-base" content="${escaped}">`);
 }

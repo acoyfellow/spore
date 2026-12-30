@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { loadPreviewObjectWorker, serveBoxLivePreview } from "../src/box-preview.mjs";
 import { attachPreviewBindings } from "../src/preview-assets.mjs";
-import { PREVIEW_OBJECTS_ENV, createPreviewObjectHost, previewObjectHostName, readObjectBindings } from "../src/preview-objects.mjs";
+import { PREVIEW_OBJECTS_ENV, PREVIEW_TICKET_HEADER, createPreviewObjectHost, previewObjectHostName, readObjectBindings } from "../src/preview-objects.mjs";
 
 const objects = [{ binding: "BOX", className: "Box" }];
 const configText = '{"main":"src/index.js","durable_objects":{"bindings":[{"name":"BOX","class_name":"Box"}]}}';
@@ -58,6 +58,25 @@ test("the preview namespace maps ids, fetch and methods onto the scratch stub", 
   assert.equal(await (await env.BOX.get(id).fetch("https://x/a")).text(), "ok");
   assert.equal(await env.BOX.getByName("n").add(2, 3), 5);
   assert.deepEqual(calls, [["fetch", "Box", "caf\u00e9", "https://x/a"], ["call", "Box", "n", "add", [2, 3]]]);
+});
+
+test("websocket upgrades use a one-use ticket", async () => {
+  const { createEnvExtender } = await loadRuntime();
+  const seen = [];
+  const stub = { objectTicket: async (...args) => `ticket ${args.join(" ")}`, fetch: async (request) => {seen.push(request.headers.get(PREVIEW_TICKET_HEADER)); return new Response();} };
+  const env = createEnvExtender({ assets: null, objects, internal: PREVIEW_OBJECTS_ENV })({ [PREVIEW_OBJECTS_ENV]: stub });
+  await env.BOX.getByName("n").fetch("https://x/ws", { headers: { upgrade: "websocket" } });
+  assert.deepEqual(seen, ["ticket Box n"]);
+
+  const { host, state } = createHost();
+  host.get = ({ key }) => ({ fetch: (request) => new Response(`${key} ${request.headers.has(PREVIEW_TICKET_HEADER)}`) });
+  const redeem = (ticket) => host.redeem(new Request("https://x/ws", { headers: { [PREVIEW_TICKET_HEADER]: ticket } }));
+  const ticket = host.issueTicket({ key: "n" });
+  assert.equal(await redeem(ticket).text(), "n false");
+  assert.equal(redeem(ticket).status, 403);
+  const late = host.issueTicket({ key: "n" });
+  state.at += 10_000;
+  assert.equal(redeem(late).status, 403);
 });
 
 test("object classes are exported with the extended env", () => {
