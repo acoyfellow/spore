@@ -41,6 +41,7 @@ const WORKER_ENTRY_CANDIDATES = [
 ];
 const STATIC_ENTRY_CANDIDATES = ["index.html", "public/index.html"];
 const MODULE_EXTENSIONS = [".js", ".mjs", ".ts", ".mts", ".tsx", ".jsx", ".json"];
+const MISSING_BINDING_ERROR = /Cannot read properties of undefined \(reading '(?:get|put|list|fetch|getByName|idFromName|prepare|run|send|match|connect)'\)/;
 const PREVIEW_HTML_CSP =
   "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' wss: https:; object-src 'none'; base-uri 'self'";
 
@@ -98,7 +99,7 @@ function isWorkerModuleEntry(raw) {
 }
 
 
-function readWranglerMainEntry(workspace) {
+function readWranglerConfig(workspace) {
   for (const cfgName of ["wrangler.jsonc", "wrangler.json"]) {
     const raw = workspace.get(cfgName);
     if (!raw) {continue;}
@@ -111,13 +112,26 @@ function readWranglerMainEntry(workspace) {
         .replace(jsoncRe, (m) => (m.startsWith("\"") ? m : ""))
         .replace(/,\s*([}\]])/g, "$1");
       const parsed = JSON.parse(stripped);
-      const main = typeof parsed?.main === "string" ? normalizePath(parsed.main) : "";
-      if (main && workspace.has(main) && /\.(js|mjs|ts|mts)$/i.test(main)) {
-        return main;
-      }
+      if (parsed && typeof parsed === "object") {return parsed;}
     } catch {}
   }
-  return "";
+  return null;
+}
+
+function readWranglerMainEntry(workspace) {
+  const config = readWranglerConfig(workspace);
+  const main = typeof config?.main === "string" ? normalizePath(config.main) : "";
+  return main && workspace.has(main) && /\.(js|mjs|ts|mts)$/i.test(main) ? main : "";
+}
+
+function findDeclaredAsset(workspace, subpath) {
+  const directory = readWranglerConfig(workspace)?.assets?.directory;
+  if (typeof directory !== "string") {return "";}
+  const root = normalizePath(directory);
+  const rel = normalizePath(subpath);
+  const base = [root, rel].filter(Boolean).join("/");
+  const candidates = [rel ? base : "", rel ? `${base}.html` : "", base ? `${base}/index.html` : "index.html"];
+  return candidates.find((path) => path && workspace.has(path)) || "";
 }
 
 export function detectPreviewEntrypoint(fileMap) {
@@ -448,6 +462,14 @@ async function runWorkerPreviewInLoader({
   const scopeLabel = isolateScope || box;
   const contentHash = await hashPreviewWorkspace(scopeLabel, entryPath, workspace);
   const isolateId = `spore-preview-${slugify(scopeLabel, 24)}-${contentHash}`;
+  const isRead = method === "GET" || method === "HEAD";
+  const serveDeclaredAsset = (reason) => {
+    const path = findDeclaredAsset(workspace, subpath);
+    if (!path) {return null;}
+    const routes = { [normalizeRoute(subpath)]: assetRoute(path, workspace.get(path)) };
+    const headers = { ...previewHeaders, "X-Spore-Preview-Fallback": reason };
+    return serveRoute({ routes, subpath, method, previewHeaders: headers, box, mode: "worker-js" });
+  };
   try {
     const worker = loader.get(isolateId, async () => {
       const { mainModule, modules } = buildPreviewModules({ workspace, mode: "worker-js", entryPath });
@@ -488,17 +510,27 @@ async function runWorkerPreviewInLoader({
       body,
     });
     const response = await entrypoint.fetch(forwarded);
+    if (response.status === 404 && isRead) {
+      const asset = serveDeclaredAsset("worker-not-found");
+      if (asset) {return asset;}
+    }
     return mergePreviewHeaders(response, previewHeaders);
   } catch (error) {
     const errMessage = String(error?.message || error);
-    if (/no such module\s+"[^"]+"/i.test(errMessage)) {
+    const missingBinding = isRead && MISSING_BINDING_ERROR.test(errMessage);
+    if (missingBinding) {
+      const asset = serveDeclaredAsset("worker-binding-missing");
+      if (asset) {return asset;}
+    }
+    const hasDocument = STATIC_ENTRY_CANDIDATES.some((candidate) => workspace.has(candidate)) || workspace.has("README.md");
+    if (/no such module\s+"[^"]+"/i.test(errMessage) || (missingBinding && hasDocument && normalizeRoute(subpath) === "/")) {
       const staticEntry = STATIC_ENTRY_CANDIDATES.find((candidate) => workspace.has(candidate)) || null;
       const fallbackMode = staticEntry ? "static-html" : workspace.has("README.md") ? "markdown-docs" : "directory";
       const fallbackEntry = staticEntry || (fallbackMode === "markdown-docs" ? "README.md" : null);
       const fallbackHeaders = {
         ...previewHeaders,
         "X-Spore-Preview-Mode": fallbackMode,
-        "X-Spore-Preview-Fallback": "worker-module-unresolved",
+        "X-Spore-Preview-Fallback": missingBinding ? "worker-binding-missing" : "worker-module-unresolved",
       };
       const routes = buildPreviewRoutes({
         workspace,

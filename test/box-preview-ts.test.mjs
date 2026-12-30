@@ -56,3 +56,50 @@ test("serveBoxLivePreview compiles TypeScript Worker modules and aliases for env
   assert.ok(!capturedConfig.modules["src/helper.js"].js.includes("export interface Foo"));
   assert.ok(!capturedConfig.modules["src/index.js"].js.includes("import type"));
 });
+
+function loaderReturning(handler) {
+  return { get: () => ({ getEntrypoint: () => ({ fetch: async (request) => handler(request) }) }) };
+}
+
+const ASSET_WORKER = {
+  "wrangler.jsonc": '{ "main": "src/worker.mjs", "assets": { "directory": "./public", "run_worker_first": ["/api/*"] } }',
+  "src/worker.mjs": "export default { fetch() { return new Response('no', { status: 404 }); } }",
+  "public/index.html": "<h1>asset home</h1>",
+  "public/app.js": "console.log(1)",
+  "secret.txt": "not an asset",
+};
+
+test("declared wrangler assets answer when the preview Worker returns 404 or lacks a binding", async () => {
+  const notFound = loaderReturning(() => new Response("no", { status: 404 }));
+  const missing = loaderReturning(() => {throw new TypeError("Cannot read properties of undefined (reading 'fetch')");});
+  const serve = (loader, subpath, extra = {}) =>
+    serveBoxLivePreview({ env: { LOADER: loader }, boxName: "assets", fileMap: ASSET_WORKER, subpath, ...extra });
+  const home = await serve(notFound, "/");
+  assert.equal(home.status, 200);
+  assert.equal(await home.text(), "<h1>asset home</h1>");
+  assert.equal(home.headers.get("x-spore-preview-fallback"), "worker-not-found");
+  assert.equal((await serve(notFound, "/app.js")).status, 200);
+  assert.equal((await serve(notFound, "/secret.txt")).status, 404);
+  assert.equal((await serve(notFound, "/../secret.txt")).status, 404);
+  const bound = await serve(missing, "/");
+  assert.equal(bound.status, 200);
+  assert.equal(bound.headers.get("x-spore-preview-fallback"), "worker-binding-missing");
+  const post = await serve(notFound, "/", { request: new Request("https://x.test/", { method: "POST", body: "a" }) });
+  assert.equal(post.status, 404);
+});
+
+test("a missing binding falls back to the README while ordinary Worker errors stay visible", async () => {
+  const fileMap = { "src/index.js": "export default { fetch() {} }", "README.md": "# Docs" };
+  const run = (message) => serveBoxLivePreview({
+    env: { LOADER: loaderReturning(() => {throw new TypeError(message);}) },
+    boxName: "docs",
+    fileMap,
+    subpath: "/",
+  });
+  const docs = await run("Cannot read properties of undefined (reading 'getByName')");
+  assert.equal(docs.status, 200);
+  assert.equal(docs.headers.get("x-spore-preview-fallback"), "worker-binding-missing");
+  const broken = await run("Cannot read properties of undefined (reading 'title')");
+  assert.equal(broken.status, 502);
+  assert.match((await broken.json()).error, /title/);
+});
