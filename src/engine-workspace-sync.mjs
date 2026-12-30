@@ -54,9 +54,17 @@ async function applyTree({ store, boxName, index, headOid }) {
   };
 }
 
+function describeOutcome(out) {
+  const commit = out.headOid ? ` ${out.headOid.slice(0, 12)}` : "";
+  if (out.skipped) {return `${out.skipped}${commit}`;}
+  return `synced${commit} written=${out.written} deleted=${out.deleted} ms=${out.elapsedMs}`;
+}
+
 export function createEngineWorkspaceSync({ env, boxName, store, enqueue, onChanged }) {
   let running = null;
   let tried = "";
+  let summary = "";
+  let settled = "";
 
   const run = async (onlyNew) => {
     const startedAt = Date.now();
@@ -78,17 +86,26 @@ export function createEngineWorkspaceSync({ env, boxName, store, enqueue, onChan
   };
 
   const start = (onlyNew) => {
-    const task = run(onlyNew).finally(() => {
+    summary = "running";
+    const task = run(onlyNew).then((out) => {
+      if (out.skipped !== "already_tried") {settled = describeOutcome(out);}
+      return out;
+    }, (error) => {
+      settled = `failed: ${String(error?.message || error)}`;
+      throw error;
+    }).finally(() => {
+      summary = settled;
       if (running === task) {running = null;}
     });
     running = task;
     return task;
   };
 
-  return async ({ onlyNew = false } = {}) => {
+  const sync = async ({ onlyNew = false } = {}) => {
     if (!running) {return start(onlyNew);}
     if (onlyNew) {return running;}
     while (running) {await running.catch(() => null);}
     return start(false);
   };
+  return { sync, describe: () => summary };
 }

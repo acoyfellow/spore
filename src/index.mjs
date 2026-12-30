@@ -796,7 +796,7 @@ export class LinuxBox extends DurableObject {
         this.eventsHub.broadcast({ type: "files_changed", box: this.boxName, path: "/", step: this.workspaceStore.currentStep() });
       },
     });
-    return this.engineSync(options);
+    return this.engineSync.sync(options);
   }
 
   getTrunkSyncStore() {
@@ -4324,7 +4324,7 @@ export class LinuxBox extends DurableObject {
       const step = this.workspaceStore.currentStep();
       const epoch = Number(this.workspaceStore.mutationEpoch || 0);
       if (!this.workspaceBootNonce) {this.workspaceBootNonce = crypto.randomUUID().slice(0, 8);}
-      return Response.json({ ok: true, epochKey: `${step}-${epoch}-${this.workspaceBootNonce}` });
+      return Response.json({ ok: true, epochKey: `${step}-${epoch}-${this.workspaceBootNonce}`, engineSync: this.engineSync?.describe() || "idle" });
     }
 
     if (url.pathname === "/files" && request.method === "GET") {
@@ -8439,6 +8439,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
     }
     const previewStub = env.SPORE.get(env.SPORE.idFromName(target.box));
     let previewEpoch = "";
+    let workspaceSync = "unknown";
     const epochRes = await previewStub
       .fetch(new Request(`https:${String.fromCharCode(47, 47)}spore.internal/_workspace/epoch?box=${encodeURIComponent(target.box)}`, { method: "GET" }))
       .catch(() => null);
@@ -8446,6 +8447,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
     if (epochRes?.ok) {
       const epochData = await epochRes.json().catch(() => null);
       previewEpoch = String(epochData?.epochKey || "");
+      workspaceSync = String(epochData?.engineSync || "unknown").replace(/[^\x20-\x7e]/g, " ").slice(0, 200);
     }
     let cacheHit = 0;
     let fileMap = getCachedPreviewFileMap(target.box, previewEpoch, subpath);
@@ -8508,6 +8510,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
         bodyHtml = injectPreviewClaimsBridge(bodyHtml, { boxName: box, owner, bridgeNonce });
       }
       headers.set("server-timing", timingHeader);
+      headers.set("x-spore-workspace-sync", workspaceSync);
       return new Response(
         injectPreviewScoutSensor(bodyHtml, box, {
           inline: includeInline,
@@ -8522,6 +8525,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
     }
     const timedHeaders = new Headers(res.headers);
     timedHeaders.set("server-timing", timingHeader);
+    timedHeaders.set("x-spore-workspace-sync", workspaceSync);
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers: timedHeaders });
   }
   return null;

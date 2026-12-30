@@ -70,8 +70,8 @@ function setup(repo) {
       },
     },
   };
-  const sync = createEngineWorkspaceSync({ env, boxName: "box", store, enqueue: (task) => task(), onChanged: () => {engine.changed += 1;} });
-  return { store, engine, sync, text: (name) => {
+  const { sync, describe } = createEngineWorkspaceSync({ env, boxName: "box", store, enqueue: (task) => task(), onChanged: () => {engine.changed += 1;} });
+  return { store, engine, sync, describe, text: (name) => {
     const bytes = store.readFile(`/${name}`);
     return bytes ? decode(bytes) : null;
   } };
@@ -107,9 +107,11 @@ test("stale committed files catch up while unpushed edits are never overwritten"
   assert.equal((await box.sync({ onlyNew: true })).skipped, "local_modifications");
   assert.equal(box.text("a.js"), "two");
   assert.equal(box.text("draft.js"), "not pushed");
+  assert.match(box.describe(), /^local_modifications [0-9a-f]{12}$/);
   const { packs } = box.engine;
   assert.equal((await box.sync({ onlyNew: true })).skipped, "already_tried");
   assert.equal(box.engine.packs, packs);
+  assert.match(box.describe(), /^local_modifications /);
 });
 
 test("branch overlays and repos without an engine head are skipped, and failures can retry", async (t) => {
@@ -119,6 +121,7 @@ test("branch overlays and repos without an engine head are skipped, and failures
   box.engine.head = repo.commit({ "a.js": "one", "dir": "file" });
   box.engine.fail = true;
   await assert.rejects(box.sync({ onlyNew: true }), /503/);
+  assert.match(box.describe(), /^failed: .*503/);
   box.engine.fail = false;
   const [first, second] = await Promise.all([box.sync({ onlyNew: true }), box.sync()]);
   assert.equal(first.written, 2);
