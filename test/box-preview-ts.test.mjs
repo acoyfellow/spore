@@ -52,7 +52,7 @@ test("serveBoxLivePreview compiles TypeScript Worker modules and aliases for env
   assert.equal(await res.text(), "ok:/hello:src/index.js");
   assert.equal(capturedConfig.mainModule, "src/index.js");
   assert.equal(typeof capturedConfig.modules["src/index.js"]?.js, "string");
-  assert.equal(typeof capturedConfig.modules["src/helper"]?.js, "string");
-  assert.ok(!capturedConfig.modules["src/helper"].js.includes("export interface Foo"));
+  assert.ok(capturedConfig.modules["src/index.js"].js.includes("./helper.js"));
+  assert.ok(!capturedConfig.modules["src/helper.js"].js.includes("export interface Foo"));
   assert.ok(!capturedConfig.modules["src/index.js"].js.includes("import type"));
 });

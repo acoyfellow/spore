@@ -1,5 +1,6 @@
 import { gitClonePath, mountPath } from "../shared/canonical-route.mjs";
 import { isUntouchedBlankScaffold } from "./spores/runtime-seed-files.mjs";
+import { PREVIEW_COMPILER_VERSION, buildPreviewModuleGraph } from "./preview-modules.mjs";
 import {
   basePath,
   injectViteDevHtml,
@@ -404,7 +405,7 @@ function serveRoute({ routes, subpath, method, previewHeaders, box, mode }) {
 }
 
 async function hashPreviewWorkspace(isolateScope, entryPath, workspace) {
-  const parts = [new TextEncoder().encode(`${String(isolateScope || "")}\0${String(entryPath || "")}\0`)];
+  const parts = [new TextEncoder().encode(`${PREVIEW_COMPILER_VERSION}\0${String(isolateScope || "")}\0${String(entryPath || "")}\0`)];
   const entries = [...workspace.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   const enc = new TextEncoder();
   for (const [k, v] of entries) {
@@ -522,57 +523,9 @@ async function runWorkerPreviewInLoader({
   }
 }
 
-function compileTsModuleText(text) {
-  return stripSimpleTypeScript(
-    String(text || "")
-      .replaceAll(/^\s*export\s+type\s+\{[^}]*\}(?:\s*from\s+[^;]+)?;?\s*$/gm, "")
-      .replaceAll(/\s+satisfies\s+[A-Za-z0-9_<>.|\s\[\]]+/g, "")
-  );
-}
-
-function toLoaderModuleValue(path, text) {
-  const lower = String(path || "").toLowerCase();
-  if (lower.endsWith(".ts") || lower.endsWith(".mts") || lower.endsWith(".tsx") || lower.endsWith(".jsx")) {
-    return { js: compileTsModuleText(text) };
-  }
-  if (lower.endsWith(".mjs")) {return { js: text };}
-  if (lower.endsWith(".json")) {
-    try {
-      return { json: JSON.parse(text) };
-    } catch {
-      return { text };
-    }
-  }
-  return text;
-}
-
-function registerLoaderAliases(modules, path, modVal) {
-  modules[path] = modVal;
-  const tsMatch = /^(.*)\.(ts|mts|tsx|jsx)$/i.exec(path);
-  if (tsMatch) {
-    const base = tsMatch[1];
-    const jsAlias = `${base}.js`;
-    const mjsAlias = `${base}.mjs`;
-    if (!(jsAlias in modules)) {modules[jsAlias] = modVal;}
-    if (!(mjsAlias in modules)) {modules[mjsAlias] = modVal;}
-    if (!(base in modules)) {modules[base] = modVal;}
-  }
-}
-
 function buildPreviewModules({ workspace, mode, entryPath }) {
   if (mode === "worker-js") {
-    const modules = {};
-    for (const [path, bytes] of workspace) {
-      if (isModulePath(path)) {
-        registerLoaderAliases(modules, path, toLoaderModuleValue(path, toText(bytes)));
-      }
-    }
-    const entryVal = toLoaderModuleValue(entryPath, toText(workspace.get(entryPath)));
-    registerLoaderAliases(modules, entryPath, entryVal);
-    const mainModule = /\.(ts|mts|tsx|jsx)$/i.test(entryPath)
-      ? entryPath.replace(/\.(ts|mts|tsx|jsx)$/i, ".js")
-      : entryPath;
-    return { mainModule, modules };
+    return buildPreviewModuleGraph(workspace, entryPath);
   }
   const routes = buildPreviewRoutes({ workspace, mode, entryPath, boxName: "box", origin: DEFAULT_ORIGIN });
   return { mainModule: PREVIEW_MAIN_MODULE, modules: { [PREVIEW_MAIN_MODULE]: buildRouteWorkerSource(routes) } };

@@ -188,7 +188,7 @@ test("serveBoxLivePreview runs a box worker.js inside a zero-egress loader isola
   assert.equal(calls[0].options.compatibilityDate, PREVIEW_COMPATIBILITY_DATE);
   assert.equal(calls[0].options.mainModule, "worker.js");
   assert.match(calls[0].options.modules["worker.js"], /export default/);
-  assert.match(calls[0].options.modules["lib/format.js"], /toUpperCase/);
+  assert.equal(calls[0].options.modules["lib/format.js"], undefined);
   assert.equal(calls[0].options.modules["notes.md"], undefined);
   assert.match(calls[0].id, /^spore-preview-demo-/);
 });
