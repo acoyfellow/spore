@@ -203,6 +203,7 @@ export async function serveBoxLivePreview({
   origin = DEFAULT_ORIGIN,
   owner = "",
   appBase = "",
+  previewEpoch = "",
 }) {
   const workspace = normalizeWorkspace(fileMap);
   const box = String(boxName || "box");
@@ -242,6 +243,7 @@ export async function serveBoxLivePreview({
       origin,
       owner,
       appBase,
+      previewEpoch,
     });
   }
 
@@ -401,6 +403,24 @@ function serveRoute({ routes, subpath, method, previewHeaders, box, mode }) {
   return new Response(bytes, { status: route.status, headers });
 }
 
+function hashPreviewWorkspace(entryPath, workspace) {
+  let h = 2166136261;
+  const feed = (str) => {
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+  };
+  feed(String(entryPath || ""));
+  for (const [k, v] of workspace) {
+    feed(k);
+    const len = v && typeof v.byteLength === "number" ? v.byteLength : String(v || "").length;
+    h ^= len;
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
 async function runWorkerPreviewInLoader({
   loader,
   box,
@@ -413,18 +433,22 @@ async function runWorkerPreviewInLoader({
   origin = DEFAULT_ORIGIN,
   owner = "",
   appBase = "",
+  previewEpoch = "",
 }) {
-  const { mainModule, modules } = buildPreviewModules({ workspace, mode: "worker-js", entryPath });
-  const isolateId = `spore-preview-${slugify(box, 24)}-${Date.now().toString(36)}-${Math.random()
-    .toString(36)
-    .slice(2, 6)}`;
+  const epochSuffix = previewEpoch
+    ? slugify(String(previewEpoch), 24)
+    : hashPreviewWorkspace(entryPath, workspace);
+  const isolateId = `spore-preview-${slugify(box, 24)}-${epochSuffix}`;
   try {
-    const worker = loader.get(isolateId, async () => ({
-      compatibilityDate: PREVIEW_COMPATIBILITY_DATE,
-      mainModule,
-      modules,
-      globalOutbound: null,
-    }));
+    const worker = loader.get(isolateId, async () => {
+      const { mainModule, modules } = buildPreviewModules({ workspace, mode: "worker-js", entryPath });
+      return {
+        compatibilityDate: PREVIEW_COMPATIBILITY_DATE,
+        mainModule,
+        modules,
+        globalOutbound: null,
+      };
+    });
     const entrypoint = worker.getEntrypoint();
     const headers = new Headers();
     const inbound = request?.headers;

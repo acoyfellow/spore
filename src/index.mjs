@@ -4219,6 +4219,12 @@ export class LinuxBox extends DurableObject {
       return Response.json(result);
     }
 
+    if (url.pathname === "/_workspace/epoch" && request.method === "GET") {
+      const step = this.workspaceStore.currentStep();
+      const epoch = Number(this.workspaceStore.mutationEpoch || 0);
+      return Response.json({ ok: true, epochKey: `${step}-${epoch}` });
+    }
+
     if (url.pathname === "/files" && request.method === "GET") {
       await this.ensureLabSeedFiles();
       let overlayFiles = this.workspaceStore.listFiles();
@@ -7600,6 +7606,25 @@ function cspAllowsInlineScript(cspHeader) {
   return true;
 }
 
+const PREVIEW_FILEMAP_CACHE = new Map();
+
+function getCachedPreviewFileMap(box, epochKey) {
+  if (!box || !epochKey) {return null;}
+  const hit = PREVIEW_FILEMAP_CACHE.get(box);
+  if (!hit || hit.epochKey !== epochKey) {return null;}
+  return hit.fileMap;
+}
+
+function setCachedPreviewFileMap(box, epochKey, fileMap) {
+  if (!box || !epochKey || !fileMap) {return;}
+  if (PREVIEW_FILEMAP_CACHE.has(box)) {PREVIEW_FILEMAP_CACHE.delete(box);}
+  PREVIEW_FILEMAP_CACHE.set(box, { epochKey, fileMap });
+  if (PREVIEW_FILEMAP_CACHE.size > 8) {
+    const oldest = PREVIEW_FILEMAP_CACHE.keys().next().value;
+    PREVIEW_FILEMAP_CACHE.delete(oldest);
+  }
+}
+
 async function handlePreviewRoutes(request, env, url) {
   const triagePageMatch = url.pathname.match(new RegExp("^/triage(?:/([^/]+)/([^/]+))?/?$"));
   if (triagePageMatch && request.method === "GET") {
@@ -8207,22 +8232,43 @@ async function handlePreviewRoutes(request, env, url) {
       socketUrl.search = new URLSearchParams({box:target.box}).toString();
       return env.SPORE.get(env.SPORE.idFromName(target.box)).fetch(new Request(socketUrl,request));
     }
-    if (isArtifactsBound(env) && target.record) {
-      const syncStub = env.SPORE.get(env.SPORE.idFromName(target.box));
-      await syncStub.fetch(
-        new Request(`https:${String.fromCharCode(47, 47)}spore.internal/sync-artifacts-git?box=${encodeURIComponent(target.box)}`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ repoId: target.record?.artifactsRepoId || "", ifUnsealed: true }),
-        }),
-      ).catch(() => null);
+    const previewStub = env.SPORE.get(env.SPORE.idFromName(target.box));
+    let previewEpoch = "";
+    const epochRes = await previewStub
+      .fetch(new Request(`https:${String.fromCharCode(47, 47)}spore.internal/_workspace/epoch?box=${encodeURIComponent(target.box)}`, { method: "GET" }))
+      .catch(() => null);
+    if (epochRes?.ok) {
+      const epochData = await epochRes.json().catch(() => null);
+      previewEpoch = String(epochData?.epochKey || "");
     }
-    const fileMap = await readBoxWorkspaceFileMap(env, target.box, {
-      previewSubpath: subpath,
-      previewMethod: request.method.toUpperCase(),
-    });
+    let fileMap = getCachedPreviewFileMap(target.box, previewEpoch);
+    if (!fileMap) {
+      if (isArtifactsBound(env) && target.record) {
+        await previewStub.fetch(
+          new Request(`https:${String.fromCharCode(47, 47)}spore.internal/sync-artifacts-git?box=${encodeURIComponent(target.box)}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ repoId: target.record?.artifactsRepoId || "", ifUnsealed: true }),
+          }),
+        ).catch(() => null);
+        const postEpochRes = await previewStub
+          .fetch(new Request(`https:${String.fromCharCode(47, 47)}spore.internal/_workspace/epoch?box=${encodeURIComponent(target.box)}`, { method: "GET" }))
+          .catch(() => null);
+        if (postEpochRes?.ok) {
+          const postEpochData = await postEpochRes.json().catch(() => null);
+          previewEpoch = String(postEpochData?.epochKey || previewEpoch);
+        }
+      }
+      fileMap = await readBoxWorkspaceFileMap(env, target.box, {
+        previewSubpath: subpath,
+        previewMethod: request.method.toUpperCase(),
+      });
+      if (previewEpoch && (subpath === "/" || fileMap.has("wrangler.jsonc") || fileMap.has("wrangler.json") || fileMap.has("src/index.js"))) {
+        setCachedPreviewFileMap(target.box, previewEpoch, fileMap);
+      }
+    }
     const appBase = mount.customDomain ? "" : (mount.parent ? previewPath(owner, mount.parent, box) : mountPath(owner, box)).slice(0, -1);
-    const options={env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase};
+    const options={env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,previewEpoch};
     const output=await serveBoxLivePreview(options);
     const res=isolatePreview(target.record?.visibility==='private' ? await privateModules(output,{...options,read:async path=>{
       const stub=env.SPORE.get(env.SPORE.idFromName(target.box));
