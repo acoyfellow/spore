@@ -17,7 +17,6 @@ const SLASH = String.fromCharCode(47);
 const URL_SCHEME = "https:" + SLASH + SLASH;
 const DEFAULT_ORIGIN = URL_SCHEME + "spore.customer0.dev";
 const PREVIEW_HOST = "preview.spore.internal";
-const PREVIEW_MAIN_MODULE = "main.js";
 const PREVIEW_META_ROUTE = "/__spore/preview.json";
 const MAX_EMBED_BYTES = 1_048_576;
 
@@ -121,7 +120,7 @@ function readWranglerConfig(workspace) {
 function readWranglerMainEntry(workspace) {
   const config = readWranglerConfig(workspace);
   const main = typeof config?.main === "string" ? normalizePath(config.main) : "";
-  return main && workspace.has(main) && /\.(js|mjs|ts|mts)$/i.test(main) ? main : "";
+  return main && workspace.has(main) && /\.(js|mjs|ts|mts|tsx|jsx)$/i.test(main) ? main : "";
 }
 
 function findDeclaredAsset(workspace, subpath) {
@@ -472,7 +471,9 @@ async function runWorkerPreviewInLoader({
   };
   try {
     const worker = loader.get(isolateId, async () => {
-      const { mainModule, modules } = buildPreviewModules({ workspace, mode: "worker-js", entryPath });
+      const { mainModule, modules } = await buildPreviewModuleGraph(workspace, entryPath, {
+        rules: readWranglerConfig(workspace)?.rules,
+      });
       return {
         compatibilityDate: PREVIEW_COMPATIBILITY_DATE,
         mainModule,
@@ -531,6 +532,7 @@ async function runWorkerPreviewInLoader({
         ...previewHeaders,
         "X-Spore-Preview-Mode": fallbackMode,
         "X-Spore-Preview-Fallback": missingBinding ? "worker-binding-missing" : "worker-module-unresolved",
+        "X-Spore-Preview-Reason": errMessage.replace(/[^\x20-\x7e]+/g, " ").slice(0, 240),
       };
       const routes = buildPreviewRoutes({
         workspace,
@@ -553,14 +555,6 @@ async function runWorkerPreviewInLoader({
       zeroContainers: true,
     });
   }
-}
-
-function buildPreviewModules({ workspace, mode, entryPath }) {
-  if (mode === "worker-js") {
-    return buildPreviewModuleGraph(workspace, entryPath);
-  }
-  const routes = buildPreviewRoutes({ workspace, mode, entryPath, boxName: "box", origin: DEFAULT_ORIGIN });
-  return { mainModule: PREVIEW_MAIN_MODULE, modules: { [PREVIEW_MAIN_MODULE]: buildRouteWorkerSource(routes) } };
 }
 
 function buildRouteWorkerSource(routes) {

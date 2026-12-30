@@ -23,7 +23,7 @@ async function runGraph(graph) {
 }
 
 test("compiles TypeScript syntax the regex stripper broke and runs the result", async () => {
-  const graph = buildPreviewModuleGraph(workspaceOf({
+  const graph = await buildPreviewModuleGraph(workspaceOf({
     "src/index.ts": [
       'import type { Env } from "./types";',
       'import { Mode, type Turn, label } from "./lib/label";',
@@ -49,9 +49,9 @@ test("compiles TypeScript syntax the regex stripper broke and runs the result", 
   assert.equal(loaded.default.run({}), "mode1:42:1");
 });
 
-test("loads html, bin, wasm and json imports with wrangler default module types", () => {
+test("loads html, bin, wasm and json imports with wrangler default module types", async () => {
   const pool = new Uint8Array([9, 9, 0, 97, 115, 109, 9]);
-  const graph = buildPreviewModuleGraph(workspaceOf({
+  const graph = await buildPreviewModuleGraph(workspaceOf({
     "src/index.ts": 'import page from "../index.html"; import data from "../m.bin"; import wasm from "../k.wasm?module"; import cfg from "../c.json"; export default { page, data, wasm, cfg };',
     "index.html": "<h1>hi</h1>",
     "m.bin": pool.subarray(0, 2),
@@ -65,36 +65,35 @@ test("loads html, bin, wasm and json imports with wrangler default module types"
   assert.ok(graph.modules["src/index.js"].js.includes('"../k.wasm"'));
 });
 
-test("ignores broken files the entrypoint never imports and names the file when a reachable one is broken", () => {
+test("ignores broken files the entrypoint never imports and names the file when a reachable one is broken", async () => {
   const files = { "src/index.js": "export default {}", "site/broken.ts": "const = ;" };
-  assert.deepEqual(Object.keys(buildPreviewModuleGraph(workspaceOf(files), "src/index.js").modules), ["src/index.js"]);
+  assert.deepEqual(Object.keys((await buildPreviewModuleGraph(workspaceOf(files), "src/index.js")).modules), ["src/index.js"]);
   files["src/index.js"] = 'import "../site/broken"; export default {}';
-  assert.throws(() => buildPreviewModuleGraph(workspaceOf(files), "src/index.js"), /Cannot compile site\/broken\.ts/);
+  await assert.rejects(buildPreviewModuleGraph(workspaceOf(files), "src/index.js"), /Cannot compile site\/broken\.ts/);
 });
 
-test("mixed import spellings share one module instance and packages are left alone", () => {
-  const graph = buildPreviewModuleGraph(workspaceOf({
-    "index.ts": 'import { a } from "./lib"; import { b } from "./lib/index.js"; import { DurableObject } from "cloudflare:workers"; import x from "effect"; export default { a, b, DurableObject, x };',
+test("mixed import spellings share one module instance and platform imports are left alone", async () => {
+  const graph = await buildPreviewModuleGraph(workspaceOf({
+    "index.ts": 'import { a } from "./lib"; import { b } from "./lib/index.js"; import { DurableObject } from "cloudflare:workers"; export default { a, b, DurableObject };',
     "lib/index.ts": "export const a = 1; export const b = 2;",
   }), "index.ts");
   assert.deepEqual(Object.keys(graph.modules).sort(), ["index.js", "lib/index.js"]);
   assert.equal(graph.modules["index.js"].js.split("./lib/index.js").length - 1, 2);
   assert.ok(graph.modules["index.js"].js.includes('"cloudflare:workers"'));
-  assert.ok(graph.modules["index.js"].js.includes('"effect"'));
 });
 
-test("follows literal dynamic imports and widens for computed ones without failing on broken files", () => {
+test("follows literal dynamic imports and widens for computed ones without failing on broken files", async () => {
   const base = { "a.js": "export default 1", "b.js": "export default 2", "bad.ts": "const = ;" };
-  const literal = buildPreviewModuleGraph(workspaceOf({ ...base, "index.js": 'export default () => import("./a.js")' }), "index.js");
+  const literal = await buildPreviewModuleGraph(workspaceOf({ ...base, "index.js": 'export default () => import("./a.js")' }), "index.js");
   assert.deepEqual(Object.keys(literal.modules).sort(), ["a.js", "index.js"]);
-  const computed = buildPreviewModuleGraph(workspaceOf({ ...base, "index.js": "export default (name) => import(`./${name}.js`)" }), "index.js");
+  const computed = await buildPreviewModuleGraph(workspaceOf({ ...base, "index.js": "export default (name) => import(`./${name}.js`)" }), "index.js");
   assert.deepEqual(Object.keys(computed.modules).sort(), ["a.js", "b.js", "index.js"]);
 });
 
-test("import resolution stays inside the workspace and handles cycles", () => {
+test("import resolution stays inside the workspace and handles cycles", async () => {
   const workspace = workspaceOf({ "src/a.js": 'import "./b.js"; export default 1', "src/b.js": 'import "./a.js"' });
   assert.equal(resolvePreviewImport(workspace, "src/a.js", "../../../src/b.js"), "");
   assert.equal(resolvePreviewImport(workspace, "src/a.js", "./b"), "src/b.js");
-  assert.equal(Object.keys(buildPreviewModuleGraph(workspace, "src/a.js").modules).length, 2);
+  assert.equal(Object.keys((await buildPreviewModuleGraph(workspace, "src/a.js")).modules).length, 2);
   assert.equal(compilePreviewSource("src/a.js", "const x = 1 as const"), "const x = 1 as const");
 });

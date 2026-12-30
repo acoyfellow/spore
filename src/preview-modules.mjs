@@ -1,7 +1,8 @@
 import { parse } from "es-module-lexer/js";
 import { transform } from "sucrase";
+import { createPackageResolver } from "./preview-packages.mjs";
 
-export const PREVIEW_COMPILER_VERSION = "module-graph-1";
+export const PREVIEW_COMPILER_VERSION = "module-graph-2";
 
 const SOURCE_EXT = /\.(js|mjs|ts|mts|tsx|jsx)$/i;
 const TYPED_EXT = /\.(ts|mts|tsx|jsx)$/i;
@@ -9,6 +10,7 @@ const DECLARATION_EXT = /\.d\.(ts|mts|cts)$/i;
 const TEXT_EXT = /\.(txt|html|sql)$/i;
 const DATA_EXT = /\.bin$/i;
 const WASM_EXT = /\.wasm$/i;
+const MODULE_TYPES = new Set(["ESModule", "Text", "Data", "CompiledWasm"]);
 const RESOLVE_EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".mjs", ".jsx", ".json"];
 const JS_TO_TYPED = { ".js": [".ts", ".tsx"], ".mjs": [".mts"], ".jsx": [".tsx"] };
 
@@ -79,7 +81,32 @@ export function compilePreviewSource(path, text) {
   }).code;
 }
 
-function linkSource(workspace, path, code) {
+function globToRegExp(glob) {
+  const source = String(glob)
+    .replace(/[.+^${}()|[\]\\]/g, String.raw`\$&`)
+    .replace(/\*\*\/|\*\*|\*|\?/g, (token) => ({ "**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]" })[token]);
+  return new RegExp(`^${source}$`);
+}
+
+export function compilePreviewRules(rules) {
+  if (!Array.isArray(rules)) {return [];}
+  return rules.slice(0, 32).flatMap((rule) => {
+    const globs = Array.isArray(rule?.globs) ? rule.globs.filter((glob) => typeof glob === "string" && glob.length <= 200) : [];
+    if (!MODULE_TYPES.has(rule?.type) || globs.length === 0) {return [];}
+    return [{ type: rule.type, patterns: globs.slice(0, 32).map(globToRegExp) }];
+  });
+}
+
+function moduleType(rules, path) {
+  const rule = rules.find(({ patterns }) => patterns.some((pattern) => pattern.test(path)));
+  if (rule) {return rule.type;}
+  if (SOURCE_EXT.test(path)) {return "ESModule";}
+  if (TEXT_EXT.test(path)) {return "Text";}
+  if (DATA_EXT.test(path)) {return "Data";}
+  return WASM_EXT.test(path) ? "CompiledWasm" : "";
+}
+
+async function linkSource({ files, packages }, path, code) {
   const [imports] = parse(code);
   const deps = [];
   let computed = false;
@@ -92,69 +119,87 @@ function linkSource(workspace, path, code) {
       computed = true;
       continue;
     }
-    const target = resolvePreviewImport(workspace, path, entry.specifier);
-    if (!target) {continue;}
+    const { specifier } = entry;
+    const isPath = /^\.{0,2}\//.test(specifier) || specifier === "." || specifier === "..";
+    const target = isPath ? resolvePreviewImport(files, path, specifier) : await packages.resolve(path, specifier);
+    if (!target) {
+      const reason = packages.unresolved.get(specifier);
+      if (reason && !/^["'`]/.test(raw) && !files.has(specifier)) {
+        throw new Error(`No such module "${specifier}" imported by ${path}: ${reason}`);
+      }
+      continue;
+    }
     deps.push(target);
     const quote = /^["'`]/.test(raw) ? raw[0] : "";
-    const next = relativePath(path, previewModuleKey(workspace, target));
+    const next = relativePath(path, previewModuleKey(files, target));
     out += `${code.slice(cursor, entry.start)}${quote}${next}${quote}`;
     cursor = entry.end;
   }
   return { code: out + code.slice(cursor), deps, computed };
 }
 
-function loadPreviewModule(workspace, path) {
-  const bytes = workspace.get(path);
-  if (SOURCE_EXT.test(path)) {
+async function loadPreviewModule(context, path) {
+  const bytes = context.files.get(path);
+  const type = moduleType(context.rules, path);
+  if (type === "ESModule") {
+    let code;
     try {
-      const linked = linkSource(workspace, path, compilePreviewSource(path, decode(bytes)));
-      const value = /\.js$/i.test(path) ? linked.code : { js: linked.code };
-      return { value, deps: linked.deps, computed: linked.computed };
+      code = compilePreviewSource(path, decode(bytes));
+      parse(code);
     } catch (error) {
       throw new Error(`Cannot compile ${path}: ${error?.message || error}`, { cause: error });
     }
+    const linked = await linkSource(context, path, code);
+    const value = /\.js$/i.test(path) ? linked.code : { js: linked.code };
+    return { value, deps: linked.deps, computed: linked.computed };
   }
+  const plain = (value) => ({ value, deps: [], computed: false });
+  if (type === "Text") {return plain({ text: decode(bytes) });}
+  if (type === "Data") {return plain({ data: toArrayBuffer(bytes) });}
+  if (type === "CompiledWasm") {return plain({ wasm: toArrayBuffer(bytes) });}
   if (/\.json$/i.test(path)) {
     try {
-      return { value: { json: JSON.parse(decode(bytes)) }, deps: [], computed: false };
+      return plain({ json: JSON.parse(decode(bytes)) });
     } catch (error) {
       throw new Error(`Cannot parse ${path}: ${error?.message || error}`, { cause: error });
     }
   }
-  if (TEXT_EXT.test(path)) {return { value: { text: decode(bytes) }, deps: [], computed: false };}
-  if (DATA_EXT.test(path)) {return { value: { data: toArrayBuffer(bytes) }, deps: [], computed: false };}
-  if (WASM_EXT.test(path)) {return { value: { wasm: toArrayBuffer(bytes) }, deps: [], computed: false };}
   return null;
 }
 
-export function buildPreviewModuleGraph(workspace, entryPath) {
+export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fetchPackage, limits } = {}) {
+  const files = new Map(workspace);
+  const context = { files, rules: compilePreviewRules(rules), packages: createPackageResolver({ files, fetchPackage, limits }) };
   const modules = {};
   const seen = new Set([entryPath]);
   const queue = [{ path: entryPath, optional: false }];
+  let computed = false;
   let widened = false;
-  for (let index = 0; index < queue.length; index += 1) {
-    const { path, optional } = queue[index];
-    let loaded = null;
-    try {
-      loaded = loadPreviewModule(workspace, path);
-    } catch (error) {
-      if (!optional) {throw error;}
-    }
-    if (!loaded) {continue;}
-    modules[previewModuleKey(workspace, path)] = loaded.value;
-    for (const dep of loaded.deps) {
-      if (seen.has(dep)) {continue;}
-      seen.add(dep);
-      queue.push({ path: dep, optional });
-    }
-    if (loaded.computed && !widened) {
+  for (let index = 0; index < queue.length || (computed && !widened); index += 1) {
+    if (index === queue.length) {
       widened = true;
       for (const candidate of workspace.keys()) {
         if (seen.has(candidate) || !SOURCE_EXT.test(candidate) || DECLARATION_EXT.test(candidate)) {continue;}
         seen.add(candidate);
         queue.push({ path: candidate, optional: true });
       }
+      if (index === queue.length) {break;}
     }
+    const { path, optional } = queue[index];
+    let loaded = null;
+    try {
+      loaded = await loadPreviewModule(context, path);
+    } catch (error) {
+      if (!optional) {throw error;}
+    }
+    if (!loaded) {continue;}
+    modules[previewModuleKey(files, path)] = loaded.value;
+    for (const dep of loaded.deps) {
+      if (seen.has(dep)) {continue;}
+      seen.add(dep);
+      queue.push({ path: dep, optional });
+    }
+    computed ||= loaded.computed && workspace.has(path);
   }
-  return { mainModule: previewModuleKey(workspace, entryPath), modules };
+  return { mainModule: previewModuleKey(files, entryPath), modules };
 }
