@@ -283,7 +283,7 @@ export async function readArtifactsFileBlob({ repo, ref = "main", path = "", max
   return bytes;
 }
 
-export async function readArtifactsTreeFiles({ repo, ref = "main", maxFiles = 500, maxFileBytes = 2 * 1024 * 1024 }) {
+export async function readArtifactsTreeFiles({ repo, ref = "main", maxFiles = 500, maxFileBytes = 2 * 1024 * 1024, skipOversized = false }) {
   const commits = await repo.log({ ref, limit: 1 }).catch(() => []);
   if (!Array.isArray(commits) || commits.length === 0) {
     return { ok: true, headOid: "", commit: null, files: {} };
@@ -311,7 +311,10 @@ export async function readArtifactsTreeFiles({ repo, ref = "main", maxFiles = 50
         const blob = await repo.readBlob(entry.hash).catch(() => null);
         if (!blob) {throw new Error("Incomplete file");}
         const bytes = new Uint8Array(await blob.arrayBuffer());
-        if (bytes.length > maxFileBytes) {throw new Error("Incomplete file");}
+        if (bytes.length > maxFileBytes) {
+          if (skipOversized) {continue;}
+          throw new Error("Incomplete file");
+        }
         files[rel] = bytes;
         count += 1;
       } else {throw new Error("Unsupported tree entry");}
@@ -403,6 +406,9 @@ export async function proxyArtifactsGitHttp({
       const synced = await readArtifactsTreeFiles({
         repo,
         ref: defaultBranch,
+        maxFiles: 1000,
+        maxFileBytes: 4 * 1024 * 1024,
+        skipOversized: true,
       }).catch(() => null);
       if (synced && synced.ok && synced.headOid) {
         await onSyncWorkspace({ ...synced, defaultBranch, updatedRefs: updates }).catch(() => null);

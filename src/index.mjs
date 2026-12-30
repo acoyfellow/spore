@@ -299,6 +299,7 @@ import {
   mintArtifactsGitToken,
   proxyArtifactsGitHttp,
   readArtifactsFileBlob,
+  ensureArtifactsRepo,
   readArtifactsTreeFiles,
   readArtifactsTreePaths,
   resolveArtifactsRepoName,
@@ -6988,6 +6989,70 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     });
     return Response.json({ok:res.data.ok,error:res.data.error},{status:res.status,headers});
   }
+  const syncGitMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/sync-git$/);
+  if (syncGitMatch && request.method === "POST") {
+    const rawBox = decodeURIComponent(syncGitMatch[1]);
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage: true, action: "git_push" });
+    if (!target.ok || !target.identity?.authenticated || (!target.record && !target.identity?.user?.isAdmin)) {
+      return Response.json(
+        { ok: false, code: "AUTH_REQUIRED", error: "Owner, admin, or git-push token required to sync workspace from Git." },
+        { status: target.ok ? 403 : target.status || 401, headers: { "cache-control": "no-store" } },
+      );
+    }
+    if (!isArtifactsBound(env)) {
+      return Response.json({ ok: false, error: "Artifacts Git backend is not bound." }, { status: 400 });
+    }
+    const ensured = await ensureArtifactsRepo(env, target.box, { repoId: target.record?.artifactsRepoId || "" });
+    if (!ensured.ok || !ensured.repo) {
+      return Response.json({ ok: false, error: ensured.error || "Artifacts repo unavailable." }, { status: 404 });
+    }
+    const defaultBranch = String(ensured.info?.defaultBranch || "main");
+    const synced = await readArtifactsTreeFiles({
+      repo: ensured.repo,
+      ref: defaultBranch,
+      maxFiles: 1000,
+      maxFileBytes: 4 * 1024 * 1024,
+      skipOversized: true,
+    });
+    const files = synced?.files || {};
+    const currentFiles = await readBoxWorkspaceFileMap(env, target.box, { strict: true }).catch(() => new Map());
+    const currentEntries = currentFiles instanceof Map ? Object.fromEntries(currentFiles) : (currentFiles || {});
+    const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+    const nextSet = new Set(Object.keys(files));
+    let deleted = 0;
+    for (const oldPath of Object.keys(currentEntries)) {
+      if (!nextSet.has(oldPath)) {
+        const enc = oldPath.split("/").map(encodeURIComponent).join("/");
+        const delRes = await stub.fetch(
+          new Request(`https:${String.fromCharCode(47, 47)}spore.internal/files/${enc}?box=${encodeURIComponent(target.box)}`, {
+            method: "DELETE",
+          }),
+        );
+        if (delRes.ok) {deleted += 1;}
+      }
+    }
+    let written = 0;
+    for (const [relPath, content] of Object.entries(files)) {
+      const enc = relPath.split("/").map(encodeURIComponent).join("/");
+      const putRes = await stub.fetch(
+        new Request(`https:${String.fromCharCode(47, 47)}spore.internal/files/${enc}?box=${encodeURIComponent(target.box)}`, {
+          method: "PUT",
+          body: content,
+        }),
+      );
+      if (putRes.ok) {written += 1;}
+    }
+    const seal = await sealCommitImprint({
+      boxName: target.box,
+      commitOid: synced.headOid || `sync-${Date.now()}`,
+      fileMap: files,
+    });
+    await persistImprintSeal(env, target.box, seal).catch(() => ({ ok: false }));
+    return Response.json(
+      { ok: true, box: target.box, branch: defaultBranch, headOid: synced.headOid, written, deleted },
+      { headers: { "cache-control": "no-store" } },
+    );
+  }
   const syncFilesMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/sync-files$/);
   if (syncFilesMatch && request.method === "POST") {
     const rawBox = decodeURIComponent(syncFilesMatch[1]);
@@ -7119,16 +7184,15 @@ async function handleGitRoutes(request, env, url, ctx = null) {
         const currentPaths = Object.keys(currentEntries);
         if (currentPaths.length > 0 && !isUntouchedBlankScaffold(currentEntries)) {
           const loaded = await loadImprintSeal(env, resolvedBox).catch(() => null);
-          if (!loaded?.ok || !loaded?.seal?.commitOid) {
-            return;
-          }
-          const currentSeal = await sealCommitImprint({
-            boxName: resolvedBox,
-            commitOid: loaded.seal.commitOid,
-            fileMap: currentEntries,
-          });
-          if (currentSeal.sealHash !== loaded.seal.sealHash) {
-            return;
+          if (loaded?.ok && loaded?.seal?.commitOid) {
+            const currentSeal = await sealCommitImprint({
+              boxName: resolvedBox,
+              commitOid: loaded.seal.commitOid,
+              fileMap: currentEntries,
+            });
+            if (currentSeal.sealHash !== loaded.seal.sealHash) {
+              return;
+            }
           }
         }
         const stub = env.SPORE.get(env.SPORE.idFromName(resolvedBox));
