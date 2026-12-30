@@ -103,3 +103,17 @@ test("a missing binding falls back to the README while ordinary Worker errors st
   assert.equal(broken.status, 502);
   assert.match((await broken.json()).error, /title/);
 });
+
+test("a Worker 404 shows the README at the root only", async () => {
+  const run = (subpath, files = { "README.md": "# Docs" }) => serveBoxLivePreview({
+    env: { LOADER: loaderReturning(() => new Response("none", { status: 404 })) },
+    boxName: "api",
+    fileMap: { "src/index.js": "export default { fetch() {} }", ...files },
+    subpath,
+  });
+  const root = await run("/");
+  assert.equal(root.status, 200);
+  assert.equal(root.headers.get("x-spore-preview-fallback"), "worker-not-found");
+  assert.equal((await run("/missing")).status, 404);
+  assert.equal(await (await run("/", {})).text(), "none");
+});

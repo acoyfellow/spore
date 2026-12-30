@@ -1,0 +1,45 @@
+{
+  "schema": "spore.preview-prebuilt.v1",
+  "files": {
+    "node_modules/effect/chunk-HZ2DE5V3.mjs": {
+      "sha256": "9b42b35aafe1cbe940e1d711f6cb6129a048a5777500eeddc3d6792f15259a5d",
+      "bytes": 645134
+    },
+    "node_modules/effect/chunk-JZXLCA2E.mjs": {
+      "sha256": "ff9e0dca4365b7b1581e7275f3c6dbcf1474ffb874d81a3375ecf7a835dbaa6f",
+      "bytes": 106
+    },
+    "node_modules/effect/http-api.mjs": {
+      "sha256": "90c8e5005950e1e46d9ffea18a436f9e7651529704e0fcda4e7dcece5f6095b7",
+      "bytes": 134338
+    },
+    "node_modules/effect/index.mjs": {
+      "sha256": "be1440a1ec0ebf3fd007d2c2c554b2e15a88ad5091fa01c8cfa7cc1d550b6042",
+      "bytes": 297978
+    },
+    "node_modules/effect/package.json": {
+      "sha256": "39705aac1d6f86be0343c116d82420e8209547ed3739b971f00b17dbe1c7a514",
+      "bytes": 112
+    },
+    "node_modules/sucrase/index.mjs": {
+      "sha256": "259eea5c2159ac91da0ea45ec27bfc8a7717d076a6a4d22feb941b2b1ae12925",
+      "bytes": 206078
+    },
+    "node_modules/sucrase/package.json": {
+      "sha256": "5c06cea257e67d36e8db8722e2d277148c793941cdca2336c3a592cf1dba9809",
+      "bytes": 84
+    },
+    "vendor/build-imprint.mjs": {
+      "sha256": "21bf56eaa1f4baf32788bd7dac813b006b488fd9928dfa90d031ddfb43462bdf",
+      "bytes": 179
+    },
+    "vendor/unkernel.wasm": {
+      "sha256": "d5fa6b0dc43dfd60dbd62e792b7271b7607f7e86aeaa473c368ca46d2ea67551",
+      "bytes": 5235813
+    },
+    "vendor/web.mjs": {
+      "sha256": "e2c7ca689ea8a3bbc2467b6a6ed10bacf221ded012e00a6f708764deb68f1557",
+      "bytes": 518201
+    }
+  }
+}

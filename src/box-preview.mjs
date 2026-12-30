@@ -1,5 +1,6 @@
 import { gitClonePath, mountPath } from "../shared/canonical-route.mjs";
 import { isUntouchedBlankScaffold } from "./spores/runtime-seed-files.mjs";
+import { loadPrebuiltFiles } from "./preview-prebuilt.mjs";
 import { PREVIEW_COMPILER_VERSION, buildPreviewModuleGraph } from "./preview-modules.mjs";
 import {
   basePath,
@@ -247,6 +248,7 @@ export async function serveBoxLivePreview({
     }
     return runWorkerPreviewInLoader({
       loader,
+      prebuiltBucket: env?.SPORE_BINS,
       box,
       workspace,
       entryPath,
@@ -446,6 +448,7 @@ async function hashPreviewWorkspace(isolateScope, entryPath, workspace) {
 
 async function runWorkerPreviewInLoader({
   loader,
+  prebuiltBucket,
   box,
   workspace,
   entryPath,
@@ -469,10 +472,34 @@ async function runWorkerPreviewInLoader({
     const headers = { ...previewHeaders, "X-Spore-Preview-Fallback": reason };
     return serveRoute({ routes, subpath, method, previewHeaders: headers, box, mode: "worker-js" });
   };
+  const serveDocument = (fallback, detail) => {
+    const staticEntry = STATIC_ENTRY_CANDIDATES.find((candidate) => workspace.has(candidate)) || null;
+    const fallbackMode = staticEntry ? "static-html" : workspace.has("README.md") ? "markdown-docs" : "directory";
+    const fallbackEntry = staticEntry || (fallbackMode === "markdown-docs" ? "README.md" : null);
+    const fallbackHeaders = {
+      ...previewHeaders,
+      "X-Spore-Preview-Mode": fallbackMode,
+      "X-Spore-Preview-Fallback": fallback,
+      "X-Spore-Preview-Reason": detail.replace(/[^\x20-\x7e]+/g, " ").slice(0, 240),
+    };
+    const routes = buildPreviewRoutes({
+      workspace,
+      mode: fallbackMode,
+      entryPath: fallbackEntry,
+      boxName: box,
+      origin,
+      owner,
+      appBase,
+    });
+    return serveRoute({ routes, subpath, method, previewHeaders: fallbackHeaders, box, mode: fallbackMode });
+  };
+  const hasDocument = STATIC_ENTRY_CANDIDATES.some((candidate) => workspace.has(candidate)) || workspace.has("README.md");
+  const isRoot = normalizeRoute(subpath) === "/";
   try {
     const worker = loader.get(isolateId, async () => {
       const { mainModule, modules } = await buildPreviewModuleGraph(workspace, entryPath, {
         rules: readWranglerConfig(workspace)?.rules,
+        prebuilt: await loadPrebuiltFiles(workspace, prebuiltBucket),
       });
       return {
         compatibilityDate: PREVIEW_COMPATIBILITY_DATE,
@@ -514,6 +541,10 @@ async function runWorkerPreviewInLoader({
     if (response.status === 404 && isRead) {
       const asset = serveDeclaredAsset("worker-not-found");
       if (asset) {return asset;}
+      if (isRoot && hasDocument) {
+        await response.body?.cancel();
+        return serveDocument("worker-not-found", "The Worker returned 404 for /");
+      }
     }
     return mergePreviewHeaders(response, previewHeaders);
   } catch (error) {
@@ -523,27 +554,8 @@ async function runWorkerPreviewInLoader({
       const asset = serveDeclaredAsset("worker-binding-missing");
       if (asset) {return asset;}
     }
-    const hasDocument = STATIC_ENTRY_CANDIDATES.some((candidate) => workspace.has(candidate)) || workspace.has("README.md");
-    if (/no such module\s+"[^"]+"/i.test(errMessage) || (missingBinding && hasDocument && normalizeRoute(subpath) === "/")) {
-      const staticEntry = STATIC_ENTRY_CANDIDATES.find((candidate) => workspace.has(candidate)) || null;
-      const fallbackMode = staticEntry ? "static-html" : workspace.has("README.md") ? "markdown-docs" : "directory";
-      const fallbackEntry = staticEntry || (fallbackMode === "markdown-docs" ? "README.md" : null);
-      const fallbackHeaders = {
-        ...previewHeaders,
-        "X-Spore-Preview-Mode": fallbackMode,
-        "X-Spore-Preview-Fallback": missingBinding ? "worker-binding-missing" : "worker-module-unresolved",
-        "X-Spore-Preview-Reason": errMessage.replace(/[^\x20-\x7e]+/g, " ").slice(0, 240),
-      };
-      const routes = buildPreviewRoutes({
-        workspace,
-        mode: fallbackMode,
-        entryPath: fallbackEntry,
-        boxName: box,
-        origin,
-        owner,
-        appBase,
-      });
-      return serveRoute({ routes, subpath, method, previewHeaders: fallbackHeaders, box, mode: fallbackMode });
+    if (/no such module\s+"[^"]+"/i.test(errMessage) || (missingBinding && hasDocument && isRoot)) {
+      return serveDocument(missingBinding ? "worker-binding-missing" : "worker-module-unresolved", errMessage);
     }
     return previewJson(previewHeaders, 502, {
       ok: false,

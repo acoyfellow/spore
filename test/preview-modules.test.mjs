@@ -97,3 +97,12 @@ test("import resolution stays inside the workspace and handles cycles", async ()
   assert.equal(Object.keys((await buildPreviewModuleGraph(workspace, "src/a.js")).modules).length, 2);
   assert.equal(compilePreviewSource("src/a.js", "const x = 1 as const"), "const x = 1 as const");
 });
+
+test("json import attributes are removed for static, unsemicoloned and dynamic imports", async () => {
+  const graph = await buildPreviewModuleGraph(workspaceOf({
+    "index.js": 'import a from "./a.json" with { type: "json" }\nimport b from \'./a.json\' with {type:"json"};\nexport default async () => [a, b, await import("./a.json", { with: { type: "json" } })];',
+    "a.json": '{"ok":true}',
+  }), "index.js");
+  assert.equal(graph.modules["index.js"], 'import a from "./a.json"\nimport b from \'./a.json\';\nexport default async () => [a, b, await import("./a.json")];');
+  assert.deepEqual(graph.modules["a.json"], { json: { ok: true } });
+});

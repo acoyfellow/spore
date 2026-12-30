@@ -2,7 +2,7 @@ import { parse } from "es-module-lexer/js";
 import { transform } from "sucrase";
 import { createPackageResolver } from "./preview-packages.mjs";
 
-export const PREVIEW_COMPILER_VERSION = "module-graph-2";
+export const PREVIEW_COMPILER_VERSION = "module-graph-3";
 
 const SOURCE_EXT = /\.(js|mjs|ts|mts|tsx|jsx)$/i;
 const TYPED_EXT = /\.(ts|mts|tsx|jsx)$/i;
@@ -134,6 +134,10 @@ async function linkSource({ files, packages }, path, code) {
     const next = relativePath(path, previewModuleKey(files, target));
     out += `${code.slice(cursor, entry.start)}${quote}${next}${quote}`;
     cursor = entry.end;
+    if (entry.attributesStart >= 0 && /\.json$/i.test(target)) {
+      out += entry.type === "dynamic" ? ")" : code[entry.end];
+      cursor = entry.importEnd;
+    }
   }
   return { code: out + code.slice(cursor), deps, computed };
 }
@@ -167,8 +171,8 @@ async function loadPreviewModule(context, path) {
   return null;
 }
 
-export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fetchPackage, limits } = {}) {
-  const files = new Map(workspace);
+export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fetchPackage, limits, prebuilt = new Map() } = {}) {
+  const files = new Map([...prebuilt, ...workspace]);
   const context = { files, rules: compilePreviewRules(rules), packages: createPackageResolver({ files, fetchPackage, limits }) };
   const modules = {};
   const seen = new Set([entryPath]);
