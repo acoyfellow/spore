@@ -283,7 +283,7 @@ export async function readArtifactsFileBlob({ repo, ref = "main", path = "", max
   return bytes;
 }
 
-export async function readArtifactsTreeFiles({ repo, ref = "main", maxFiles = 500, maxFileBytes = 2 * 1024 * 1024, skipOversized = false }) {
+export async function readArtifactsTreeFiles({ repo, ref = "main", maxFiles = 500, maxFileBytes = 2 * 1024 * 1024, skipOversized = false, concurrency = 16 }) {
   const commits = await repo.log({ ref, limit: 1 }).catch(() => []);
   if (!Array.isArray(commits) || commits.length === 0) {
     return { ok: true, headOid: "", commit: null, files: {} };
@@ -293,35 +293,46 @@ export async function readArtifactsTreeFiles({ repo, ref = "main", maxFiles = 50
   if (!rootTreeHash) {
     throw new Error("Missing root tree");
   }
-  const files = Object.create(null);
-  let count = 0;
+  const blobTasks = [];
 
   async function walk(treeHash, prefix) {
-    if (count >= maxFiles) {throw new Error("Incomplete tree");}
+    if (blobTasks.length >= maxFiles) {throw new Error("Incomplete tree");}
     const entries = await repo.readTree(treeHash).catch(() => null);
     if (!Array.isArray(entries)) {throw new Error("Incomplete tree");}
     for (const entry of entries) {
-      if (count >= maxFiles) {throw new Error("Tree exceeds file limit");}
+      if (blobTasks.length >= maxFiles) {throw new Error("Tree exceeds file limit");}
       const name = String(entry?.name || "");
       if (!name || name === ".git" || name.includes("..")) {throw new Error("Incomplete file");}
       const rel = prefix ? `${prefix}/${name}` : name;
       if (entry.type === "tree") {
         await walk(entry.hash, rel);
       } else if (entry.type === "blob" || entry.type === "exec") {
-        const blob = await repo.readBlob(entry.hash).catch(() => null);
-        if (!blob) {throw new Error("Incomplete file");}
-        const bytes = new Uint8Array(await blob.arrayBuffer());
-        if (bytes.length > maxFileBytes) {
-          if (skipOversized) {continue;}
-          throw new Error("Incomplete file");
-        }
-        files[rel] = bytes;
-        count += 1;
+        blobTasks.push({ rel, hash: entry.hash });
       } else {throw new Error("Unsupported tree entry");}
     }
   }
 
   await walk(rootTreeHash, "");
+  const files = Object.create(null);
+  const step = Math.max(1, Math.min(32, Number(concurrency) || 16));
+  for (let i = 0; i < blobTasks.length; i += step) {
+    const chunk = blobTasks.slice(i, i + step);
+    const results = await Promise.all(
+      chunk.map(async (item) => {
+        const blob = await repo.readBlob(item.hash).catch(() => null);
+        if (!blob) {throw new Error("Incomplete file");}
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (bytes.length > maxFileBytes) {
+          if (skipOversized) {return null;}
+          throw new Error("Incomplete file");
+        }
+        return { rel: item.rel, bytes };
+      })
+    );
+    for (const r of results) {
+      if (r) {files[r.rel] = r.bytes;}
+    }
+  }
   return { ok: true, headOid: String(head.hash || ""), commit: head, files };
 }
 
@@ -403,15 +414,19 @@ export async function proxyArtifactsGitHttp({
     const pushFailed = reportText.includes("unpack ") && !reportText.includes("unpack ok");
     const refRejected = reportText.includes(`ng ${defaultRef}`);
     if (touchedDefault && !pushFailed && !refRejected) {
-      const synced = await readArtifactsTreeFiles({
-        repo,
-        ref: defaultBranch,
-        maxFiles: 1000,
-        maxFileBytes: 4 * 1024 * 1024,
-        skipOversized: true,
-      }).catch(() => null);
-      if (synced && synced.ok && synced.headOid) {
-        await onSyncWorkspace({ ...synced, defaultBranch, updatedRefs: updates }).catch(() => null);
+      if (onSyncWorkspace.length === 0 || typeof onSyncWorkspace.deferred === "boolean") {
+        await onSyncWorkspace({ defaultBranch, updatedRefs: updates, repoName }).catch(() => null);
+      } else {
+        const synced = await readArtifactsTreeFiles({
+          repo,
+          ref: defaultBranch,
+          maxFiles: 1000,
+          maxFileBytes: 4 * 1024 * 1024,
+          skipOversized: true,
+        }).catch(() => null);
+        if (synced && synced.ok && synced.headOid) {
+          await onSyncWorkspace({ ...synced, defaultBranch, updatedRefs: updates }).catch(() => null);
+        }
       }
     }
   }

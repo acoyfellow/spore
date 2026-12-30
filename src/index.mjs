@@ -4287,6 +4287,86 @@ export class LinuxBox extends DurableObject {
       return Response.json({ ok: true, files: merged });
     }
 
+    if (url.pathname === "/sync-artifacts-git" && request.method === "POST") {
+      if (!isArtifactsBound(this.env)) {
+        return Response.json({ ok: false, error: "Artifacts Git backend is not bound." }, { status: 400 });
+      }
+      const body = await request.json().catch(() => ({}));
+      const repoId = String(body?.repoId || "").trim();
+      const ifUnsealed = Boolean(body?.ifUnsealed);
+      const existingSealBytes = this.workspaceStore.readFile("/.spore/imprint-seal.json");
+      if (ifUnsealed && existingSealBytes) {
+        return Response.json({ ok: true, skipped: "already_sealed" });
+      }
+      const ensured = await ensureArtifactsRepo(this.env, this.boxName, { repoId });
+      if (!ensured.ok || !ensured.repo) {
+        return Response.json({ ok: false, error: ensured.error || "Artifacts repo unavailable." }, { status: 404 });
+      }
+      const defaultBranch = String(body?.ref || ensured.info?.defaultBranch || "main");
+      const synced = await readArtifactsTreeFiles({
+        repo: ensured.repo,
+        ref: defaultBranch,
+        maxFiles: 1000,
+        maxFileBytes: 4 * 1024 * 1024,
+        skipOversized: true,
+        concurrency: 16,
+      });
+      if (!synced?.ok || !synced.headOid) {
+        return Response.json({ ok: true, skipped: "empty_repo" });
+      }
+      const files = synced.files || {};
+      const out = await this.enqueue(async () => {
+        const currentMap = this.workspaceStore.captureMap();
+        const currentEntries = Object.create(null);
+        for (const [k, v] of currentMap.entries()) {
+          const clean = String(k || "").replace(/^\/+/, "");
+          if (clean && !clean.startsWith(".spore/")) {
+            currentEntries[clean] = v;
+          }
+        }
+        if (existingSealBytes && Object.keys(currentEntries).length > 0 && !isUntouchedBlankScaffold(currentEntries)) {
+          try {
+            const parsedSeal = JSON.parse(new TextDecoder().decode(existingSealBytes));
+            if (parsedSeal?.commitOid && parsedSeal?.sealHash) {
+              const currentSeal = await sealCommitImprint({
+                boxName: this.boxName,
+                commitOid: parsedSeal.commitOid,
+                fileMap: currentEntries,
+              });
+              if (currentSeal.sealHash !== parsedSeal.sealHash) {
+                return { skipped: "local_modifications", written: 0, deleted: 0 };
+              }
+            }
+          } catch {}
+        }
+        const nextSet = new Set(Object.keys(files));
+        let deleted = 0;
+        for (const oldPath of Object.keys(currentEntries)) {
+          if (!nextSet.has(oldPath)) {
+            this.workspaceStore.deletePath("/" + oldPath);
+            deleted += 1;
+          }
+        }
+        let written = 0;
+        for (const [relPath, content] of Object.entries(files)) {
+          const bytes = content instanceof Uint8Array ? content : new TextEncoder().encode(String(content ?? ""));
+          this.workspaceStore.putFile("/" + relPath, bytes);
+          written += 1;
+        }
+        const seal = await sealCommitImprint({
+          boxName: this.boxName,
+          commitOid: synced.headOid,
+          fileMap: files,
+        });
+        this.workspaceStore.putFile("/.spore/imprint-seal.json", new TextEncoder().encode(JSON.stringify(seal)));
+        this.workspaceStore.commitStep("git_sync", defaultBranch, "ALLOW", currentMap);
+        await this.flushGuestFsCache();
+        return { written, deleted, headOid: synced.headOid };
+      });
+      this.eventsHub.broadcast({ type: "files_changed", box: this.boxName, path: "/", step: this.workspaceStore.currentStep() });
+      return Response.json({ ok: true, box: this.boxName, branch: defaultBranch, ...out });
+    }
+
     if (url.pathname.startsWith("/files/")) {
       const rel = decodeURIComponent(url.pathname.slice("/files".length));
       try {
@@ -7177,52 +7257,21 @@ async function handleGitRoutes(request, env, url, ctx = null) {
       isWrite,
       refUpdates: receiveRefUpdates,
       seedFileMap,
-      onSyncWorkspace: async ({ headOid, files }) => {
-        if (!files) {return;}
-        const currentFiles = await readBoxWorkspaceFileMap(env, resolvedBox, { strict: true });
-        const currentEntries = currentFiles instanceof Map ? Object.fromEntries(currentFiles) : (currentFiles || {});
-        const currentPaths = Object.keys(currentEntries);
-        if (currentPaths.length > 0 && !isUntouchedBlankScaffold(currentEntries)) {
-          const loaded = await loadImprintSeal(env, resolvedBox).catch(() => null);
-          if (loaded?.ok && loaded?.seal?.commitOid) {
-            const currentSeal = await sealCommitImprint({
-              boxName: resolvedBox,
-              commitOid: loaded.seal.commitOid,
-              fileMap: currentEntries,
-            });
-            if (currentSeal.sealHash !== loaded.seal.sealHash) {
-              return;
-            }
-          }
-        }
+      onSyncWorkspace: Object.assign(async ({ defaultBranch }) => {
         const stub = env.SPORE.get(env.SPORE.idFromName(resolvedBox));
-        const nextSet = new Set(Object.keys(files));
-        for (const oldPath of currentPaths) {
-          if (!nextSet.has(oldPath)) {
-            const encodedPath = oldPath.split("/").map(encodeURIComponent).join("/");
-            await stub.fetch(
-              new Request(`https:${String.fromCharCode(47, 47)}spore.internal/files/${encodedPath}?box=${encodeURIComponent(resolvedBox)}`, {
-                method: "DELETE",
-              })
-            );
-          }
+        const runSync = stub.fetch(
+          new Request(`https:${String.fromCharCode(47, 47)}spore.internal/sync-artifacts-git?box=${encodeURIComponent(resolvedBox)}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ repoId: target.record?.artifactsRepoId || "", ref: defaultBranch || "main" }),
+          }),
+        ).catch(() => null);
+        if (ctx && typeof ctx.waitUntil === "function") {
+          ctx.waitUntil(runSync);
+        } else {
+          await runSync;
         }
-        for (const [relPath, content] of Object.entries(files)) {
-          const encodedPath = relPath.split("/").map(encodeURIComponent).join("/");
-          await stub.fetch(
-            new Request(`https:${String.fromCharCode(47, 47)}spore.internal/files/${encodedPath}?box=${encodeURIComponent(resolvedBox)}`, {
-              method: "PUT",
-              body: content,
-            })
-          );
-        }
-        const seal = await sealCommitImprint({
-          boxName: resolvedBox,
-          commitOid: headOid || `push-${Date.now()}`,
-          fileMap: files,
-        });
-        await persistImprintSeal(env, resolvedBox, seal).catch(() => ({ ok: false }));
-      },
+      }, { deferred: true }),
     });
     if (proxied.ok && proxied.response) {
       if (isReceivePost && proxied.response.status >= 200 && proxied.response.status < 300) {
@@ -7905,6 +7954,16 @@ async function handlePreviewRoutes(request, env, url) {
     const box = splitBoxRef(rawBox) || "default";
     const target = await resolveAuthorizedBoxTarget(box, request, env);
     if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
+    if (isArtifactsBound(env) && target.record) {
+      const syncStub = env.SPORE.get(env.SPORE.idFromName(target.box));
+      await syncStub.fetch(
+        new Request(`https:${String.fromCharCode(47, 47)}spore.internal/sync-artifacts-git?box=${encodeURIComponent(target.box)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ repoId: target.record?.artifactsRepoId || "", ifUnsealed: true }),
+        }),
+      ).catch(() => null);
+    }
     const fileMap = await readBoxWorkspaceFileMap(env, target.box, { includeSporeMeta: true });
     const originMeta = readOriginMetaFromWorkspace(fileMap);
     if (!originMeta) {
