@@ -8458,8 +8458,9 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
         previewSubpath: subpath,
         previewMethod: request.method.toUpperCase(),
       });
-      if (isArtifactsBound(env) && target.record) {
-        const bgCatchUp = requestEngineWorkspaceSync(env, target.box, { onlyNew: true }).then(() => previewStub.fetch(
+      const canSyncArtifacts = isArtifactsBound(env) && target.record;
+      if (canSyncArtifacts || hasGitEngine(env)) {
+        const bgCatchUp = requestEngineWorkspaceSync(env, target.box, { onlyNew: true }).then(() => canSyncArtifacts && previewStub.fetch(
           new Request(`https:${String.fromCharCode(47, 47)}spore.internal/sync-artifacts-git?box=${encodeURIComponent(target.box)}`, {
             method: "POST",
             headers: { "content-type": "application/json" },
