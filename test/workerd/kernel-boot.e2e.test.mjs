@@ -88,6 +88,8 @@ test("real workerd E2E: Linux 7.3 kernel boot, measured bootMs, kw_warden symlin
       "--local",
       "--ip",
       "127.0.0.1",
+      "--host",
+      "127.0.0.1",
       "--port",
       String(port),
       "--inspector-port",
