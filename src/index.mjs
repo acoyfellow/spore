@@ -7612,30 +7612,71 @@ function cspAllowsInlineScript(cspHeader) {
 }
 
 const PREVIEW_FILEMAP_CACHE = new Map();
+const PREVIEW_FILEMAP_CACHE_MAX_ENTRIES = 16;
+const PREVIEW_FILEMAP_CACHE_MAX_BYTES = 24 * 1024 * 1024;
+let previewFilemapCacheBytes = 0;
+
+function measureFileMapBytes(fileMap) {
+  let total = 0;
+  for (const v of fileMap.values()) {
+    total += v && typeof v.byteLength === "number" ? v.byteLength : String(v || "").length;
+  }
+  return total;
+}
+
+function deletePreviewCacheKey(key) {
+  const existing = PREVIEW_FILEMAP_CACHE.get(key);
+  if (!existing) {return;}
+  previewFilemapCacheBytes = Math.max(0, previewFilemapCacheBytes - existing.bytes);
+  PREVIEW_FILEMAP_CACHE.delete(key);
+}
 
 function getCachedPreviewFileMap(box, epochKey, subpath = "/") {
   if (!box || !epochKey) {return null;}
   const fullKey = `${box}::${epochKey}::*`;
   if (PREVIEW_FILEMAP_CACHE.has(fullKey)) {
-    return PREVIEW_FILEMAP_CACHE.get(fullKey);
+    const entry = PREVIEW_FILEMAP_CACHE.get(fullKey);
+    PREVIEW_FILEMAP_CACHE.delete(fullKey);
+    PREVIEW_FILEMAP_CACHE.set(fullKey, entry);
+    return entry.fileMap;
   }
   const subKey = `${box}::${epochKey}::${String(subpath || "/")}`;
-  return PREVIEW_FILEMAP_CACHE.get(subKey) || null;
+  if (PREVIEW_FILEMAP_CACHE.has(subKey)) {
+    const entry = PREVIEW_FILEMAP_CACHE.get(subKey);
+    PREVIEW_FILEMAP_CACHE.delete(subKey);
+    PREVIEW_FILEMAP_CACHE.set(subKey, entry);
+    return entry.fileMap;
+  }
+  return null;
 }
 
 function setCachedPreviewFileMap(box, epochKey, subpath, fileMap) {
   if (!box || !epochKey || !fileMap) {return;}
+  const bytes = measureFileMapBytes(fileMap);
+  if (bytes > 16 * 1024 * 1024) {return;}
+  const boxPrefix = `${box}::`;
+  const currentPrefix = `${box}::${epochKey}::`;
+  for (const k of [...PREVIEW_FILEMAP_CACHE.keys()]) {
+    if (k.startsWith(boxPrefix) && !k.startsWith(currentPrefix)) {
+      deletePreviewCacheKey(k);
+    }
+  }
   const isFull = detectPreviewEntrypoint(fileMap).mode === "worker-js";
   const key = `${box}::${epochKey}::${isFull ? "*" : String(subpath || "/")}`;
-  if (PREVIEW_FILEMAP_CACHE.has(key)) {PREVIEW_FILEMAP_CACHE.delete(key);}
-  PREVIEW_FILEMAP_CACHE.set(key, fileMap);
-  if (PREVIEW_FILEMAP_CACHE.size > 32) {
+  deletePreviewCacheKey(key);
+  while (
+    PREVIEW_FILEMAP_CACHE.size >= PREVIEW_FILEMAP_CACHE_MAX_ENTRIES ||
+    (PREVIEW_FILEMAP_CACHE.size > 0 && previewFilemapCacheBytes + bytes > PREVIEW_FILEMAP_CACHE_MAX_BYTES)
+  ) {
     const oldest = PREVIEW_FILEMAP_CACHE.keys().next().value;
-    PREVIEW_FILEMAP_CACHE.delete(oldest);
+    if (!oldest) {break;}
+    deletePreviewCacheKey(oldest);
   }
+  PREVIEW_FILEMAP_CACHE.set(key, { fileMap, bytes });
+  previewFilemapCacheBytes += bytes;
 }
 
-async function handlePreviewRoutes(request, env, url) {
+async function handlePreviewRoutes(request, env, url, ctx = null) {
   const triagePageMatch = url.pathname.match(new RegExp("^/triage(?:/([^/]+)/([^/]+))?/?$"));
   if (triagePageMatch && request.method === "GET") {
     const pathRepo = triagePageMatch[1] && triagePageMatch[2]
@@ -8263,18 +8304,23 @@ async function handlePreviewRoutes(request, env, url) {
         previewSubpath: subpath,
         previewMethod: request.method.toUpperCase(),
       });
-      if (fileMap.size === 0 && isArtifactsBound(env) && target.record) {
-        await previewStub.fetch(
+      if (isArtifactsBound(env) && target.record) {
+        const bgCatchUp = previewStub.fetch(
           new Request(`https:${String.fromCharCode(47, 47)}spore.internal/sync-artifacts-git?box=${encodeURIComponent(target.box)}`, {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ repoId: target.record?.artifactsRepoId || "", ifUnsealed: true }),
           }),
         ).catch(() => null);
-        fileMap = await readBoxWorkspaceFileMap(env, target.box, {
-          previewSubpath: subpath,
-          previewMethod: request.method.toUpperCase(),
-        });
+        if (fileMap.size === 0) {
+          await bgCatchUp;
+          fileMap = await readBoxWorkspaceFileMap(env, target.box, {
+            previewSubpath: subpath,
+            previewMethod: request.method.toUpperCase(),
+          });
+        } else if (ctx && typeof ctx.waitUntil === "function") {
+          ctx.waitUntil(bgCatchUp);
+        }
       }
       if (previewEpoch && fileMap.size > 0) {
         setCachedPreviewFileMap(target.box, previewEpoch, subpath, fileMap);
@@ -9159,7 +9205,7 @@ async function createRegisteredSpore(env,identity,body) {
 async function handleControlPlaneRoutes(request, env, url, ctx = null) {
   return (
     (await handleRailAndOsRoutes(request, env, url, ctx)) ||
-    (await handlePreviewRoutes(request, env, url)) ||
+    (await handlePreviewRoutes(request, env, url, ctx)) ||
     (await handleGitRoutes(request, env, url, ctx)) ||
     (await handleCellRoutes(request, env, url)) ||
     (await handleCellForwarding(request, env, url)) ||
