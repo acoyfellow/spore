@@ -47,7 +47,7 @@
       "spec": "specs/rail-deploy-gate.spec.mjs",
       "specSha256": "45553607dfac921e0a5591cc0fe81852bff31ebae6eaf4d9ba62ef6a6e5dbe0a",
       "ownerFiles": {
-        "src/box-preview.mjs": "c93aca57b1cf8b828d0f3c8210030eb951325ff22d94d2f525be1d379a2c54d1",
+        "src/box-preview.mjs": "04ed125a2292fadaf2b70d0cca8cf0eb9f233e63768de2398dcbd2c614cf94be",
         "src/hot-reload.mjs": "e05835f65bf510f3d3ee7956f7a5c7a9d16f840ccd5694a8687914578c0d581a",
         "src/rail-gate.mjs": "27e7eac6edd838aafe1350b0ab9229d9937e4df0b9a0cd20ee17f53f7fdb3292",
         "src/rail-triad.mjs": "49b40607e31964be203dcf6ed95f50128fe7231d5a65960cc2a41bf342aa2495"

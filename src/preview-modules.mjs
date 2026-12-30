@@ -2,7 +2,7 @@ import { parse } from "es-module-lexer/js";
 import { transform } from "sucrase";
 import { createPackageResolver } from "./preview-packages.mjs";
 
-export const PREVIEW_COMPILER_VERSION = "module-graph-6";
+export const PREVIEW_COMPILER_VERSION = "module-graph-7";
 
 const SOURCE_EXT = /\.(js|mjs|ts|mts|tsx|jsx)$/i;
 const TYPED_EXT = /\.(ts|mts|tsx|jsx)$/i;

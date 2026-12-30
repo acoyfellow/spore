@@ -172,6 +172,7 @@ import { runMarioVmLab } from "./spores/mario-vm.mjs";
 import { runVekletLab } from "./veklet.mjs";
 import { runTriadSwarm } from "./spores/heal-swarm.mjs";
 import { buildBoxPreviewManifest, detectPreviewEntrypoint, loadPreviewObjectWorker, serveBoxLivePreview } from "./box-preview.mjs";
+import { createPreviewBuckets } from "./preview-bucket.mjs";
 import { PREVIEW_TICKET_HEADER, createPreviewObjectHost, previewObjectHostName } from "./preview-objects.mjs";
 import { cspAllowsInlineScript } from "./preview-urls.mjs";
 import { applyBoardClaim, applyBoardPost, buildBoardStatus, validBoardSessionId, validBoardTaskId } from "./board.mjs";
@@ -803,6 +804,12 @@ export class LinuxBox extends DurableObject {
 
   getPreviewObject(target, className, key) {
     return this.getPreviewObjectHost().get({ target, className, key });
+  }
+
+  previewBucketCall(bucket, operation, args) {
+    this.previewBuckets ||= createPreviewBuckets({ storage: this.ctx.storage });
+    if (!["head", "get", "put", "delete", "list"].includes(operation)) {throw new TypeError("Unknown preview bucket operation");}
+    return this.previewBuckets[operation](bucket, ...args);
   }
 
   previewObjectTicket(target, className, key) {
@@ -9403,6 +9410,10 @@ export class PreviewObjects extends WorkerEntrypoint {
   fetch(request) {
     if (!request.headers.has(PREVIEW_TICKET_HEADER)) {return new Response("Invalid preview ticket", { status: 403 });}
     return this.host().fetch(request);
+  }
+
+  bucketCall(bucket, operation, args) {
+    return this.host().previewBucketCall(bucket, operation, args);
   }
 
   objectTicket(className, key) {

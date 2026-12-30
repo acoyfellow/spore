@@ -1,7 +1,9 @@
+import { BUCKET_RUNTIME } from "./preview-bucket.mjs";
 import { PREVIEW_OBJECTS_ENV } from "./preview-objects.mjs";
 
 const PREVIEW_MAIN = "__spore_preview__/main.js";
-const PREVIEW_RUNTIME = String.raw`export function createPreviewAssets(files, notFound) {
+const PREVIEW_RUNTIME = String.raw`${BUCKET_RUNTIME}
+export function createPreviewAssets(files, notFound) {
   const find = (pathname) => {
     const clean = pathname.replace(/\/+$/, "");
     const path = [pathname, clean + ".html", clean + "/index.html"].find((candidate) => files.has(candidate));
@@ -61,12 +63,13 @@ export function createPreviewNamespace(objects, className) {
   };
 }
 
-export function createEnvExtender({ assets, objects, internal }) {
+export function createEnvExtender({ assets, objects, buckets = [], internal }) {
   return (env) => {
     const { [internal]: stub, ...rest } = env || {};
     if (assets) {rest[assets.binding] = assets.value;}
     if (stub) {
       for (const { binding, className } of objects) {rest[binding] = createPreviewNamespace(stub, className);}
+      for (const { binding, bucket } of buckets) {rest[binding] = createPreviewBucket(stub, bucket);}
     }
     return rest;
   };
@@ -121,10 +124,10 @@ function embedAssets(modules, files, assets, contentTypeFor) {
   return { imports, value: entries.length > 0 ? value : "null" };
 }
 
-export function attachPreviewBindings(graph, files, { assets = null, objects = [] }, contentTypeFor) {
+export function attachPreviewBindings(graph, files, { assets = null, objects = [], buckets = [] }, contentTypeFor) {
   const modules = { ...graph.modules };
   const embedded = embedAssets(modules, files, assets, contentTypeFor);
-  if (embedded.imports.length === 0 && objects.length === 0) {return graph;}
+  if (embedded.imports.length === 0 && objects.length === 0 && buckets.length === 0) {return graph;}
   const main = JSON.stringify(`../${graph.mainModule}`);
   const classes = [...new Set(objects.map(({ className }) => className))];
   modules["__spore_preview__/runtime.js"] = PREVIEW_RUNTIME;
@@ -133,7 +136,7 @@ export function attachPreviewBindings(graph, files, { assets = null, objects = [
     `import * as user from ${main};`,
     `export * from ${main};`,
     ...embedded.imports,
-    `const extend = createEnvExtender({ assets: ${embedded.value}, objects: ${JSON.stringify(objects)}, internal: ${JSON.stringify(PREVIEW_OBJECTS_ENV)} });`,
+    `const extend = createEnvExtender({ assets: ${embedded.value}, objects: ${JSON.stringify(objects)}, buckets: ${JSON.stringify(buckets)}, internal: ${JSON.stringify(PREVIEW_OBJECTS_ENV)} });`,
     ...classes.map((name, index) => `const c${index} = wrapPreviewWorker(user[${JSON.stringify(name)}], extend);
 export { c${index} as ${name} };`),
     "export default wrapPreviewWorker(user.default, extend);",

@@ -1,5 +1,6 @@
 import { gitClonePath, mountPath } from "../shared/canonical-route.mjs";
 import { isUntouchedBlankScaffold } from "./spores/runtime-seed-files.mjs";
+import { readBucketBindings } from "./preview-bucket.mjs";
 import { PREVIEW_OBJECTS_ENV, readObjectBindings } from "./preview-objects.mjs";
 import { attachPreviewBindings, readAssetConfig } from "./preview-assets.mjs";
 import { cspAllowsInlineScript, readPreflight, rebasePreviewHtml } from "./preview-urls.mjs";
@@ -458,7 +459,7 @@ async function buildPreviewWorkerCode({ workspace, entryPath, prebuiltBucket, ob
   const config = readWranglerConfig(workspace);
   const prebuilt = await loadPrebuiltFiles(workspace, prebuiltBucket);
   const graph = await buildPreviewModuleGraph(workspace, entryPath, { rules: config?.rules, prebuilt });
-  const bindings = { assets: readAssetConfig(config), objects: objects ? readObjectBindings(config) : [] };
+  const bindings = { assets: readAssetConfig(config), objects: objects ? readObjectBindings(config) : [], buckets: objects ? readBucketBindings(config) : [] };
   const { mainModule, modules } = attachPreviewBindings(graph, new Map([...prebuilt, ...workspace]), bindings, contentTypeFor);
   return {
     compatibilityDate: PREVIEW_COMPATIBILITY_DATE,
@@ -502,7 +503,7 @@ async function runWorkerPreviewInLoader({
   const scopeLabel = isolateScope || box;
   const contentHash = await hashPreviewWorkspace(scopeLabel, entryPath, workspace);
   const config = readWranglerConfig(workspace);
-  const hasObjects = Boolean(createObjects) && readObjectBindings(config).length > 0;
+  const hasObjects = Boolean(createObjects) && readObjectBindings(config).length + readBucketBindings(config).length > 0;
   const isolateId = `${previewIsolatePrefix(scopeLabel)}${contentHash}${hasObjects ? "-do" : ""}`;
   const isRead = method === "GET" || method === "HEAD";
   const serveDeclaredAsset = (reason) => {
