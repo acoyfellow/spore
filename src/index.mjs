@@ -171,7 +171,7 @@ import { runCfFsLab } from "./spores/cffs.mjs";
 import { runMarioVmLab } from "./spores/mario-vm.mjs";
 import { runVekletLab } from "./veklet.mjs";
 import { runTriadSwarm } from "./spores/heal-swarm.mjs";
-import { buildBoxPreviewManifest, serveBoxLivePreview } from "./box-preview.mjs";
+import { buildBoxPreviewManifest, detectPreviewEntrypoint, serveBoxLivePreview } from "./box-preview.mjs";
 import { RailReleaseStore, runRailReleasePipeline } from "./rail-gate.mjs";
 import { buildPlan9BrowserFiles, runCdpBrowserAction } from "./browser-engine.mjs";
 import { DEFAULT_VFS_SERVICES, HotSwapVfsRegistry } from "./vfs-registry.mjs";
@@ -4222,7 +4222,8 @@ export class LinuxBox extends DurableObject {
     if (url.pathname === "/_workspace/epoch" && request.method === "GET") {
       const step = this.workspaceStore.currentStep();
       const epoch = Number(this.workspaceStore.mutationEpoch || 0);
-      return Response.json({ ok: true, epochKey: `${step}-${epoch}` });
+      if (!this.workspaceBootNonce) {this.workspaceBootNonce = crypto.randomUUID().slice(0, 8);}
+      return Response.json({ ok: true, epochKey: `${step}-${epoch}-${this.workspaceBootNonce}` });
     }
 
     if (url.pathname === "/files" && request.method === "GET") {
@@ -7612,18 +7613,23 @@ function cspAllowsInlineScript(cspHeader) {
 
 const PREVIEW_FILEMAP_CACHE = new Map();
 
-function getCachedPreviewFileMap(box, epochKey) {
+function getCachedPreviewFileMap(box, epochKey, subpath = "/") {
   if (!box || !epochKey) {return null;}
-  const hit = PREVIEW_FILEMAP_CACHE.get(box);
-  if (!hit || hit.epochKey !== epochKey) {return null;}
-  return hit.fileMap;
+  const fullKey = `${box}::${epochKey}::*`;
+  if (PREVIEW_FILEMAP_CACHE.has(fullKey)) {
+    return PREVIEW_FILEMAP_CACHE.get(fullKey);
+  }
+  const subKey = `${box}::${epochKey}::${String(subpath || "/")}`;
+  return PREVIEW_FILEMAP_CACHE.get(subKey) || null;
 }
 
-function setCachedPreviewFileMap(box, epochKey, fileMap) {
+function setCachedPreviewFileMap(box, epochKey, subpath, fileMap) {
   if (!box || !epochKey || !fileMap) {return;}
-  if (PREVIEW_FILEMAP_CACHE.has(box)) {PREVIEW_FILEMAP_CACHE.delete(box);}
-  PREVIEW_FILEMAP_CACHE.set(box, { epochKey, fileMap });
-  if (PREVIEW_FILEMAP_CACHE.size > 8) {
+  const isFull = detectPreviewEntrypoint(fileMap).mode === "worker-js";
+  const key = `${box}::${epochKey}::${isFull ? "*" : String(subpath || "/")}`;
+  if (PREVIEW_FILEMAP_CACHE.has(key)) {PREVIEW_FILEMAP_CACHE.delete(key);}
+  PREVIEW_FILEMAP_CACHE.set(key, fileMap);
+  if (PREVIEW_FILEMAP_CACHE.size > 32) {
     const oldest = PREVIEW_FILEMAP_CACHE.keys().next().value;
     PREVIEW_FILEMAP_CACHE.delete(oldest);
   }
@@ -8249,7 +8255,7 @@ async function handlePreviewRoutes(request, env, url) {
       previewEpoch = String(epochData?.epochKey || "");
     }
     let cacheHit = 0;
-    let fileMap = getCachedPreviewFileMap(target.box, previewEpoch);
+    let fileMap = getCachedPreviewFileMap(target.box, previewEpoch, subpath);
     if (fileMap) {
       cacheHit = 1;
     } else {
@@ -8270,13 +8276,13 @@ async function handlePreviewRoutes(request, env, url) {
           previewMethod: request.method.toUpperCase(),
         });
       }
-      if (previewEpoch && (subpath === "/" || fileMap.has("wrangler.jsonc") || fileMap.has("wrangler.json") || fileMap.has("src/index.js"))) {
-        setCachedPreviewFileMap(target.box, previewEpoch, fileMap);
+      if (previewEpoch && fileMap.size > 0) {
+        setCachedPreviewFileMap(target.box, previewEpoch, subpath, fileMap);
       }
     }
     const tFiles = Date.now() - t0 - tAuth;
     const appBase = mount.customDomain ? "" : (mount.parent ? previewPath(owner, mount.parent, box) : mountPath(owner, box)).slice(0, -1);
-    const options={env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,previewEpoch};
+    const options={env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,isolateScope:target.box};
     const output=await serveBoxLivePreview(options);
     const tPreview = Date.now() - t0 - tAuth - tFiles;
     const timingHeader = `auth;dur=${tAuth},files;dur=${tFiles},preview;dur=${tPreview},cache;dur=${cacheHit};desc="${previewEpoch || epochStatus}"`;

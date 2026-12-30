@@ -566,3 +566,37 @@ test("buildPreviewWorkerSource falls back for worker-js and executes route worke
   assert.equal(missing.status, 404);
   assert.equal(JSON.parse(await missing.text()).path, "/nope");
 });
+
+
+test("serveBoxLivePreview isolates loader ids by isolateScope and content SHA-256", async () => {
+  const calls = [];
+  const loader = createMockLoader(calls);
+  const fileMapA = new Map([["worker.js", "export default { fetch() { return new Response('aaa'); } }"]]);
+  const fileMapB = new Map([["worker.js", "export default { fetch() { return new Response('bbb'); } }"]]);
+
+  await serveBoxLivePreview({
+    env: { LOADER: loader },
+    boxName: "site",
+    isolateScope: "u-alice-site",
+    fileMap: fileMapA,
+    request: new Request("https://spore.customer0.dev/apps/alice/site/"),
+  });
+  await serveBoxLivePreview({
+    env: { LOADER: loader },
+    boxName: "site",
+    isolateScope: "u-bob-site",
+    fileMap: fileMapA,
+    request: new Request("https://spore.customer0.dev/apps/bob/site/"),
+  });
+  await serveBoxLivePreview({
+    env: { LOADER: loader },
+    boxName: "site",
+    isolateScope: "u-alice-site",
+    fileMap: fileMapB,
+    request: new Request("https://spore.customer0.dev/apps/alice/site/"),
+  });
+
+  assert.equal(calls.length, 3);
+  assert.notEqual(calls[0].id, calls[1].id);
+  assert.notEqual(calls[0].id, calls[2].id);
+});

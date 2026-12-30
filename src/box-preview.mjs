@@ -203,7 +203,7 @@ export async function serveBoxLivePreview({
   origin = DEFAULT_ORIGIN,
   owner = "",
   appBase = "",
-  previewEpoch = "",
+  isolateScope = "",
 }) {
   const workspace = normalizeWorkspace(fileMap);
   const box = String(boxName || "box");
@@ -243,7 +243,7 @@ export async function serveBoxLivePreview({
       origin,
       owner,
       appBase,
-      previewEpoch,
+      isolateScope,
     });
   }
 
@@ -403,22 +403,31 @@ function serveRoute({ routes, subpath, method, previewHeaders, box, mode }) {
   return new Response(bytes, { status: route.status, headers });
 }
 
-function hashPreviewWorkspace(entryPath, workspace) {
-  let h = 2166136261;
-  const feed = (str) => {
-    for (let i = 0; i < str.length; i++) {
-      h ^= str.charCodeAt(i);
-      h = Math.imul(h, 16777619);
+async function hashPreviewWorkspace(isolateScope, entryPath, workspace) {
+  const parts = [new TextEncoder().encode(`${String(isolateScope || "")}\0${String(entryPath || "")}\0`)];
+  const entries = [...workspace.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const enc = new TextEncoder();
+  for (const [k, v] of entries) {
+    parts.push(enc.encode(`${k}\0`));
+    if (v instanceof Uint8Array) {
+      parts.push(v);
+    } else {
+      parts.push(enc.encode(String(v || "")));
     }
-  };
-  feed(String(entryPath || ""));
-  for (const [k, v] of workspace) {
-    feed(k);
-    const len = v && typeof v.byteLength === "number" ? v.byteLength : String(v || "").length;
-    h ^= len;
-    h = Math.imul(h, 16777619);
+    parts.push(new Uint8Array([0]));
   }
-  return (h >>> 0).toString(36);
+  let total = 0;
+  for (const p of parts) {total += p.byteLength;}
+  const buf = new Uint8Array(total);
+  let off = 0;
+  for (const p of parts) {
+    buf.set(p, off);
+    off += p.byteLength;
+  }
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
+  let hex = "";
+  for (let i = 0; i < 12; i++) {hex += digest[i].toString(16).padStart(2, "0");}
+  return hex;
 }
 
 async function runWorkerPreviewInLoader({
@@ -433,12 +442,11 @@ async function runWorkerPreviewInLoader({
   origin = DEFAULT_ORIGIN,
   owner = "",
   appBase = "",
-  previewEpoch = "",
+  isolateScope = "",
 }) {
-  const epochSuffix = previewEpoch
-    ? slugify(String(previewEpoch), 24)
-    : hashPreviewWorkspace(entryPath, workspace);
-  const isolateId = `spore-preview-${slugify(box, 24)}-${epochSuffix}`;
+  const scopeLabel = isolateScope || box;
+  const contentHash = await hashPreviewWorkspace(scopeLabel, entryPath, workspace);
+  const isolateId = `spore-preview-${slugify(scopeLabel, 24)}-${contentHash}`;
   try {
     const worker = loader.get(isolateId, async () => {
       const { mainModule, modules } = buildPreviewModules({ workspace, mode: "worker-js", entryPath });
