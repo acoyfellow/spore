@@ -1,6 +1,7 @@
 import { gitClonePath, mountPath } from "../shared/canonical-route.mjs";
 import { isUntouchedBlankScaffold } from "./spores/runtime-seed-files.mjs";
-import { loadPrebuiltFiles } from "./preview-prebuilt.mjs";
+import { attachPreviewAssets, listAssetPaths, readAssetConfig, rebaseAssetUrls } from "./preview-assets.mjs";
+import { loadPrebuiltFiles, readPrebuiltEntries } from "./preview-prebuilt.mjs";
 import { PREVIEW_COMPILER_VERSION, buildPreviewModuleGraph } from "./preview-modules.mjs";
 import {
   basePath,
@@ -493,14 +494,15 @@ async function runWorkerPreviewInLoader({
     });
     return serveRoute({ routes, subpath, method, previewHeaders: fallbackHeaders, box, mode: fallbackMode });
   };
+  const config = readWranglerConfig(workspace);
+  const assets = readAssetConfig(config);
   const hasDocument = STATIC_ENTRY_CANDIDATES.some((candidate) => workspace.has(candidate)) || workspace.has("README.md");
   const isRoot = normalizeRoute(subpath) === "/";
   try {
     const worker = loader.get(isolateId, async () => {
-      const { mainModule, modules } = await buildPreviewModuleGraph(workspace, entryPath, {
-        rules: readWranglerConfig(workspace)?.rules,
-        prebuilt: await loadPrebuiltFiles(workspace, prebuiltBucket),
-      });
+      const prebuilt = await loadPrebuiltFiles(workspace, prebuiltBucket);
+      const graph = await buildPreviewModuleGraph(workspace, entryPath, { rules: config?.rules, prebuilt });
+      const { mainModule, modules } = attachPreviewAssets(graph, new Map([...prebuilt, ...workspace]), assets, contentTypeFor);
       return {
         compatibilityDate: PREVIEW_COMPATIBILITY_DATE,
         mainModule,
@@ -546,7 +548,14 @@ async function runWorkerPreviewInLoader({
         return serveDocument("worker-not-found", "The Worker returned 404 for /");
       }
     }
-    return mergePreviewHeaders(response, previewHeaders);
+    const output = mergePreviewHeaders(response, previewHeaders);
+    if (!appBase || !assets || !isRead || !/^text\/html\b/i.test(output.headers.get("content-type") || "")) {return output;}
+    const names = [...workspace.keys(), ...readPrebuiltEntries(workspace).map(({ path }) => path)];
+    const assetUrls = listAssetPaths(names, assets).map((path) => `/${path.slice(assets.root.length)}`);
+    if (assetUrls.length === 0) {return output;}
+    for (const name of ["content-length", "etag"]) {output.headers.delete(name);}
+    const rebased = method === "HEAD" ? null : rebaseAssetUrls(await output.text(), appBase, assetUrls);
+    return new Response(rebased, { status: output.status, statusText: output.statusText, headers: output.headers });
   } catch (error) {
     const errMessage = String(error?.message || error);
     const missingBinding = isRead && MISSING_BINDING_ERROR.test(errMessage);

@@ -29,6 +29,246 @@
       "sha256": "5c06cea257e67d36e8db8722e2d277148c793941cdca2336c3a592cf1dba9809",
       "bytes": 84
     },
+    "site/dist/apple-touch-icon.png": {
+      "sha256": "c7b3486ab76952b5bbc3d7263dcae36e04ce49a2646901c529f5f0c74f40d810",
+      "bytes": 2023
+    },
+    "site/dist/assets/Component-DaHAJSNM.js": {
+      "sha256": "57d0632752c7f16446de5c82ebe62f4649ce61f4bf7fe93cf22856f86dfc11f8",
+      "bytes": 35470
+    },
+    "site/dist/assets/Mount-B-EUCxW5.js": {
+      "sha256": "e023ce06304a1257aff24284ce5223f3a5196855b229e7b822016e380d510df5",
+      "bytes": 148459
+    },
+    "site/dist/assets/admin-Y3jaHje3.js": {
+      "sha256": "bb35c27464a6055008f28186d829f5c310d41814adda3cc8498c0b28d1d5ee74",
+      "bytes": 22850
+    },
+    "site/dist/assets/avatar-upload-BWWSSF-J.js": {
+      "sha256": "08aeeb977db0b5abae7fe2d8a4fc37b420b831aadaf1dd30bae48a4d7b5e5605",
+      "bytes": 3544
+    },
+    "site/dist/assets/canonical-route-DyAVqnyj.js": {
+      "sha256": "0096859d8cfa528f9b960b1233b5c0510d235a3ffcd26ee955bf4dba50397271",
+      "bytes": 7803
+    },
+    "site/dist/assets/covers/blood.png": {
+      "sha256": "d93ed94650a28e51cca0730d4af518e75e2a9fb2f8206bda3c9d36789e17c276",
+      "bytes": 100087
+    },
+    "site/dist/assets/covers/spore.png": {
+      "sha256": "5ca492ff180f64fba6a1dce987882cbbce27da19c2a7902b5a7499607ab66c52",
+      "bytes": 101643
+    },
+    "site/dist/assets/demo-glNcFQg5.js": {
+      "sha256": "f8de1eeac63b34de18b943e51375c67c3134fc13a767053934853aa9df64e012",
+      "bytes": 11554
+    },
+    "site/dist/assets/dist-CbM_5B1Z.js": {
+      "sha256": "c7c82cb8611f0b59476a2ada72e7057d7025d6f66f4c364d599b0ad3f43e6ad0",
+      "bytes": 114247
+    },
+    "site/dist/assets/docs-BnKJ3Jim.js": {
+      "sha256": "ad04ac29a12fa103dfcb6404037e0ad94ed145fd1209f51641efa07273b1bc2e",
+      "bytes": 58222
+    },
+    "site/dist/assets/droplet-Do2soGe8.js": {
+      "sha256": "b50bcef4e7b60fac29a2b7a9fa42799a7865266af0f3aac376b522c8cb13095f",
+      "bytes": 226338
+    },
+    "site/dist/assets/featured-repos-sul3xKNC.js": {
+      "sha256": "9c98e5f5ed4bdf18e823b6002a5c9434c68171088fc51b80161b5b37bc6ef2b1",
+      "bytes": 2015
+    },
+    "site/dist/assets/home-7N5phhtm.js": {
+      "sha256": "0ec94bcf988b0b2bab1b9a2606c63ffccdc854192073a6f4ae67ca3bd8c01e49",
+      "bytes": 23478
+    },
+    "site/dist/assets/icons-l-jXRW3k.js": {
+      "sha256": "54e4d6e7d6c47a86de1ddd7fb33849e3d7a7cca9b8618dd1f552e9eedc69eec8",
+      "bytes": 9157
+    },
+    "site/dist/assets/index-Br4jiW9v.css": {
+      "sha256": "626aa6489b5115002249eff54aa53f8b730f42142d1134f316a46733cc4c3064",
+      "bytes": 110801
+    },
+    "site/dist/assets/index-Bst66Jlw.js": {
+      "sha256": "7b26fa6eed248c9e8dbe4e537f498ee4da820d0b3704fb3cd956b8a5001a6e4f",
+      "bytes": 369141
+    },
+    "site/dist/assets/language-lab-CITX9Mgr.js": {
+      "sha256": "9ee70e370bd37e088ade96f70179f53b17319e54ccc982ba5c17b964b01e1130",
+      "bytes": 799
+    },
+    "site/dist/assets/repo-meta-rail-Blm90eeC.js": {
+      "sha256": "aa9ad508dcc76441d96b2cb952a072e33553690797d201fbbd9096aa4fd82e71",
+      "bytes": 36769
+    },
+    "site/dist/assets/rich-file-view-DOfiiOaK.js": {
+      "sha256": "f5b136bea95e618ed647f06065a9576a1f874fdb66110ff106d966de11c3c18d",
+      "bytes": 8718
+    },
+    "site/dist/assets/sketch-Dh2UB_Ld.js": {
+      "sha256": "90fe6f81bbe7c16dbe94b0371bf214c48c26e9a3d0f512d445680528b6e9f6b7",
+      "bytes": 41161
+    },
+    "site/dist/assets/spore-shell-BAnTR61Y.js": {
+      "sha256": "5319ab0f6ab942d3e32bd313ded3ff63c21bba4f588e858230874e210809e97b",
+      "bytes": 246823
+    },
+    "site/dist/assets/stage-account-CMarcz6Q.js": {
+      "sha256": "8082b1b07d9d0a3c74d86ab3a3971971df43564629d4826167156217bf414839",
+      "bytes": 15342
+    },
+    "site/dist/assets/stage-community-CPB2P3yP.js": {
+      "sha256": "403b3360ee1b95bf087121adca79d5c576ba5bdf250b6d086b87c89250698a9d",
+      "bytes": 14399
+    },
+    "site/dist/assets/stage-profile-DLCjQkso.js": {
+      "sha256": "c591084a5731463a2a8adae3c66eae344f22911b30867d242d52a120df6530f1",
+      "bytes": 50723
+    },
+    "site/dist/assets/stage-wave-initial-CP7GUEUH.js": {
+      "sha256": "bb1a6a4ea570e0d05b71078699c732cfe1a34333c0bd3d2b46aa6c8e9b7a3810",
+      "bytes": 4138
+    },
+    "site/dist/assets/stage-wave-render-BlElJuW-.js": {
+      "sha256": "166bab324fa636d73a316e7690656e52230e6293667c8f5ead22d83b78bd2983",
+      "bytes": 95181
+    },
+    "site/dist/assets/stage-wave-runner-DhVs_S6Z.js": {
+      "sha256": "18846146e9015baac6e0d592fb821c70b3d8af878cfc6e96463fefd72ac81ccf",
+      "bytes": 18122
+    },
+    "site/dist/brand/astronaut-peek.webp": {
+      "sha256": "07af41789dcd4b9a8e0193537e067f7bad21d40684616d32ed0ca0b8ea0ec228",
+      "bytes": 29236
+    },
+    "site/dist/brand/construction.svg": {
+      "sha256": "e7ae82e26cf5b12db26717e335381748bb957d7dd9aa1805c390ed183326ae1c",
+      "bytes": 2722
+    },
+    "site/dist/brand/index.html": {
+      "sha256": "4c438a2fef06df641db1b5d98d117fc990a87faac55b398a7e7462b9b6e310df",
+      "bytes": 62748
+    },
+    "site/dist/brand/patterns/mycelium-dark.svg": {
+      "sha256": "bc8c4ef08bb6c7380167fbfd4e2ea24bf4d814e9b0867603750f2b7ac6181afa",
+      "bytes": 383
+    },
+    "site/dist/brand/patterns/mycelium-light.svg": {
+      "sha256": "5003a1fde545e431420f58bf5a41ec095b3e75f24a2ea968ecdbcec04fe8668d",
+      "bytes": 382
+    },
+    "site/dist/brand/patterns/rings-dark.svg": {
+      "sha256": "3ee173cd76e0f35ec237810b31bd41b479d18f5e419e78247f30708bd7a37c1f",
+      "bytes": 341
+    },
+    "site/dist/brand/patterns/rings-light.svg": {
+      "sha256": "74ca3b53667a9d36aaddfddabf1e614a5d1bb49a14f023cf85088361465c45df",
+      "bytes": 340
+    },
+    "site/dist/brand/patterns/spores-dark.svg": {
+      "sha256": "c8f97654187f8c945f97dd3a730ff2a4eba185d2743b10211b23035dc47694d7",
+      "bytes": 519
+    },
+    "site/dist/brand/patterns/spores-light.svg": {
+      "sha256": "613d41aa85c701b71f3d69b0b7d03f7612d495fc1ea433c3796062d594775391",
+      "bytes": 519
+    },
+    "site/dist/brand/spore-face.d.ts": {
+      "sha256": "4339db9c54482a109c824dbbee513ed5b2d58d549900582d8302c97647f8a280",
+      "bytes": 131
+    },
+    "site/dist/brand/spore-face.js": {
+      "sha256": "3cf6c213ee712820c78e78265982c1565039375c4849c1e447b867b9c5454b15",
+      "bytes": 5293
+    },
+    "site/dist/brand/spore-favicon.svg": {
+      "sha256": "2068f680b509064b10431dc982cc3aa400b0ed0c8b86ab06759595309c858be1",
+      "bytes": 750
+    },
+    "site/dist/brand/spore-lockup-dark.svg": {
+      "sha256": "b0a48bebed57e7bb5ad476341fa0e11b327ddb1d8893af4a5205a0ab1efbcef9",
+      "bytes": 720
+    },
+    "site/dist/brand/spore-lockup-light.svg": {
+      "sha256": "a8c93dd5b780206767207aeee68da7527851520060c852898abd52f621cc1c8c",
+      "bytes": 720
+    },
+    "site/dist/brand/spore-mark-bw-dark.svg": {
+      "sha256": "ab7d1a7360088bff7c92f85c11453c91e59c6371bfeb586902568adf2e707d87",
+      "bytes": 356
+    },
+    "site/dist/brand/spore-mark-bw-light.svg": {
+      "sha256": "55750fda20439678c7a51e6dbda744404dac8a22b4e39ecbf785c05fc0a19502",
+      "bytes": 356
+    },
+    "site/dist/brand/spore-mark-solid-dark.svg": {
+      "sha256": "7c76fa53dcd41a15e576560b536dc3edbdc2cd071abf0504ca7798f190d0b7c3",
+      "bytes": 484
+    },
+    "site/dist/brand/spore-mark-solid-light.svg": {
+      "sha256": "f7b4b251684e27d5505af75f3e392c445a51cd23f2ff19a75f21024dcef6b098",
+      "bytes": 484
+    },
+    "site/dist/brand/spore-mark.svg": {
+      "sha256": "329310babe6fafadfd3f915c3084f7f425b42b4ff1d21160dcc029f2803ecbf4",
+      "bytes": 1420
+    },
+    "site/dist/brand/tokens.json": {
+      "sha256": "420a762a935abb27f3b6307a11878fd388be86e7ceab17d00fb98a07e873f34a",
+      "bytes": 659
+    },
+    "site/dist/favicon-16x16.png": {
+      "sha256": "fd4b78f56d6c4d20320234cc66d4756d1c324f07fb4fa544d5ef6a1c4b8e742c",
+      "bytes": 434
+    },
+    "site/dist/favicon-32x32.png": {
+      "sha256": "7d09af02c8d806da9bb4630086804ae98a8b4fb08296d54629a64c180823685d",
+      "bytes": 861
+    },
+    "site/dist/favicon.ico": {
+      "sha256": "942e460372aaac2298d69946816d8f9464549480faa70afd8a5932a59a1cf1f9",
+      "bytes": 5016
+    },
+    "site/dist/favicon.svg": {
+      "sha256": "2068f680b509064b10431dc982cc3aa400b0ed0c8b86ab06759595309c858be1",
+      "bytes": 750
+    },
+    "site/dist/icon-192.png": {
+      "sha256": "eafa046decec54a206b30e369a748cc4ecf4f18aac18a71a3f533e55277bbcbb",
+      "bytes": 3647
+    },
+    "site/dist/icon-512.png": {
+      "sha256": "9f4b1f5d150d1b3ac22c1715862691585917a0653b32b1baccc3c05b7eb34b0b",
+      "bytes": 9655
+    },
+    "site/dist/icon-maskable-192.png": {
+      "sha256": "277b168dfd152d332837660576b2f7a934bf36fc9f99e057898e76298fa4cad9",
+      "bytes": 2038
+    },
+    "site/dist/icon-maskable-512.png": {
+      "sha256": "a1f6df82d199ea93b54597c6858133805b25a8db096c385f0309ff7b0e1249d6",
+      "bytes": 4230
+    },
+    "site/dist/index.html": {
+      "sha256": "3ccb42ad4e7924eb023f0a8b5626cf8e9f727e65db06c65e4e39eb115d4d091e",
+      "bytes": 4522
+    },
+    "site/dist/og.mp4": {
+      "sha256": "0845f64bd11590b082a75badea680fe02578c2fc501f98536578bfe5671e129a",
+      "bytes": 123896
+    },
+    "site/dist/og.png": {
+      "sha256": "fe3d121071e8343b8749e63a0386cfa05c6c8ea5dd14dc305b9f6bb0b2a53572",
+      "bytes": 25131
+    },
+    "site/dist/sw.js": {
+      "sha256": "c70b395ab10a1293df7aeed92c3907b91819160871d779127e5a5caa402fb19d",
+      "bytes": 4184
+    },
     "vendor/build-imprint.mjs": {
       "sha256": "21bf56eaa1f4baf32788bd7dac813b006b488fd9928dfa90d031ddfb43462bdf",
       "bytes": 179

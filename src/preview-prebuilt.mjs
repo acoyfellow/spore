@@ -1,6 +1,6 @@
 export const PREBUILT_MANIFEST = "preview-prebuilt.json";
 export const PREBUILT_PREFIX = "preview-prebuilt/v1/sha256/";
-const LIMITS = Object.freeze({ files: 32, bytes: 16 * 1024 * 1024 });
+const LIMITS = Object.freeze({ files: 128, bytes: 16 * 1024 * 1024 });
 const SAFE_PATH = /^[A-Za-z0-9_@.-]+(?:\/[A-Za-z0-9_@.-]+)*$/;
 
 export async function sha256Hex(bytes) {

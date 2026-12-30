@@ -40,12 +40,22 @@ function bundlePackage({ name, entries }, work) {
   return [[`node_modules/${name}/package.json`, Buffer.from(`${JSON.stringify({ name, version, type: "module", exports })}\n`)], ...files];
 }
 
+function readSiteBuild() {
+  const base = path.join(ROOT, "site/dist");
+  return readdirSync(base, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name !== "imprint.json")
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .map((file) => [path.relative(ROOT, file).split(path.sep).join("/"), readFileSync(file)]);
+}
+
+execFileSync(path.join(ROOT, "site/node_modules/.bin/vite"), ["build"], { cwd: path.join(ROOT, "site"), stdio: "inherit" });
 mkdirSync(path.join(ROOT, ".cache"), { recursive: true });
 const work = mkdtempSync(path.join(ROOT, ".cache/preview-prebuilt-"));
 try {
   const outputs = [
     ...PACKAGES.flatMap((item) => bundlePackage(item, work)),
     ...["vendor/unkernel.wasm", "vendor/web.mjs"].map((file) => [file, readFileSync(path.join(ROOT, file))]),
+    ...readSiteBuild(),
     ["vendor/build-imprint.mjs", Buffer.from(IMPRINT_STUB)],
   ].sort(([a], [b]) => (a < b ? -1 : 1));
   const files = {};

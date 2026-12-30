@@ -21,6 +21,11 @@ const readInitialTheme = (): Theme => {
   return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 };
 
+const readAppPathname = (): string => {
+  const base = document.querySelector<HTMLMetaElement>('meta[name="spore-app-base"]')?.content || "";
+  return base && location.pathname.startsWith(`${base}/`) ? location.pathname.slice(base.length) : location.pathname;
+};
+
 const readSsrState = (): Renderer.State | null => {
   try {
     const el = document.getElementById("spore-ssr-state");
@@ -51,7 +56,7 @@ if (rootEl && !breakoutIfNestedInSameOriginIframe()) {
   if (bootPayload?.auth?.authenticated === false) {installProfileIntent();}
   const ssrState = readSsrState();
   const { route: initialRoute, props } = buildInitialAppProps({
-    pathname: location.pathname,
+    pathname: readAppPathname(),
     search: location.search,
     theme: readInitialTheme(),
     bootPayload,

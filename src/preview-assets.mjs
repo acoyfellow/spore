@@ -1,0 +1,98 @@
+const ASSET_MAIN = "__spore_preview__/main.js";
+const ASSET_RUNTIME = String.raw`export function createPreviewAssets(files, notFound) {
+  const find = (pathname) => {
+    const clean = pathname.replace(/\/+$/, "");
+    const path = [pathname, clean + ".html", clean + "/index.html"].find((candidate) => files.has(candidate));
+    if (path) {return [files.get(path), 200];}
+    if (notFound === "single-page-application" && files.has("/index.html")) {return [files.get("/index.html"), 200];}
+    if (notFound === "404-page" && files.has("/404.html")) {return [files.get("/404.html"), 404];}
+    return null;
+  };
+  return {
+    async fetch(input, init) {
+      const request = new Request(input, init);
+      if (request.method !== "GET" && request.method !== "HEAD") {return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } });}
+      let { pathname } = new URL(request.url);
+      try {
+        pathname = decodeURIComponent(pathname);
+      } catch {}
+      const found = find(pathname);
+      if (!found) {return new Response(null, { status: 404 });}
+      const [[body, type], status] = found;
+      const headers = { "content-type": type, "cache-control": "public, max-age=0, must-revalidate" };
+      return new Response(request.method === "HEAD" ? null : body, { status, headers });
+    },
+  };
+}
+
+export function wrapPreviewWorker(worker, binding, assets) {
+  const extend = (env) => ({ ...env, [binding]: assets });
+  if (typeof worker === "function") {
+    return class extends worker {
+      constructor(ctx, env) {
+        super(ctx, extend(env));
+      }
+    };
+  }
+  if (typeof worker?.fetch !== "function") {return worker;}
+  return { fetch: (request, env, ctx) => worker.fetch(request, extend(env), ctx) };
+}
+`;
+const MAX_ASSET_BYTES = 16 * 1024 * 1024;
+const MAX_ASSET_FILES = 1000;
+const ASSET_URL_ATTRIBUTE = /(<(?:script|link|img|source|video)\b[^>]*?\s(?:src|href|poster)=)(["'])(\/(?!\/)[^"']*)\2/gi;
+
+function toBuffer(content) {
+  const view = typeof content === "string" ? new TextEncoder().encode(content) : content;
+  return view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength);
+}
+
+export function readAssetConfig(config) {
+  const { binding, directory, not_found_handling: notFound } = config?.assets || {};
+  if (typeof binding !== "string" || !/^[A-Za-z_$][\w$]*$/.test(binding) || typeof directory !== "string") {return null;}
+  const parts = directory.split("/").filter((part) => part && part !== ".");
+  if (parts.includes("..")) {return null;}
+  return { binding, root: parts.length > 0 ? `${parts.join("/")}/` : "", notFound: String(notFound || "none") };
+}
+
+export function listAssetPaths(paths, assets) {
+  return assets ? [...paths].filter((path) => path.startsWith(assets.root) && !path.split("/").some((part) => part.startsWith(".") || part === "node_modules")) : [];
+}
+
+export function attachPreviewAssets(graph, files, assets, contentTypeFor) {
+  const paths = listAssetPaths(files.keys(), assets);
+  if (paths.length === 0) {return graph;}
+  const modules = { ...graph.modules };
+  const imports = [];
+  const entries = [];
+  let total = 0;
+  for (const [index, path] of paths.entries()) {
+    const data = toBuffer(files.get(path));
+    total += data.byteLength;
+    if (total > MAX_ASSET_BYTES || index >= MAX_ASSET_FILES) {throw new Error(`No such module "${assets.root}": the preview assets are too large`);}
+    modules[`__spore_preview__/asset-${index}.bin`] = { data };
+    imports.push(`import a${index} from "./asset-${index}.bin";`);
+    entries.push(`[${JSON.stringify(`/${path.slice(assets.root.length)}`)}, [a${index}, ${JSON.stringify(contentTypeFor(path))}]]`);
+  }
+  const main = `../${graph.mainModule}`;
+  modules["__spore_preview__/runtime.js"] = ASSET_RUNTIME;
+  modules[ASSET_MAIN] = [
+    'import { createPreviewAssets, wrapPreviewWorker } from "./runtime.js";',
+    `import * as user from ${JSON.stringify(main)};`,
+    `export * from ${JSON.stringify(main)};`,
+    ...imports,
+    `const FILES = new Map([${entries.join(", ")}]);`,
+    `const BINDING = ${JSON.stringify(assets.binding)};`,
+    `const NOT_FOUND = ${JSON.stringify(assets.notFound)};`,
+    "export default wrapPreviewWorker(user.default, BINDING, createPreviewAssets(FILES, NOT_FOUND));",
+  ].join("\n");
+  return { mainModule: ASSET_MAIN, modules };
+}
+
+export function rebaseAssetUrls(html, appBase, assetPaths) {
+  const known = new Set(assetPaths);
+  const escaped = appBase.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+  const rebased = html.replace(ASSET_URL_ATTRIBUTE, (match, head, quote, url) =>
+    known.has(url.replace(/[?#].*$/, "")) ? `${head}${quote}${escaped}${url}${quote}` : match);
+  return rebased.replace(/<head(?:\s[^>]*)?>/i, (head) => `${head}<meta name="spore-app-base" content="${escaped}">`);
+}
