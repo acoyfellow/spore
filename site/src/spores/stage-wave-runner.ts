@@ -339,7 +339,7 @@ export async function runWaveActionAsync(
             currentStep: Number(histRes?.currentStep || 0),
           };
         }
-        const files = Array.isArray(filesRes?.files) ? (filesRes.files as Array<RepoFileEntry>) : [];
+        const files = Array.isArray(filesRes?.files) ? filesRes.files : [];
         const regularFiles = files.filter((f) => f && f.kind !== "dir" && typeof f.path === "string" && f.path.trim().length > 0);
         const preferred =
           regularFiles.find((f) => /^\/?readme(\.md|\.txt)?$/i.test(f.path)) ||
