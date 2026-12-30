@@ -17,6 +17,7 @@ import {checkExecutionGate} from "./spores/exec-gate.mjs";
 import {readTraceHistory} from "./spores/trace-history.mjs";
 import { privateModules } from "./spores/private-modules.mjs";
 import { isolatePreview } from "./spores/preview-policy.mjs";
+import { resolveCustomDomainMount } from "./custom-domains.mjs";
 import { readRepoProof } from "./spores/repo-proofs.mjs";
 import { readRunHistory } from "./spores/run-history.mjs";
 import { DurableObject, WorkflowEntrypoint } from "cloudflare:workers";
@@ -8041,8 +8042,9 @@ async function handlePreviewRoutes(request, env, url) {
   if (/^\/apps\/[^/]+\/[^/]+$/.test(url.pathname)) {
     return Response.redirect(`${url.origin}${url.pathname}/${url.search}`, 308);
   }
-  const preview = parseBranchPath(url.pathname);
-  const mount = preview?.kind === "previews" ? preview : parseMount(url.pathname);
+  const customMount = resolveCustomDomainMount(url.hostname, url.pathname, env);
+  const preview = customMount ? null : parseBranchPath(url.pathname);
+  const mount = customMount || (preview?.kind === "previews" ? preview : parseMount(url.pathname));
   if (mount?.kind === "apps" || mount?.kind === "previews") {
     const { owner, name: box, subpath } = mount;
     let target = mount.parent
@@ -8065,7 +8067,7 @@ async function handlePreviewRoutes(request, env, url) {
       previewSubpath: subpath,
       previewMethod: request.method.toUpperCase(),
     });
-    const appBase = (mount.parent ? previewPath(owner, mount.parent, box) : mountPath(owner, box)).slice(0, -1);
+    const appBase = mount.customDomain ? "" : (mount.parent ? previewPath(owner, mount.parent, box) : mountPath(owner, box)).slice(0, -1);
     const options={env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase};
     const output=await serveBoxLivePreview(options);
     const res=isolatePreview(target.record?.visibility==='private' ? await privateModules(output,{...options,read:async path=>{
@@ -8073,10 +8075,10 @@ async function handlePreviewRoutes(request, env, url) {
       const rel=path.split('/').map(encodeURIComponent).join('/');
       const asset=await stub.fetch(`https://spore.internal/files/${rel}?box=${encodeURIComponent(target.box)}`);
       return asset.ok ? new Uint8Array(await asset.arrayBuffer()) : null;
-    }}) : output, { isPublic: target.record?.visibility === 'public' });
+    }}) : output, { isPublic: target.record?.visibility === 'public', customDomain: Boolean(mount.customDomain) });
     const scoutOpt = url.searchParams.get("scout");
     const isHtmlRes = (res.headers.get("content-type") || "").includes("text/html");
-    if (request.method === "GET" && isHtmlRes && scoutOpt !== "0") {
+    if (request.method === "GET" && isHtmlRes && scoutOpt !== "0" && !mount.customDomain) {
       const allowsInline = cspAllowsInlineScript(res.headers.get("content-security-policy"));
       const includeInline = scoutOpt === "1" && allowsInline;
       const headers = new Headers(res.headers);
