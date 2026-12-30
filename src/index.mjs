@@ -4414,7 +4414,11 @@ export class LinuxBox extends DurableObject {
           commitOid: synced.headOid,
           fileMap: files,
         });
-        this.workspaceStore.putFile("/.spore/imprint-seal.json", new TextEncoder().encode(JSON.stringify(seal)));
+        let sealJson = JSON.stringify(seal);
+        if (sealJson.length > 1500000) {
+          sealJson = JSON.stringify({ ...seal, lineIndex: [], lineIndexOmitted: true });
+        }
+        this.workspaceStore.putFile("/.spore/imprint-seal.json", new TextEncoder().encode(sealJson));
         this.workspaceStore.commitStep("git_sync", defaultBranch, "ALLOW", currentMap);
         await this.flushGuestFsCache();
         return { written, deleted, headOid: synced.headOid };
@@ -8239,13 +8243,21 @@ async function handlePreviewRoutes(request, env, url) {
     const epochRes = await previewStub
       .fetch(new Request(`https:${String.fromCharCode(47, 47)}spore.internal/_workspace/epoch?box=${encodeURIComponent(target.box)}`, { method: "GET" }))
       .catch(() => null);
+    const epochStatus = epochRes ? String(epochRes.status) : "err";
     if (epochRes?.ok) {
       const epochData = await epochRes.json().catch(() => null);
       previewEpoch = String(epochData?.epochKey || "");
     }
+    let cacheHit = 0;
     let fileMap = getCachedPreviewFileMap(target.box, previewEpoch);
-    if (!fileMap) {
-      if (isArtifactsBound(env) && target.record) {
+    if (fileMap) {
+      cacheHit = 1;
+    } else {
+      fileMap = await readBoxWorkspaceFileMap(env, target.box, {
+        previewSubpath: subpath,
+        previewMethod: request.method.toUpperCase(),
+      });
+      if (fileMap.size === 0 && isArtifactsBound(env) && target.record) {
         await previewStub.fetch(
           new Request(`https:${String.fromCharCode(47, 47)}spore.internal/sync-artifacts-git?box=${encodeURIComponent(target.box)}`, {
             method: "POST",
@@ -8253,18 +8265,11 @@ async function handlePreviewRoutes(request, env, url) {
             body: JSON.stringify({ repoId: target.record?.artifactsRepoId || "", ifUnsealed: true }),
           }),
         ).catch(() => null);
-        const postEpochRes = await previewStub
-          .fetch(new Request(`https:${String.fromCharCode(47, 47)}spore.internal/_workspace/epoch?box=${encodeURIComponent(target.box)}`, { method: "GET" }))
-          .catch(() => null);
-        if (postEpochRes?.ok) {
-          const postEpochData = await postEpochRes.json().catch(() => null);
-          previewEpoch = String(postEpochData?.epochKey || previewEpoch);
-        }
+        fileMap = await readBoxWorkspaceFileMap(env, target.box, {
+          previewSubpath: subpath,
+          previewMethod: request.method.toUpperCase(),
+        });
       }
-      fileMap = await readBoxWorkspaceFileMap(env, target.box, {
-        previewSubpath: subpath,
-        previewMethod: request.method.toUpperCase(),
-      });
       if (previewEpoch && (subpath === "/" || fileMap.has("wrangler.jsonc") || fileMap.has("wrangler.json") || fileMap.has("src/index.js"))) {
         setCachedPreviewFileMap(target.box, previewEpoch, fileMap);
       }
@@ -8274,7 +8279,7 @@ async function handlePreviewRoutes(request, env, url) {
     const options={env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,previewEpoch};
     const output=await serveBoxLivePreview(options);
     const tPreview = Date.now() - t0 - tAuth - tFiles;
-    const timingHeader = `auth;dur=${tAuth},files;dur=${tFiles},preview;dur=${tPreview},cache=${fileMap ? 1 : 0};desc="${previewEpoch}"`;
+    const timingHeader = `auth;dur=${tAuth},files;dur=${tFiles},preview;dur=${tPreview},cache;dur=${cacheHit};desc="${previewEpoch || epochStatus}"`;
     const res=isolatePreview(target.record?.visibility==='private' ? await privateModules(output,{...options,read:async path=>{
       const stub=env.SPORE.get(env.SPORE.idFromName(target.box));
       const rel=path.split('/').map(encodeURIComponent).join('/');
