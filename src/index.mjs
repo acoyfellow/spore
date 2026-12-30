@@ -20,7 +20,7 @@ import { isolatePreview } from "./spores/preview-policy.mjs";
 import { resolveCustomDomainMount } from "./custom-domains.mjs";
 import { readRepoProof } from "./spores/repo-proofs.mjs";
 import { readRunHistory } from "./spores/run-history.mjs";
-import { DurableObject, WorkflowEntrypoint } from "cloudflare:workers";
+import { DurableObject, WorkerEntrypoint, WorkflowEntrypoint } from "cloudflare:workers";
 import kernelMod from "../vendor/unkernel.wasm";
 import { coreDevices, createKernelOn, MemoryFs, vclock } from "../vendor/web.mjs";
 import { BUILD_IMPRINT } from "../vendor/build-imprint.mjs";
@@ -171,7 +171,8 @@ import { runCfFsLab } from "./spores/cffs.mjs";
 import { runMarioVmLab } from "./spores/mario-vm.mjs";
 import { runVekletLab } from "./veklet.mjs";
 import { runTriadSwarm } from "./spores/heal-swarm.mjs";
-import { buildBoxPreviewManifest, detectPreviewEntrypoint, serveBoxLivePreview } from "./box-preview.mjs";
+import { buildBoxPreviewManifest, detectPreviewEntrypoint, loadPreviewObjectWorker, serveBoxLivePreview } from "./box-preview.mjs";
+import { createPreviewObjectHost, previewObjectHostName } from "./preview-objects.mjs";
 import { applyBoardClaim, applyBoardPost, buildBoardStatus, validBoardSessionId, validBoardTaskId } from "./board.mjs";
 import { buildInstallScript } from "./install-script.mjs";
 import { RailReleaseStore, runRailReleasePipeline } from "./rail-gate.mjs";
@@ -784,6 +785,27 @@ export class LinuxBox extends DurableObject {
     if (!this.registryServices) {this.registryServices = new RegistryServices(this.ctx);}
     if (!this.boxRegistry) {this.boxRegistry = this.registryServices.boxRegistry;}
     return this.registryServices;
+  }
+
+  getPreviewObject(target, className, key) {
+    this.previewObjectHost ||= createPreviewObjectHost({
+      ctx: this.ctx,
+      loadWorker: (next) => loadPreviewObjectWorker({
+        env: this.env,
+        target: next,
+        readFileMap: (scope) => readBoxWorkspaceFileMap(this.env, scope),
+        objects: this.ctx.exports.PreviewObjects({ props: next }),
+      }),
+    });
+    return this.previewObjectHost.get({ target, className, key });
+  }
+
+  previewObjectFetch(target, className, key, request) {
+    return this.getPreviewObject(target, className, key).fetch(request);
+  }
+
+  async previewObjectCall(target, className, key, method, args) {
+    return await this.getPreviewObject(target, className, key)[method](...args);
   }
 
   syncEngineGit(options) {
@@ -6642,6 +6664,13 @@ function emitSporeLiveEvent(env, ctx, payload) {
   }
 }
 
+function notifyWhenBodyEnds(response) {
+  if (!response.body) {return { response, ended: Promise.resolve() };}
+  const { promise: ended, resolve } = Promise.withResolvers();
+  const body = response.body.pipeThrough(new TransformStream({ flush: () => resolve(), cancel: () => resolve() }));
+  return { response: new Response(body, response), ended };
+}
+
 function requestEngineWorkspaceSync(env, box, { onlyNew = false } = {}) {
   if (!hasGitEngine(env)) {return Promise.resolve(null);}
   return env.SPORE.get(env.SPORE.idFromName(box)).fetch(
@@ -7500,8 +7529,6 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     });
     if (engineProxy.ok && engineProxy.response) {
       if (isReceivePost && engineProxy.response.status >= 200 && engineProxy.response.status < 300) {
-        const synced = requestEngineWorkspaceSync(env, resolvedBox);
-        if (ctx && typeof ctx.waitUntil === "function") {ctx.waitUntil(synced);} else {await synced;}
         emitSporeLiveEvent(env, ctx, {
           type: "git_pushed",
           box: resolvedBox,
@@ -7516,6 +7543,12 @@ async function handleGitRoutes(request, env, url, ctx = null) {
           sporeOrigin: url.origin,
           refUpdates: receiveRefUpdates,
         });
+      }
+      if (isReceivePost && engineProxy.response.ok) {
+        const pushed = notifyWhenBodyEnds(engineProxy.response);
+        const synced = pushed.ended.then(() => requestEngineWorkspaceSync(env, resolvedBox));
+        ctx?.waitUntil?.(synced);
+        return pushed.response;
       }
       return engineProxy.response;
     }
@@ -8484,7 +8517,8 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
     }
     const tFiles = Date.now() - t0 - tAuth;
     const appBase = mount.customDomain ? "" : (mount.parent ? previewPath(owner, mount.parent, box) : mountPath(owner, box)).slice(0, -1);
-    const options={env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,isolateScope:target.box};
+    const options={env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,isolateScope:target.box,
+      createObjects:ctx?.exports?.PreviewObjects && String(target.record?.ownerSub || "") !== ANON_OWNER_SUB ? (props)=>ctx.exports.PreviewObjects({props}) : null};
     const output=await serveBoxLivePreview(options);
     const tPreview = Date.now() - t0 - tAuth - tFiles;
     const timingHeader = `auth;dur=${tAuth},files;dur=${tFiles},preview;dur=${tPreview},cache;dur=${cacheHit};desc="${previewEpoch || epochStatus}"`;
@@ -9369,6 +9403,20 @@ async function handleControlPlaneRoutes(request, env, url, ctx = null) {
     (await handleCellForwarding(request, env, url)) ||
     (await handleCommunityRoutes(request, env, url))
   );
+}
+
+export class PreviewObjects extends WorkerEntrypoint {
+  host() {
+    return this.env.SPORE.get(this.env.SPORE.idFromName(previewObjectHostName(this.ctx.props.scope)));
+  }
+
+  objectFetch(className, key, request) {
+    return this.host().previewObjectFetch(this.ctx.props, className, key, request);
+  }
+
+  objectCall(className, key, method, args) {
+    return this.host().previewObjectCall(this.ctx.props, className, key, method, args);
+  }
 }
 
 export class SporeRunWorkflow extends WorkflowEntrypoint {

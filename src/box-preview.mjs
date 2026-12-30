@@ -1,6 +1,7 @@
 import { gitClonePath, mountPath } from "../shared/canonical-route.mjs";
 import { isUntouchedBlankScaffold } from "./spores/runtime-seed-files.mjs";
-import { attachPreviewAssets, listAssetPaths, readAssetConfig, rebaseAssetUrls } from "./preview-assets.mjs";
+import { PREVIEW_OBJECTS_ENV, readObjectBindings } from "./preview-objects.mjs";
+import { attachPreviewBindings, listAssetPaths, readAssetConfig, rebaseAssetUrls } from "./preview-assets.mjs";
 import { loadPrebuiltFiles, readPrebuiltEntries } from "./preview-prebuilt.mjs";
 import { PREVIEW_COMPILER_VERSION, buildPreviewModuleGraph } from "./preview-modules.mjs";
 import {
@@ -220,6 +221,7 @@ export async function serveBoxLivePreview({
   owner = "",
   appBase = "",
   isolateScope = "",
+  createObjects = null,
 }) {
   const workspace = normalizeWorkspace(fileMap);
   const box = String(boxName || "box");
@@ -250,6 +252,7 @@ export async function serveBoxLivePreview({
     return runWorkerPreviewInLoader({
       loader,
       prebuiltBucket: env?.SPORE_BINS,
+      createObjects,
       box,
       workspace,
       entryPath,
@@ -447,9 +450,39 @@ async function hashPreviewWorkspace(isolateScope, entryPath, workspace) {
   return hex;
 }
 
+async function buildPreviewWorkerCode({ workspace, entryPath, prebuiltBucket, objects }) {
+  const config = readWranglerConfig(workspace);
+  const prebuilt = await loadPrebuiltFiles(workspace, prebuiltBucket);
+  const graph = await buildPreviewModuleGraph(workspace, entryPath, { rules: config?.rules, prebuilt });
+  const bindings = { assets: readAssetConfig(config), objects: objects ? readObjectBindings(config) : [] };
+  const { mainModule, modules } = attachPreviewBindings(graph, new Map([...prebuilt, ...workspace]), bindings, contentTypeFor);
+  return {
+    compatibilityDate: PREVIEW_COMPATIBILITY_DATE,
+    mainModule,
+    modules,
+    globalOutbound: null,
+    ...(objects ? { env: { [PREVIEW_OBJECTS_ENV]: objects } } : {}),
+  };
+}
+
+export function loadPreviewObjectWorker({ env, target, readFileMap, objects }) {
+  return env.LOADER.get(target.isolateId, async () => {
+    const workspace = normalizeWorkspace(await readFileMap(target.scope));
+    if (`${previewIsolatePrefix(target.scope)}${await hashPreviewWorkspace(target.scope, target.entryPath, workspace)}-do` !== target.isolateId) {
+      throw new Error("The preview code changed; reload the page");
+    }
+    return buildPreviewWorkerCode({ workspace, entryPath: target.entryPath, prebuiltBucket: env.SPORE_BINS, objects });
+  });
+}
+
+function previewIsolatePrefix(scope) {
+  return `spore-preview-${slugify(scope, 24)}-`;
+}
+
 async function runWorkerPreviewInLoader({
   loader,
   prebuiltBucket,
+  createObjects,
   box,
   workspace,
   entryPath,
@@ -464,7 +497,9 @@ async function runWorkerPreviewInLoader({
 }) {
   const scopeLabel = isolateScope || box;
   const contentHash = await hashPreviewWorkspace(scopeLabel, entryPath, workspace);
-  const isolateId = `spore-preview-${slugify(scopeLabel, 24)}-${contentHash}`;
+  const config = readWranglerConfig(workspace);
+  const hasObjects = Boolean(createObjects) && readObjectBindings(config).length > 0;
+  const isolateId = `${previewIsolatePrefix(scopeLabel)}${contentHash}${hasObjects ? "-do" : ""}`;
   const isRead = method === "GET" || method === "HEAD";
   const serveDeclaredAsset = (reason) => {
     const path = findDeclaredAsset(workspace, subpath);
@@ -494,22 +529,16 @@ async function runWorkerPreviewInLoader({
     });
     return serveRoute({ routes, subpath, method, previewHeaders: fallbackHeaders, box, mode: fallbackMode });
   };
-  const config = readWranglerConfig(workspace);
   const assets = readAssetConfig(config);
   const hasDocument = STATIC_ENTRY_CANDIDATES.some((candidate) => workspace.has(candidate)) || workspace.has("README.md");
   const isRoot = normalizeRoute(subpath) === "/";
   try {
-    const worker = loader.get(isolateId, async () => {
-      const prebuilt = await loadPrebuiltFiles(workspace, prebuiltBucket);
-      const graph = await buildPreviewModuleGraph(workspace, entryPath, { rules: config?.rules, prebuilt });
-      const { mainModule, modules } = attachPreviewAssets(graph, new Map([...prebuilt, ...workspace]), assets, contentTypeFor);
-      return {
-        compatibilityDate: PREVIEW_COMPATIBILITY_DATE,
-        mainModule,
-        modules,
-        globalOutbound: null,
-      };
-    });
+    const worker = loader.get(isolateId, () => buildPreviewWorkerCode({
+      workspace,
+      entryPath,
+      prebuiltBucket,
+      objects: hasObjects ? createObjects({ scope: scopeLabel, entryPath, isolateId }) : null,
+    }));
     const entrypoint = worker.getEntrypoint();
     const headers = new Headers();
     const inbound = request?.headers;

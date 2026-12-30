@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { serveBoxLivePreview } from "../src/box-preview.mjs";
-import { attachPreviewAssets, listAssetPaths, readAssetConfig, rebaseAssetUrls } from "../src/preview-assets.mjs";
+import { attachPreviewBindings, listAssetPaths, readAssetConfig, rebaseAssetUrls } from "../src/preview-assets.mjs";
 
 const config = { assets: { binding: "ASSETS", directory: "./site/dist" } };
 const typeFor = (path) => (path.endsWith(".html") ? "text/html" : "text/plain");
 
 async function loadRuntime() {
-  const graph = attachPreviewAssets({ mainModule: "src/a.js", modules: {} }, new Map([["site/dist/a.txt", "a"]]), readAssetConfig(config), typeFor);
+  const graph = attachPreviewBindings({ mainModule: "src/a.js", modules: {} }, new Map([["site/dist/a.txt", "a"]]), { assets: readAssetConfig(config) }, typeFor);
   return import(`data:text/javascript,${encodeURIComponent(graph.modules["__spore_preview__/runtime.js"])}`);
 }
 
@@ -22,13 +22,13 @@ test("only a named binding with a directory inside the workspace enables assets"
 test("the generated main module imports the Worker and embeds asset files only", () => {
   const graph = { mainModule: "src/index.js", modules: { "src/index.js": "export default {}" } };
   const files = new Map([["site/dist/index.html", "<h1>hi</h1>"], ["secret.txt", "no"]]);
-  const out = attachPreviewAssets(graph, files, readAssetConfig(config), typeFor);
+  const out = attachPreviewBindings(graph, files, { assets: readAssetConfig(config) }, typeFor);
   assert.equal(out.mainModule, "__spore_preview__/main.js");
   assert.match(out.modules[out.mainModule], /import \* as user from "\.\.\/src\/index\.js"/);
   assert.equal(new TextDecoder().decode(out.modules["__spore_preview__/asset-0.bin"].data), "<h1>hi</h1>");
   assert.equal(Object.keys(out.modules).length, 4);
-  assert.equal(attachPreviewAssets(graph, new Map(), readAssetConfig(config), typeFor), graph);
-  assert.equal(attachPreviewAssets(graph, files, null, typeFor), graph);
+  assert.equal(attachPreviewBindings(graph, new Map(), { assets: readAssetConfig(config) }, typeFor), graph);
+  assert.equal(attachPreviewBindings(graph, files, {}, typeFor), graph);
 });
 
 test("the assets binding resolves files, html pages, methods and not-found modes", async () => {
@@ -50,12 +50,13 @@ test("the assets binding resolves files, html pages, methods and not-found modes
 
 test("object and class Workers both receive the binding and keep their other env", async () => {
   const { wrapPreviewWorker } = await loadRuntime();
+  const addA = (env) => ({ ...env, A: 1 });
   const app = { label: "kept", fetch(_request, env) {return [this.label, env.A, env.KEY];} };
-  assert.deepEqual(wrapPreviewWorker(app, "A", 1).fetch(null, { KEY: 2 }), ["kept", 1, 2]);
+  assert.deepEqual(wrapPreviewWorker(app, addA).fetch(null, { KEY: 2 }), ["kept", 1, 2]);
   class Entry {
     constructor(ctx, env) {this.seen = [ctx, env];}
   }
-  assert.deepEqual(new (wrapPreviewWorker(Entry, "A", 1))("ctx", { KEY: 2 }).seen, ["ctx", { KEY: 2, A: 1 }]);
+  assert.deepEqual(new (wrapPreviewWorker(Entry, addA))("ctx", { KEY: 2 }).seen, ["ctx", { KEY: 2, A: 1 }]);
 });
 
 test("only known asset urls are moved under the preview path", () => {

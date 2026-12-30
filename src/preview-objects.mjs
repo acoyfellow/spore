@@ -1,0 +1,50 @@
+export const PREVIEW_OBJECTS_ENV = "__SPORE_PREVIEW_OBJECTS";
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+const isIdentifier = (value) => typeof value === "string" && IDENTIFIER.test(value);
+const LIMITS = Object.freeze({ bindings: 16, objects: 32, keyLength: 1024, idleMs: 24 * 60 * 60 * 1000 });
+
+export function readObjectBindings(config) {
+  const declared = config?.durable_objects?.bindings;
+  if (!Array.isArray(declared)) {return [];}
+  return declared
+    .filter((item) => item && !item.script_name && isIdentifier(item.name) && isIdentifier(item.class_name))
+    .slice(0, LIMITS.bindings)
+    .map((item) => ({ binding: item.name, className: item.class_name }));
+}
+
+export function previewObjectHostName(scope) {
+  return `__preview_objects__:${scope}`;
+}
+
+export function createPreviewObjectHost({ ctx, loadWorker, now = Date.now, limits = LIMITS }) {
+  const { sql } = ctx.storage;
+  sql.exec("CREATE TABLE IF NOT EXISTS preview_objects (name TEXT PRIMARY KEY, used_at INTEGER NOT NULL)");
+  const running = new Map();
+
+  const remove = (name) => {
+    running.delete(name);
+    ctx.facets.delete(name);
+    sql.exec("DELETE FROM preview_objects WHERE name = ?", name);
+  };
+
+  return {
+    get({ target, className, key }) {
+      if (!isIdentifier(className) || typeof key !== "string" || !key || key.length > limits.keyLength) {
+        throw new TypeError("Invalid preview Durable Object name");
+      }
+      const name = `${className}:${key}`;
+      const at = now();
+      sql.exec("INSERT INTO preview_objects (name, used_at) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET used_at = excluded.used_at", name, at);
+      const stale = sql.exec(
+        "SELECT name FROM preview_objects WHERE name != ? AND (used_at < ? OR name NOT IN (SELECT name FROM preview_objects ORDER BY used_at DESC, name = ? DESC LIMIT ?))",
+        name, at - limits.idleMs, name, limits.objects,
+      ).toArray();
+      for (const row of stale) {remove(row.name);}
+      if (running.has(name) && running.get(name) !== target.isolateId) {
+        ctx.facets.abort(name, new Error("The preview code changed"));
+      }
+      running.set(name, target.isolateId);
+      return ctx.facets.get(name, async () => ({ class: loadWorker(target).getDurableObjectClass(className), id: key }));
+    },
+  };
+}
