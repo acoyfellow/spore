@@ -7959,16 +7959,6 @@ async function handlePreviewRoutes(request, env, url) {
     const box = splitBoxRef(rawBox) || "default";
     const target = await resolveAuthorizedBoxTarget(box, request, env);
     if (!target.ok) {return Response.json(target, { status: target.status || 401 });}
-    if (isArtifactsBound(env) && target.record) {
-      const syncStub = env.SPORE.get(env.SPORE.idFromName(target.box));
-      await syncStub.fetch(
-        new Request(`https:${String.fromCharCode(47, 47)}spore.internal/sync-artifacts-git?box=${encodeURIComponent(target.box)}`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ repoId: target.record?.artifactsRepoId || "", ifUnsealed: true }),
-        }),
-      ).catch(() => null);
-    }
     const fileMap = await readBoxWorkspaceFileMap(env, target.box, { includeSporeMeta: true });
     const originMeta = readOriginMetaFromWorkspace(fileMap);
     if (!originMeta) {
@@ -8190,6 +8180,16 @@ async function handlePreviewRoutes(request, env, url) {
       socketUrl.pathname = "/ws/hmr";
       socketUrl.search = new URLSearchParams({box:target.box}).toString();
       return env.SPORE.get(env.SPORE.idFromName(target.box)).fetch(new Request(socketUrl,request));
+    }
+    if (isArtifactsBound(env) && target.record) {
+      const syncStub = env.SPORE.get(env.SPORE.idFromName(target.box));
+      await syncStub.fetch(
+        new Request(`https:${String.fromCharCode(47, 47)}spore.internal/sync-artifacts-git?box=${encodeURIComponent(target.box)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ repoId: target.record?.artifactsRepoId || "", ifUnsealed: true }),
+        }),
+      ).catch(() => null);
     }
     const fileMap = await readBoxWorkspaceFileMap(env, target.box, {
       previewSubpath: subpath,
