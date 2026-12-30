@@ -321,9 +321,24 @@ export async function runWaveActionAsync(
       const q = repoQuery(box);
       const work = (async () => {
         const [filesRes, histRes] = await Promise.all([
-          fetch(`/api/files${q}`).then((r) => r.json()).catch(() => ({ ok: false, files: [] })),
+          fetch(`/api/files${q}`).then(async (r): Promise<{ ok?: boolean; error?: string; files?: Array<RepoFileEntry> }> => {
+            const data = (await r.json().catch(() => null)) as { ok?: boolean; error?: string; files?: Array<RepoFileEntry> } | null;
+            return r.ok && data ? data : { ok: false, error: (data && typeof data.error === "string" && data.error) || `HTTP ${r.status}`, files: [] };
+          }).catch((): { ok: boolean; error: string; files: Array<RepoFileEntry> } => ({ ok: false, error: "Network error loading repository files", files: [] })),
           fetch(`/api/history${q}`).then((r) => r.json()).catch(() => ({ ok: false, steps: [], currentStep: 0 })),
         ]);
+        if (filesRes?.ok === false) {
+          return {
+            ok: false,
+            error: typeof filesRes.error === "string" ? filesRes.error : "Failed to load repository files",
+            box,
+            files: [],
+            selectedPath: null,
+            fileContent: null,
+            history: Array.isArray(histRes?.steps) ? histRes.steps : [],
+            currentStep: Number(histRes?.currentStep || 0),
+          };
+        }
         const files = Array.isArray(filesRes?.files) ? (filesRes.files as Array<RepoFileEntry>) : [];
         const regularFiles = files.filter((f) => f && f.kind !== "dir" && typeof f.path === "string" && f.path.trim().length > 0);
         const preferred =

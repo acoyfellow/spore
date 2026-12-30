@@ -10,6 +10,7 @@ function getWardenInstance() {
 }
 
 export function shadowCheckWardenPath(pathStr) {
+  let trapped = false;
   try {
     const inst = getWardenInstance();
     const { memory, blood_alloc, blood_free, warden_check_path } = inst.exports;
@@ -22,10 +23,21 @@ export function shadowCheckWardenPath(pathStr) {
       new Uint8Array(memory.buffer, ptr, bytes.length).set(bytes);
       const code = warden_check_path(ptr, bytes.length);
       return { ok: code === 0, code };
+    } catch (err) {
+      trapped = true;
+      cachedInstance = null;
+      throw err;
     } finally {
-      blood_free(ptr, bytes.length || 1, 1);
+      if (!trapped) {
+        try {
+          blood_free(ptr, bytes.length || 1, 1);
+        } catch {
+          cachedInstance = null;
+        }
+      }
     }
   } catch {
+    cachedInstance = null;
     return { ok: false, code: -1 };
   }
 }

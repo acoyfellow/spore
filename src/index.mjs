@@ -7434,6 +7434,27 @@ async function handleCommunityRoutes(request, env, url) {
   return null;
 }
 
+function cspAllowsInlineScript(cspHeader) {
+  const raw = String(cspHeader || "").trim();
+  if (!raw) {return true;}
+  const policies = raw.split(",").map((p) => p.trim()).filter(Boolean);
+  for (const policy of policies) {
+    const dirs = policy.split(";").map((d) => d.trim()).filter(Boolean);
+    let scriptSrc = "";
+    let defaultSrc = "";
+    for (const d of dirs) {
+      const lower = d.toLowerCase();
+      if (lower.startsWith("script-src ") || lower === "script-src") {scriptSrc = lower;}
+      else if (lower.startsWith("default-src ") || lower === "default-src") {defaultSrc = lower;}
+    }
+    const effective = scriptSrc || defaultSrc;
+    if (effective && !effective.includes("'unsafe-inline'")) {
+      return false;
+    }
+  }
+  return true;
+}
+
 async function handlePreviewRoutes(request, env, url) {
   const triagePageMatch = url.pathname.match(new RegExp("^/triage(?:/([^/]+)/([^/]+))?/?$"));
   if (triagePageMatch && request.method === "GET") {
@@ -8056,18 +8077,22 @@ async function handlePreviewRoutes(request, env, url) {
     const scoutOpt = url.searchParams.get("scout");
     const isHtmlRes = (res.headers.get("content-type") || "").includes("text/html");
     if (request.method === "GET" && isHtmlRes && scoutOpt !== "0") {
-      const includeInline = scoutOpt === "1";
+      const allowsInline = cspAllowsInlineScript(res.headers.get("content-security-policy"));
+      const includeInline = scoutOpt === "1" && allowsInline;
       const headers = new Headers(res.headers);
       headers.delete("content-length");
-      const bridgeNonce = crypto.randomUUID().replaceAll("-", "");
-      headers.set("x-spore-preview-bridge-nonce", bridgeNonce);
       const previewMode = res.headers.get("x-spore-preview-mode") || "";
-      const rawPreviewHtml = target.record?.visibility !== "private" && previewMode !== "vite-hmr"
-        ? injectWorkspaceHmrHtml(await res.text(), { appBase })
-        : await res.text();
-      const htmlWithClaims = injectPreviewClaimsBridge(rawPreviewHtml, { boxName: box, owner, bridgeNonce });
+      let bodyHtml = await res.text();
+      if (allowsInline) {
+        const bridgeNonce = crypto.randomUUID().replaceAll("-", "");
+        headers.set("x-spore-preview-bridge-nonce", bridgeNonce);
+        if (target.record?.visibility !== "private" && previewMode !== "vite-hmr") {
+          bodyHtml = injectWorkspaceHmrHtml(bodyHtml, { appBase });
+        }
+        bodyHtml = injectPreviewClaimsBridge(bodyHtml, { boxName: box, owner, bridgeNonce });
+      }
       return new Response(
-        injectPreviewScoutSensor(htmlWithClaims, box, {
+        injectPreviewScoutSensor(bodyHtml, box, {
           inline: includeInline,
           useExternalSensor: true,
         }),
