@@ -434,6 +434,7 @@ import {
   PUBLIC_READONLY_MCP_TOOLS,
   resolveAuthenticatedMcpBox,
 } from "./public-mcp-gate.mjs";
+import { createEngineWorkspaceSync } from "./engine-workspace-sync.mjs";
 import { WorkspaceStore } from "./workspace-store.mjs";
 import wardenBin from "./warden/warden_gen1.bin";
 import { canonicalizeSporeStep, inspectCompoundExec, WardenStore } from "./warden/warden.mjs";
@@ -782,6 +783,20 @@ export class LinuxBox extends DurableObject {
     if (!this.registryServices) {this.registryServices = new RegistryServices(this.ctx);}
     if (!this.boxRegistry) {this.boxRegistry = this.registryServices.boxRegistry;}
     return this.registryServices;
+  }
+
+  syncEngineGit(options) {
+    this.engineSync ||= createEngineWorkspaceSync({
+      env: this.env,
+      boxName: this.boxName,
+      store: this.workspaceStore,
+      enqueue: (task) => this.enqueue(task),
+      onChanged: async () => {
+        await this.flushGuestFsCache();
+        this.eventsHub.broadcast({ type: "files_changed", box: this.boxName, path: "/", step: this.workspaceStore.currentStep() });
+      },
+    });
+    return this.engineSync(options);
   }
 
   getTrunkSyncStore() {
@@ -4425,6 +4440,15 @@ export class LinuxBox extends DurableObject {
       return Response.json({ ok: true, files: merged });
     }
 
+    if (url.pathname === "/sync-engine-git" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      try {
+        return Response.json({ ok: true, box: this.boxName, ...(await this.syncEngineGit({ onlyNew: body?.onlyNew === true })) });
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 502 });
+      }
+    }
+
     if (url.pathname === "/sync-artifacts-git" && request.method === "POST") {
       if (!isArtifactsBound(this.env)) {
         return Response.json({ ok: false, error: "Artifacts Git backend is not bound." }, { status: 400 });
@@ -6617,6 +6641,17 @@ function emitSporeLiveEvent(env, ctx, payload) {
   }
 }
 
+function requestEngineWorkspaceSync(env, box, { onlyNew = false } = {}) {
+  if (!hasGitEngine(env)) {return Promise.resolve(null);}
+  return env.SPORE.get(env.SPORE.idFromName(box)).fetch(
+    new Request(`https:${String.fromCharCode(47, 47)}spore.internal/sync-engine-git?box=${encodeURIComponent(box)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ onlyNew }),
+    }),
+  ).catch(() => null);
+}
+
 function scheduleTrunkSyncDispatch(env, ctx, payload) {
   if (!env?.SPORE || !payload?.resolvedBox || !payload.ownerHandle) {return;}
   if (!Array.isArray(payload.refUpdates) || payload.refUpdates.length === 0) {return;}
@@ -7464,6 +7499,8 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     });
     if (engineProxy.ok && engineProxy.response) {
       if (isReceivePost && engineProxy.response.status >= 200 && engineProxy.response.status < 300) {
+        const synced = requestEngineWorkspaceSync(env, resolvedBox);
+        if (ctx && typeof ctx.waitUntil === "function") {ctx.waitUntil(synced);} else {await synced;}
         emitSporeLiveEvent(env, ctx, {
           type: "git_pushed",
           box: resolvedBox,
@@ -8420,13 +8457,13 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
         previewMethod: request.method.toUpperCase(),
       });
       if (isArtifactsBound(env) && target.record) {
-        const bgCatchUp = previewStub.fetch(
+        const bgCatchUp = requestEngineWorkspaceSync(env, target.box, { onlyNew: true }).then(() => previewStub.fetch(
           new Request(`https:${String.fromCharCode(47, 47)}spore.internal/sync-artifacts-git?box=${encodeURIComponent(target.box)}`, {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ repoId: target.record?.artifactsRepoId || "", ifUnsealed: true }),
           }),
-        ).catch(() => null);
+        )).catch(() => null);
         if (fileMap.size === 0) {
           await bgCatchUp;
           fileMap = await readBoxWorkspaceFileMap(env, target.box, {

@@ -38,7 +38,7 @@ async function rootHash(commitOid, files) {
   return sha256Hex(`imprint-v1\n${commitOid}\n${manifest}`);
 }
 
-export async function sealCommitImprint({ boxName, commitOid, fileMap, env = null }) {
+export async function sealCommitImprint({ boxName, commitOid, fileMap, env = null, withLines = true }) {
   const entries = entriesOf(fileMap);
   let files = null;
   let sealHash = null;
@@ -61,7 +61,7 @@ export async function sealCommitImprint({ boxName, commitOid, fileMap, env = nul
     sealHash = await rootHash(String(commitOid), files);
   }
   const lineIndex = [];
-  for (const [path, text] of entries) {
+  for (const [path, text] of withLines ? entries : []) {
     const sha = files.find((file) => file.path === path).sha256;
     text.split("\n").forEach((line, index) => {
       if (line.trim() !== "") {
@@ -79,6 +79,7 @@ export async function sealCommitImprint({ boxName, commitOid, fileMap, env = nul
     totalBytes: files.reduce((sum, file) => sum + file.bytes, 0),
     files,
     lineIndex,
+    ...(withLines ? {} : { lineIndexOmitted: true }),
   };
 }
 

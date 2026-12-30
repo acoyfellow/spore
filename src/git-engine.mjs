@@ -1,3 +1,5 @@
+import { readUploadPackStream } from "./git-pack-reader.mjs";
+
 const SLASH = String.fromCharCode(47);
 const ENGINE_ORIGIN = ["https:", "", "git-engine.internal"].join(SLASH);
 
@@ -212,6 +214,18 @@ export async function fetchGitEngineRepoPack(env, boxName, wantOid) {
     return { ok: false, status: res.status, error: `git engine upload-pack failed (${res.status})` };
   }
   return { ok: true, status: 200, bytes: new Uint8Array(await res.arrayBuffer()) };
+}
+
+export async function fetchGitEnginePackStream(env, boxName, wantOid) {
+  const res = await env.GIT_ENGINE.fetch(
+    new Request(encodeRepoPath(boxName, "git-upload-pack"), {
+      method: "POST",
+      headers: { "content-type": "application/x-git-upload-pack-request" },
+      body: `0032want ${wantOid}\n00000009done\n`,
+    })
+  );
+  if (!res.ok || !res.body) {throw new Error(`git engine upload-pack failed (${res.status})`);}
+  return readUploadPackStream(res);
 }
 
 export async function pushGitEngineReceivePack(env, boxName, body, origin = ENGINE_ORIGIN) {

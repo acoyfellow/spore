@@ -72,7 +72,7 @@ const SPACE_BYTE = 0x20;
 let fixedLiteralTable = null;
 let fixedDistanceTable = null;
 
-export async function inflateZlibChunk(bytes, startOffset = 0) {
+export async function inflateZlibChunk(bytes, startOffset = 0, expectedSize = -1) {
   const source = toBytes(bytes);
   const start = Math.max(0, Math.trunc(Number(startOffset) || 0));
   if (start + 2 > source.length) {throw new Error("zlib stream is truncated");}
@@ -82,7 +82,7 @@ export async function inflateZlibChunk(bytes, startOffset = 0) {
   if ((cmf * 256 + flg) % 31 !== 0) {throw new Error("zlib header checksum is invalid");}
   if ((flg & 0x20) !== 0) {throw new Error("zlib preset dictionaries are not supported");}
   const state = { source, pos: start + 2, bitbuf: 0, bitcnt: 0 };
-  const inflated = inflateDeflateStream(state);
+  const inflated = inflateDeflateStream(state, expectedSize);
   const adlerOffset = state.pos;
   if (adlerOffset + 4 > source.length) {throw new Error("zlib stream is missing the adler32 trailer");}
   const expected =
@@ -458,8 +458,8 @@ function walkGitTree(lookup, treeOid, prefix, files) {
   }
 }
 
-function inflateDeflateStream(state) {
-  const writer = createInflateWriter(Math.max(1024, Math.min(state.source.length * 8, 1 << 22)));
+function inflateDeflateStream(state, expectedSize = -1) {
+  const writer = createInflateWriter(expectedSize >= 0 ? expectedSize : Math.max(1024, Math.min(state.source.length * 8, 1 << 22)));
   for (;;) {
     const isFinal = readBits(state, 1);
     const blockType = readBits(state, 2);
