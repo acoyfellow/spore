@@ -367,6 +367,13 @@ import {
   createHeadOidCache,
   PINNED_KERNEL_SHA256,
 } from "./boot-snapshot.mjs";
+import {
+  encodeWorkspaceBundle,
+  MAX_BUNDLE_PATHS,
+  readWorkspaceFiles,
+  WORKSPACE_BUNDLE_CONTENT_TYPE,
+  WORKSPACE_BUNDLE_ROUTE,
+} from "./workspace-bundle.mjs";
 import { runLibcfBatchedWorkload, runLibcfGainsBenchmark } from "./libcf-bridge.mjs";
 import { LibcfFs } from "./libcf-fs.mjs";
 import { LlmFs, LlmRateLimiter } from "./llm-fs.mjs";
@@ -1285,6 +1292,44 @@ export class LinuxBox extends DurableObject {
     try {
       await vm.stop?.();
     } catch {}
+  }
+
+  flagShadowWardenPath(rel) {
+    const shadow = shadowCheckWardenPath(rel);
+    if (shadow.ok) {return;}
+    this.eventsHub.broadcast({
+      type: "blood_warden_shadow_flag",
+      box: this.boxName,
+      path: rel,
+      code: shadow.code,
+    });
+  }
+
+  async readBoxFileBytes(rel, repoId = "") {
+    const local = this.workspaceStore.readFile(rel);
+    if (local) {return local;}
+    const cleanRel = rel.replace(/^\/+/, "");
+    const cowState = await this.loadCowBaseState();
+    const baseEntry = cowState?.entryByPath?.get(cleanRel) || null;
+    if (baseEntry) {
+      const base = await readCowBaseBlob(this.env, cowState.meta, cleanRel, baseEntry);
+      if (base) {return base;}
+    }
+    if (!isArtifactsBound(this.env) || !this.boxName) {return null;}
+    return readLazyArtifactsBlob(this.env, this.boxName, repoId, cleanRel).catch(() => null);
+  }
+
+  async readBundleEntry(path) {
+    try {
+      normalizeWorkspacePath(path);
+    } catch {
+      return { path, status: 400 };
+    }
+    this.flagShadowWardenPath(path);
+    const bytes = await this.readBoxFileBytes(path);
+    if (!bytes) {return { path, status: 404 };}
+    if (this.warden.inspect(canonicalizeSporeStep("read_file", path)).blocked) {return { path, status: 403 };}
+    return { path, status: 200, bytes };
   }
 
   async loadCowBaseState() {
@@ -4372,6 +4417,21 @@ export class LinuxBox extends DurableObject {
       return Response.json({ ok: true, box: this.boxName, branch: defaultBranch, ...out });
     }
 
+    if (url.pathname === WORKSPACE_BUNDLE_ROUTE && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const paths = Array.isArray(body?.paths) ? body.paths : [];
+      if (paths.length === 0 || paths.length > MAX_BUNDLE_PATHS || paths.some((path) => typeof path !== "string")) {
+        return Response.json({ ok: false, error: "Bundle requires 1 to 512 string paths." }, { status: 400 });
+      }
+      const entries = [];
+      for (const path of paths) {
+        entries.push(await this.readBundleEntry(path));
+      }
+      return new Response(encodeWorkspaceBundle(entries), {
+        headers: { "content-type": WORKSPACE_BUNDLE_CONTENT_TYPE, "cache-control": "no-store" },
+      });
+    }
+
     if (url.pathname.startsWith("/files/")) {
       const rel = decodeURIComponent(url.pathname.slice("/files".length));
       try {
@@ -4379,36 +4439,9 @@ export class LinuxBox extends DurableObject {
       } catch (error) {
         return Response.json({ ok: false, error: String(error?.message || error) }, { status: 400 });
       }
-      const shadow = shadowCheckWardenPath(rel);
-      if (!shadow.ok) {
-        this.eventsHub.broadcast({
-          type: "blood_warden_shadow_flag",
-          box: this.boxName,
-          path: rel,
-          code: shadow.code,
-        });
-      }
+      this.flagShadowWardenPath(rel);
       if (request.method === "GET" || request.method === "HEAD") {
-        let bytes = this.workspaceStore.readFile(rel);
-        if (!bytes) {
-          const cleanRel = rel.replace(/^\/+/, "");
-          const cowState = await this.loadCowBaseState();
-          const baseEntry = cowState?.entryByPath?.get(cleanRel) || null;
-          if (baseEntry) {
-            bytes = await readCowBaseBlob(this.env, cowState.meta, cleanRel, baseEntry);
-          }
-          if (!bytes && isArtifactsBound(this.env) && this.boxName) {
-            try {
-              const repoId = String(url.searchParams.get("repoId") || "").trim();
-              const repoName = await resolveArtifactsRepoName({ boxName: this.boxName, repoId });
-              const repo = await this.env.ARTIFACTS.get(repoName);
-              bytes = await readArtifactsFileBlob({ repo, ref: "main", path: cleanRel }).catch(() => null);
-              if (!bytes) {
-                bytes = await readArtifactsFileBlob({ repo, ref: "master", path: cleanRel }).catch(() => null);
-              }
-            } catch {}
-          }
-        }
+        const bytes = await this.readBoxFileBytes(rel, String(url.searchParams.get("repoId") || "").trim());
         if (!bytes) {return Response.json({ ok: false, error: "File not found" }, { status: 404 });}
         const verdict = this.warden.inspect(canonicalizeSporeStep("read_file", rel));
         if (verdict.blocked) {
@@ -5178,12 +5211,12 @@ async function readBoxWorkspaceFileMap(env, box, opts = {}) {
     const namesOnlyMap = buildNamesOnlyWorkspaceMap(entries);
     if (namesOnlyMap) {return namesOnlyMap;}
   }
-  const rawFileMap = new Map();
   const selected = opts.previewSubpath
     ? selectPreviewEntries(entries, { subpath: opts.previewSubpath, method: opts.previewMethod || "GET" })
     : opts.previewRoot
       ? selectPreviewEntries(entries, { subpath: "/", method: "GET" })
       : entries;
+  const files = [];
   for (const entry of selected) {
     const path = String(entry?.path || "");
     const kind = String(entry?.kind || "file");
@@ -5191,16 +5224,9 @@ async function readBoxWorkspaceFileMap(env, box, opts = {}) {
     const isMeta = path.startsWith(".spore/") || path.startsWith("/.spore/");
     const isCowMeta = path === ".spore/cow-base.json" || path === "/.spore/cow-base.json";
     if (!includeSporeMeta && isMeta && !isCowMeta) {continue;}
-    const rel = path.startsWith("/") ? path : `/${path}`;
-    const res = await stub
-      .fetch(new Request(`${internalOrigin}/files${rel}${query}`, { method: "GET" }))
-      .catch(() => null);
-    if (!res || !res.ok) {
-      if (strict) {throw new Error(`Workspace read failed for ${rel} (${res?.status || "network"})`);}
-      continue;
-    }
-    rawFileMap.set(rel.replace(new RegExp("^/+"), ""), new Uint8Array(await res.arrayBuffer()));
+    files.push({ path: path.startsWith("/") ? path : `/${path}`, size: entry.size });
   }
+  const rawFileMap = await readWorkspaceFiles({ stub, box, files, strict });
   const merged = await mergeCowBaseWithOverlay(env, rawFileMap);
   if (!includeSporeMeta) {
     merged.delete(".spore/cow-base.json");
