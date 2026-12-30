@@ -783,13 +783,19 @@ async function buildCommitObject(treeOid, opts) {
   const identity = resolveIdentity(opts);
   const timestamp = resolveTimestamp(opts);
   const message = resolveMessage(opts);
-  const lines = [
-    `tree ${treeOid}`,
+  const lines = [`tree ${treeOid}`];
+  const parents = Array.isArray(opts.parents) ? opts.parents : opts.parent ? [opts.parent] : [];
+  for (const p of parents) {
+    if (/^[0-9a-f]{40}$/i.test(String(p || ""))) {
+      lines.push(`parent ${String(p).toLowerCase()}`);
+    }
+  }
+  lines.push(
     `author ${identity} ${timestamp} +0000`,
     `committer ${identity} ${timestamp} +0000`,
     "",
     message.endsWith("\n") ? message : `${message}\n`,
-  ];
+  );
   return hashGitObject("commit", encoder.encode(lines.join("\n")));
 }
 

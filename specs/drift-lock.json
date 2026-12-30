@@ -28,7 +28,7 @@
       "spec": "specs/git-smart-http.spec.mjs",
       "specSha256": "8058b77b69449b33f9b8a08fa08cbcfc70eb86e7a45afc2d1bf75aef6b79327a",
       "ownerFiles": {
-        "src/git-smart-http.mjs": "a667460236a0880c08cb3424eb6da227a39d0f8cc71c9e038202c7d18ad76df0"
+        "src/git-smart-http.mjs": "cb7ce4652abe52cb8d998977846a2a3041068bed3e98121a7c988d8055af9926"
       }
     },
     "security-ifc-verified-run": {

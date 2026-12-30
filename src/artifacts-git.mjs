@@ -565,3 +565,52 @@ export async function mintArtifactsGitToken(env, boxName, { scope = "write", ttl
     expiresAt: tok.expiresAt,
   };
 }
+
+
+export async function commitWorkspaceFilesToArtifacts({
+  env,
+  boxName,
+  repoId = "",
+  fileMap,
+  message = "Spore board update",
+  author = "Spore",
+  email = "spore@customer0.dev",
+  branch = "main",
+  fetchImpl = globalThis.fetch,
+}) {
+  if (!isArtifactsBound(env)) {return { ok: false, reason: "unbound" };}
+  const ensured = await ensureArtifactsRepo(env, boxName, { repoId, defaultBranch: branch });
+  if (!ensured.ok || !ensured.repo) {return { ok: false, reason: ensured.error || "ensure-failed" };}
+  const remoteBase = normalizeRemoteBase(ensured.info?.remote);
+  const minted = await mintArtifactsGitToken(env, boxName, { scope: "write", ttl: 300, repoId }).catch(() => null);
+  const token = minted?.token || "";
+  if (!remoteBase || !token) {return { ok: false, reason: "missing-remote-or-token" };}
+  const files = toPlainFileEntries(fileMap);
+  if (Object.keys(files).length === 0) {return { ok: false, reason: "empty" };}
+  const targetBranch = String(branch || ensured.info?.defaultBranch || "main");
+  const existingLog = await ensured.repo.log({ ref: targetBranch, limit: 1 }).catch(() => []);
+  const oldOid = Array.isArray(existingLog) && existingLog[0]?.hash ? String(existingLog[0].hash) : ZERO_OID;
+  const built = await buildWorkspaceGitObjects(files, {
+    message,
+    author,
+    email,
+    ...(oldOid !== ZERO_OID ? { parent: oldOid } : {}),
+  });
+  const packBytes = await buildPackfile(built.objects);
+  const cmdHeader = ENC.encode(`${pktLine(`${oldOid} ${built.headOid} refs/heads/${targetBranch}\0report-status\n`)}0000`);
+  const body = new Uint8Array(cmdHeader.length + packBytes.length);
+  body.set(cmdHeader, 0);
+  body.set(packBytes, cmdHeader.length);
+  const headers = new Headers();
+  headers.set("authorization", buildArtifactsBasicAuth(token));
+  headers.set("content-type", "application/x-git-receive-pack-request");
+  const res = await fetchImpl(`${remoteBase}/git-receive-pack`, {
+    method: "POST",
+    headers,
+    body,
+  });
+  if (!res.ok) {
+    return { ok: false, status: res.status, reason: "receive-pack-failed" };
+  }
+  return { ok: true, commitSha: built.headOid, shortSha: built.headOid.slice(0, 7), branch: targetBranch };
+}

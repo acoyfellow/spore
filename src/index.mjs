@@ -172,6 +172,7 @@ import { runMarioVmLab } from "./spores/mario-vm.mjs";
 import { runVekletLab } from "./veklet.mjs";
 import { runTriadSwarm } from "./spores/heal-swarm.mjs";
 import { buildBoxPreviewManifest, detectPreviewEntrypoint, serveBoxLivePreview } from "./box-preview.mjs";
+import { applyBoardClaim, applyBoardPost, buildBoardStatus, validBoardSessionId, validBoardTaskId } from "./board.mjs";
 import { RailReleaseStore, runRailReleasePipeline } from "./rail-gate.mjs";
 import { buildPlan9BrowserFiles, runCdpBrowserAction } from "./browser-engine.mjs";
 import { DEFAULT_VFS_SERVICES, HotSwapVfsRegistry } from "./vfs-registry.mjs";
@@ -299,6 +300,7 @@ import {
   mintArtifactsGitToken,
   proxyArtifactsGitHttp,
   readArtifactsFileBlob,
+  commitWorkspaceFilesToArtifacts,
   ensureArtifactsRepo,
   readArtifactsTreeFiles,
   readArtifactsTreePaths,
@@ -4219,6 +4221,90 @@ export class LinuxBox extends DurableObject {
       return Response.json(result);
     }
 
+    if (url.pathname === "/_board/status" && request.method === "GET") {
+      return Response.json(buildBoardStatus(this.workspaceStore, this.boxName));
+    }
+
+    if ((url.pathname === "/_board/claim" || url.pathname === "/_board/post") && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const taskId = validBoardTaskId(body?.taskId);
+      const sessionId = validBoardSessionId(body?.sessionId);
+      if (!taskId || !sessionId) {
+        return Response.json({ ok: false, code: "INVALID_ARGUMENTS", error: "Valid taskId and sessionId are required." }, { status: 400 });
+      }
+      const isClaim = url.pathname === "/_board/claim";
+      const status = isClaim ? "claimed" : String(body?.status || "").trim();
+      if (!isClaim && !["checkpoint", "done", "blocked"].includes(status)) {
+        return Response.json({ ok: false, code: "INVALID_ARGUMENTS", error: "status must be checkpoint, done, or blocked." }, { status: 400 });
+      }
+      const summary = isClaim ? "" : String(body?.summary || "").trim();
+      if (!isClaim && (!summary || summary.length > 4096)) {
+        return Response.json({ ok: false, code: "INVALID_ARGUMENTS", error: "summary (1..4096 chars) is required." }, { status: 400 });
+      }
+      const result = await this.enqueue(async () => {
+        const beforeMap = this.workspaceStore.captureMap();
+        const op = isClaim
+          ? applyBoardClaim(this.workspaceStore, { taskId, sessionId, branch: body?.branch || "main" })
+          : applyBoardPost(this.workspaceStore, {
+              taskId,
+              sessionId,
+              status,
+              summary,
+              commitSha: body?.commitSha || "",
+              receiptSha256: body?.receiptSha256 || "",
+            });
+        if (!op.ok) {
+          return { status: 409, payload: { ok: false, code: "CLAIM_CONFLICT", conflict: op.conflict } };
+        }
+        const rec = this.workspaceStore.commitStep(
+          isClaim ? "board_claim" : "board_post",
+          `${status} ${taskId}`,
+          "ALLOW",
+          beforeMap,
+        );
+        await this.flushGuestFsCache();
+        let commitSha = String(body?.commitSha || rec.stepHash || `step-${rec.step}`);
+        let branch = op.claim?.branch || "main";
+        if (isArtifactsBound(this.env)) {
+          const allFiles = Object.create(null);
+          for (const [k, v] of this.workspaceStore.captureMap().entries()) {
+            const clean = String(k || "").replace(/^\/+/, "");
+            if (clean && !clean.startsWith(".spore/")) {
+              allFiles[clean] = v;
+            }
+          }
+          const committed = await commitWorkspaceFilesToArtifacts({
+            env: this.env,
+            boxName: this.boxName,
+            repoId: String(body?.repoId || ""),
+            fileMap: allFiles,
+            message: isClaim ? `board: claim ${taskId} (${sessionId})` : `board: ${status} ${taskId}`,
+            branch,
+          }).catch(() => null);
+          if (committed?.ok && committed.commitSha) {
+            commitSha = committed.commitSha;
+            branch = committed.branch || branch;
+          }
+        }
+        return {
+          status: 200,
+          payload: {
+            ok: true,
+            taskId,
+            sessionId,
+            status,
+            branch,
+            commitSha,
+            shortSha: commitSha.slice(0, 7),
+          },
+        };
+      });
+      if (result.status === 200) {
+        this.eventsHub.broadcast({ type: "files_changed", box: this.boxName, path: "/board", step: this.workspaceStore.currentStep() });
+      }
+      return Response.json(result.payload, { status: result.status });
+    }
+
     if (url.pathname === "/_workspace/epoch" && request.method === "GET") {
       const step = this.workspaceStore.currentStep();
       const epoch = Number(this.workspaceStore.mutationEpoch || 0);
@@ -7111,7 +7197,36 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     });
     return Response.json({ok:res.data.ok,error:res.data.error},{status:res.status,headers});
   }
-  const syncGitMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/sync-git$/);
+  const boardMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/board(?:\/(claim|post))?$/);
+  if (boardMatch && (request.method === "GET" || request.method === "POST")) {
+    const rawBox = decodeURIComponent(boardMatch[1]);
+    const subAction = boardMatch[2] || "";
+    const isWrite = request.method === "POST";
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage: isWrite });
+    if (!target.ok) {
+      return Response.json({ ok: false, code: target.code || "AUTH_REQUIRED", error: target.error || "Unauthorized" }, { status: target.status || 401 });
+    }
+    if (isWrite && (!target.identity?.authenticated || (!target.record && !target.identity?.user?.isAdmin))) {
+      return Response.json({ ok: false, code: "AUTH_REQUIRED", error: "Owner authentication required." }, { status: 403 });
+    }
+    const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
+    if (request.method === "GET" && !subAction) {
+      const res = await stub.fetch(new Request(`https:${String.fromCharCode(47, 47)}spore.internal/_board/status?box=${encodeURIComponent(target.box)}`));
+      return new Response(res.body, { status: res.status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    }
+    if (request.method === "POST" && (subAction === "claim" || subAction === "post")) {
+      const body = await request.json().catch(() => ({}));
+      const res = await stub.fetch(
+        new Request(`https:${String.fromCharCode(47, 47)}spore.internal/_board/${subAction}?box=${encodeURIComponent(target.box)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...body, repoId: target.record?.artifactsRepoId || "" }),
+        }),
+      );
+      return new Response(res.body, { status: res.status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    }
+  }
+    const syncGitMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/sync-git$/);
   if (syncGitMatch && request.method === "POST") {
     const rawBox = decodeURIComponent(syncGitMatch[1]);
     const target = await resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage: true, action: "git_push" });
@@ -10674,6 +10789,27 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           list:async owner=>(await callBoxRegistry(env,'list',{identity:owner})).data,
           update:async (owner,routeOwner,name,patch)=>(await callBoxRegistry(env,'update',{name,routeOwner,patch,identity:owner})).data,
           remove:async (owner,routeOwner,name)=>(await callBoxRegistry(env,'delete',{name,routeOwner,identity:owner})).data,
+          board:async (owner,routeOwner,boxName,action,payload)=>{
+            if (!env?.SPORE) {return {ok:false,code:"BOARD_UNAVAILABLE",error:"SPORE Durable Object binding unavailable."};}
+            const reg=await callBoxRegistry(env,"get",{name:boxName,routeOwner,identity:owner});
+            if (!reg.data?.found || !reg.data?.record) {return {ok:false,code:"NOT_FOUND",error:"Repository not found."};}
+            if (!reg.data?.manageCheck?.allow) {return {ok:false,code:"FORBIDDEN_NOT_OWNER",error:"Only the box owner can access this board."};}
+            const doName=reg.data.record.doName;
+            const stub=env.SPORE.get(env.SPORE.idFromName(doName));
+            const internalOrigin=["https:","","spore.internal"].join("/");
+            if (action==="status") {
+              const res=await stub.fetch(new Request(`${internalOrigin}/_board/status?box=${encodeURIComponent(doName)}`));
+              return await res.json();
+            }
+            const res=await stub.fetch(
+              new Request(`${internalOrigin}/_board/${action}?box=${encodeURIComponent(doName)}`,{
+                method:"POST",
+                headers:{"content-type":"application/json"},
+                body:JSON.stringify({...payload,repoId:reg.data.record.artifactsRepoId||""}),
+              })
+            );
+            return await res.json();
+          },
           exec:async (owner,routeOwner,name,payload)=>{
             if (!env?.SPORE) {return {ok:false,code:'EXEC_UNAVAILABLE',error:'SPORE Durable Object binding unavailable.'};}
             const reg=await callBoxRegistry(env,'get',{name,routeOwner,identity:owner});
