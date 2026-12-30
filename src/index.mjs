@@ -8517,6 +8517,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
       const asset=await stub.fetch(`https://spore.internal/files/${rel}?box=${encodeURIComponent(target.box)}`);
       return asset.ok ? new Uint8Array(await asset.arrayBuffer()) : null;
     }}) : output, { isPublic: target.record?.visibility === 'public', customDomain: Boolean(mount.customDomain) });
+    if (res.status === 101) {return res;}
     const scoutOpt = url.searchParams.get("scout");
     const isHtmlRes = (res.headers.get("content-type") || "").includes("text/html");
     if (request.method === "GET" && isHtmlRes && scoutOpt !== "0" && !mount.customDomain) {
