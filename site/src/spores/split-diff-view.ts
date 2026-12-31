@@ -333,7 +333,7 @@ export const SplitDiffMount = Mount.make(
               const frame = document.createElement("iframe");
               frame.src = previewUrl;
               frame.title = title + " preview (" + box + ")";
-              frame.sandbox.add("allow-scripts", "allow-forms");
+              frame.sandbox.add("allow-scripts", "allow-forms", "allow-popups", "allow-popups-to-escape-sandbox", "allow-top-navigation-by-user-activation", "allow-downloads", "allow-modals", "allow-pointer-lock");
               frame.className = "w-full h-[320px] border-0 bg-white";
               card.append(head, frame);
               return card;

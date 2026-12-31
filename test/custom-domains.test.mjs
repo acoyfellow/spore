@@ -32,7 +32,8 @@ test("resolveCustomDomainMount supports SPORE_CUSTOM_DOMAINS env overrides", () 
 
 test("isolatePreview skips sandbox on customDomain while keeping it on shared spore host", () => {
   const shared = isolatePreview(new Response("<h1>hi</h1>", { headers: { "content-type": "text/html" } }));
-  assert.ok(shared.headers.get("content-security-policy").includes("sandbox allow-scripts allow-forms"));
+  assert.ok(shared.headers.get("content-security-policy").includes("sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation allow-downloads allow-modals allow-pointer-lock"));
+  assert.ok(!shared.headers.get("content-security-policy").includes("allow-same-origin"));
 
   const custom = isolatePreview(new Response("<h1>hi</h1>", { headers: { "content-type": "text/html" } }), { customDomain: true });
   assert.equal(custom.headers.get("content-security-policy"), null);

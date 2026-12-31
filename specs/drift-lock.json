@@ -59,7 +59,7 @@
       "ownerFiles": {
         "site/src/spores/stage-community.ts": "02b6e575651b094e1612c0f98024d8c87b13dd997c948b57f6c36078ca405d23",
         "site/src/spores/stage-profile.ts": "9a71e81f8471f9cb4b83709559645e3d8dc92bc72e9a247fdb9febf160758dad",
-        "site/src/spores/stage-repo.ts": "c425e849410bb753ed92849a8ce66c078776b1a57e42ca33621855e613a08224",
+        "site/src/spores/stage-repo.ts": "60ae698a7e4070d7de663c7f90c6f377bae6b74e59e1eb7ad5ecfb074e7de6c9",
         "src/community.mjs": "958bd03c0c9d841d245eedb433584e5263257f9abc6f8988f61adf068f42db29"
       }
     },
@@ -76,7 +76,7 @@
       "spec": "specs/source-import-claim.spec.mjs",
       "specSha256": "2ab71ab09b69fbb7c9e605719caebd86aaf1cc4f26e753b2b7e6aa39c691f21e",
       "ownerFiles": {
-        "src/player-card.mjs": "321169501ac7599f3dfb61fbd5d5bcac437a368541956eb055ba7fa2477857b5",
+        "src/player-card.mjs": "c3ddb5fe4e4eb1573ee4f12e98aad549ac4f2a659ad8b998469c0fb0acdc07ca",
         "src/source-import.mjs": "a12e1b38e70969ea56ee4dd3dc3148973c82ed2d5939ab89bc7206164dbf47d5"
       }
     },
