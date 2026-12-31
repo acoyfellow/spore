@@ -1,4 +1,5 @@
 import { canonicalJsonString } from "./core/primitives.mjs";
+import { BUILD_RECEIPT_SCHEMA, buildDeployment, streamDeployment } from "./preview-build.mjs";
 import { CHECK_RECEIPT_SCHEMA, CHECK_RUNNER, CHECK_RUNTIME, MAX_OUTPUT_CHARS, listChecks, readCheckCommand, wrapScript } from "./preview-checks.mjs";
 import { findStaleTestFiles, hashSources, loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
 import { RELEASE_RECEIPT_SCHEMA, findCheckProblem, judgeRelease, readReleasePolicy } from "./preview-release.mjs";
@@ -494,7 +495,21 @@ async function serveReleaseReceipt({ release, receipts, checks, identity, box, w
   return reply({ ok: signed.receipt.ok, ...signed });
 }
 
-export async function servePreviewTest({ env, request, workspace, rules, compatibilityDate, box, worker, sign, verify, loadSqlite, now = Date.now }) {
+async function serveBuild({ env, workspace, config, commit, box, worker, sign, reply }) {
+  let built;
+  let identity;
+  try {
+    built = await buildDeployment({ workspace, config, bucket: env.SPORE_BINS, commit });
+    identity = await identifyRun(readRepoFiles(workspace, await loadPrebuiltFiles(workspace, env.SPORE_BINS, { tests: true })));
+  } catch (error) {
+    return reply({ ok: false, error: String(error?.message || error).slice(0, 1000) }, 422);
+  }
+  const { summary, index, files } = built;
+  const signed = await sign({ schema: BUILD_RECEIPT_SCHEMA, box, worker, ...summary, ...identity });
+  return new Response(streamDeployment({ signed, index, files }), { headers: { "content-type": "application/octet-stream", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+}
+
+export async function servePreviewTest({ env, request, workspace, config = null, rules = config?.rules, compatibilityDate, box, worker, sign, verify, loadSqlite, now = Date.now }) {
   const reply = (body, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
   const url = new URL(request.url);
   const file = url.searchParams.get("file");
@@ -514,6 +529,7 @@ export async function servePreviewTest({ env, request, workspace, rules, compati
   }
   if (file === null && request.method === "GET") {return reply({ ok: true, box, files: available, checks: listChecks(workspace) });}
   if (request.method !== "POST") {return new Response(null, { status: 405, headers: { allow: "GET, POST" } });}
+  if (file === null && url.searchParams.has("build")) {return serveBuild({ env, workspace, config, commit: url.searchParams.get("commit"), box, worker, sign, reply });}
   if (release || (file === null && url.searchParams.has("suite"))) {return serveSuiteReceipt({ release, env, request, workspace, available, box, worker, sign, verify, reply });}
   const check = file === null ? url.searchParams.get("check") : null;
   const target = check === null ? null : readCheckCommand(workspace, check);

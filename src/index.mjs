@@ -8541,7 +8541,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
         env,
         request,
         workspace,
-        rules: readWranglerConfig(workspace)?.rules,
+        config: readWranglerConfig(workspace),
         compatibilityDate: PREVIEW_COMPATIBILITY_DATE,
         box: target.box,
         worker: resolveDeployVersion(env),

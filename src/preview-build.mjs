@@ -1,0 +1,108 @@
+import { parse } from "es-module-lexer/js";
+import { computeSiteBuildImprint } from "./deploy-cas.mjs";
+import { findStaleTestFiles, hashSources, loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
+import { buildPreviewModuleGraph } from "./preview-modules.mjs";
+
+export const BUILD_RECEIPT_SCHEMA = "spore.build-receipt.v1";
+export const WORKER_FOLDER = "worker";
+export const ASSETS_FOLDER = "assets";
+const ENTRY = `${WORKER_FOLDER}/spore-entry.mjs`;
+const IMPRINT_MODULE = "vendor/build-imprint.mjs";
+const SITE_SSR = "vendor/site-ssr.mjs";
+const COMMIT = /^[0-9a-f]{40}$/;
+const SITE_FILES = new Set(["site/index.html", "site/package.json", "site/vite.config.ts", "site/vite.ssr.config.ts"]);
+const encoder = new TextEncoder();
+const toBytes = (value) => (typeof value === "string" ? encoder.encode(value) : new Uint8Array(value));
+const isSiteFile = (path) => path.startsWith("site/src/") || path.startsWith("site/public/") || SITE_FILES.has(path);
+
+function toModule(value) {
+  if (typeof value === "string") {return { type: "ESModule", bytes: encoder.encode(value) };}
+  if (value.js !== undefined) {return { type: "ESModule", bytes: encoder.encode(value.js) };}
+  if (value.json !== undefined) {return { type: "ESModule", bytes: encoder.encode(`export default ${JSON.stringify(value.json)};\n`) };}
+  if (value.text !== undefined) {return { type: "Text", bytes: encoder.encode(value.text) };}
+  return value.wasm ? { type: "CompiledWasm", bytes: toBytes(value.wasm) } : { type: "Data", bytes: toBytes(value.data) };
+}
+
+function findMissingImport(files) {
+  for (const [path, { type, bytes }] of files) {
+    if (type !== "ESModule") {continue;}
+    const [imports] = parse(new TextDecoder().decode(bytes));
+    for (const { type: kind, specifier } of imports) {
+      if (kind === "dynamic" || kind === "import-meta" || /^(?:node|cloudflare):/.test(specifier)) {continue;}
+      const target = new URL(specifier, `https://build.internal/${path}`).pathname.slice(1);
+      if (!/^\.{1,2}\//.test(specifier) || !files.has(decodeURIComponent(target))) {return `No such module "${specifier}" imported by ${path.slice(WORKER_FOLDER.length + 1)}`;}
+    }
+  }
+  return "";
+}
+
+async function createImprint({ workspace, prebuilt, assetRoot, commit }) {
+  const site = await computeSiteBuildImprint(new Map([...workspace].filter(([path]) => isSiteFile(path))));
+  const hash = async (path) => (prebuilt.has(path) ? sha256Hex(prebuilt.get(path)) : "");
+  return {
+    schema: "spore.build-imprint.v1",
+    gitSha: commit,
+    sourceImprintSha: site.sourceImprintSha,
+    fileCount: site.fileCount,
+    ssrSha256: await hash(SITE_SSR),
+    distIndexSha256: await hash(`${assetRoot}index.html`),
+    builtAt: "",
+  };
+}
+
+export async function buildDeployment({ workspace, config, bucket, commit }) {
+  if (!COMMIT.test(String(commit))) {throw new Error("Name the full Git commit to build: ?build&commit=<40 hex digits>");}
+  const main = String(config?.main || "").replace(/^\.\//, "");
+  if (!workspace.has(main)) {throw new Error("wrangler.jsonc has no main file in this workspace");}
+  const stale = await findStaleTestFiles(workspace);
+  if (stale.length > 0) {throw new Error(`${stale.join(", ")} was built from different source files. Rebuild it and update the pinned copy`);}
+  const prebuilt = await loadPrebuiltFiles(workspace, bucket, { tests: true });
+  const assetRoot = config.assets?.directory ? `${config.assets.directory.replace(/^\.\/|\/+$/g, "")}/` : "";
+  const files = new Map();
+  if (prebuilt.has(IMPRINT_MODULE)) {
+    const imprint = await createImprint({ workspace, prebuilt, assetRoot, commit });
+    prebuilt.set(IMPRINT_MODULE, encoder.encode(`export const BUILD_IMPRINT = Object.freeze(${JSON.stringify(imprint, null, 2)});\n`));
+    if (assetRoot) {files.set(`${ASSETS_FOLDER}/imprint.json`, { type: "Asset", bytes: encoder.encode(`${JSON.stringify(imprint, null, 2)}\n`) });}
+  }
+  const graph = await buildPreviewModuleGraph(workspace, main, { rules: config.rules, prebuilt });
+  for (const [path, value] of Object.entries(graph.modules)) {files.set(`${WORKER_FOLDER}/${path}`, toModule(value));}
+  const target = JSON.stringify(`./${graph.mainModule}`);
+  files.set(ENTRY, { type: "ESModule", bytes: encoder.encode(`export * from ${target};\nexport { default } from ${target};\n`) });
+  const missing = findMissingImport(files);
+  if (missing) {throw new Error(missing);}
+  if (assetRoot) {
+    for (const [path, bytes] of [...prebuilt, ...workspace]) {
+      if (path.startsWith(assetRoot)) {files.set(`${ASSETS_FOLDER}/${path.slice(assetRoot.length)}`, { type: "Asset", bytes: toBytes(bytes) });}
+    }
+  }
+  const { sources, sourcesSha256 } = await hashSources(new Map([...files].map(([path, { bytes }]) => [path, bytes])));
+  const index = sources.split("\n").filter(Boolean).map((line) => {
+    const path = line.slice(66);
+    const { type, bytes } = files.get(path);
+    return { path, type, bytes: bytes.byteLength, sha256: line.slice(0, 64) };
+  });
+  const summary = {
+    ok: true,
+    commit,
+    main: ENTRY,
+    modules: index.filter(({ type }) => type !== "Asset").length,
+    assets: index.filter(({ type }) => type === "Asset").length,
+    bytes: index.reduce((sum, { bytes }) => sum + bytes, 0),
+    outputSha256: sourcesSha256,
+  };
+  return { summary, index, files };
+}
+
+export function streamDeployment({ signed, index, files }) {
+  const parts = [encoder.encode(`${JSON.stringify({ ...signed, index })}\n`), ...index.map(({ path }) => files.get(path).bytes)].values();
+  return new ReadableStream({
+    pull(controller) {
+      const { done, value } = parts.next();
+      if (done) {
+        controller.close();
+      } else {
+        controller.enqueue(value);
+      }
+    },
+  });
+}

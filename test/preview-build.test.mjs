@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import { createDeployConfig, readDeployment } from "../scripts/build-in-spore.mjs";
+import { computeSiteBuildImprint } from "../src/deploy-cas.mjs";
+import { PREBUILT_PREFIX, hashSources } from "../src/preview-prebuilt.mjs";
+import { servePreviewTest } from "../src/preview-tests.mjs";
+import { ReceiptChainStore } from "../src/receipt-chain.mjs";
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const sha256 = (value) => createHash("sha256").update(value).digest("hex");
+const COMMIT = "a".repeat(40);
+const CONFIG = { name: "app", main: "./src/index.ts", minify: true, assets: { directory: "./site/dist/", binding: "ASSETS" }, rules: [{ type: "Data", globs: ["**/*.bin"] }] };
+
+async function createHost({ files = {}, siteInput = "site", config = CONFIG } = {}) {
+  const db = new DatabaseSync(":memory:");
+  const store = new ReceiptChainStore({ exec: (query, ...args) => {
+    const statement = db.prepare(query);
+    return /^\s*select/i.test(query) ? statement.all(...args) : (statement.run(...args), []);
+  } });
+  const pinned = { "vendor/build-imprint.mjs": "export const BUILD_IMPRINT = {};\n", "site/dist/index.html": "<h1>built</h1>", "site/dist/assets/a.js": "a()", "vendor/site-ssr.mjs": "export const ssr = 1;\n" };
+  const entry = (path) => ({ sha256: sha256(pinned[path]), bytes: pinned[path].length });
+  const { "vendor/site-ssr.mjs": ssr, ...rest } = pinned;
+  const { sourcesSha256: inputsSha256 } = await hashSources(new Map([["site/src/app.ts", "site"]]));
+  const manifest = { files: Object.fromEntries(Object.keys(rest).map((path) => [path, entry(path)])), testFiles: { "vendor/site-ssr.mjs": { ...entry("vendor/site-ssr.mjs"), inputs: ["site/src/app.ts"], inputsSha256 } } };
+  const blobs = new Map(Object.values({ ...rest, ssr }).map((text) => [`${PREBUILT_PREFIX}${sha256(text)}`, encoder.encode(text)]));
+  const source = {
+    "preview-prebuilt.json": JSON.stringify(manifest),
+    "site/src/app.ts": siteInput,
+    "site/public/robots.txt": "all",
+    "site/readme.md": "not an input",
+    "src/index.ts": `import { BUILD_IMPRINT } from "../vendor/build-imprint.mjs";\nimport data from "./data.json" with { type: "json" };\nimport raw from "./raw.bin";\nconst count: number = data.count;\nexport default { fetch: () => Response.json([BUILD_IMPRINT, count, raw.byteLength]) };\n`,
+    "src/data.json": '{"count": 3}',
+    "src/raw.bin": "\u0000\u0001",
+    "src/unused.mjs": "export {};",
+    ...files,
+  };
+  const workspace = new Map(Object.entries(source).map(([name, text]) => [name, encoder.encode(text)]));
+  const bucket = { get: async (key) => (blobs.has(key) ? { size: blobs.get(key).length, arrayBuffer: async () => blobs.get(key).slice().buffer } : null) };
+  const build = async (query = `commit=${COMMIT}`, method = "POST") => {
+    const response = await servePreviewTest({ env: { SPORE_BINS: bucket }, request: new Request(`https://spore.test/__spore/test?build&${query}`, { method }), workspace, config, compatibilityDate: "2026-11-01", box: "box", worker: "v1", sign: (payload) => store.signDetached(payload) });
+    return { status: response.status, bytes: new Uint8Array(await response.arrayBuffer()) };
+  };
+  return { build, workspace, pinned, publicKey: await store.publicKey() };
+}
+
+test("a build holds the compiled Worker, its assets and the commit it came from", async () => {
+  const { build, workspace, pinned, publicKey } = await createHost();
+  const first = await build();
+  assert.equal(first.status, 200);
+  const { signed: { receipt }, index, files } = await readDeployment(first.bytes, { publicKey, commit: COMMIT });
+  assert.deepEqual([...files.keys()], ["assets/assets/a.js", "assets/imprint.json", "assets/index.html", "worker/spore-entry.mjs", "worker/src/data.json", "worker/src/index.js", "worker/src/raw.bin", "worker/vendor/build-imprint.mjs"]);
+  assert.deepEqual([receipt.main, receipt.modules, receipt.assets, receipt.commit], ["worker/spore-entry.mjs", 5, 3, COMMIT]);
+  assert.deepEqual(index.filter(({ type }) => type === "Data").map(({ path }) => path), ["worker/src/raw.bin"]);
+  assert.equal(decoder.decode(files.get("worker/src/data.json")), 'export default {"count":3};\n');
+  const imprint = JSON.parse(decoder.decode(files.get("assets/imprint.json")));
+  const site = await computeSiteBuildImprint(new Map([...workspace].filter(([name]) => /^site\/(?:src|public)\//.test(name))));
+  assert.deepEqual(imprint, { schema: "spore.build-imprint.v1", gitSha: COMMIT, ...site, ssrSha256: sha256(pinned["vendor/site-ssr.mjs"]), distIndexSha256: sha256(pinned["site/dist/index.html"]), builtAt: "" });
+  assert.match(decoder.decode(files.get("worker/vendor/build-imprint.mjs")), new RegExp(COMMIT));
+  assert.deepEqual((await build()).bytes, first.bytes);
+  const { main, no_bundle: noBundle, minify, assets, rules } = createDeployConfig(CONFIG, { main: receipt.main, index });
+  assert.deepEqual([main, noBundle, minify, assets], ["worker/spore-entry.mjs", true, undefined, { directory: "assets", binding: "ASSETS" }]);
+  assert.deepEqual(rules.map(({ type, globs }) => [type, globs]), [["ESModule", ["**/*.mjs", "**/*.json", "**/*.js"]], ["Data", ["**/*.bin"]]]);
+  assert.throws(() => createDeployConfig(CONFIG, { main: "", index: [{ path: "worker/a.js", type: "ESModule" }, { path: "worker/b.js", type: "Text" }] }), /more than one module type/);
+});
+
+test("changed, cut off, unsafe or unsigned builds are refused", async () => {
+  const { build, publicKey } = await createHost();
+  const { bytes } = await build();
+  const end = bytes.indexOf(10);
+  const rewrite = (change) => {
+    const head = JSON.parse(decoder.decode(bytes.subarray(0, end)));
+    change(head);
+    return new Uint8Array([...encoder.encode(`${JSON.stringify(head)}\n`), ...bytes.subarray(end + 1)]);
+  };
+  const refused = (value, reason, options) => assert.rejects(readDeployment(value, { publicKey, commit: COMMIT, ...options }), reason);
+  const flipped = bytes.slice();
+  flipped[flipped.length - 3] ^= 1;
+  await refused(flipped, /does not match its hash/);
+  await refused(bytes.subarray(0, bytes.length - 1), /does not match its hash/);
+  await refused(new Uint8Array([...bytes, 1]), /do not match the build receipt/);
+  await refused(rewrite(({ index }) => {index[0].path = "assets/../../x";}), /Unsafe build path/);
+  await refused(rewrite(({ index }) => {index[0].path = "assets/other.js";}), /do not match the build receipt/);
+  await refused(rewrite(({ receipt }) => {receipt.commit = "b".repeat(40);}), /not signed by this Spore/, { commit: "b".repeat(40) });
+  await refused(bytes, /not signed by this Spore/, { publicKey: (await createHost()).publicKey });
+  await refused(bytes, /not a build of b/, { commit: "b".repeat(40) });
+});
+
+test("a build that cannot be current says why", async () => {
+  const refused = async (options, query, reason) => {
+    const host = await createHost(options);
+    const { status, bytes } = await host.build(query);
+    assert.equal(status, 422);
+    await assert.rejects(readDeployment(bytes, { publicKey: host.publicKey, commit: COMMIT }), reason);
+  };
+  await refused({}, "", /full Git commit/);
+  await refused({}, "commit=abc", /full Git commit/);
+  await refused({ siteInput: "changed" }, undefined, /site-ssr\.mjs was built from different source files/);
+  await refused({ config: null }, undefined, /no main file/);
+  await refused({ files: { "src/index.ts": 'import "./gone.mjs";' } }, undefined, /gone\.mjs/);
+  assert.notEqual((await (await createHost()).build(undefined, "GET")).status, 422);
+});
