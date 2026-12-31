@@ -1,7 +1,7 @@
 export const PREBUILT_MANIFEST = "preview-prebuilt.json";
 export const PREBUILT_PREFIX = "preview-prebuilt/v1/sha256/";
 const LIMITS = Object.freeze({ files: 128, bytes: 16 * 1024 * 1024 });
-const BUILD_LIMITS = Object.freeze({ files: 16, bytes: 32 * 1024 * 1024 });
+const BUILD_LIMITS = Object.freeze({ files: 16, bytes: 48 * 1024 * 1024 });
 const SEED_LIMITS = Object.freeze({ files: 64, fileBytes: 16 * 1024 * 1024, keyLength: 1024 });
 const MAX_SECRETS = 16;
 const MAX_INPUTS = 1000;
@@ -73,7 +73,7 @@ export async function findStaleTestFiles(workspace) {
   return checked.flat();
 }
 
-export function readPrebuiltEntries(workspace, limits = LIMITS, { tests = false, tools = false } = {}) {
+export function readPrebuiltEntries(workspace, limits = LIMITS, { tests = false, tools = null } = {}) {
   const manifest = readManifest(workspace);
   const entries = Object.entries(tools ? manifest?.buildFiles || {} : { ...manifest?.files, ...(tests ? manifest?.testFiles : {}) }).map(([path, file]) => ({ path, sha256: String(file?.sha256 || ""), bytes: Number(file?.bytes) }));
   const isValid = entries.every(({ path, sha256, bytes }) =>
@@ -82,7 +82,10 @@ export function readPrebuiltEntries(workspace, limits = LIMITS, { tests = false,
   if (entries.length > limits.files || entries.reduce((sum, { bytes }) => sum + bytes, 0) > limits.bytes) {
     throw new Error(`${PREBUILT_MANIFEST} lists too many files or bytes`);
   }
-  return entries.filter(({ path }) => !workspace.has(path));
+  if (!tools) {return entries.filter(({ path }) => !workspace.has(path));}
+  const missing = tools.find((tool) => !entries.some(({ path }) => path === tool));
+  if (missing) {throw new Error(`${PREBUILT_MANIFEST} does not pin the build tool ${missing}`);}
+  return entries.filter(({ path }) => tools.includes(path));
 }
 
 export async function loadPrebuiltFiles(workspace, bucket, options) {

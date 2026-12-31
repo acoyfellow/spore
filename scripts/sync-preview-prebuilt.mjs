@@ -2,11 +2,13 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { hashSiteSources } from "../src/preview-build.mjs";
 import { unpackPackageTarball } from "../src/preview-packages.mjs";
 import { EFFECT_SOURCES, ESBUILD_API, ESBUILD_WASM } from "../src/site-bundle.mjs";
+import { LIGHTNING_WASM, STYLE_TOOLS } from "../src/site-styles.mjs";
 import { PREBUILT_MANIFEST, PREBUILT_PREFIX, hashSources, sha256Hex } from "../src/preview-prebuilt.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -20,6 +22,10 @@ const SITE_EFFECT = { name: "effect", root: "site", entries: Object.fromEntries(
 const ESBUILD_TARBALL = {
   url: "https://registry.npmjs.org/esbuild-wasm/-/esbuild-wasm-0.28.2.tgz",
   sha512: "GccVwhv3mmOUVQHCQm2Ox/rby8n/EqUwvZxE6Pjfikrq/lWw9g9WX/u9EykWnpot3Ko6j426DgQdea2xWKIAQA==",
+};
+const LIGHTNING_TARBALL = {
+  url: "https://registry.npmjs.org/lightningcss-wasm/-/lightningcss-wasm-1.33.0.tgz",
+  sha512: "OLAtqEyInBSVWjPrTjpLzcZUMUHO0q+2PFBXKr86nxZOu0P38givj/ZMtRaZ0d38pMTb9wQx+LtaLtHclv+sEA==",
 };
 const SCRATCH_SECRETS = ["SPORE_SESSION_SECRET"];
 const BUCKET_FILES = ["manifest.json", "unkernel/initrd-f0758ed6.cpio", "qjs", "jq", "sqlite3"];
@@ -76,13 +82,52 @@ async function buildSiteSsr(work) {
   return ["vendor/site-ssr.mjs", readFileSync(path.join(outDir, "site-ssr.mjs")), inputs];
 }
 
+async function downloadTarball({ url, sha512 }, version) {
+  if (!url.endsWith(`-${version}.tgz`)) {throw new Error(`${url} must be version ${version}`);}
+  const response = await fetch(url);
+  const tarball = Buffer.from(await response.arrayBuffer());
+  if (createHash("sha512").update(tarball).digest("base64") !== sha512) {throw new Error(`${url} does not match its pinned sha512`);}
+  const { files } = await unpackPackageTarball(tarball, { scannedBytes: 2 ** 26, keptBytes: 2 ** 26 });
+  return files;
+}
+
+async function readStyleTools() {
+  const { build } = createRequire(path.join(ROOT, "package.json"))("esbuild");
+  const { packages } = JSON.parse(readFileSync(path.join(ROOT, "site/package-lock.json"), "utf8"));
+  const lightning = ["node_modules/vite/node_modules/lightningcss", "node_modules/lightningcss"].find((name) => packages[name]);
+  const files = await downloadTarball(LIGHTNING_TARBALL, packages[lightning].version);
+  const folder = mkdtempSync(path.join(tmpdir(), "spore-style-tools-"));
+  try {
+    for (const [name, bytes] of files) {
+      mkdirSync(path.dirname(path.join(folder, name)), { recursive: true });
+      writeFileSync(path.join(folder, name), bytes);
+    }
+    const { outputFiles } = await build({
+      stdin: { contents: `export { compile } from ${JSON.stringify(path.join(ROOT, "site/node_modules/tailwindcss/dist/lib.mjs"))};\nexport { default as init, transform } from "./index.mjs";\nexport { Features } from "./flags.js";\n`, resolveDir: folder },
+      absWorkingDir: folder,
+      bundle: true,
+      write: false,
+      format: "esm",
+      minify: true,
+      legalComments: "none",
+      logLevel: "error",
+    });
+    const names = ["node_modules/tailwindcss", "node_modules/cloudterm", lightning];
+    const stylesheets = { tailwindcss: "tailwindcss/index.css", "cloudterm/style.css": "cloudterm/dist/style.css" };
+    const pinned = {
+      integrity: Object.fromEntries(names.map((name) => [name, packages[name].integrity])),
+      stylesheets: Object.fromEntries(Object.entries(stylesheets).map(([name, file]) => [name, readFileSync(path.join(ROOT, "site/node_modules", file), "utf8")])),
+      script: outputFiles[0].text,
+    };
+    return [[LIGHTNING_WASM, Buffer.from(files.get("lightningcss_node.wasm"))], [STYLE_TOOLS, Buffer.from(`${JSON.stringify(pinned)}\n`)]];
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
 async function readBundler() {
   const { version } = JSON.parse(readFileSync(path.join(ROOT, "node_modules/esbuild/package.json"), "utf8"));
-  if (!ESBUILD_TARBALL.url.endsWith(`-${version}.tgz`)) {throw new Error(`ESBUILD_TARBALL must match esbuild ${version}`);}
-  const response = await fetch(ESBUILD_TARBALL.url);
-  const tarball = Buffer.from(await response.arrayBuffer());
-  if (createHash("sha512").update(tarball).digest("base64") !== ESBUILD_TARBALL.sha512) {throw new Error("esbuild-wasm does not match its pinned sha512");}
-  const { files } = await unpackPackageTarball(tarball, { scannedBytes: 2 ** 26, keptBytes: 2 ** 26 });
+  const files = await downloadTarball(ESBUILD_TARBALL, version);
   return [ESBUILD_API, ESBUILD_WASM].map((file) => [file, Buffer.from(files.get(file.slice("node_modules/esbuild-wasm/".length)))]);
 }
 
@@ -164,7 +209,7 @@ try {
   }
   const siteFiles = execFileSync("git", ["ls-files", "-co", "--exclude-standard", "site"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter((file) => file && existsSync(path.join(ROOT, file)) && statSync(path.join(ROOT, file)).isFile());
   const { sourceImprintSha: siteSourcesSha256 } = await hashSiteSources(new Map(siteFiles.map((file) => [file, readFileSync(path.join(ROOT, file))])));
-  const buildOutputs = [...await readBundler(), await readEffectSources()];
+  const buildOutputs = [...await readBundler(), await readEffectSources(), ...await readStyleTools()];
   const buildFiles = {};
   for (const [file, bytes] of buildOutputs) {buildFiles[file] = { sha256: await sha256Hex(bytes), bytes: bytes.length };}
   const seeds = {};

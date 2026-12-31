@@ -4,7 +4,8 @@ import { computeSiteBuildImprint } from "./deploy-cas.mjs";
 import { hashSettings } from "./deploy-settings.mjs";
 import { findStaleTestFiles, hashSources, loadPrebuiltFiles, readSiteSourcesHash, sha256Hex } from "./preview-prebuilt.mjs";
 import { buildPreviewModuleGraph } from "./preview-modules.mjs";
-import { bundleSite } from "./site-bundle.mjs";
+import { BUNDLE_FILES, bundleSite } from "./site-bundle.mjs";
+import { STYLE_FILES, compileSiteStyles } from "./site-styles.mjs";
 
 export const BUILD_RECEIPT_SCHEMA = "spore.build-receipt.v1";
 export const WORKER_FOLDER = "worker";
@@ -24,7 +25,6 @@ const SOURCE_WORKERS = new Map([
 export const SITE_TARGET = "site";
 const SITE_SCRIPT = "spore-site";
 const SITE_PUBLIC = "site/public/";
-const SITE_STYLE = /^site\/dist\/(assets\/[\w.-]+\.css)$/;
 const encoder = new TextEncoder();
 const toBytes = (value) => (typeof value === "string" ? encoder.encode(value) : new Uint8Array(value));
 const isSiteFile = (path) => path.startsWith("site/src/") || path.startsWith("site/public/") || SITE_FILES.has(path);
@@ -105,15 +105,13 @@ export async function buildDeployment({ workspace, config, bucket, commit, pinne
   return summarizeBuild({ files, commit, script: String(config.name || ""), main: ENTRY });
 }
 
-export async function buildSite({ workspace, bucket, commit, loader, pinned, bundle = bundleSite }) {
+export async function buildSite({ workspace, bucket, commit, loader, bundle = bundleSite, compileStyles = compileSiteStyles }) {
   if (!COMMIT.test(String(commit))) {throw new Error(COMMIT_PROBLEM);}
-  const site = await hashSiteSources(workspace);
-  if (site.sourceImprintSha !== readSiteSourcesHash(workspace)) {throw new Error("The site stylesheet was built from different source files. Rebuild it and update the pinned copy");}
-  const tools = await loadPrebuiltFiles(workspace, bucket, { tools: true });
-  const styles = new Map([...pinned].flatMap(([path, bytes]) => (SITE_STYLE.test(path) ? [[SITE_STYLE.exec(path)[1], bytes]] : [])));
-  const built = await bundle({ workspace, tools, styles: [...styles.keys()], loader });
+  const css = await compileStyles({ workspace, tools: await loadPrebuiltFiles(workspace, bucket, { tools: STYLE_FILES }), loader });
+  const style = `assets/index-${(await sha256Hex(encoder.encode(css))).slice(0, 8)}.css`;
+  const built = await bundle({ workspace, tools: await loadPrebuiltFiles(workspace, bucket, { tools: BUNDLE_FILES }), styles: [style], loader });
   const shared = [...workspace].filter(([path]) => path.startsWith(SITE_PUBLIC)).map(([path, bytes]) => [path.slice(SITE_PUBLIC.length), bytes]);
-  const files = new Map([...shared, ...styles, ...built].map(([path, bytes]) => [`${ASSETS_FOLDER}/${path}`, { type: "Asset", bytes: toBytes(bytes) }]));
+  const files = new Map([...shared, [style, css], ...built].map(([path, bytes]) => [`${ASSETS_FOLDER}/${path}`, { type: "Asset", bytes: toBytes(bytes) }]));
   return summarizeBuild({ files, commit, script: SITE_SCRIPT, main: "" });
 }
 

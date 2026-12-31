@@ -1,16 +1,16 @@
 import { parse } from "es-module-lexer/js";
+import { decode, runBuildTool, toWasm } from "./build-isolate.mjs";
 import { buildPreviewModuleGraph } from "./preview-modules.mjs";
 import { resolvePackageExport } from "./preview-packages.mjs";
 
 export const ESBUILD_WASM = "node_modules/esbuild-wasm/esbuild.wasm";
 export const ESBUILD_API = "node_modules/esbuild-wasm/esm/browser.min.js";
 export const EFFECT_SOURCES = "site/node_modules/effect.sources.json";
+export const BUNDLE_FILES = [ESBUILD_WASM, ESBUILD_API, EFFECT_SOURCES];
 const ENTRY = "site/src/main.ts";
 const PAGE = "site/index.html";
 const SCRIPT_TAG = '<script type="module" src="/src/main.ts"></script>\n';
 const EFFECT = /^effect(?:\/|$)/;
-const CPU_LIMIT_MS = 15_000;
-const TIMEOUT_MS = 25_000;
 const OUTPUT_PATH = /^assets\/[\w.-]+\.js$/;
 const BUNDLER = String.raw`
 import wasm from "./esbuild.wasm";
@@ -76,29 +76,11 @@ export default {
 };
 `;
 
-const decode = (value) => (typeof value === "string" ? value : new TextDecoder().decode(value));
-const toBuffer = (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-
-export async function runBundler({ loader, tools, input, compatibilityDate = "2026-11-01", timeoutMs = TIMEOUT_MS }) {
-  const worker = loader.get(`spore-bundle-${crypto.randomUUID()}`, () => ({
-    compatibilityDate,
-    mainModule: "bundler.js",
-    modules: { "bundler.js": BUNDLER, "esbuild.js": decode(tools.get(ESBUILD_API)), "esbuild.wasm": { wasm: toBuffer(tools.get(ESBUILD_WASM)) } },
-    env: {},
-    globalOutbound: null,
-    limits: { cpuMs: CPU_LIMIT_MS },
-  }));
-  let timer;
-  const expired = new Promise((_resolve, reject) => {timer = setTimeout(() => reject(new Error(`The bundler did not finish within ${timeoutMs} ms`)), timeoutMs);});
-  try {
-    const output = await Promise.race([worker.getEntrypoint().fetch("https://build.internal/", { method: "POST", body: JSON.stringify(input) }).then((response) => response.json()), expired]);
-    if (output?.error) {throw new Error(output.error);}
-    const paths = Object.keys(output?.files || {});
-    if (paths.length === 0 || !paths.every((path) => OUTPUT_PATH.test(path) && output.chunks[path])) {throw new Error("The bundler returned an invalid result");}
-    return output;
-  } finally {
-    clearTimeout(timer);
-  }
+export async function runBundler({ loader, tools, input, run = runBuildTool }) {
+  const output = await run({ loader, name: "bundle", main: BUNDLER, modules: { "esbuild.js": decode(tools.get(ESBUILD_API)), "esbuild.wasm": toWasm(tools.get(ESBUILD_WASM)) }, input });
+  const paths = Object.keys(output?.files || {});
+  if (paths.length === 0 || !paths.every((path) => OUTPUT_PATH.test(path) && output.chunks[path])) {throw new Error("The bundler returned an invalid result");}
+  return output;
 }
 
 const readSiteLock = (workspace) => JSON.parse(decode(workspace.get("site/package-lock.json") || "{}"));

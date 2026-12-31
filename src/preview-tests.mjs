@@ -503,7 +503,7 @@ async function serveReleaseReceipt({ release, receipts, checks, identity, box, w
 
 export async function buildIdentified({ workspace, config, bucket, commit, aliases = null, loader = null }) {
   const pinned = await loadPrebuiltFiles(workspace, bucket, { tests: true });
-  const built = loader ? await buildSite({ workspace, bucket, commit, loader, pinned }) : await buildDeployment({ workspace, config, bucket, commit, pinned, aliases });
+  const built = loader ? await buildSite({ workspace, bucket, commit, loader }) : await buildDeployment({ workspace, config, bucket, commit, pinned, aliases });
   return { built, identity: await identifyRun(readRepoFiles(workspace, pinned)) };
 }
 

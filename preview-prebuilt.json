@@ -582,6 +582,14 @@
     "site/node_modules/effect.sources.json": {
       "sha256": "80f43648e0497f148c53b4974bb3306046a542ccc2b050499a7f65fd9143e757",
       "bytes": 3472805
+    },
+    "node_modules/lightningcss-wasm/lightningcss_node.wasm": {
+      "sha256": "479c64bb651164b6fd9a834055e65ab507d3e39f8d8a8b683b7e83787a69e7b1",
+      "bytes": 15844785
+    },
+    "site/node_modules/tailwindcss.tools.json": {
+      "sha256": "b69daba351f33a1dee23aa9a8b50947830a7e2a856207c953b41402c1c39f6d8",
+      "bytes": 344763
     }
   }
 }
