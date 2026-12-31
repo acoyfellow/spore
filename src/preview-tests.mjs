@@ -1,6 +1,7 @@
 import { canonicalJsonString } from "./core/primitives.mjs";
 import { loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
 import { REPO_ROOT, TEST_FS_ALIASES, TEST_FS_PATHS, TEST_FS_SOURCES, packRepoFiles } from "./preview-test-fs.mjs";
+import { SQLITE_SOURCE, SQLITE_WRAPPERS_SOURCE, sqliteWrapperModules, TEST_SQLITE_ALIASES, TEST_SQLITE_PATHS } from "./preview-test-sqlite.mjs";
 import { PREVIEW_COMPILER_VERSION, buildPreviewModuleGraph } from "./preview-modules.mjs";
 
 export const PREVIEW_TEST_PATH = "/__spore/test";
@@ -11,7 +12,7 @@ const MAIN = "__spore_test__/main.mjs";
 const TIMEOUT_MS = 25_000;
 const CPU_LIMIT_MS = 15_000;
 const encoder = new TextEncoder();
-const RUNNER_FILES = () => ({ [RUNNER]: NODE_TEST_RUNTIME, ...TEST_FS_SOURCES });
+const RUNNER_FILES = () => ({ [RUNNER]: NODE_TEST_RUNTIME, ...TEST_FS_SOURCES, [TEST_SQLITE_PATHS.api]: SQLITE_SOURCE, [TEST_SQLITE_PATHS.wrappers]: SQLITE_WRAPPERS_SOURCE });
 
 export const NODE_TEST_RUNTIME = String.raw`const HOOKS = ["before", "after", "beforeEach", "afterEach"];
 const MAX_RESULTS = 2000;
@@ -181,6 +182,15 @@ function readRepoFiles(workspace, prebuilt) {
   return new Map(entries.filter(([name]) => !name.split("/").includes("node_modules")));
 }
 
+async function loadSqliteModules(loadSqlite) {
+  if (!loadSqlite) {throw new Error("node:sqlite is not available here");}
+  const { driver, engine } = await loadSqlite();
+  return {
+    modules: { [TEST_SQLITE_PATHS.driver]: { js: new TextDecoder().decode(driver) }, [TEST_SQLITE_PATHS.engine]: { wasm: engine }, ...Object.fromEntries([...sqliteWrapperModules()].map(([name, bytes]) => [name, { wasm: bytes.buffer }])) },
+    summary: { sqliteSha256: (await hashSources(new Map([["driver.bin", new Uint8Array(driver)], ["engine.bin", new Uint8Array(engine)]]))).sourcesSha256 },
+  };
+}
+
 function summarize(results) {
   const count = (status) => results.filter((result) => result.status === status).length;
   return { tests: results.length, pass: count("pass"), fail: count("fail"), skipped: count("skip"), todo: count("todo") };
@@ -219,7 +229,7 @@ async function runInIsolate({ loader, modules, compatibilityDate, timeoutMs }) {
   }
 }
 
-export async function runPreviewTestFile({ loader, workspace, file, rules, prebuiltBucket, compatibilityDate, timeoutMs = TIMEOUT_MS }) {
+export async function runPreviewTestFile({ loader, workspace, file, rules, prebuiltBucket, compatibilityDate, loadSqlite, timeoutMs = TIMEOUT_MS }) {
   const prebuilt = await loadPrebuiltFiles(workspace, prebuiltBucket);
   const repoFiles = readRepoFiles(workspace, prebuilt);
   const runnerFiles = RUNNER_FILES();
@@ -227,16 +237,19 @@ export async function runPreviewTestFile({ loader, workspace, file, rules, prebu
   const graph = await buildPreviewModuleGraph(workspace, file, {
     rules,
     prebuilt: new Map([...prebuilt, ...placeholders]),
-    aliases: new Map([["node:test", RUNNER], ...TEST_FS_ALIASES]),
+    aliases: new Map([["node:test", RUNNER], ...TEST_FS_ALIASES, ...TEST_SQLITE_ALIASES]),
     root: REPO_ROOT,
   });
   const readsRepo = graph.sources.has(TEST_FS_PATHS.fs) || graph.sources.has(TEST_FS_PATHS.promises);
+  const usesSqlite = graph.sources.has(TEST_SQLITE_PATHS.api);
+  const sqlite = usesSqlite ? await loadSqliteModules(loadSqlite) : { modules: {}, summary: {} };
   for (const name of Object.keys(runnerFiles)) {graph.sources.delete(name);}
   const { sources, sourcesSha256 } = await hashSources(graph.sources);
   const modules = {
     ...graph.modules,
-    ...Object.fromEntries(Object.entries(runnerFiles).filter(([name]) => readsRepo || !name.includes("/fs")).map(([name, js]) => [name, { js }])),
+    ...Object.fromEntries(Object.entries(runnerFiles).filter(([name]) => (readsRepo || !name.includes("/fs")) && (usesSqlite || !name.includes("/sqlite"))).map(([name, js]) => [name, { js }])),
     ...(readsRepo ? packRepoFiles(repoFiles) : {}),
+    ...sqlite.modules,
     [MAIN]: { js: `import "./setup.mjs";\nimport { runRegisteredTests } from "./node-test.mjs";\nimport ${JSON.stringify(`../${graph.mainModule}`)};\nexport default { fetch: async () => Response.json(await runRegisteredTests()) };\n` },
   };
   let results = [];
@@ -261,12 +274,13 @@ export async function runPreviewTestFile({ loader, workspace, file, rules, prebu
       sourceCount: graph.sources.size,
       ...(readsRepo ? { repoSha256: (await hashSources(repoFiles)).sourcesSha256, repoCount: repoFiles.size } : {}),
       runnerSha256: await sha256Hex(encoder.encode(canonicalJsonString(runnerFiles))),
+      ...sqlite.summary,
       compiler: PREVIEW_COMPILER_VERSION,
     },
   };
 }
 
-export async function servePreviewTest({ env, request, workspace, rules, compatibilityDate, box, worker, sign, now = Date.now }) {
+export async function servePreviewTest({ env, request, workspace, rules, compatibilityDate, box, worker, sign, loadSqlite, now = Date.now }) {
   const reply = (body, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
   const url = new URL(request.url);
   const file = url.searchParams.get("file");
@@ -281,7 +295,7 @@ export async function servePreviewTest({ env, request, workspace, rules, compati
   const startedAt = now();
   let run;
   try {
-    run = await runPreviewTestFile({ loader: env.LOADER, workspace, file, rules, prebuiltBucket: env.SPORE_BINS, compatibilityDate });
+    run = await runPreviewTestFile({ loader: env.LOADER, workspace, file, rules, prebuiltBucket: env.SPORE_BINS, compatibilityDate, loadSqlite });
   } catch (error) {
     return reply({ ok: false, file, error: String(error?.message || error).slice(0, 1000) }, 422);
   }

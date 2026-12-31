@@ -443,6 +443,8 @@ import {
 import { createEngineWorkspaceSync } from "./engine-workspace-sync.mjs";
 import { WorkspaceStore } from "./workspace-store.mjs";
 import wardenBin from "./warden/warden_gen1.bin";
+import sqliteDriver from "./preview-sqlite/driver.bin";
+import sqliteEngine from "./preview-sqlite/engine.bin";
 import { canonicalizeSporeStep, inspectCompoundExec, WardenStore } from "./warden/warden.mjs";
 
 const MEMORY_MIB = 64;
@@ -8540,6 +8542,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
         box: target.box,
         worker: resolveDeployVersion(env),
         sign: (payload) => previewStub.signTestReceipt(payload),
+        loadSqlite: () => ({ driver: sqliteDriver, engine: sqliteEngine }),
       });
     }
     const options={env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,isolateScope:target.box,
