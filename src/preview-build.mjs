@@ -52,13 +52,13 @@ async function createImprint({ workspace, config, prebuilt, assetRoot, commit })
   };
 }
 
-export async function buildDeployment({ workspace, config, bucket, commit }) {
+export async function buildDeployment({ workspace, config, bucket, commit, pinned = null }) {
   if (!COMMIT.test(String(commit))) {throw new Error("Name the full Git commit to build: ?build&commit=<40 hex digits>");}
   const main = String(config?.main || "").replace(/^\.\//, "");
   if (!workspace.has(main)) {throw new Error("wrangler.jsonc has no main file in this workspace");}
   const stale = await findStaleTestFiles(workspace);
   if (stale.length > 0) {throw new Error(`${stale.join(", ")} was built from different source files. Rebuild it and update the pinned copy`);}
-  const prebuilt = await loadPrebuiltFiles(workspace, bucket, { tests: true });
+  const prebuilt = new Map(pinned || await loadPrebuiltFiles(workspace, bucket, { tests: true }));
   const assetRoot = config.assets?.directory ? `${config.assets.directory.replace(/^\.\/|\/+$/g, "")}/` : "";
   const files = new Map();
   if (prebuilt.has(IMPRINT_MODULE)) {

@@ -195,6 +195,11 @@
       "reason": "imports esbuild, a CommonJS package",
       "pass": 0,
       "fail": 0
+    },
+    "test/workerd/self-deploy.e2e.test.mjs": {
+      "reason": "imports esbuild, a CommonJS package",
+      "pass": 0,
+      "fail": 0
     }
   }
 }

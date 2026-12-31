@@ -39,18 +39,20 @@ async function createHost({ files = {}, siteInput = "site", config = CONFIG } = 
     ...files,
   };
   const workspace = new Map(Object.entries(source).map(([name, text]) => [name, encoder.encode(text)]));
-  const bucket = { get: async (key) => (blobs.has(key) ? { size: blobs.get(key).length, arrayBuffer: async () => blobs.get(key).slice().buffer } : null) };
+  const reads = [];
+  const bucket = { get: async (key) => (reads.push(key) && blobs.has(key) ? { size: blobs.get(key).length, arrayBuffer: async () => blobs.get(key).slice().buffer } : null) };
   const build = async (query = `commit=${COMMIT}`, method = "POST") => {
     const response = await servePreviewTest({ env: { SPORE_BINS: bucket }, request: new Request(`https://spore.test/__spore/test?build&${query}`, { method }), workspace, config, compatibilityDate: "2026-11-01", box: "box", worker: "v1", sign: (payload) => store.signDetached(payload) });
     return { status: response.status, bytes: new Uint8Array(await response.arrayBuffer()) };
   };
-  return { build, workspace, pinned, publicKey: await store.publicKey() };
+  return { build, reads, workspace, pinned, publicKey: await store.publicKey() };
 }
 
 test("a build holds the compiled Worker, its assets and the commit it came from", async () => {
-  const { build, workspace, pinned, publicKey } = await createHost();
+  const { build, reads, workspace, pinned, publicKey } = await createHost();
   const first = await build();
   assert.equal(first.status, 200);
+  assert.equal(reads.length, Object.keys(pinned).length);
   const { signed: { receipt }, index, files } = await readDeployment(first.bytes, { publicKey, commit: COMMIT });
   assert.deepEqual([...files.keys()], ["assets/assets/a.js", "assets/imprint.json", "assets/index.html", "worker/spore-entry.mjs", "worker/src/data.json", "worker/src/index.js", "worker/src/raw.bin", "worker/vendor/build-imprint.mjs"]);
   assert.deepEqual([receipt.main, receipt.modules, receipt.assets, receipt.commit], ["worker/spore-entry.mjs", 5, 3, COMMIT]);

@@ -36,8 +36,8 @@ function createCloudflare({ health = () => ({}), hook = () => {}, assetsStored =
       for (const [hash, file] of body) {state.assets.set(hash, [file.type, atob(await file.text())]);}
       return ok(state.assets.size === Object.keys(state.manifest).length ? { jwt: "done" } : {});
     },
-    versions: async (body) => {
-      for (const [name, file] of body) {
+    versions: async (body, headers) => {
+      for (const [name, file] of await new Response(body, { headers }).formData()) {
         if (name === "metadata") {state.metadata = JSON.parse(await file.text());} else {state.modules.set(name, [file.type, await file.text()]);}
       }
       return ok({ id: "v2" });
@@ -51,11 +51,12 @@ function createCloudflare({ health = () => ({}), hook = () => {}, assetsStored =
       return Response.json({ ok: true, versionId: "v2", gitSha: COMMIT, ...health(state) });
     }
     assert.equal(url.hostname, "api.cloudflare.com");
+    assert.equal(init.redirect, "manual");
     const name = url.pathname.split(SLASH).pop();
     assert.equal(init.headers.authorization, `Bearer ${name === "upload" ? "upload" : "secret"}`);
     state.calls.push(`${init.method || "GET"} ${name}`);
     const replaced = hook(state, state.calls.at(-1));
-    return replaced || (init.method ? post[name](init.body) : ok({ deployments: state.deployments }));
+    return replaced || (init.method ? post[name](init.body, init.headers) : ok({ deployments: state.deployments }));
   };
   state.live = () => state.deployments[0].versions.map(({ version_id: id, percentage }) => `${id}:${percentage}`);
   state.run = (changes = {}) => executeSelfDeploy({ built, config: CONFIG, liveVersionId: "v1", healthUrl: `https:${SLASH}${SLASH}spore.test/health`, apiToken: "secret", accountId: "acc", attempts: 2, delayMs: 0, fetchImpl: state.fetch, ...changes });

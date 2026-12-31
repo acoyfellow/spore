@@ -85,9 +85,9 @@ function toBase64(bytes) {
 function createApi({ apiToken, accountId, scriptName, fetchImpl }) {
   const account = `${CF_API_BASE}/accounts/${encodeURIComponent(accountId)}/workers`;
   const script = `${account}/scripts/${encodeURIComponent(scriptName)}`;
-  const call = async (stage, url, { json, token = apiToken, ...init } = {}) => {
-    const headers = { authorization: `Bearer ${token}`, ...(json ? { "content-type": "application/json" } : {}) };
-    const response = await fetchImpl(url, { ...init, headers, redirect: "error", ...(json ? { body: JSON.stringify(json) } : {}) });
+  const call = async (stage, url, { json, token = apiToken, headers: extra = {}, ...init } = {}) => {
+    const headers = { ...extra, authorization: `Bearer ${token}`, ...(json ? { "content-type": "application/json" } : {}) };
+    const response = await fetchImpl(url, { ...init, headers, redirect: "manual", ...(json ? { body: JSON.stringify(json) } : {}) });
     const body = await response.json().catch(() => null);
     if (!response.ok || !body?.success) {throw new StageError(stage, body?.errors?.[0]?.message || `Cloudflare returned HTTP ${response.status}`, { status: response.status });}
     return body.result || {};
@@ -97,7 +97,7 @@ function createApi({ apiToken, accountId, scriptName, fetchImpl }) {
     deploy: (stage, versions, message) => call(stage, `${script}/deployments`, { method: "POST", json: { strategy: "percentage", versions, annotations: { "workers/message": message } } }),
     startAssets: (manifest) => call("upload_assets", `${script}/assets-upload-session`, { method: "POST", json: { manifest } }),
     uploadAssets: (token, body) => call("upload_assets", `${account}/assets/upload?base64=true`, { method: "POST", token, body }),
-    uploadVersion: (body) => call("upload_version", `${script}/versions`, { method: "POST", body }),
+    uploadVersion: (upload) => call("upload_version", `${script}/versions`, { method: "POST", ...upload }),
   };
 }
 
@@ -126,7 +126,36 @@ async function uploadAssets(api, built) {
   return completion;
 }
 
-export function createVersionForm({ built, config, assetsToken, message, tag }) {
+const streamParts = (parts) => {
+  const queue = parts.values();
+  return new ReadableStream({
+    pull(controller) {
+      const { done, value } = queue.next();
+      if (done) {controller.close();} else {controller.enqueue(value);}
+    },
+  }, { highWaterMark: 0 });
+};
+
+export function createMultipartUpload(files) {
+  const boundary = `spore-${crypto.randomUUID()}`;
+  const encoder = new TextEncoder();
+  const quote = (name) => name.replace(/["\r\n]/g, encodeURIComponent);
+  const parts = files.flatMap(({ name, filename = name, type, bytes }) => [
+    encoder.encode(`--${boundary}\r\nContent-Disposition: form-data; name="${quote(name)}"; filename="${quote(filename)}"\r\nContent-Type: ${type}\r\n\r\n`),
+    bytes,
+    encoder.encode("\r\n"),
+  ]);
+  parts.push(encoder.encode(`--${boundary}--\r\n`));
+  const headers = { "content-type": `multipart/form-data; boundary=${boundary}` };
+  const stream = streamParts(parts);
+  const { FixedLengthStream } = globalThis;
+  if (!FixedLengthStream) {return { headers, body: stream, duplex: "half" };}
+  const { readable, writable } = new FixedLengthStream(parts.reduce((sum, { byteLength }) => sum + byteLength, 0));
+  stream.pipeTo(writable).catch(() => {});
+  return { headers, body: readable };
+}
+
+export function createVersionUpload({ built, config, assetsToken, message, tag }) {
   const { directory, binding, ...assetConfig } = config.assets || {};
   const metadata = {
     main_module: built.summary.main.slice(WORKER_FOLDER.length + 1),
@@ -137,14 +166,8 @@ export function createVersionForm({ built, config, assetsToken, message, tag }) 
     ...(directory && binding ? { bindings: [{ type: "assets", name: binding }] } : {}),
     annotations: { "workers/message": message, "workers/tag": tag },
   };
-  const form = new FormData();
-  form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }), "metadata.json");
-  for (const { path, type } of built.index) {
-    if (type === "Asset") {continue;}
-    const name = path.slice(WORKER_FOLDER.length + 1);
-    form.append(name, new Blob([built.files.get(path).bytes], { type: MODULE_MIME[type] }), name);
-  }
-  return form;
+  const modules = built.index.filter(({ type }) => type !== "Asset").map(({ path, type }) => ({ name: path.slice(WORKER_FOLDER.length + 1), type: MODULE_MIME[type], bytes: built.files.get(path).bytes }));
+  return createMultipartUpload([{ name: "metadata", filename: "metadata.json", type: "application/json", bytes: new TextEncoder().encode(JSON.stringify(metadata)) }, ...modules]);
 }
 
 const isOnly = (deployment, versionId) => deployment?.versions?.length === 1 && deployment.versions[0].version_id === versionId;
@@ -177,7 +200,7 @@ export async function executeSelfDeploy({ built, config, liveVersionId, healthUr
   try {
     if (!isOnly(await api.readDeployment("live_version"), liveVersionId)) {throw new StageError("live_version", `Version ${liveVersionId} is not the only live version. Run the release checks again`, { status: 409 });}
     const assetsToken = config.assets?.directory ? await uploadAssets(api, built) : "";
-    result.versionId = String((await api.uploadVersion(createVersionForm({ built, config, assetsToken, message: note, tag: tag.slice(0, 25) }))).id || "");
+    result.versionId = String((await api.uploadVersion(createVersionUpload({ built, config, assetsToken, message: note, tag: tag.slice(0, 25) }))).id || "");
     if (!result.versionId) {throw new StageError("upload_version", "Cloudflare returned no version ID");}
     if (!promote) {return { ok: true, stage: "uploaded", promoted: false, ...result };}
     if (!isOnly(await api.readDeployment("live_version"), liveVersionId)) {throw new StageError("live_version", "Another deploy went live during this one. Nothing was changed", { status: 409 });}
