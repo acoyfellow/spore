@@ -100,7 +100,7 @@ describe("outer", () => {
 });
 test("order", () => assert.deepEqual(log, ["before", "each", "one", "done", "each", "two", "done"]));
 test("parent", async (t) => { await t.test("child", () => { throw new Error("child broke"); }); });
-test.skip("skipped", () => { throw new Error("never"); });
+test("skipped", (t) => t.skip("not here"));
 test("todo", { todo: true }, () => { throw new Error("later"); });
 test("slow", { timeout: 5 }, () => new Promise(() => {}));
 test("callback", (_t, done) => done());
