@@ -1,5 +1,5 @@
 import { canonicalJsonString } from "./core/primitives.mjs";
-import { BUILD_RECEIPT_SCHEMA, SITE_TARGET, buildDeployment, buildSite, compileSite, readBuildTarget, streamDeployment } from "./preview-build.mjs";
+import { BUILD_RECEIPT_SCHEMA, RENDERER_TARGET, SITE_TARGET, buildDeployment, buildSite, compileSite, readBuildTarget, streamDeployment } from "./preview-build.mjs";
 import { CHECK_RECEIPT_SCHEMA, CHECK_RUNNER, CHECK_RUNTIME, MAX_OUTPUT_CHARS, listChecks, readCheckCommand, wrapScript } from "./preview-checks.mjs";
 import { findStaleTestFiles, hashSources, loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
 import { RELEASE_RECEIPT_SCHEMA, findCheckProblem, judgeRelease, readReleasePolicy } from "./preview-release.mjs";
@@ -506,6 +506,15 @@ export async function buildIdentified({ workspace, config, bucket, commit, alias
   const pinned = await loadPrebuiltFiles(workspace, bucket, { tests: true });
   const built = loader ? await buildSite({ workspace, bucket, commit, loader }) : await buildDeployment({ workspace, config, bucket, commit, pinned, aliases, site });
   return { built, identity: await identifyRun(readRepoFiles(workspace, pinned)) };
+}
+
+export async function buildRelease({ workspace, config, bucket, commit, siteLoader = null }) {
+  const site = siteLoader ? await compileSite({ workspace, bucket, loader: siteLoader }) : null;
+  const pinned = await loadPrebuiltFiles(workspace, bucket, { tests: true });
+  const target = readBuildTarget(workspace, RENDERER_TARGET);
+  const built = await buildDeployment({ workspace, config, bucket, commit, pinned, site });
+  const renderer = { built: await buildDeployment({ workspace, bucket, commit, pinned, ...target }), config: target.config };
+  return { built, renderer, identity: await identifyRun(readRepoFiles(workspace, pinned)) };
 }
 
 async function serveBuild({ env, workspace, config, target, site, commit, box, worker, sign, reply }) {

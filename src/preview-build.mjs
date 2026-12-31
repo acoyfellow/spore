@@ -16,8 +16,9 @@ const SITE_SSR = "vendor/site-ssr.mjs";
 const COMMIT = /^[0-9a-f]{40}$/;
 const COMMIT_PROBLEM = "Name the full Git commit to build: ?build&commit=<40 hex digits>";
 const SITE_FILES = new Set(["site/index.html", "site/package.json", "site/vite.config.ts", "site/vite.ssr.config.ts"]);
+export const RENDERER_TARGET = "site-ssr";
 const SOURCE_WORKERS = new Map([
-  ["site-ssr", {
+  [RENDERER_TARGET, {
     folder: "workers/site-ssr",
     aliases: new Map([["../../vendor/site-ssr.mjs", "site/src/entry-server.ts"], ["cloudterm", "site/src/ssr-cloudterm-stub.ts"]]),
   }],

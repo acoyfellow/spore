@@ -72,7 +72,7 @@ import {
   runDo86MachineAction,
 } from "./do86-bridge.mjs";
 import { createGlibcLazyFs, createSporeBinsFs, DEFAULT_GLIBC_LIB_NAMES, GLIBC_LIB_SET, createManifestLoader } from "./bin-lazy-fs.mjs";
-import { SELF_DEPLOY_BOX, executeSelfDeploy, findConfigProblem, findReleaseProblem, readSelfDeployStatus } from "./self-deploy.mjs";
+import { SELF_DEPLOY_BOX, executeSelfDeploy, findConfigProblem, findReleaseProblem, findRendererProblem, readSelfDeployStatus } from "./self-deploy.mjs";
 import { NetProxyStore } from "./net-proxy.mjs";
 import { R2WritableFs } from "./r2-rw-fs.mjs";
 import { McpFs } from "./mcp-fs.mjs";
@@ -174,7 +174,7 @@ import { runTriadSwarm } from "./spores/heal-swarm.mjs";
 import { PREVIEW_COMPATIBILITY_DATE, buildBoxPreviewManifest, detectPreviewEntrypoint, loadPreviewObjectWorker, normalizeWorkspace, readWranglerConfig, serveBoxLivePreview } from "./box-preview.mjs";
 import { createPreviewBuckets } from "./preview-bucket.mjs";
 import { readSeedFile } from "./preview-prebuilt.mjs";
-import { PREVIEW_TEST_PATH, buildIdentified, servePreviewTest } from "./preview-tests.mjs";
+import { PREVIEW_TEST_PATH, buildRelease, servePreviewTest } from "./preview-tests.mjs";
 import { PREVIEW_TICKET_HEADER, createPreviewObjectHost, previewObjectHostName } from "./preview-objects.mjs";
 import { cspAllowsInlineScript } from "./preview-urls.mjs";
 import { applyBoardClaim, applyBoardPost, buildBoardStatus, validBoardSessionId, validBoardTaskId } from "./board.mjs";
@@ -7000,7 +7000,8 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     const config = readWranglerConfig(workspace);
     let prepared;
     try {
-      prepared = await buildIdentified({ workspace, config, bucket: env.SPORE_BINS, commit });
+      if (body?.site !== undefined && body.site !== "source") {throw new Error("site can only be \"source\"");}
+      prepared = await buildRelease({ workspace, config, bucket: env.SPORE_BINS, commit, siteLoader: body?.site === "source" ? env.LOADER : null });
     } catch (error) {
       return refuse("build", String(error?.message || error).slice(0, 1000), 422);
     }
@@ -7008,10 +7009,11 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     const headCommit = String((await getGitEngineRepoStatus(env, target.box)).headOid || "");
     const problem = await findReleaseProblem({ release: body?.release, identity: prepared.identity, box: target.box, worker, commit, headCommit, verify: async (release) => (await stub.verifyTestReceipts([release]))[0] });
     if (problem) {return refuse("release", problem, 422);}
-    const configProblem = await findConfigProblem(config, env, BUILD_IMPRINT.settings);
+    const configProblem = (await findConfigProblem(config, env, BUILD_IMPRINT.settings)) || findRendererProblem(config, prepared.renderer.config);
     if (configProblem) {return refuse("config", configProblem, 422);}
     const result = await executeSelfDeploy({
       built: prepared.built,
+      renderer: { ...prepared.renderer, render: (renderRequest) => env.SITE_SSR.fetch(renderRequest) },
       config,
       liveVersionId: worker,
       healthUrl: `${url.origin}/health`,

@@ -9,6 +9,7 @@ const CF_API_BASE = `https:${SLASH}${SLASH}api.cloudflare.com/client/v4`;
 const MODULE_MIME = Object.freeze({ ESModule: "application/javascript+module", CompiledWasm: "application/wasm", Data: "application/octet-stream", Text: "text/plain" });
 const ASSET_SETTINGS = new Set(["directory", "binding"]);
 const ASSET_OPTIONS = new Set(["html_handling", "not_found_handling", "run_worker_first"]);
+const RENDERER_BINDING = "SITE_SSR";
 export const SELF_DEPLOY_BOX = "spore";
 
 const BINDING_TYPES = Object.freeze({
@@ -79,6 +80,16 @@ export function describeSelfDeploy({ env = {}, filesCount = 0, changedSettings =
 export async function readSelfDeployStatus({ env, filesCount, wranglerConfig, liveSettings }) {
   const config = wranglerConfig ? readWranglerConfig(new Map([["wrangler.jsonc", new TextEncoder().encode(wranglerConfig)]])) : null;
   return describeSelfDeploy({ env, filesCount, changedSettings: config ? await findChangedSettings(config, liveSettings) : null });
+}
+
+const RENDERER_SETTINGS = new Set(["$schema", "name", "main", "minify", "compatibility_date", "compatibility_flags", "version_metadata"]);
+
+export function findRendererProblem(config, renderer) {
+  const unknown = Object.keys(renderer || {}).filter((key) => !RENDERER_SETTINGS.has(key));
+  if (unknown.length > 0) {return `Self-deploy cannot apply these page renderer settings: ${unknown.join(", ")}. Deploy with wrangler`;}
+  if (!renderer?.version_metadata?.binding) {return "The page renderer has no version_metadata binding, so its new version cannot be checked";}
+  const service = (config?.services || []).find(({ binding }) => binding === RENDERER_BINDING)?.service;
+  return service && service === renderer.name ? "" : `${RENDERER_BINDING} points to ${service || "no Worker"}, not ${renderer.name}`;
 }
 
 function toBase64(bytes) {
@@ -160,15 +171,15 @@ export function createMultipartUpload(files) {
   return { headers, body: readable };
 }
 
-export function createVersionUpload({ built, config, assetsToken, message, tag }) {
+export function createVersionUpload({ built, config, assetsToken, message, tag, keepBindings = KEEP_BINDINGS, bindings = [] }) {
   const { directory, binding, ...assetConfig } = config.assets || {};
   const metadata = {
     main_module: built.summary.main.slice(WORKER_FOLDER.length + 1),
     compatibility_date: config.compatibility_date,
     compatibility_flags: config.compatibility_flags || [],
-    keep_bindings: KEEP_BINDINGS,
+    keep_bindings: keepBindings,
     ...(directory ? { assets: { jwt: assetsToken, config: Object.fromEntries(Object.entries(assetConfig).filter(([key]) => ASSET_OPTIONS.has(key))) } } : {}),
-    ...(directory && binding ? { bindings: [{ type: "assets", name: binding }] } : {}),
+    bindings: [...(directory && binding ? [{ type: "assets", name: binding }] : []), ...bindings],
     annotations: { "workers/message": message, "workers/tag": tag },
   };
   const modules = built.index.filter(({ type }) => type !== "Asset").map(({ path, type }) => ({ name: path.slice(WORKER_FOLDER.length + 1), type: MODULE_MIME[type], bytes: built.files.get(path).bytes }));
@@ -177,14 +188,14 @@ export function createVersionUpload({ built, config, assetsToken, message, tag }
 
 const isOnly = (deployment, versionId) => deployment?.versions?.length === 1 && deployment.versions[0].version_id === versionId;
 
-async function checkVersion({ healthUrl, scriptName, versionId, commit, attempts, delayMs, fetchImpl }) {
+const overrideVersion = (scriptName, versionId) => ({ "cloudflare-workers-version-overrides": `${scriptName}="${versionId}"`, "cache-control": "no-cache" });
+
+async function retryCheck({ attempts, delayMs }, check) {
   let seen = "no answer";
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
-      const response = await fetchImpl(healthUrl, { headers: { "cloudflare-workers-version-overrides": `${scriptName}="${versionId}"`, "cache-control": "no-cache" }, signal: AbortSignal.timeout(10000) });
-      const body = await response.json().catch(() => null);
-      if (response.ok && body?.ok === true && body.versionId === versionId && body.gitSha === commit) {return { ok: true, attempts: attempt };}
-      seen = `HTTP ${response.status} from version ${body?.versionId || "unknown"} at commit ${body?.gitSha || "unknown"}`;
+      seen = await check();
+      if (!seen) {return { ok: true, attempts: attempt };}
     } catch (error) {
       seen = String(error?.message || error);
     }
@@ -193,37 +204,88 @@ async function checkVersion({ healthUrl, scriptName, versionId, commit, attempts
   return { ok: false, attempts, seen };
 }
 
-export async function executeSelfDeploy({ built, config, liveVersionId, healthUrl, apiToken, accountId, scriptName = "spore", message = "", tag = "self-deploy", promote = true, attempts = 10, delayMs = 3000, fetchImpl = fetch }) {
+const checkMain = ({ healthUrl, commit, fetchImpl }) => async ({ scriptName, versionId }) => {
+  const response = await fetchImpl(healthUrl, { headers: overrideVersion(scriptName, versionId), signal: AbortSignal.timeout(10000) });
+  const body = await response.json().catch(() => null);
+  return response.ok && body?.ok === true && body.versionId === versionId && body.gitSha === commit ? "" : `HTTP ${response.status} from version ${body?.versionId || "unknown"} at commit ${body?.gitSha || "unknown"}`;
+};
+
+const checkRenderer = (render) => async ({ scriptName, versionId }) => {
+  const headers = { ...overrideVersion(scriptName, versionId), "content-type": "application/json" };
+  const body = JSON.stringify({ pathname: "/docs", search: "", theme: "light", bootPayload: {} });
+  const response = await render(new Request("https://site-ssr.internal/render", { method: "POST", headers, body, signal: AbortSignal.timeout(10000) }));
+  const page = await response.json().catch(() => null);
+  const version = response.headers.get("x-spore-version") || "unknown";
+  if (version !== versionId) {return `HTTP ${response.status} from renderer version ${version}`;}
+  return response.ok && page?.ok === true && page.failures === 0 && page.html ? "" : `the renderer could not render a page: ${page?.error || `HTTP ${response.status}`}`;
+};
+
+function createWorkers({ built, config, renderer, liveVersionId, healthUrl, accountId, token, scriptName, note, tag, fetchImpl }) {
+  const connect = (name) => createApi({ apiToken: token, accountId, scriptName: name, fetchImpl });
+  const main = { scriptName, api: connect(scriptName), live: liveVersionId, check: checkMain({ healthUrl, commit: built.summary.commit, fetchImpl }) };
+  main.upload = async () => createVersionUpload({ built, config, assetsToken: config.assets?.directory ? await uploadAssets(main.api, built) : "", message: note, tag });
+  if (!renderer) {return [main];}
+  const { name, version_metadata: { binding } } = renderer.config;
+  const upload = async () => createVersionUpload({ built: renderer.built, config: renderer.config, message: note, tag, keepBindings: [], bindings: [{ type: "version_metadata", name: binding }] });
+  return [main, { scriptName: name, api: connect(name), live: "", check: checkRenderer(renderer.render), upload }];
+}
+
+async function assertLive(worker, message) {
+  const deployment = await worker.api.readDeployment("live_version");
+  worker.live ||= deployment?.versions?.length === 1 ? deployment.versions[0].version_id : "";
+  if (!worker.live || !isOnly(deployment, worker.live)) {throw new StageError("live_version", message(worker), { status: 409 });}
+}
+
+async function restoreWorkers(workers, note) {
+  for (const worker of workers) {
+    if (!worker.staged) {continue;}
+    const current = await worker.api.readDeployment("restore");
+    if (current?.id !== worker.staged) {throw new Error(`The live deployment of ${worker.scriptName} changed, so it was left alone`);}
+    await worker.api.deploy("restore", [{ version_id: worker.live, percentage: 100 }], `Undo ${note}`.slice(0, 100));
+  }
+}
+
+export async function executeSelfDeploy({ built, config, renderer = null, liveVersionId, healthUrl, apiToken, accountId, scriptName = "spore", message = "", tag = "self-deploy", promote = true, attempts = 10, delayMs = 3000, fetchImpl = fetch }) {
   const token = String(apiToken || "").trim();
   if (!token || !accountId) {return { ok: false, stage: "auth", promoted: false, error: "CF_SELF_DEPLOY_TOKEN and CF_ACCOUNT_ID must be set on this Worker" };}
   const { commit, outputSha256 } = built.summary;
   const note = (message || `Self-deploy ${commit}`).slice(0, 100);
-  const api = createApi({ apiToken: token, accountId, scriptName, fetchImpl });
-  const result = { commit, outputSha256, previousVersionId: liveVersionId };
-  const live = { version_id: liveVersionId, percentage: 100 };
-  let staged = null;
+  const workers = createWorkers({ built, config, renderer, liveVersionId, healthUrl, accountId, token, scriptName, note, tag: tag.slice(0, 25), fetchImpl });
+  const [main, page] = workers;
+  const describe = () => ({
+    commit,
+    outputSha256,
+    previousVersionId: liveVersionId,
+    ...(main.versionId ? { versionId: main.versionId } : {}),
+    ...(page ? { renderer: { scriptName: page.scriptName, outputSha256: renderer.built.summary.outputSha256, previousVersionId: page.live, versionId: page.versionId || "" } } : {}),
+  });
   try {
-    if (!isOnly(await api.readDeployment("live_version"), liveVersionId)) {throw new StageError("live_version", `Version ${liveVersionId} is not the only live version. Run the release checks again`, { status: 409 });}
-    const assetsToken = config.assets?.directory ? await uploadAssets(api, built) : "";
-    result.versionId = String((await api.uploadVersion(createVersionUpload({ built, config, assetsToken, message: note, tag: tag.slice(0, 25) }))).id || "");
-    if (!result.versionId) {throw new StageError("upload_version", "Cloudflare returned no version ID");}
-    if (!promote) {return { ok: true, stage: "uploaded", promoted: false, ...result };}
-    if (!isOnly(await api.readDeployment("live_version"), liveVersionId)) {throw new StageError("live_version", "Another deploy went live during this one. Nothing was changed", { status: 409 });}
-    staged = await api.deploy("stage", [live, { version_id: result.versionId, percentage: 0 }], note);
-    const health = await checkVersion({ healthUrl, scriptName, versionId: result.versionId, commit, attempts, delayMs, fetchImpl });
-    if (!health.ok) {throw new StageError("health_check", `The new version did not pass its health check: ${health.seen}`);}
-    if ((await api.readDeployment("promote"))?.id !== staged.id) {
-      staged = null;
-      throw new StageError("promote", "Another deploy replaced this one while it was being checked", { status: 409 });
+    for (const worker of workers) {await assertLive(worker, ({ scriptName: name, live }) => `${name} must have ${live ? `version ${live} as its` : "one"} only live version. Run the release checks again`);}
+    for (const worker of workers) {
+      worker.versionId = String((await worker.api.uploadVersion(await worker.upload())).id || "");
+      if (!worker.versionId) {throw new StageError("upload_version", "Cloudflare returned no version ID");}
     }
-    const deployment = await api.deploy("promote", [{ version_id: result.versionId, percentage: 100 }], note);
-    return { ok: true, stage: "promoted", promoted: true, ...result, deploymentId: deployment.id || null, healthAttempts: health.attempts };
+    if (!promote) {return { ok: true, stage: "uploaded", promoted: false, ...describe() };}
+    for (const worker of workers) {await assertLive(worker, ({ scriptName: name }) => `Another deploy of ${name} went live during this one. Nothing was changed`);}
+    for (const worker of workers) {worker.staged = (await worker.api.deploy("stage", [{ version_id: worker.live, percentage: 100 }, { version_id: worker.versionId, percentage: 0 }], note)).id;}
+    const checks = [];
+    for (const worker of workers) {
+      const health = await retryCheck({ attempts, delayMs }, () => worker.check(worker));
+      if (!health.ok) {throw new StageError("health_check", `The new version of ${worker.scriptName} did not pass its health check: ${health.seen}`);}
+      checks.push(health.attempts);
+    }
+    for (const worker of workers) {
+      if ((await worker.api.readDeployment("promote"))?.id === worker.staged) {continue;}
+      worker.staged = null;
+      throw new StageError("promote", `Another deploy of ${worker.scriptName} replaced this one while it was being checked`, { status: 409 });
+    }
+    for (const worker of workers.toReversed()) {worker.staged = (await worker.api.deploy("promote", [{ version_id: worker.versionId, percentage: 100 }], note)).id;}
+    return { ok: true, stage: "promoted", promoted: true, ...describe(), deploymentId: main.staged || null, healthAttempts: Math.max(...checks) };
   } catch (error) {
-    const failure = { ok: false, stage: error?.stage || "network", promoted: false, ...result, ...error?.details, error: String(error?.message || error) };
-    if (!staged) {return failure;}
+    const failure = { ok: false, stage: error?.stage || "network", promoted: false, ...describe(), ...error?.details, error: String(error?.message || error) };
+    if (!workers.some(({ staged }) => staged)) {return failure;}
     try {
-      if ((await api.readDeployment("restore"))?.id !== staged.id) {return { ...failure, restored: false, restoreError: "The live deployment changed, so it was left alone" };}
-      await api.deploy("restore", [live], `Undo ${note}`.slice(0, 100));
+      await restoreWorkers(workers, note);
       return { ...failure, restored: true };
     } catch (restoreError) {
       return { ...failure, restored: false, restoreError: String(restoreError?.message || restoreError) };

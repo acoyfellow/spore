@@ -34,32 +34,43 @@ export default { async fetch() {
     files: new Map(Object.entries(FILES).map(([path, [type, size, seed]]) => [path, { type, bytes: fill(size, seed) }])),
   };
   const config = { compatibility_date: "2026-11-01", assets: { directory: "site/dist", binding: "ASSETS" } };
-  return Response.json(await executeSelfDeploy({ built, config, liveVersionId: "v1", healthUrl: "http://spore.test/health", apiToken: "secret", accountId: "acc", attempts: 1, delayMs: 0 }));
+  const renderer = { built: { ...built, index: built.index.filter(({ type }) => type === "ESModule") }, config: { name: "page", compatibility_date: "2026-03-01", version_metadata: { binding: "VERSION" } }, render: (request) => fetch(new Request("http://spore.test/render", request)) };
+  return Response.json(await executeSelfDeploy({ built, config, renderer, liveVersionId: "v1", healthUrl: "http://spore.test/health", apiToken: "secret", accountId: "acc", attempts: 1, delayMs: 0 }));
 } };
 `;
 
 const listen = (server) => new Promise((resolve) => {server.listen(0, "127.0.0.1", () => resolve(server.address().port));});
 
 function createCloudflare() {
-  const state = { deployments: [{ id: "d0", versions: [{ version_id: "v1", percentage: 100 }] }], calls: [], modules: {}, redirect: "" };
+  const state = { deployments: [{ id: "d0", versions: [{ version_id: "v1", percentage: 100 }] }], pageDeployments: [{ id: "p0", versions: [{ version_id: "r1", percentage: 100 }] }], calls: [], modules: {}, redirect: "" };
   const answer = async (request) => {
     const chunks = [];
     for await (const chunk of request) {chunks.push(chunk);}
     const body = Buffer.concat(chunks);
     const name = new URL(request.url, "http://fake").pathname.split("/").pop();
     state.calls.push(`${request.method} ${name}`);
+    if (name === "render") {
+      state.render = [request.headers["cloudflare-workers-version-overrides"], JSON.parse(body).pathname];
+      return { ok: true, html: "<p>", failures: 0 };
+    }
+    const isPage = request.url.includes("/scripts/page/");
+    const deployments = isPage ? state.pageDeployments : state.deployments;
     if (name === "health") {return { ok: true, versionId: "v2", gitSha: COMMIT };}
     const wrap = (result) => ({ success: true, result });
-    if (name === "deployments" && request.method === "GET") {return wrap({ deployments: state.deployments });}
+    if (name === "deployments" && request.method === "GET") {return wrap({ deployments });}
     if (name === "deployments") {
-      state.deployments.unshift({ id: `d${state.deployments.length}`, versions: JSON.parse(body).versions });
-      return wrap(state.deployments[0]);
+      deployments.unshift({ id: `d${deployments.length}`, versions: JSON.parse(body).versions });
+      return wrap(deployments[0]);
     }
     if (name === "assets-upload-session") {return wrap({ jwt: "upload", buckets: [Object.values(JSON.parse(body).manifest).map(({ hash }) => hash)] });}
     const form = await new Response(body, { headers: { "content-type": request.headers["content-type"] } }).formData();
     if (name === "upload") {
       state.assets = await Promise.all([...form.values()].map(async (file) => sha(Buffer.from(await file.text(), "base64"))));
       return wrap({ jwt: "done" });
+    }
+    if (isPage) {
+      state.pageParts = [...form.keys()];
+      return wrap({ id: "r2" });
     }
     state.length = [Number(request.headers["content-length"]), body.byteLength];
     for (const [part, file] of form) {
@@ -70,7 +81,7 @@ function createCloudflare() {
   const respond = async (request, response) => {
     const isRedirect = state.redirect && request.url.endsWith(state.redirect);
     const body = await answer(request);
-    response.writeHead(isRedirect ? 302 : 200, { "content-type": "application/json", ...(isRedirect ? { location: "http://elsewhere.test/stolen" } : {}) });
+    response.writeHead(isRedirect ? 302 : 200, { "content-type": "application/json", "x-spore-version": "r2", ...(isRedirect ? { location: "http://elsewhere.test/stolen" } : {}) });
     response.end(JSON.stringify(body));
   };
   state.server = http.createServer((request, response) => {
@@ -118,6 +129,7 @@ const config :Workerd.Config = (
 
   const result = await callWorker(port);
   assert.deepEqual([result.error, result.ok, result.stage, result.versionId], [undefined, true, "promoted", "v2"]);
+  assert.deepEqual([result.renderer.versionId, cloudflare.render, cloudflare.pageParts, cloudflare.pageDeployments[0].versions], ["r2", ['page="r2"', "/docs"], ["metadata", "entry.mjs", "empty.mjs"], [{ version_id: "r2", percentage: 100 }]]);
   const expected = (path) => sha(fill(...FILES[path].slice(1)));
   assert.deepEqual(cloudflare.modules, {
     "entry.mjs": ["entry.mjs", "application/javascript+module", expected("worker/entry.mjs")],
