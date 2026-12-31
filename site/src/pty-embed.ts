@@ -74,7 +74,7 @@ export function attachEmbeddedPty(
       return;
     }
     try {
-      ws.send(bytes);
+      ws.send(bytes as Uint8Array<ArrayBuffer>);
     } catch {}
   };
 
@@ -88,7 +88,7 @@ export function attachEmbeddedPty(
       const next = pendingInput.shift();
       if (next) {
         try {
-          ws.send(next);
+          ws.send(next as Uint8Array<ArrayBuffer>);
         } catch {}
       }
     }

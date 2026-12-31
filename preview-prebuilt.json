@@ -27,7 +27,7 @@
       }
     }
   },
-  "siteSourcesSha256": "d6d9064d57b9f3e1b9883f124d30620c4fe19a5ca8575338c65632a67b107284",
+  "siteSourcesSha256": "0814f0d5b3afbc23b1b324f56b1280dced3ef67aa1fc1ddc6870a1eeaa184da0",
   "files": {
     "node_modules/effect/chunk-HZ2DE5V3.mjs": {
       "sha256": "9b42b35aafe1cbe940e1d711f6cb6129a048a5777500eeddc3d6792f15259a5d",
@@ -314,7 +314,7 @@
     "vendor/site-ssr.mjs": {
       "sha256": "525cce7ffc97a096da1d188d79850be7537d42cc018eca76e430292fc8386594",
       "bytes": 1494602,
-      "inputsSha256": "ee3f1f0256bbe878552090535a3e84348e22206d9e0c7071b744da01075606c2",
+      "inputsSha256": "d69e9f3bffed7d4cdb87fcdc4945d5589ccf585597c38dfa6dde65522466dd7c",
       "inputs": [
         "package-lock.json",
         "shared/canonical-route.mjs",
