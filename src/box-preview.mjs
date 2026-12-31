@@ -47,7 +47,7 @@ const STATIC_ENTRY_CANDIDATES = ["index.html", "public/index.html"];
 const MODULE_EXTENSIONS = [".js", ".mjs", ".ts", ".mts", ".tsx", ".jsx", ".json"];
 const MISSING_BINDING_ERROR = /Cannot read properties of undefined \(reading '(?:get|put|list|fetch|getByName|idFromName|prepare|run|send|match|connect)'\)/;
 const PREVIEW_HTML_CSP =
-  "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' wss: https:; object-src 'none'; base-uri 'self'";
+  "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' wss: https:; frame-src 'self' data: blob: https:; object-src 'none'; base-uri 'self'";
 
 const CONTENT_TYPES = {
   html: "text/html; charset=utf-8",

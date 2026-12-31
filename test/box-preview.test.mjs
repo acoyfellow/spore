@@ -600,3 +600,15 @@ test("serveBoxLivePreview isolates loader ids by isolateScope and content SHA-25
   assert.notEqual(calls[0].id, calls[1].id);
   assert.notEqual(calls[0].id, calls[2].id);
 });
+
+test("allows HTTPS iframes in static HTML preview CSP", async () => {
+  const res = await serveBoxLivePreview({
+    env: {},
+    boxName: "outworld",
+    fileMap: new Map([["index.html", new TextEncoder().encode("<!doctype html><iframe src=\"https://outworld.customer0.dev/\"></iframe>")]]),
+    request: new Request("https://spore.customer0.dev/apps/acoyfellow/outworld/"),
+  });
+  assert.equal(res.status, 200);
+  const csp = res.headers.get("content-security-policy") || "";
+  assert.match(csp, /frame-src 'self' data: blob: https:/);
+});
