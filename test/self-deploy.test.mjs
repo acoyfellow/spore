@@ -1,230 +1,183 @@
-import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import {
-  buildSelfDeployFormData,
-  executeSelfDeploy,
-  inspectSelfDeployReadiness,
-  relativeModulePath,
-  rewriteModuleForSelfDeploy,
-  SELF_DEPLOY_VENDOR_ASSETS,
-  SELF_DEPLOY_VENDOR_PREFIX,
-  validateSelfDeployWorkspace,
-} from "../src/self-deploy.mjs";
+import test from "node:test";
 import { CANONICAL_SPORE_REPO_URL, validateSporeDeployRepoUrl } from "../scripts/deploy-from-spore.mjs";
+import { readWranglerConfig } from "../src/box-preview.mjs";
+import { describeSelfDeploy, executeSelfDeploy, findConfigProblem, findReleaseProblem } from "../src/self-deploy.mjs";
 
 const SLASH = String.fromCharCode(47);
-
-function makeVendorBucket() {
-  const store = new Map();
-  for (const asset of SELF_DEPLOY_VENDOR_ASSETS) {
-    const key = `${SELF_DEPLOY_VENDOR_PREFIX}${asset.key}`;
-    const bytes = new Uint8Array([0x00, 0x61, 0x73, 0x6d]);
-    store.set(key, bytes);
-  }
-  return {
-    head: async (key) => {
-      const hit = store.get(key);
-      return hit ? { size: hit.byteLength } : null;
-    },
-    get: async (key) => {
-      const hit = store.get(key);
-      if (!hit) {return null;}
-      return { arrayBuffer: async () => hit.buffer };
-    },
-  };
-}
-
-const VALID_FILES = {
-  "src/index.mjs": 'import { Effect } from "effect"; export default { fetch() { return new Response(String(Boolean(Effect))); } };',
-  "src/core/openapi.mjs": 'import { Schema } from "effect"; import { OpenApi } from "effect/http-api"; export const x = [Schema, OpenApi];',
-  "src/community.mjs": 'import d from "../shared/spore-descriptions.json" with { type: "json" }; export const desc = d;',
-  "shared/canonical-route.mjs": "export const routes = [];",
-  "shared/spore-descriptions.json": '{"spore":"edge os"}',
+const COMMIT = "a".repeat(40);
+const encoder = new TextEncoder();
+const CONFIG = { compatibility_date: "2026-11-01", compatibility_flags: ["nodejs_compat"], assets: { directory: "site/dist", binding: "ASSETS", run_worker_first: true } };
+const FILES = { "assets/index.html": ["Asset", "<h1>new</h1>"], "assets/a/b.js": ["Asset", "b()"], "worker/entry.mjs": ["ESModule", "export default {};"], "worker/lib/x.wasm": ["CompiledWasm", "wasm"], "worker/lib/y.bin": ["Data", "data"] };
+const built = {
+  summary: { commit: COMMIT, main: "worker/entry.mjs", outputSha256: "f".repeat(64) },
+  index: Object.entries(FILES).map(([name, [type]]) => ({ path: name, type })),
+  files: new Map(Object.entries(FILES).map(([name, [type, text]]) => [name, { type, bytes: encoder.encode(text) }])),
 };
 
-describe("self-deploy", () => {
-  it("computes relative module paths and rewrites effect and json imports", () => {
-    assert.equal(relativeModulePath("src/mcp.mjs", "vendor/effect.mjs"), "../vendor/effect.mjs");
-    assert.equal(
-      relativeModulePath("src/core/openapi.mjs", "vendor/effect-http-api.mjs"),
-      "../../vendor/effect-http-api.mjs"
-    );
-
-    const rewrittenCore = rewriteModuleForSelfDeploy("src/core/openapi.mjs", VALID_FILES["src/core/openapi.mjs"]);
-    assert.equal(
-      rewrittenCore,
-      'import { Schema } from "../../vendor/effect.mjs"; import { OpenApi } from "../../vendor/effect-http-api.mjs"; export const x = [Schema, OpenApi];'
-    );
-
-    const rewrittenJson = rewriteModuleForSelfDeploy("src/community.mjs", VALID_FILES["src/community.mjs"]);
-    assert.equal(
-      rewrittenJson,
-      'import d from "../shared/spore-descriptions.json.mjs"; export const desc = d;'
-    );
-  });
-
-  it("rejects workspaces violating ADR-001 or missing src/index.mjs", async () => {
-    const missing = await validateSelfDeployWorkspace({ "src/other.mjs": "export const a = 1;" });
-    assert.equal(missing.ok, false);
-    assert.equal(missing.errors.length, 1);
-
-    const bad = await validateSelfDeployWorkspace({
-      ...VALID_FILES,
-      "src/bad.mjs": `import y from "@cloudflare${SLASH}sandbox"; export const z = y;`,
-    });
-    assert.equal(bad.ok, false);
-    assert.equal(bad.errors.length, 1);
-
-    const badContainer = await validateSelfDeployWorkspace({
-      ...VALID_FILES,
-      "src/bad2.mjs": "export const cfg = { containers: [] };",
-    });
-    assert.equal(badContainer.ok, false);
-    assert.equal(badContainer.errors.length, 1);
-  });
-
-  it("builds Workers Versions FormData with keep_assets and vendor parts", async () => {
-    const bucket = makeVendorBucket();
-    const readiness = await inspectSelfDeployReadiness({
-      bucket,
-      env: { CF_SELF_DEPLOY_TOKEN: "tok", CF_VERSION_METADATA: { id: "v-1" } },
-      filesCount: 4,
-    });
-    assert.equal(readiness.ready, true);
-    assert.equal(readiness.vendorAssetsCached, SELF_DEPLOY_VENDOR_ASSETS.length);
-
-    const val = await validateSelfDeployWorkspace(VALID_FILES);
-    assert.equal(val.ok, true);
-    const { form, metadata, moduleCount } = buildSelfDeployFormData({
-      files: val.files,
-      vendorParts: SELF_DEPLOY_VENDOR_ASSETS.map((a) => ({
-        modulePath: a.modulePath,
-        mime: a.mime,
-        bytes: new Uint8Array([1, 2, 3]),
-      })),
-    });
-    assert.equal(metadata.main_module, "src/index.mjs");
-    assert.equal(metadata.keep_assets, true);
-    assert.ok(form.get("shared/canonical-route.mjs"));
-    assert.equal(moduleCount, 5 + SELF_DEPLOY_VENDOR_ASSETS.length);
-    assert.ok(form.get("metadata"));
-    assert.ok(form.get("src/index.mjs"));
-    assert.ok(form.get("shared/spore-descriptions.json.mjs"));
-    assert.ok(form.get("vendor/unkernel.wasm"));
-  });
-
-  it("blocks promotion when preview smoke check fails", async () => {
-    const calls = [];
-    const fetchImpl = async (url, init = {}) => {
-      calls.push({ url, method: init.method || "GET" });
-      if (url.endsWith("/versions")) {
-        return Response.json({ success: true, result: { id: "abcdef12-0000-0000-0000-000000000001" } });
+function createCloudflare({ health = () => ({}), hook = () => {}, assetsStored = false } = {}) {
+  const state = { deployments: [{ id: "d0", versions: [{ version_id: "v1", percentage: 100 }] }], calls: [], assets: new Map(), metadata: null, modules: new Map() };
+  const ok = (result) => Response.json({ success: true, result });
+  const post = {
+    deployments: (body) => {
+      const deployment = { id: `d${state.deployments.length}`, versions: JSON.parse(body).versions };
+      state.deployments.unshift(deployment);
+      return ok(deployment);
+    },
+    "assets-upload-session": (body) => {
+      state.manifest = JSON.parse(body).manifest;
+      return ok({ jwt: assetsStored ? "done" : "upload", buckets: assetsStored ? [] : Object.values(state.manifest).map(({ hash }) => [hash]) });
+    },
+    upload: async (body) => {
+      for (const [hash, file] of body) {state.assets.set(hash, [file.type, atob(await file.text())]);}
+      return ok(state.assets.size === Object.keys(state.manifest).length ? { jwt: "done" } : {});
+    },
+    versions: async (body) => {
+      for (const [name, file] of body) {
+        if (name === "metadata") {state.metadata = JSON.parse(await file.text());} else {state.modules.set(name, [file.type, await file.text()]);}
       }
-      if (url.endsWith("/health")) {
-        return Response.json({ ok: false }, { status: 500 });
-      }
-      throw new Error(`unexpected call ${url}`);
-    };
-    const res = await executeSelfDeploy({
-      files: VALID_FILES,
-      bucket: makeVendorBucket(),
-      apiToken: "cf-tok-test",
-      accountId: "acc-1",
-      smokeRetries: 1,
-      smokeRetryDelayMs: 0,
-      fetchImpl,
-    });
-    assert.equal(res.ok, false);
-    assert.equal(res.stage, "smoke_check");
-    assert.equal(res.promoted, false);
-    assert.equal(calls.length, 2);
-  });
+      return ok({ id: "v2" });
+    },
+  };
+  state.fetch = async (raw, init = {}) => {
+    const url = new URL(raw);
+    if (url.hostname === "spore.test") {
+      state.calls.push(`health ${init.headers["cloudflare-workers-version-overrides"]}`);
+      assert.equal(init.headers.authorization, undefined);
+      return Response.json({ ok: true, versionId: "v2", gitSha: COMMIT, ...health(state) });
+    }
+    assert.equal(url.hostname, "api.cloudflare.com");
+    const name = url.pathname.split(SLASH).pop();
+    assert.equal(init.headers.authorization, `Bearer ${name === "upload" ? "upload" : "secret"}`);
+    state.calls.push(`${init.method || "GET"} ${name}`);
+    const replaced = hook(state, state.calls.at(-1));
+    return replaced || (init.method ? post[name](init.body) : ok({ deployments: state.deployments }));
+  };
+  state.live = () => state.deployments[0].versions.map(({ version_id: id, percentage }) => `${id}:${percentage}`);
+  state.run = (changes = {}) => executeSelfDeploy({ built, config: CONFIG, liveVersionId: "v1", healthUrl: `https:${SLASH}${SLASH}spore.test/health`, apiToken: "secret", accountId: "acc", attempts: 2, delayMs: 0, fetchImpl: state.fetch, ...changes });
+  return state;
+}
 
-  it("retries transient 502 preview propagation responses before promoting", async () => {
-    let healthHits = 0;
-    const fetchImpl = async (url) => {
-      if (url.endsWith("/versions")) {
-        return Response.json({ success: true, result: { id: "11223344-5555-6666-7777-888888888888" } });
-      }
-      if (url.endsWith("/health")) {
-        healthHits += 1;
-        if (healthHits < 3) {
-          return Response.json({ ok: false }, { status: 502 });
-        }
-        return Response.json({ ok: true, versionId: "11223344-5555-6666-7777-888888888888" });
-      }
-      if (url.endsWith("/deployments")) {
-        return Response.json({ success: true, result: { id: "dep-retry-ok" } });
-      }
-      throw new Error(`unexpected call ${url}`);
-    };
-    const res = await executeSelfDeploy({
-      files: VALID_FILES,
-      bucket: makeVendorBucket(),
-      apiToken: "cf-tok-test",
-      accountId: "acc-1",
-      smokeRetries: 4,
-      smokeRetryDelayMs: 0,
-      fetchImpl,
-    });
-    assert.equal(res.ok, true);
-    assert.equal(res.stage, "promoted");
-    assert.equal(res.smokeCheck.attempts, 3);
-    assert.equal(res.deploymentId, "dep-retry-ok");
-  });
+test("a self-deploy uploads the build, checks it without traffic, then sends it all traffic", async () => {
+  const cloudflare = createCloudflare();
+  const result = await cloudflare.run();
+  assert.deepEqual([result.ok, result.stage, result.promoted, result.versionId, result.previousVersionId, result.outputSha256], [true, "promoted", true, "v2", "v1", "f".repeat(64)]);
+  assert.deepEqual(cloudflare.calls, ["GET deployments", "POST assets-upload-session", "POST upload", "POST upload", "POST versions", "GET deployments", "POST deployments", 'health spore="v2"', "GET deployments", "POST deployments"]);
+  assert.deepEqual(cloudflare.deployments.map(({ versions }) => versions.map(({ version_id: id, percentage }) => `${id}:${percentage}`)), [["v2:100"], ["v1:100", "v2:0"], ["v1:100"]]);
+  const { main_module: main, assets, bindings, keep_bindings: kept, compatibility_flags: flags } = cloudflare.metadata;
+  assert.deepEqual([main, assets, bindings, flags], ["entry.mjs", { jwt: "done", config: { run_worker_first: true } }, [{ type: "assets", name: "ASSETS" }], ["nodejs_compat"]]);
+  assert.ok(["secret_text", "durable_object_namespace", "queue"].every((type) => kept.includes(type)));
+  assert.deepEqual([...cloudflare.modules], [["entry.mjs", ["application/javascript+module", "export default {};"]], ["lib/x.wasm", ["application/wasm", "wasm"]], ["lib/y.bin", ["application/octet-stream", "data"]]]);
+  assert.deepEqual(Object.entries(cloudflare.manifest).map(([name, { size }]) => [name, size]), [["/index.html", 12], ["/a/b.js", 3]]);
+  assert.ok(Object.values(cloudflare.manifest).every(({ hash }) => /^[0-9a-f]{32}$/.test(hash)));
+  assert.deepEqual([...cloudflare.assets.values()].map(([, text]) => text), ["<h1>new</h1>", "b()"]);
+  const stored = createCloudflare({ assetsStored: true });
+  const uploaded = await stored.run({ promote: false });
+  assert.deepEqual([uploaded.stage, uploaded.promoted, stored.live(), stored.assets.size, stored.metadata.assets.jwt], ["uploaded", false, ["v1:100"], 0, "done"]);
+});
 
-  it("uploads preview version, verifies /health, and promotes 100%", async () => {
-    const calls = [];
-    const fetchImpl = async (url, init = {}) => {
-      calls.push({ url, method: init.method || "GET", body: init.body });
-      if (url.endsWith("/versions")) {
-        return Response.json({ success: true, result: { id: "99887766-1111-2222-3333-444444444444" } });
-      }
-      if (url.endsWith("/health")) {
-        return Response.json({ ok: true, versionId: "99887766-1111-2222-3333-444444444444" });
-      }
-      if (url.endsWith("/deployments")) {
-        return Response.json({ success: true, result: { id: "dep-123" } });
-      }
-      throw new Error(`unexpected call ${url}`);
-    };
-    const res = await executeSelfDeploy({
-      files: VALID_FILES,
-      bucket: makeVendorBucket(),
-      apiToken: "cf-tok-test",
-      accountId: "acc-1",
-      fetchImpl,
-    });
-    assert.equal(res.ok, true);
-    assert.equal(res.stage, "promoted");
-    assert.equal(res.promoted, true);
-    assert.equal(res.versionId, "99887766-1111-2222-3333-444444444444");
-    assert.equal(res.deploymentId, "dep-123");
-    assert.equal(calls.length, 3);
-    assert.equal(calls[1].url, "https://99887766-spore.customer0.workers.dev/health");
-    const deployPayload = JSON.parse(calls[2].body);
-    assert.deepEqual(deployPayload.versions, [{ version_id: "99887766-1111-2222-3333-444444444444", percentage: 100 }]);
-  });
+test("an unhealthy version never gets traffic and the old deployment is restored", async () => {
+  for (const health of [{ ok: false }, { versionId: "v1" }, { gitSha: "b".repeat(40) }]) {
+    const cloudflare = createCloudflare({ health: () => health });
+    const result = await cloudflare.run();
+    assert.deepEqual([result.ok, result.stage, result.promoted, result.restored, cloudflare.live()], [false, "health_check", false, true, ["v1:100"]]);
+    assert.equal(cloudflare.calls.filter((call) => call.startsWith("health")).length, 2);
+  }
+  let tries = 0;
+  const slow = createCloudflare({ health: () => ({ versionId: (tries += 1) > 1 ? "v2" : "v1" }) });
+  assert.deepEqual([(await slow.run()).healthAttempts, slow.live()], [2, ["v2:100"]]);
+});
 
-  it("forbids GitHub Actions prod deploys and enforces Spore-only deploy source", () => {
-    const repoRoot = path.resolve(import.meta.dirname, "..");
-    const workflowsDir = path.join(repoRoot, ".github", "workflows");
-    assert.equal(fs.existsSync(path.join(workflowsDir, "deploy.yml")), false);
-    for (const file of fs.readdirSync(workflowsDir)) {
-      if (!file.endsWith(".yml") && !file.endsWith(".yaml")) {continue;}
-      const body = fs.readFileSync(path.join(workflowsDir, file), "utf8");
-      for (const line of body.split("\n")) {
-        if (/\bwrangler\s+deploy\b/.test(line)) {
-          assert.match(line, /--dry-run/, `${file} must never run live wrangler deploy`);
-        }
+test("a self-deploy never overwrites another deploy", async () => {
+  const other = (state) => {state.deployments.unshift({ id: "other", versions: [{ version_id: "v9", percentage: 100 }] });};
+  const before = createCloudflare();
+  other(before);
+  assert.deepEqual([(await before.run()).status, before.calls], [409, ["GET deployments"]]);
+  const during = createCloudflare({ hook: (state, call) => {if (call === "POST versions") {other(state);}} });
+  assert.deepEqual([(await during.run()).stage, during.live()], ["live_version", ["v9:100"]]);
+  const checking = createCloudflare({ health: (state) => {
+    other(state);
+    return {};
+  } });
+  const result = await checking.run();
+  assert.deepEqual([result.stage, result.status, result.restored, checking.live()], ["promote", 409, undefined, ["v9:100"]]);
+  const unhealthy = createCloudflare({ health: (state) => {
+    other(state);
+    return { ok: false };
+  } });
+  assert.deepEqual([(await unhealthy.run()).restored, unhealthy.live()], [false, ["v9:100"]]);
+});
+
+test("Cloudflare errors stop the deploy and name the step", async () => {
+  const fail = () => Response.json({ success: false, errors: [{ message: "no" }] }, { status: 400 });
+  for (const [call, stage] of [["GET deployments", "live_version"], ["POST assets-upload-session", "upload_assets"], ["POST upload", "upload_assets"], ["POST versions", "upload_version"], ["POST deployments", "stage"]]) {
+    const cloudflare = createCloudflare({ hook: (_state, current) => (current === call ? fail() : null) });
+    const result = await cloudflare.run();
+    assert.deepEqual([result.ok, result.stage, result.error, result.status, cloudflare.live()], [false, stage, "no", 400, ["v1:100"]]);
+  }
+  let deploys = 0;
+  const promote = createCloudflare({ hook: (_state, call) => (call === "POST deployments" && (deploys += 1) === 2 ? fail() : null) });
+  const result = await promote.run();
+  assert.deepEqual([result.stage, result.restored, promote.live()], ["promote", true, ["v1:100"]]);
+  assert.equal((await createCloudflare().run({ apiToken: " " })).stage, "auth");
+});
+
+test("only a current release of the same code at the repository head can deploy", async () => {
+  const receipt = { schema: "spore.release-receipt.v1", box: "spore", ok: true, worker: "v1", repoSha256: "r" };
+  const check = (changes = {}, options = {}) => findReleaseProblem({ release: { receipt: { ...receipt, ...changes } }, identity: { repoSha256: "r" }, box: "spore", worker: "v1", commit: COMMIT, headCommit: COMMIT, verify: async () => true, ...options });
+  assert.equal(await check(), "");
+  assert.match(await check({}, { release: null }), /Send the release receipt/);
+  assert.match(await check({}, { verify: async () => false }), /not signed by this Spore/);
+  assert.match(await check({ schema: "spore.suite-receipt.v1" }), /not a release receipt/);
+  assert.match(await check({ box: "other" }), /not a release receipt/);
+  assert.match(await check({ ok: false, blockers: ["a failed"] }), /blocked: a failed/);
+  assert.match(await check({ worker: "v0" }), /another Spore version/);
+  assert.match(await check({ repoSha256: "x" }), /other code/);
+  assert.match(await check({}, { headCommit: "b".repeat(40) }), /not the head/);
+  assert.match(await check({}, { headCommit: "" }), /not the head/);
+});
+
+test("settings that a self-deploy cannot apply are refused", () => {
+  const config = { ...CONFIG, vars: { MODE: "x" }, durable_objects: { bindings: [{ name: "ROOM", class_name: "Room" }] }, queues: { producers: [{ binding: "JOBS", queue: "q" }] }, ai: { binding: "AI" } };
+  const env = { ASSETS: {}, MODE: "x", ROOM: {}, JOBS: {}, AI: {} };
+  assert.equal(findConfigProblem(config, env), "");
+  assert.match(findConfigProblem(config, { ASSETS: {}, MODE: "x" }), /values: JOBS, AI, ROOM\./);
+  assert.match(findConfigProblem(config, { ...env, MODE: "old" }), /values: MODE\./);
+  assert.match(findConfigProblem({ ...config, limits: { cpu_ms: 5 } }, env), /cannot apply these wrangler settings: limits/);
+});
+
+test("every binding in the real Spore config is kept", async () => {
+  const live = readWranglerConfig(new Map([["wrangler.jsonc", fs.readFileSync(path.resolve("wrangler.jsonc"))]]));
+  const everything = new Proxy({}, { get: () => ({}) });
+  assert.equal(findConfigProblem(live, everything), "");
+  const cloudflare = createCloudflare();
+  await cloudflare.run();
+  for (const type of ["vectorize", "workflow", "service", "r2_bucket", "worker_loader", "artifacts", "secret_text"]) {assert.ok(cloudflare.metadata.keep_bindings.includes(type), type);}
+});
+
+test("the status never contains the token", () => {
+  assert.deepEqual([describeSelfDeploy({ env: {}, filesCount: 3 }).ready, describeSelfDeploy({ env: { CF_SELF_DEPLOY_TOKEN: "secret" }, filesCount: 3 }).ready], [false, true]);
+  assert.ok(!JSON.stringify(describeSelfDeploy({ env: { CF_SELF_DEPLOY_TOKEN: "secret" } })).includes("secret"));
+});
+
+test("forbids GitHub Actions prod deploys and enforces Spore-only deploy source", () => {
+  const repoRoot = path.resolve(import.meta.dirname, "..");
+  const workflowsDir = path.join(repoRoot, ".github", "workflows");
+  assert.equal(fs.existsSync(path.join(workflowsDir, "deploy.yml")), false);
+  for (const file of fs.readdirSync(workflowsDir)) {
+    if (!file.endsWith(".yml") && !file.endsWith(".yaml")) {continue;}
+    const body = fs.readFileSync(path.join(workflowsDir, file), "utf8");
+    for (const line of body.split("\n")) {
+      if (/\bwrangler\s+deploy\b/.test(line)) {
+        assert.match(line, /--dry-run/, `${file} must never run live wrangler deploy`);
       }
     }
-    const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
-    assert.equal(pkg.scripts.deploy, "node scripts/deploy-from-spore.mjs");
-    assert.equal(validateSporeDeployRepoUrl(CANONICAL_SPORE_REPO_URL).ok, true);
-    assert.equal(validateSporeDeployRepoUrl(`https:${SLASH}${SLASH}github.com/acoyfellow/spore.git`).ok, false);
-    assert.equal(validateSporeDeployRepoUrl(`http:${SLASH}${SLASH}spore.customer0.dev/acoyfellow/spore.git`).ok, false);
-  });
+  }
+  const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+  assert.equal(pkg.scripts.deploy, "node scripts/deploy-from-spore.mjs");
+  assert.equal(validateSporeDeployRepoUrl(CANONICAL_SPORE_REPO_URL).ok, true);
+  assert.equal(validateSporeDeployRepoUrl(`https:${SLASH}${SLASH}github.com/acoyfellow/spore.git`).ok, false);
+  assert.equal(validateSporeDeployRepoUrl(`http:${SLASH}${SLASH}spore.customer0.dev/acoyfellow/spore.git`).ok, false);
 });

@@ -501,12 +501,16 @@ async function serveReleaseReceipt({ release, receipts, checks, identity, box, w
   return reply({ ok: signed.receipt.ok, ...signed });
 }
 
+export async function buildIdentified({ workspace, config, bucket, commit }) {
+  const built = await buildDeployment({ workspace, config, bucket, commit });
+  return { built, identity: await identifyRun(readRepoFiles(workspace, await loadPrebuiltFiles(workspace, bucket, { tests: true }))) };
+}
+
 async function serveBuild({ env, workspace, config, commit, box, worker, sign, reply }) {
   let built;
   let identity;
   try {
-    built = await buildDeployment({ workspace, config, bucket: env.SPORE_BINS, commit });
-    identity = await identifyRun(readRepoFiles(workspace, await loadPrebuiltFiles(workspace, env.SPORE_BINS, { tests: true })));
+    ({ built, identity } = await buildIdentified({ workspace, config, bucket: env.SPORE_BINS, commit }));
   } catch (error) {
     return reply({ ok: false, error: String(error?.message || error).slice(0, 1000) }, 422);
   }

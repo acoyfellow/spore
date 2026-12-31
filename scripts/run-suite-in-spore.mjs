@@ -1,39 +1,33 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import path from "node:path";
+import { realpathSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { verifyDetachedReceipt } from "../src/receipt-chain.mjs";
 
 const ATTEMPTS = 8;
+const SPORE_ORIGIN = "https://spore.customer0.dev";
 export const wait = (ms) => new Promise((resolve) => {setTimeout(resolve, ms);});
 
-export function sporeAuthHeaders(fetchImpl) {
-  if (fetchImpl !== fetch) {return {};}
-  let token = String(process.env.SPORE_TOKEN || process.env.SPORE_GIT_TOKEN || "").trim();
-  if (!token) {
-    const tokenPath = path.join(homedir(), ".spore", "git-push-token");
-    if (existsSync(tokenPath)) {token = readFileSync(tokenPath, "utf8").trim();}
-  }
-  return token ? { authorization: `Bearer ${token}` } : {};
+export function withSporeAuth(url, init = {}, env = process.env) {
+  const token = String(env.SPORE_AUTH_TOKEN || env.SPORE_TOKEN || "").trim();
+  if (!token || new URL(url).origin !== SPORE_ORIGIN) {return init;}
+  return { ...init, redirect: "error", headers: { ...init.headers, authorization: `Bearer ${token}` } };
 }
 
 export async function request(fetchImpl, url, init, sleep) {
   let failure;
-  const auth = sporeAuthHeaders(fetchImpl);
-  const nextInit = Object.keys(auth).length ? { ...init, headers: { ...auth, ...(init?.headers || {}) } } : init;
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+    let answer = null;
     try {
-      const response = await fetchImpl(url, nextInit);
-      const body = await response.json();
-      if (response.status !== 429 && response.status < 500) {return body;}
-      failure = `HTTP ${response.status}`;
-      await sleep((Number(response.headers.get("retry-after")) || 2) * 1000);
+      const response = await fetchImpl(url, withSporeAuth(url, init));
+      answer = { status: response.status, retryAfter: Number(response.headers.get("retry-after")) || 2, body: await response.json() };
     } catch (error) {
       failure = String(error?.message || error);
-      await sleep(2000);
     }
+    if (answer?.status === 401 || answer?.status === 403) {throw new Error(`${url} refused access: ${answer.body?.error || `HTTP ${answer.status}`}. Set SPORE_AUTH_TOKEN to an owner token for ${SPORE_ORIGIN}`);}
+    if (answer && answer.status !== 429 && answer.status < 500) {return answer.body;}
+    if (answer) {failure = `HTTP ${answer.status}`;}
+    await sleep((answer?.retryAfter || 2) * 1000);
   }
   throw new Error(`${url} kept failing: ${failure}`);
 }

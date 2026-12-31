@@ -96,7 +96,7 @@ test("new failures, worse exceptions and failed checks block a release", async (
 test("a release needs one current receipt for every required check and test file", async () => {
   const host = await createHost();
   const { runs, checks: [guards, specs] } = await host.run();
-  const [a, b] = Object.values(runs);
+  const { "test/a.test.mjs": a, "test/b.test.mjs": b } = runs;
   const extra = await (await host.fetch("https://spore.test/__spore/test?check=extra", { method: "POST" })).json();
   const refused = async (receipts, checks, reason, names, status = 422) => {
     const { status: actual, body } = await host.submit(receipts, checks);

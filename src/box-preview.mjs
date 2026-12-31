@@ -1043,7 +1043,7 @@ function fromBase64(value) {
   return bytes;
 }
 
-function contentTypeFor(path) {
+export function contentTypeFor(path) {
   const lower = String(path).toLowerCase();
   const dot = lower.lastIndexOf(".");
   const extension = dot >= 0 ? lower.slice(dot + 1) : "";

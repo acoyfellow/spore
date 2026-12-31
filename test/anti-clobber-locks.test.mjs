@@ -17,20 +17,8 @@ import {
 } from "../src/deploy-cas.mjs";
 import { evaluatePreviewClaims, PREVIEW_CLAIM_KINDS } from "../src/preview-claims.mjs";
 import { RailReleaseStore, runRailReleasePipeline } from "../src/rail-gate.mjs";
-import { executeSelfDeploy, SELF_DEPLOY_VENDOR_ASSETS, SELF_DEPLOY_VENDOR_PREFIX } from "../src/self-deploy.mjs";
 import { runCasPreflight } from "../scripts/cas-deploy.mjs";
 import { sealBuildImprint } from "../scripts/seal-build-imprint.mjs";
-
-function makeVendorBucket() {
-  const store = new Map();
-  for (const asset of SELF_DEPLOY_VENDOR_ASSETS) {
-    store.set(`${SELF_DEPLOY_VENDOR_PREFIX}${asset.key}`, new Uint8Array([0x00, 0x61, 0x73, 0x6d]));
-  }
-  return {
-    head: async (key) => (store.has(key) ? { size: store.get(key).byteLength } : null),
-    get: async (key) => (store.has(key) ? { arrayBuffer: async () => store.get(key).buffer } : null),
-  };
-}
 
 test("Lock 1 (CAS Monotonic Deploy): rejects non-ancestor live commit and concurrent release drift fail-closed", async () => {
   const clobber = await verifyMonotonicDeployCas({
@@ -67,57 +55,7 @@ test("Lock 1 (CAS Monotonic Deploy): rejects non-ancestor live commit and concur
   assert.equal(descendant.ancestorVerified, true);
 });
 
-test("Lock 1 + 2 in executeSelfDeploy and RailReleasePipeline: blocks stale live parent and stale build artifact before upload/promote", async () => {
-  const validFiles = {
-    "src/index.mjs": 'import { Effect } from "effect"; export default { fetch() { return new Response(String(Boolean(Effect))); } };',
-  };
-  let uploadCalled = false;
-  const mockFetch = async (url) => {
-    if (String(url).includes("/health")) {
-      return new Response(
-        JSON.stringify({ ok: true, versionId: "ver-live-2", gitSha: "1111111111111111111111111111111111111111" }),
-        {
-          status: 200,
-          headers: {
-            "x-spore-version": "ver-live-2",
-            "x-spore-git-sha": "1111111111111111111111111111111111111111",
-          },
-        },
-      );
-    }
-    uploadCalled = true;
-    return Response.json({ success: true, result: { id: "ver-new" } });
-  };
-
-  const staleParentRes = await executeSelfDeploy({
-    files: validFiles,
-    bucket: makeVendorBucket(),
-    apiToken: "tok",
-    accountId: "acc",
-    liveHealthUrl: "https://spore.customer0.dev/health",
-    candidateGitSha: "2222222222222222222222222222222222222222",
-    isAncestor: () => false,
-    fetchImpl: mockFetch,
-  });
-  assert.equal(staleParentRes.ok, false);
-  assert.equal(staleParentRes.status, 409);
-  assert.equal(staleParentRes.code, "STALE_LIVE_PARENT");
-  assert.equal(uploadCalled, false);
-
-  const staleBuildRes = await executeSelfDeploy({
-    files: validFiles,
-    bucket: makeVendorBucket(),
-    apiToken: "tok",
-    accountId: "acc",
-    expectedSourceImprintSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    buildImprintManifest: { sourceImprintSha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
-    fetchImpl: mockFetch,
-  });
-  assert.equal(staleBuildRes.ok, false);
-  assert.equal(staleBuildRes.status, 409);
-  assert.equal(staleBuildRes.code, "STALE_BUILD_ARTIFACT");
-  assert.equal(uploadCalled, false);
-
+test("Lock 1 + 2 in RailReleasePipeline: blocks stale live parent before promote", async () => {
   const store = new RailReleaseStore();
   const baseHtml = { "index.html": "<!doctype html><html><head><title>v1</title></head><body>ok</body></html>" };
   const first = await runRailReleasePipeline({

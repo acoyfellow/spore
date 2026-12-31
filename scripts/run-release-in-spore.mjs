@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { verifyDetachedReceipt } from "../src/receipt-chain.mjs";
 import { runChecks } from "./run-checks-in-spore.mjs";
-import { request, runSuite, sporeAuthHeaders, wait } from "./run-suite-in-spore.mjs";
+import { request, runSuite, wait, withSporeAuth } from "./run-suite-in-spore.mjs";
 
 const pickSigned = ({ receipt, receiptSha256, signature }) => ({ receipt, receiptSha256, signature });
 
@@ -17,7 +17,7 @@ export async function runRelease(base, { fetchImpl = fetch, sleep = wait, concur
   const release = await request(fetchImpl, `${endpoint}?release`, { method: "POST", headers: { "content-type": "application/json" }, body }, sleep);
   if (!release.receipt) {throw new Error(`${release.error || "No release receipt"}: ${(release.files || release.checks || []).join(", ")}`);}
   if (!(await verifyDetachedReceipt(release, release.publicKey))) {throw new Error("The release receipt has an invalid signature");}
-  const sources = await (await fetchImpl(`${endpoint}?repo`, { headers: sporeAuthHeaders(fetchImpl) })).text();
+  const sources = await (await fetchImpl(`${endpoint}?repo`, withSporeAuth(`${endpoint}?repo`))).text();
   return { release, sources, checks, runs };
 }
 

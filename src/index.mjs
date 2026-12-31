@@ -72,7 +72,7 @@ import {
   runDo86MachineAction,
 } from "./do86-bridge.mjs";
 import { createGlibcLazyFs, createSporeBinsFs, DEFAULT_GLIBC_LIB_NAMES, GLIBC_LIB_SET, createManifestLoader } from "./bin-lazy-fs.mjs";
-import { executeSelfDeploy, inspectSelfDeployReadiness } from "./self-deploy.mjs";
+import { SELF_DEPLOY_BOX, describeSelfDeploy, executeSelfDeploy, findConfigProblem, findReleaseProblem } from "./self-deploy.mjs";
 import { NetProxyStore } from "./net-proxy.mjs";
 import { R2WritableFs } from "./r2-rw-fs.mjs";
 import { McpFs } from "./mcp-fs.mjs";
@@ -174,7 +174,7 @@ import { runTriadSwarm } from "./spores/heal-swarm.mjs";
 import { PREVIEW_COMPATIBILITY_DATE, buildBoxPreviewManifest, detectPreviewEntrypoint, loadPreviewObjectWorker, normalizeWorkspace, readWranglerConfig, serveBoxLivePreview } from "./box-preview.mjs";
 import { createPreviewBuckets } from "./preview-bucket.mjs";
 import { readSeedFile } from "./preview-prebuilt.mjs";
-import { PREVIEW_TEST_PATH, servePreviewTest } from "./preview-tests.mjs";
+import { PREVIEW_TEST_PATH, buildIdentified, servePreviewTest } from "./preview-tests.mjs";
 import { PREVIEW_TICKET_HEADER, createPreviewObjectHost, previewObjectHostName } from "./preview-objects.mjs";
 import { cspAllowsInlineScript } from "./preview-urls.mjs";
 import { applyBoardClaim, applyBoardPost, buildBoardStatus, validBoardSessionId, validBoardTaskId } from "./board.mjs";
@@ -2854,62 +2854,13 @@ export class LinuxBox extends DurableObject {
       return Response.json({ ok: true, source: this.binsSource, ...warmed });
     }
 
-    if (url.pathname === "/self-deploy/sources" && request.method === "GET") {
-      const map = this.workspaceStore.captureMap();
-      const decoder = new TextDecoder();
-      const files = {};
-      for (const entry of map.values()) {
-        if (entry.kind !== "file" || !entry.data) {continue;}
-        const rel = String(entry.path || "").replace(/^\/+/, "");
-        if (rel === "shared/canonical-route.mjs" || (rel.startsWith("src/") && rel.endsWith(".mjs")) || (rel.startsWith("shared/") && rel.endsWith(".json"))) {
-          files[rel] = decoder.decode(entry.data);
-        }
-      }
-      return Response.json({ ok: true, box: this.boxName, files }, { headers: { "cache-control": "no-store" } });
-    }
-
-    if (url.pathname === "/self-deploy" && request.method === "POST") {
-      const body = await request.json().catch(() => ({}));
-      const map = this.workspaceStore.captureMap();
-      const decoder = new TextDecoder();
-      const files = new Map();
-      for (const entry of map.values()) {
-        if (entry.kind !== "file" || !entry.data) {continue;}
-        const rel = String(entry.path || "").replace(/^\/+/, "");
-        if (rel === "shared/canonical-route.mjs" || (rel.startsWith("src/") && rel.endsWith(".mjs")) || (rel.startsWith("shared/") && rel.endsWith(".json"))) {
-          files.set(rel, decoder.decode(entry.data));
-        }
-      }
-      const result = await executeSelfDeploy({
-        files,
-        bucket: this.env?.SPORE_BINS || null,
-        apiToken: this.env?.CF_SELF_DEPLOY_TOKEN || "",
-        accountId: this.env?.CF_ACCOUNT_ID || "29db7c74093386544fed8046ef083a4b",
-        scriptName: this.env?.CF_SELF_DEPLOY_SCRIPT || "spore",
-        workersSubdomain: this.env?.CF_WORKERS_SUBDOMAIN || "customer0",
-        message: typeof body?.message === "string" && body.message.trim()
-          ? body.message.trim()
-          : `Self-deploy from ${this.boxName} Durable Object`,
-        tag: typeof body?.tag === "string" && body.tag.trim() ? body.tag.trim() : "self-deploy",
-        promote: body?.promote !== false,
-      });
-      return Response.json(result, {
-        status: result.ok ? 200 : result.stage === "auth" ? 503 : 422,
-        headers: { "cache-control": "no-store" },
-      });
-    }
-
     if (url.pathname === "/self-deploy/status" && request.method === "GET") {
       const map = this.workspaceStore.captureMap();
       let filesCount = 0;
       for (const entry of map.values()) {
         if (entry.kind === "file") {filesCount += 1;}
       }
-      const status = await inspectSelfDeployReadiness({
-        bucket: this.env?.SPORE_BINS || null,
-        env: this.env,
-        filesCount,
-      });
+      const status = describeSelfDeploy({ env: this.env, filesCount });
       return Response.json({ ok: true, box: this.boxName, ...status }, { headers: { "cache-control": "no-store" } });
     }
 
@@ -7006,32 +6957,36 @@ async function handleGitRoutes(request, env, url, ctx = null) {
         { status: target.ok ? 403 : target.status || 401, headers: { "cache-control": "no-store" } },
       );
     }
+    const refuse = (stage, error, status) => Response.json({ ok: false, stage, promoted: false, error }, { status, headers: { "cache-control": "no-store" } });
+    if (target.box !== SELF_DEPLOY_BOX) {return refuse("box", `Only ${SELF_DEPLOY_BOX} can deploy itself`, 403);}
+    if (!String(env?.CF_SELF_DEPLOY_TOKEN || "").trim()) {return refuse("auth", "CF_SELF_DEPLOY_TOKEN is not set on this Worker", 503);}
     const body = await request.json().catch(() => ({}));
+    const commit = String(body?.commit || "");
     const stub = env.SPORE.get(env.SPORE.idFromName(target.box));
-    const srcRes = await stub.fetch(
-      new Request(`https:${String.fromCharCode(47, 47)}spore.internal/self-deploy/sources?box=${encodeURIComponent(target.box)}`, {
-        method: "GET",
-      }),
-    );
-    const srcJson = await srcRes.json().catch(() => null);
-    if (!srcRes.ok || !srcJson?.ok || !srcJson?.files) {
-      return Response.json(
-        { ok: false, stage: "sources", error: "Failed to read workspace source files from DO." },
-        { status: 500, headers: { "cache-control": "no-store" } },
-      );
+    const workspace = normalizeWorkspace(await readBoxWorkspaceFileMap(env, target.box, { strict: true }));
+    const config = readWranglerConfig(workspace);
+    let prepared;
+    try {
+      prepared = await buildIdentified({ workspace, config, bucket: env.SPORE_BINS, commit });
+    } catch (error) {
+      return refuse("build", String(error?.message || error).slice(0, 1000), 422);
     }
+    const worker = resolveDeployVersion(env);
+    const headCommit = String((await getGitEngineRepoStatus(env, target.box)).headOid || "");
+    const problem = await findReleaseProblem({ release: body?.release, identity: prepared.identity, box: target.box, worker, commit, headCommit, verify: async (release) => (await stub.verifyTestReceipts([release]))[0] });
+    if (problem) {return refuse("release", problem, 422);}
+    const configProblem = findConfigProblem(config, env);
+    if (configProblem) {return refuse("config", configProblem, 422);}
     const result = await executeSelfDeploy({
-      files: srcJson.files,
-      bucket: env?.SPORE_BINS || null,
-      apiToken: env?.CF_SELF_DEPLOY_TOKEN || "",
-      accountId: env?.CF_ACCOUNT_ID || "29db7c74093386544fed8046ef083a4b",
-      scriptName: env?.CF_SELF_DEPLOY_SCRIPT || "spore",
-      workersSubdomain: env?.CF_WORKERS_SUBDOMAIN || "customer0",
-      message: typeof body?.message === "string" && body.message.trim()
-        ? body.message.trim()
-        : `Self-deploy from ${target.box} Durable Object`,
-      tag: typeof body?.tag === "string" && body.tag.trim() ? body.tag.trim() : "self-deploy",
-      promote: body?.promote !== false,
+      built: prepared.built,
+      config,
+      liveVersionId: worker,
+      healthUrl: `${url.origin}/health`,
+      apiToken: env.CF_SELF_DEPLOY_TOKEN,
+      accountId: env.CF_ACCOUNT_ID || "29db7c74093386544fed8046ef083a4b",
+      scriptName: env.CF_SELF_DEPLOY_SCRIPT || "spore",
+      message: typeof body.message === "string" ? body.message.trim() : "",
+      promote: body.promote !== false,
     });
     if (result.ok && result.promoted) {
       await callRegistrySubRoute(env, "POST", "/_registry/push/dispatch", {
@@ -7042,7 +6997,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
       }).catch(() => {});
     }
     return Response.json(result, {
-      status: result.ok ? 200 : result.stage === "auth" ? 503 : 422,
+      status: result.ok ? 200 : result.stage === "auth" ? 503 : result.status === 409 ? 409 : 422,
       headers: { "cache-control": "no-store" },
     });
   }
