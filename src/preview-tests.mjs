@@ -1,0 +1,269 @@
+import { canonicalJsonString } from "./core/primitives.mjs";
+import { loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
+import { PREVIEW_COMPILER_VERSION, buildPreviewModuleGraph } from "./preview-modules.mjs";
+
+export const PREVIEW_TEST_PATH = "/__spore/test";
+export const TEST_RECEIPT_SCHEMA = "spore.test-receipt.v1";
+const TEST_FILE = /\.test\.(?:mjs|js|jsx|ts|mts|tsx)$/i;
+const RUNNER = "__spore_test__/node-test.mjs";
+const MAIN = "__spore_test__/main.mjs";
+const TIMEOUT_MS = 25_000;
+const CPU_LIMIT_MS = 15_000;
+const encoder = new TextEncoder();
+
+export const NODE_TEST_RUNTIME = String.raw`const HOOKS = ["before", "after", "beforeEach", "afterEach"];
+const MAX_RESULTS = 2000;
+const createNode = (kind, name, options, fn, parent) => ({ kind, name, options, fn, parent, children: [], hooks: Object.fromEntries(HOOKS.map((hook) => [hook, []])) });
+const root = createNode("suite", "", {}, null, null);
+const results = [];
+let current = root;
+
+function readArgs(args) {
+  const fn = args.find((arg) => typeof arg === "function");
+  const options = args.find((arg) => arg && typeof arg === "object") || {};
+  const name = typeof args[0] === "string" ? args[0] : fn?.name || "<anonymous>";
+  return { name, options, fn };
+}
+
+function declare(kind, args, extra) {
+  const { name, options, fn } = readArgs(args);
+  const node = createNode(kind, name, { ...options, ...extra }, fn, current);
+  current.children.push(node);
+  if (kind === "suite" && fn && !node.options.skip) {
+    const outer = current;
+    current = node;
+    try {
+      node.pending = fn();
+    } catch (error) {
+      node.error = error;
+    } finally {
+      current = outer;
+    }
+  }
+  return Promise.resolve();
+}
+
+function describeError(error) {
+  return String(error?.message || error || "failed").slice(0, 600);
+}
+
+function pathOf(node) {
+  return node.parent ? [...pathOf(node.parent), node.name] : [];
+}
+
+function record(node, status, error) {
+  if (results.length >= MAX_RESULTS) {throw new Error("Too many tests in one file");}
+  results.push({ name: pathOf(node).join(" > ").slice(0, 400), status, ...(error === undefined ? {} : { error: describeError(error) }) });
+}
+
+function inherited(node, hook) {
+  const own = node.hooks[hook];
+  if (!node.parent) {return own;}
+  return hook === "beforeEach" ? [...inherited(node.parent, hook), ...own] : [...own, ...inherited(node.parent, hook)];
+}
+
+async function withTimeout(promise, ms) {
+  if (!Number.isFinite(ms) || ms <= 0) {return promise;}
+  let timer;
+  const expired = new Promise((_resolve, reject) => {timer = setTimeout(() => reject(new Error("test timed out after " + ms + "ms")), ms);});
+  try {
+    return await Promise.race([promise, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runTest(node) {
+  const { options } = node;
+  if (options.skip) {record(node, "skip"); return true;}
+  if (!node.fn) {record(node, options.todo ? "todo" : "pass"); return true;}
+  let marked = options.todo ? "todo" : "";
+  let failedChildren = 0;
+  const context = {
+    name: node.name,
+    signal: new AbortController().signal,
+    diagnostic() {},
+    skip() {marked = "skip";},
+    todo() {marked = "todo";},
+    before: async (fn) => {await fn(context);},
+    after: (fn) => {node.hooks.after.push(fn);},
+    beforeEach: (fn) => {node.hooks.beforeEach.push(fn);},
+    afterEach: (fn) => {node.hooks.afterEach.push(fn);},
+    test: async (...args) => {
+      const { name, options: childOptions, fn } = readArgs(args);
+      const passed = await runTest(createNode("test", name, childOptions, fn, node));
+      if (!passed) {failedChildren += 1;}
+    },
+  };
+  let error;
+  let failed = false;
+  const attempt = async (run) => {
+    try {
+      await run();
+    } catch (caught) {
+      if (!failed) {error = caught;}
+      failed = true;
+    }
+  };
+  await attempt(async () => {
+    if (node.fn.length > 1) {throw new Error("Callback-style tests are not supported");}
+    for (const hook of inherited(node.parent, "beforeEach")) {await hook(context);}
+    await withTimeout(node.fn(context), options.timeout);
+    if (failedChildren > 0) {throw new Error(failedChildren + " subtest" + (failedChildren === 1 ? "" : "s") + " failed");}
+  });
+  for (const hook of [...node.hooks.after, ...inherited(node.parent, "afterEach")]) {await attempt(() => hook(context));}
+  if (marked) {record(node, marked, failed ? error : undefined); return true;}
+  record(node, failed ? "fail" : "pass", failed ? error : undefined);
+  return !failed;
+}
+
+function failAll(node, error) {
+  if (node.kind === "test") {record(node, "fail", error); return;}
+  if (node.children.length === 0) {record(node, "fail", error);}
+  for (const child of node.children) {failAll(child, error);}
+}
+
+async function runSuite(node) {
+  if (node.options.skip) {return;}
+  try {
+    await node.pending;
+    if (node.error !== undefined) {throw node.error;}
+    for (const hook of node.hooks.before) {await hook();}
+  } catch (error) {
+    failAll(node, error);
+    return;
+  }
+  for (const child of node.children) {await (child.kind === "suite" ? runSuite(child) : runTest(child));}
+  for (const hook of node.hooks.after) {
+    try {
+      await hook();
+    } catch (error) {
+      record(node, "fail", error);
+    }
+  }
+}
+
+function createDeclaration(kind) {
+  const declaration = (...args) => declare(kind, args);
+  declaration.skip = (...args) => declare(kind, args, { skip: true });
+  declaration.todo = (...args) => declare(kind, args, { todo: true });
+  declaration.only = declaration;
+  return declaration;
+}
+
+export const test = createDeclaration("test");
+export const it = test;
+export const describe = createDeclaration("suite");
+export const suite = describe;
+export const before = (fn) => {current.hooks.before.push(fn);};
+export const after = (fn) => {current.hooks.after.push(fn);};
+export const beforeEach = (fn) => {current.hooks.beforeEach.push(fn);};
+export const afterEach = (fn) => {current.hooks.afterEach.push(fn);};
+Object.assign(test, { test, it, describe, suite, before, after, beforeEach, afterEach });
+export default test;
+
+export async function runRegisteredTests() {
+  await runSuite(root);
+  return results;
+}
+`;
+
+const comparePaths = (left, right) => (left < right ? -1 : Number(left > right));
+
+export function listTestFiles(workspace) {
+  return [...workspace.keys()].filter((path) => TEST_FILE.test(path) && !path.split("/").includes("node_modules")).sort(comparePaths);
+}
+
+function summarize(results) {
+  const count = (status) => results.filter((result) => result.status === status).length;
+  return { tests: results.length, pass: count("pass"), fail: count("fail"), skipped: count("skip"), todo: count("todo") };
+}
+
+async function hashSources(files) {
+  const lines = await Promise.all([...files.keys()].sort(comparePaths).map(async (path) => {
+    const value = files.get(path);
+    return `${await sha256Hex(typeof value === "string" ? encoder.encode(value) : value)}  ${path}\n`;
+  }));
+  return { sources: lines.join(""), sourcesSha256: await sha256Hex(encoder.encode(lines.join(""))) };
+}
+
+function isResult(value) {
+  return value && typeof value.name === "string" && ["pass", "fail", "skip", "todo"].includes(value.status);
+}
+
+async function runInIsolate({ loader, modules, compatibilityDate, timeoutMs }) {
+  const worker = loader.get(`spore-test-${crypto.randomUUID()}`, () => ({
+    compatibilityDate,
+    compatibilityFlags: ["nodejs_compat"],
+    mainModule: MAIN,
+    modules,
+    env: {},
+    globalOutbound: null,
+    limits: { cpuMs: CPU_LIMIT_MS },
+  }));
+  let timer;
+  const expired = new Promise((_resolve, reject) => {timer = setTimeout(() => reject(new Error(`The test file did not finish within ${timeoutMs} ms`)), timeoutMs);});
+  try {
+    const results = await Promise.race([worker.getEntrypoint().fetch("https://test.spore.internal/").then((response) => response.json()), expired]);
+    if (!Array.isArray(results) || results.length > 2000 || !results.every(isResult)) {throw new Error("The test runner returned an invalid result");}
+    return results;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function runPreviewTestFile({ loader, workspace, file, rules, prebuiltBucket, compatibilityDate, timeoutMs = TIMEOUT_MS }) {
+  const prebuilt = await loadPrebuiltFiles(workspace, prebuiltBucket);
+  const files = new Map([...prebuilt, ...workspace, [RUNNER, NODE_TEST_RUNTIME]]);
+  const graph = await buildPreviewModuleGraph(workspace, file, { rules, prebuilt: files, aliases: new Map([["node:test", RUNNER]]) });
+  graph.sources.delete(RUNNER);
+  const { sources, sourcesSha256 } = await hashSources(graph.sources);
+  const modules = {
+    ...graph.modules,
+    [RUNNER]: { js: NODE_TEST_RUNTIME },
+    [MAIN]: { js: `import { runRegisteredTests } from "./node-test.mjs";\nimport ${JSON.stringify(`../${graph.mainModule}`)};\nexport default { fetch: async () => Response.json(await runRegisteredTests()) };\n` },
+  };
+  let results = [];
+  let error = "";
+  try {
+    results = await runInIsolate({ loader, modules, compatibilityDate, timeoutMs });
+    if (results.length === 0) {error = "The file registered no tests";}
+  } catch (caught) {
+    error = String(caught?.message || caught).slice(0, 1000);
+  }
+  const counts = summarize(results);
+  return {
+    results,
+    sources,
+    summary: {
+      file,
+      ok: !error && counts.fail === 0,
+      ...counts,
+      ...(error ? { error } : {}),
+      resultsSha256: await sha256Hex(encoder.encode(canonicalJsonString(results))),
+      sourcesSha256,
+      sourceCount: graph.sources.size,
+      runnerSha256: await sha256Hex(encoder.encode(NODE_TEST_RUNTIME)),
+      compiler: PREVIEW_COMPILER_VERSION,
+    },
+  };
+}
+
+export async function servePreviewTest({ env, request, workspace, rules, compatibilityDate, box, worker, sign, now = Date.now }) {
+  const reply = (body, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+  const file = new URL(request.url).searchParams.get("file");
+  const available = listTestFiles(workspace);
+  if (file === null && request.method === "GET") {return reply({ ok: true, box, files: available });}
+  if (request.method !== "POST") {return new Response(null, { status: 405, headers: { allow: "GET, POST" } });}
+  if (!available.includes(file)) {return reply({ ok: false, error: "No such test file in this workspace" }, 404);}
+  const startedAt = now();
+  let run;
+  try {
+    run = await runPreviewTestFile({ loader: env.LOADER, workspace, file, rules, prebuiltBucket: env.SPORE_BINS, compatibilityDate });
+  } catch (error) {
+    return reply({ ok: false, file, error: String(error?.message || error).slice(0, 1000) }, 422);
+  }
+  const finishedAt = now();
+  const signed = await sign({ schema: TEST_RECEIPT_SCHEMA, box, worker, finishedAt, ...run.summary });
+  return reply({ ok: run.summary.ok, durationMs: finishedAt - startedAt, ...signed, results: run.results, sources: run.sources });
+}

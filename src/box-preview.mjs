@@ -103,7 +103,7 @@ function isWorkerModuleEntry(raw) {
 }
 
 
-function readWranglerConfig(workspace) {
+export function readWranglerConfig(workspace) {
   for (const cfgName of ["wrangler.jsonc", "wrangler.json"]) {
     const raw = workspace.get(cfgName);
     if (!raw) {continue;}
@@ -987,7 +987,7 @@ function normalizePath(path) {
   return segments.join("/");
 }
 
-function normalizeWorkspace(fileMap) {
+export function normalizeWorkspace(fileMap) {
   const workspace = new Map();
   if (fileMap instanceof Map) {
     for (const [path, content] of fileMap) {

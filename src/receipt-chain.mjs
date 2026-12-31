@@ -231,6 +231,12 @@ export async function verifyReceiptChain(receipts, publicKeyJwk) {
   return { ok: true, verifiedCount: receipts.length, brokenAt: null, reason: null };
 }
 
+export async function verifyDetachedReceipt({ receipt, receiptSha256, signature }, publicKeyJwk) {
+  const bytes = fromHex(signature);
+  if (!bytes || (await sha256Hex(encoder.encode(canonicalizeReceiptPayload(receipt)))) !== receiptSha256) {return false;}
+  return subtle.verify(ED25519, await importPublicKeyJwk(publicKeyJwk), bytes, encoder.encode(receiptSha256));
+}
+
 export class ReceiptChainStore {
   constructor(sql) {
     this.sql = sql;
@@ -287,6 +293,14 @@ export class ReceiptChainStore {
       Date.now(),
     );
     return receipt;
+  }
+
+  async signDetached(payload) {
+    const { privateKey } = await this.ensureKeys();
+    const receipt = canonicalValue(payload);
+    const receiptSha256 = await sha256Hex(encoder.encode(canonicalizeReceiptPayload(receipt)));
+    const signature = toHex(await subtle.sign(ED25519, privateKey, encoder.encode(receiptSha256)));
+    return { receipt, receiptSha256, signature, algorithm: "Ed25519", publicKey: await this.publicKey() };
   }
 
   async exportBundle() {

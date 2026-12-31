@@ -171,9 +171,10 @@ import { runCfFsLab } from "./spores/cffs.mjs";
 import { runMarioVmLab } from "./spores/mario-vm.mjs";
 import { runVekletLab } from "./veklet.mjs";
 import { runTriadSwarm } from "./spores/heal-swarm.mjs";
-import { buildBoxPreviewManifest, detectPreviewEntrypoint, loadPreviewObjectWorker, serveBoxLivePreview } from "./box-preview.mjs";
+import { PREVIEW_COMPATIBILITY_DATE, buildBoxPreviewManifest, detectPreviewEntrypoint, loadPreviewObjectWorker, normalizeWorkspace, readWranglerConfig, serveBoxLivePreview } from "./box-preview.mjs";
 import { createPreviewBuckets } from "./preview-bucket.mjs";
 import { readSeedFile } from "./preview-prebuilt.mjs";
+import { PREVIEW_TEST_PATH, servePreviewTest } from "./preview-tests.mjs";
 import { PREVIEW_TICKET_HEADER, createPreviewObjectHost, previewObjectHostName } from "./preview-objects.mjs";
 import { cspAllowsInlineScript } from "./preview-urls.mjs";
 import { applyBoardClaim, applyBoardPost, buildBoardStatus, validBoardSessionId, validBoardTaskId } from "./board.mjs";
@@ -449,6 +450,7 @@ const DEFAULT_EXEC_TIMEOUT_MS = 15_000;
 const MAX_EXEC_TIMEOUT_MS = 30_000;
 const WORKER_LLM_RATE_LIMITER = new LlmRateLimiter();
 const TRY_RATE_LIMITER = createTryRateLimiter();
+const TEST_RATE_LIMITER = createTryRateLimiter({ maxPerIp: 120 });
 
 function extractClientIp(request) {
   const fromSpore = request?.headers?.get?.("x-spore-client-ip");
@@ -811,6 +813,10 @@ export class LinuxBox extends DurableObject {
     this.previewBuckets ||= createPreviewBuckets({ storage: this.ctx.storage });
     if (!["head", "get", "put", "delete", "list"].includes(operation)) {throw new TypeError("Unknown preview bucket operation");}
     return this.previewBuckets[operation](bucket, ...args);
+  }
+
+  signTestReceipt(payload) {
+    return this.receiptStore.signDetached(payload);
   }
 
   previewSecretValues(names) {
@@ -8472,6 +8478,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
       socketUrl.search = new URLSearchParams({box:target.box}).toString();
       return env.SPORE.get(env.SPORE.idFromName(target.box)).fetch(new Request(socketUrl,request));
     }
+    const isTestRun = subpath === PREVIEW_TEST_PATH && !mount.customDomain;
     const previewStub = env.SPORE.get(env.SPORE.idFromName(target.box));
     let previewEpoch = "";
     let workspaceSync = "unknown";
@@ -8490,7 +8497,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
       cacheHit = 1;
     } else {
       fileMap = await readBoxWorkspaceFileMap(env, target.box, {
-        previewSubpath: subpath,
+        previewSubpath: isTestRun ? "" : subpath,
         previewMethod: request.method.toUpperCase(),
       });
       const canSyncArtifacts = isArtifactsBound(env) && target.record;
@@ -8505,7 +8512,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
         if (fileMap.size === 0) {
           await bgCatchUp;
           fileMap = await readBoxWorkspaceFileMap(env, target.box, {
-            previewSubpath: subpath,
+            previewSubpath: isTestRun ? "" : subpath,
             previewMethod: request.method.toUpperCase(),
           });
         } else if (ctx && typeof ctx.waitUntil === "function") {
@@ -8518,6 +8525,23 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
     }
     const tFiles = Date.now() - t0 - tAuth;
     const appBase = mount.customDomain ? "" : (mount.parent ? previewPath(owner, mount.parent, box) : mountPath(owner, box)).slice(0, -1);
+    if (isTestRun) {
+      const verdict = request.method === "POST" ? TEST_RATE_LIMITER.consume(extractClientIp(request)) : { allowed: true };
+      if (!verdict.allowed) {
+        return Response.json({ ok: false, code: "TEST_RATE_LIMITED" }, { status: 429, headers: { "retry-after": String(verdict.retryAfterSec) } });
+      }
+      const workspace = normalizeWorkspace(fileMap);
+      return servePreviewTest({
+        env,
+        request,
+        workspace,
+        rules: readWranglerConfig(workspace)?.rules,
+        compatibilityDate: PREVIEW_COMPATIBILITY_DATE,
+        box: target.box,
+        worker: resolveDeployVersion(env),
+        sign: (payload) => previewStub.signTestReceipt(payload),
+      });
+    }
     const options={env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,isolateScope:target.box,
       createObjects:ctx?.exports?.PreviewObjects && String(target.record?.ownerSub || "") !== ANON_OWNER_SUB ? (props)=>ctx.exports.PreviewObjects({props}) : null};
     const output=await serveBoxLivePreview(options);

@@ -106,7 +106,7 @@ function moduleType(rules, path) {
   return WASM_EXT.test(path) ? "CompiledWasm" : "";
 }
 
-async function linkSource({ files, packages }, path, code) {
+async function linkSource({ files, packages, aliases }, path, code) {
   const [imports] = parse(code);
   const deps = [];
   let computed = false;
@@ -121,7 +121,7 @@ async function linkSource({ files, packages }, path, code) {
     }
     const { specifier } = entry;
     const isPath = /^\.{0,2}\//.test(specifier) || specifier === "." || specifier === "..";
-    const target = isPath ? resolvePreviewImport(files, path, specifier) : await packages.resolve(path, specifier);
+    const target = aliases.get(specifier) || (isPath ? resolvePreviewImport(files, path, specifier) : await packages.resolve(path, specifier));
     if (!target) {
       const reason = packages.unresolved.get(specifier);
       if (reason && !/^["'`]/.test(raw) && !files.has(specifier)) {
@@ -171,10 +171,11 @@ async function loadPreviewModule(context, path) {
   return null;
 }
 
-export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fetchPackage, limits, prebuilt = new Map() } = {}) {
+export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fetchPackage, limits, prebuilt = new Map(), aliases = new Map() } = {}) {
   const files = new Map([...prebuilt, ...workspace]);
-  const context = { files, rules: compilePreviewRules(rules), packages: createPackageResolver({ files, fetchPackage, limits }) };
+  const context = { files, aliases, rules: compilePreviewRules(rules), packages: createPackageResolver({ files, fetchPackage, limits }) };
   const modules = {};
+  const sources = new Map();
   const seen = new Set([entryPath]);
   const queue = [{ path: entryPath, optional: false }];
   let computed = false;
@@ -198,6 +199,7 @@ export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fet
     }
     if (!loaded) {continue;}
     modules[previewModuleKey(files, path)] = loaded.value;
+    sources.set(path, files.get(path));
     for (const dep of loaded.deps) {
       if (seen.has(dep)) {continue;}
       seen.add(dep);
@@ -205,5 +207,5 @@ export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fet
     }
     computed ||= loaded.computed && workspace.has(path);
   }
-  return { mainModule: previewModuleKey(files, entryPath), modules };
+  return { mainModule: previewModuleKey(files, entryPath), modules, sources };
 }
