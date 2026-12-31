@@ -1,5 +1,5 @@
 import { canonicalJsonString } from "./core/primitives.mjs";
-import { loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
+import { findStaleTestFiles, hashSources, loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
 import { REPO_ROOT, TEST_FS_ALIASES, TEST_FS_PATHS, TEST_FS_SOURCES, packRepoFiles } from "./preview-test-fs.mjs";
 import { SQLITE_SOURCE, SQLITE_WRAPPERS_SOURCE, sqliteWrapperModules, TEST_SQLITE_ALIASES, TEST_SQLITE_PATHS } from "./preview-test-sqlite.mjs";
 import { PREVIEW_COMPILER_VERSION, buildPreviewModuleGraph } from "./preview-modules.mjs";
@@ -76,6 +76,50 @@ async function withTimeout(promise, ms) {
   }
 }
 
+function createMock() {
+  const restores = [];
+  const track = (original, implementation) => {
+    const calls = [];
+    const mocked = function (...args) {
+      const call = { arguments: args, error: undefined, result: undefined, stack: new Error("call"), target: new.target, this: this };
+      calls.push(call);
+      try {
+        call.result = new.target ? Reflect.construct(implementation, args, new.target) : Reflect.apply(implementation, this, args);
+        return call.result;
+      } catch (error) {
+        call.error = error;
+        throw error;
+      }
+    };
+    const state = { get calls() {return [...calls];}, callCount: () => calls.length, resetCalls() {calls.length = 0;}, restore() {implementation = original;}, mockImplementation(next) {implementation = next;} };
+    Object.defineProperty(mocked, "mock", { value: state });
+    return mocked;
+  };
+  return {
+    fn(original = () => {}, implementation = original, ...rest) {
+      if (typeof original !== "function" || typeof implementation !== "function" || rest.length > 0) {throw new Error("mock.fn options are not supported in Spore tests");}
+      return track(original, implementation);
+    },
+    method(target, name, implementation, ...rest) {
+      const original = target[name];
+      if (typeof original !== "function") {throw new TypeError("The method to mock must be a function");}
+      if ((implementation !== undefined && typeof implementation !== "function") || rest.length > 0) {throw new Error("mock.method options are not supported in Spore tests");}
+      const own = Object.getOwnPropertyDescriptor(target, name);
+      const mocked = track(original, implementation || original);
+      const restore = () => {
+        if (own) {Object.defineProperty(target, name, own);} else {delete target[name];}
+      };
+      mocked.mock.restore = restore;
+      restores.push(restore);
+      Object.defineProperty(target, name, { configurable: true, enumerable: own?.enumerable ?? false, writable: true, value: mocked });
+      return mocked;
+    },
+    restoreAll() {
+      for (const restore of restores.splice(0).reverse()) {restore();}
+    },
+  };
+}
+
 async function runTest(node) {
   const { options } = node;
   if (options.skip) {record(node, "skip"); return true;}
@@ -86,6 +130,7 @@ async function runTest(node) {
     name: node.name,
     signal: new AbortController().signal,
     diagnostic() {},
+    mock: createMock(),
     skip() {marked = "skip";},
     todo() {marked = "todo";},
     before: async (fn) => {await fn(context);},
@@ -115,6 +160,7 @@ async function runTest(node) {
     if (failedChildren > 0) {throw new Error(failedChildren + " subtest" + (failedChildren === 1 ? "" : "s") + " failed");}
   });
   for (const hook of [...node.hooks.after, ...inherited(node.parent, "afterEach")]) {await attempt(() => hook(context));}
+  await attempt(() => context.mock.restoreAll());
   if (marked) {record(node, marked, failed ? error : undefined); return true;}
   record(node, failed ? "fail" : "pass", failed ? error : undefined);
   return !failed;
@@ -196,14 +242,6 @@ function summarize(results) {
   return { tests: results.length, pass: count("pass"), fail: count("fail"), skipped: count("skip"), todo: count("todo") };
 }
 
-async function hashSources(files) {
-  const lines = await Promise.all([...files.keys()].sort(comparePaths).map(async (path) => {
-    const value = files.get(path);
-    return `${await sha256Hex(typeof value === "string" ? encoder.encode(value) : value)}  ${path}\n`;
-  }));
-  return { sources: lines.join(""), sourcesSha256: await sha256Hex(encoder.encode(lines.join(""))) };
-}
-
 function isResult(value) {
   return value && typeof value.name === "string" && ["pass", "fail", "skip", "todo"].includes(value.status);
 }
@@ -230,7 +268,7 @@ async function runInIsolate({ loader, modules, compatibilityDate, timeoutMs }) {
 }
 
 export async function runPreviewTestFile({ loader, workspace, file, rules, prebuiltBucket, compatibilityDate, loadSqlite, timeoutMs = TIMEOUT_MS }) {
-  const prebuilt = await loadPrebuiltFiles(workspace, prebuiltBucket);
+  const [prebuilt, stale] = await Promise.all([loadPrebuiltFiles(workspace, prebuiltBucket, { tests: true }), findStaleTestFiles(workspace)]);
   const repoFiles = readRepoFiles(workspace, prebuilt);
   const runnerFiles = RUNNER_FILES();
   const placeholders = Object.keys(runnerFiles).map((name) => [name, ""]);
@@ -241,6 +279,8 @@ export async function runPreviewTestFile({ loader, workspace, file, rules, prebu
     root: REPO_ROOT,
   });
   const readsRepo = graph.sources.has(TEST_FS_PATHS.fs) || graph.sources.has(TEST_FS_PATHS.promises);
+  const outdated = stale.find((name) => graph.sources.has(name));
+  if (outdated) {throw new Error(`${outdated} was built from different source files, so this test would check old code. Rebuild it and update the pinned copy`);}
   const usesSqlite = graph.sources.has(TEST_SQLITE_PATHS.api);
   const sqlite = usesSqlite ? await loadSqliteModules(loadSqlite) : { modules: {}, summary: {} };
   for (const name of Object.keys(runnerFiles)) {graph.sources.delete(name);}
@@ -272,7 +312,7 @@ export async function runPreviewTestFile({ loader, workspace, file, rules, prebu
       resultsSha256: await sha256Hex(encoder.encode(canonicalJsonString(results))),
       sourcesSha256,
       sourceCount: graph.sources.size,
-      ...(readsRepo ? { repoSha256: (await hashSources(repoFiles)).sourcesSha256, repoCount: repoFiles.size } : {}),
+      ...(readsRepo ? { repoSha256: (await hashSources(repoFiles)).sourcesSha256, repoCount: repoFiles.size, ...(stale.length ? { staleFiles: stale } : {}) } : {}),
       runnerSha256: await sha256Hex(encoder.encode(canonicalJsonString(runnerFiles))),
       ...sqlite.summary,
       compiler: PREVIEW_COMPILER_VERSION,
@@ -286,7 +326,7 @@ export async function servePreviewTest({ env, request, workspace, rules, compati
   const file = url.searchParams.get("file");
   const available = listTestFiles(workspace);
   if (request.method === "GET" && url.searchParams.has("repo")) {
-    const { sources } = await hashSources(readRepoFiles(workspace, await loadPrebuiltFiles(workspace, env.SPORE_BINS)));
+    const { sources } = await hashSources(readRepoFiles(workspace, await loadPrebuiltFiles(workspace, env.SPORE_BINS, { tests: true })));
     return new Response(sources, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
   }
   if (file === null && request.method === "GET") {return reply({ ok: true, box, files: available });}

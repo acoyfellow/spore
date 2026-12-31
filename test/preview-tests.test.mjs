@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
-import { sha256Hex } from "../src/preview-prebuilt.mjs";
+import { PREBUILT_MANIFEST, PREBUILT_PREFIX, hashSources, loadPrebuiltFiles, sha256Hex } from "../src/preview-prebuilt.mjs";
 import { NODE_TEST_RUNTIME, listTestFiles, servePreviewTest } from "../src/preview-tests.mjs";
 import { ReceiptChainStore, verifyDetachedReceipt } from "../src/receipt-chain.mjs";
 
@@ -42,10 +43,10 @@ function createLoader(t, seen = []) {
   } };
 }
 
-async function runFile(t, files, { file = "test/a.test.mjs", method = "POST", loader = createLoader(t), store = createStore() } = {}) {
+async function runFile(t, files, { file = "test/a.test.mjs", method = "POST", loader = createLoader(t), store = createStore(), bucket } = {}) {
   const encode = new TextEncoder();
   const response = await servePreviewTest({
-    env: { LOADER: loader },
+    env: { LOADER: loader, SPORE_BINS: bucket },
     request: new Request(`https://spore.test/__spore/test${file === null ? "" : `?file=${encodeURIComponent(file)}`}`, { method }),
     workspace: new Map(Object.entries(files).map(([name, text]) => [name, encode.encode(text)])),
     compatibilityDate: "2026-11-01",
@@ -176,4 +177,93 @@ test("scratch files still work", () => {
   const changed = await runFile(t, { ...files, "README.md": "yo" });
   assert.equal(changed.body.receipt.sourcesSha256, body.receipt.sourcesSha256);
   assert.notEqual(changed.body.receipt.repoSha256, body.receipt.repoSha256);
+});
+
+test("generated test files load only while they match the sources they were built from", async (t) => {
+  const built = new TextEncoder().encode("export const page = () => \"home\";\n");
+  const sha256 = await sha256Hex(built);
+  const bucket = { get: async (key) => (key === `${PREBUILT_PREFIX}${sha256}` ? { size: built.length, arrayBuffer: async () => built.slice().buffer } : null) };
+  const inputs = ["site/lock.json", "site/page.ts"];
+  const sources = { "site/lock.json": "{}", "site/page.ts": "export const page = 1;" };
+  const entry = { sha256, bytes: built.length, inputs, inputsSha256: (await hashSources(new Map(Object.entries(sources)))).sourcesSha256 };
+  const files = {
+    ...sources,
+    [PREBUILT_MANIFEST]: JSON.stringify({ testFiles: { "vendor/page.mjs": entry } }),
+    "test/a.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { page } from "../vendor/page.mjs";\ntest("page", () => assert.equal(page(), "home"));\n`,
+    "test/b.test.mjs": `import test from "node:test";\nimport { existsSync } from "node:fs";\ntest("other", () => existsSync("vendor/page.mjs"));\n`,
+  };
+  const fresh = await runFile(t, files, { bucket });
+  assert.deepEqual([fresh.status, fresh.body.ok, fresh.body.receipt.pass], [200, true, 1]);
+  assert.ok(fresh.body.sources.includes(`${sha256}  vendor/page.mjs\n`));
+  assert.equal((await runFile(t, files, { bucket, file: "test/b.test.mjs" })).body.receipt.staleFiles, undefined);
+  const { "site/lock.json": _lock, ...withoutLock } = files;
+  for (const changed of [{ ...files, "site/page.ts": "export const page = 2;" }, withoutLock]) {
+    const stale = await runFile(t, changed, { bucket });
+    assert.deepEqual([stale.status, stale.body.ok, stale.body.receipt], [422, false, undefined]);
+    assert.match(stale.body.error, /vendor\/page\.mjs was built from different source files/);
+    assert.deepEqual((await runFile(t, changed, { bucket, file: "test/b.test.mjs" })).body.receipt.staleFiles, ["vendor/page.mjs"]);
+  }
+  const undeclared = { ...files, [PREBUILT_MANIFEST]: JSON.stringify({ testFiles: { "vendor/page.mjs": { ...entry, inputs: [] } } }) };
+  assert.match((await runFile(t, undeclared, { bucket })).body.error, /must list the inputs/);
+  assert.equal((await loadPrebuiltFiles(new Map(Object.entries(files)), bucket)).size, 0);
+});
+
+const MOCK_SOURCE = `import test from "node:test";
+import assert from "node:assert/strict";
+class Base { greet(name) { return this.word + name; } }
+class Child extends Base { word = "hi "; }
+const child = new Child();
+const box = { add: (a, b) => a + b, fail() { throw new Error("broken"); } };
+const { add } = box;
+const { fetch: realFetch } = globalThis;
+test("replaces and records", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url) => "got " + url);
+  assert.equal(await fetch("x"), "got x");
+  const mocked = t.mock.method(box, "add", () => 9);
+  assert.equal(box.add(1, 2), 9);
+  assert.equal(mocked, box.add);
+  assert.equal(mocked.mock.callCount(), 1);
+  assert.deepEqual(mocked.mock.calls[0].arguments, [1, 2]);
+  assert.deepEqual([mocked.mock.calls[0].result, mocked.mock.calls[0].this === box, mocked.mock.calls[0].target], [9, true, undefined]);
+  mocked.mock.mockImplementation(() => 10);
+  assert.equal(box.add(), 10);
+  mocked.mock.resetCalls();
+  assert.equal(mocked.mock.callCount(), 0);
+});
+test("everything is restored after the test", () => {
+  assert.equal(box.add, add);
+  assert.equal(globalThis.fetch, realFetch);
+});
+test("spies call the original, inherited methods and errors included", (t) => {
+  const spy = t.mock.method(child, "greet");
+  assert.equal(child.greet("you"), "hi you");
+  assert.equal(spy.mock.calls[0].result, "hi you");
+  spy.mock.restore();
+  assert.equal(child.greet, Base.prototype.greet);
+  t.mock.method(box, "fail");
+  assert.throws(() => box.fail(), /broken/);
+  assert.match(box.fail.mock.calls[0].error.message, /broken/);
+});
+test("functions", (t) => {
+  const fn = t.mock.fn((value) => value * 2);
+  assert.deepEqual([fn(2), t.mock.fn()(1), fn.mock.calls.length], [4, undefined, 1]);
+  assert.throws(() => t.mock.method(box, "nope"));
+});
+`;
+
+test("mocks behave as they do in Node", async (t) => {
+  const { body } = await runFile(t, { "test/a.test.mjs": MOCK_SOURCE });
+  assert.deepEqual(body.results.filter(({ status }) => status !== "pass"), []);
+  assert.equal(body.receipt.pass, 4);
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "spore-mock-"));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(folder, "a.test.mjs"), MOCK_SOURCE);
+  const { NODE_TEST_CONTEXT: _context, ...env } = process.env;
+  const native = spawnSync(process.execPath, ["--test", path.join(folder, "a.test.mjs")], { encoding: "utf8", env });
+  assert.equal(native.status, 0, native.stdout);
+});
+
+test("unsupported mock options fail loudly", async (t) => {
+  const source = `import test from "node:test";\ntest("times", (t) => { t.mock.method({ a() {} }, "a", () => 1, { times: 1 }); });\ntest("timers", (t) => { t.mock.timers.enable(); });\n`;
+  assert.equal((await runFile(t, { "test/a.test.mjs": source })).body.receipt.fail, 2);
 });

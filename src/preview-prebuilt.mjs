@@ -3,6 +3,7 @@ export const PREBUILT_PREFIX = "preview-prebuilt/v1/sha256/";
 const LIMITS = Object.freeze({ files: 128, bytes: 16 * 1024 * 1024 });
 const SEED_LIMITS = Object.freeze({ files: 64, fileBytes: 16 * 1024 * 1024, keyLength: 1024 });
 const MAX_SECRETS = 16;
+const MAX_INPUTS = 1000;
 const SHA256 = /^[0-9a-f]{64}$/;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const SAFE_PATH = /^[A-Za-z0-9_@.-]+(?:\/[A-Za-z0-9_@.-]+)*$/;
@@ -47,9 +48,29 @@ export async function readSeedFile(bucket, sha256, range) {
   return { bytes, range: object.range };
 }
 
-export function readPrebuiltEntries(workspace, limits = LIMITS) {
+export async function hashSources(files) {
+  const paths = [...files.keys()].sort((a, b) => (a < b ? -1 : Number(a > b)));
+  const lines = await Promise.all(paths.map(async (path) => {
+    const value = files.get(path);
+    return `${await sha256Hex(typeof value === "string" ? new TextEncoder().encode(value) : value)}  ${path}\n`;
+  }));
+  return { sources: lines.join(""), sourcesSha256: await sha256Hex(new TextEncoder().encode(lines.join(""))) };
+}
+
+export async function findStaleTestFiles(workspace) {
+  const entries = Object.entries(readManifest(workspace)?.testFiles || {}).filter(([path]) => !workspace.has(path));
+  const checked = await Promise.all(entries.map(async ([path, file]) => {
+    const inputs = file?.inputs;
+    if (!Array.isArray(inputs) || inputs.length === 0 || inputs.length > MAX_INPUTS) {throw new Error(`${PREBUILT_MANIFEST} must list the inputs of ${path}`);}
+    const isCurrent = inputs.every((input) => workspace.has(input)) && (await hashSources(new Map(inputs.map((input) => [input, workspace.get(input)])))).sourcesSha256 === file.inputsSha256;
+    return isCurrent ? [] : [path];
+  }));
+  return checked.flat();
+}
+
+export function readPrebuiltEntries(workspace, limits = LIMITS, { tests = false } = {}) {
   const manifest = readManifest(workspace);
-  const entries = Object.entries(manifest?.files || {}).map(([path, file]) => ({ path, sha256: String(file?.sha256 || ""), bytes: Number(file?.bytes) }));
+  const entries = Object.entries({ ...manifest?.files, ...(tests ? manifest?.testFiles : {}) }).map(([path, file]) => ({ path, sha256: String(file?.sha256 || ""), bytes: Number(file?.bytes) }));
   const isValid = entries.every(({ path, sha256, bytes }) =>
     SAFE_PATH.test(path) && !path.split("/").some((part) => part === "." || part === "..") && SHA256.test(sha256) && Number.isSafeInteger(bytes) && bytes >= 0);
   if (!isValid) {throw new Error(`${PREBUILT_MANIFEST} has an invalid file entry`);}
@@ -59,8 +80,8 @@ export function readPrebuiltEntries(workspace, limits = LIMITS) {
   return entries.filter(({ path }) => !workspace.has(path));
 }
 
-export async function loadPrebuiltFiles(workspace, bucket) {
-  const entries = readPrebuiltEntries(workspace);
+export async function loadPrebuiltFiles(workspace, bucket, options) {
+  const entries = readPrebuiltEntries(workspace, LIMITS, options);
   const missing = (path, reason) => new Error(`No such module "${path}": prebuilt file ${reason}`);
   const files = await Promise.all(entries.map(async ({ path, sha256, bytes }) => {
     const object = await bucket?.get(`${PREBUILT_PREFIX}${sha256}`);

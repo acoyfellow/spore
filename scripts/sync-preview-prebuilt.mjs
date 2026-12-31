@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
-import { PREBUILT_MANIFEST, PREBUILT_PREFIX, sha256Hex } from "../src/preview-prebuilt.mjs";
+import { pathToFileURL } from "node:url";
+import { PREBUILT_MANIFEST, PREBUILT_PREFIX, hashSources, sha256Hex } from "../src/preview-prebuilt.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "29db7c74093386544fed8046ef083a4b";
@@ -40,6 +42,24 @@ function bundlePackage({ name, entries }, work) {
     .filter((file) => !/^httpApi(?:Scalar|Swagger)-/.test(file))
     .map((file) => [`node_modules/${name}/${file}`, readFileSync(path.join(outDir, file))]);
   return [[`node_modules/${name}/package.json`, Buffer.from(`${JSON.stringify({ name, version, type: "module", exports })}\n`)], ...files];
+}
+
+const relative = (file) => path.relative(ROOT, file).split(path.sep).join("/");
+
+async function buildSiteSsr(work) {
+  const { build } = await import(pathToFileURL(createRequire(path.join(ROOT, "site/package.json")).resolve("vite")));
+  const outDir = path.join(work, "ssr");
+  let modules = [];
+  await build({
+    root: path.join(ROOT, "site"),
+    configFile: path.join(ROOT, "site/vite.ssr.config.ts"),
+    logLevel: "error",
+    build: { outDir },
+    plugins: [{ name: "list-inputs", buildEnd() {modules = [...this.getModuleIds()];} }],
+  });
+  const own = modules.map((id) => id.split("?")[0]).filter((id) => path.isAbsolute(id) && !id.includes("/node_modules/")).map(relative);
+  const inputs = [...new Set([...own, "package-lock.json", "site/package-lock.json", "site/tsconfig.json", "site/vite.ssr.config.ts"])].sort();
+  return ["vendor/site-ssr.mjs", readFileSync(path.join(outDir, "site-ssr.mjs")), inputs];
 }
 
 function runWrangler(args, attempts = 3) {
@@ -83,16 +103,22 @@ try {
   const files = {};
   for (const [file, bytes] of outputs) {files[file] = { sha256: await sha256Hex(bytes), bytes: bytes.length };}
   const bucketOutputs = downloadBucketFiles(work);
+  const testOutputs = [await buildSiteSsr(work)];
+  const testFiles = {};
+  for (const [file, bytes, inputs] of testOutputs) {
+    const { sourcesSha256 } = await hashSources(new Map(inputs.map((input) => [input, readFileSync(path.join(ROOT, input))])));
+    testFiles[file] = { sha256: await sha256Hex(bytes), bytes: bytes.length, inputsSha256: sourcesSha256, inputs };
+  }
   const seeds = {};
   for (const [key, bytes] of bucketOutputs) {seeds[key] = { sha256: await sha256Hex(bytes), bytes: bytes.length };}
-  const manifest = `${JSON.stringify({ schema: "spore.preview-prebuilt.v1", scratchSecrets: SCRATCH_SECRETS, buckets: { SPORE_BINS: seeds }, files }, null, 2)}\n`;
+  const manifest = `${JSON.stringify({ schema: "spore.preview-prebuilt.v1", scratchSecrets: SCRATCH_SECRETS, buckets: { SPORE_BINS: seeds }, files, testFiles }, null, 2)}\n`;
   const target = path.join(ROOT, PREBUILT_MANIFEST);
   if (process.argv.includes("--check")) {
     if (readFileSync(target, "utf8") !== manifest) {throw new Error(`${PREBUILT_MANIFEST} is out of date: run node scripts/sync-preview-prebuilt.mjs`);}
   } else {
     if (!process.argv.includes("--no-r2")) {
-      for (const [name, bytes] of [...bucketOutputs, ...outputs]) {
-        const { sha256 } = files[name] || seeds[name];
+      for (const [name, bytes] of [...bucketOutputs, ...outputs, ...testOutputs]) {
+        const { sha256 } = files[name] || testFiles[name] || seeds[name];
         const blob = path.join(work, sha256);
         writeFileSync(blob, bytes);
         runWrangler(["put", `${BUCKET}/${PREBUILT_PREFIX}${sha256}`, "--file", blob]);
