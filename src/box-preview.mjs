@@ -516,7 +516,7 @@ async function runWorkerPreviewInLoader({
   const config = readWranglerConfig(workspace);
   const hasObjects = Boolean(createObjects) && readObjectBindings(config).length + readBucketBindings(config).length > 0;
   const visitorKey = String(visitorScope || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
-  const isolateId = `${previewIsolatePrefix(scopeLabel)}${contentHash}${hasObjects ? `${previewVisitorSuffix(visitorKey)}-do` : ""}`;
+  const isolateId = `${previewIsolatePrefix(scopeLabel)}${contentHash}${previewVisitorSuffix(visitorKey)}${hasObjects ? "-do" : ""}`;
   const isRead = method === "GET" || method === "HEAD";
   const serveDeclaredAsset = (reason) => {
     const path = findDeclaredAsset(workspace, subpath);
