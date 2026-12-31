@@ -327,10 +327,6 @@ body {
     line-height: 1;
   }
 
-  .sp-shell-visibility[data-visibility="public"] {
-    display: none;
-  }
-
   .sp-shell-subnav {
     display: flex;
     align-items: stretch;
@@ -374,7 +370,6 @@ body {
   }
 
   .sp-shell-tab:focus-visible,
-  .sp-shell-popout:focus-visible,
   .sp-shell-owner:focus-visible,
   .sp-repo-menu-owner:focus-visible {
     outline: 2px solid var(--sp-accent-dot);
@@ -382,19 +377,8 @@ body {
     border-radius: 8px;
   }
 
-  .sp-shell-popout {
+  .sp-shell-open-app {
     display: none;
-    align-items: center;
-    justify-content: center;
-    min-width: 28px;
-    color: var(--sp-text-muted);
-    font-size: 15px;
-    line-height: 1;
-    transition: color 120ms ease;
-  }
-
-  .sp-shell-popout:hover {
-    color: var(--sp-accent);
   }
 
   .sp-repo-actions {
@@ -541,18 +525,22 @@ body {
     .sp-shell-slash {
       display: inline;
     }
-    .sp-shell-visibility,
-    .sp-shell-visibility[data-visibility="public"] {
+    .sp-shell-visibility {
       display: inline-flex;
       height: 20px;
       padding-inline: 7px;
       border: 1px solid var(--sp-hairline);
       border-radius: 999px;
     }
-    .sp-shell-popout {
+    .sp-repo-menu-identity {
+      display: none;
+    }
+  }
+
+  @media (min-width: 768px) {
+    .sp-shell-open-app {
       display: inline-flex;
     }
-    .sp-repo-menu-identity,
     .sp-repo-menu-popout {
       display: none;
     }
@@ -575,7 +563,13 @@ body {
       min-height: 32px;
     }
     .sp-repo-actions {
+      gap: 2px;
       margin-left: auto;
+    }
+    .sp-shell-open-app {
+      height: 32px;
+      min-height: 32px;
+      padding-inline: 9px;
     }
     .sp-repo-overflow-group {
       display: flex;

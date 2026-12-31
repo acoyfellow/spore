@@ -726,9 +726,11 @@ export function renderPublicProfileView<M>(
             repoLink(b)
               .class("inline-flex items-center gap-1.5 min-h-6 font-mono text-sm font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline truncate after:content-[''] after:absolute after:inset-0")
               .children(isPrivate ? lockIcon(h) : repoIcon(h), b.name),
-            h.span
-              .class("px-2 py-0.5 rounded-full text-[10px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-muted)] shrink-0")
-              .children(isPrivate ? "Private" : "Public")
+            isPrivate
+              ? h.span
+                  .class("px-2 py-0.5 rounded-full text-[10px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-muted)] shrink-0")
+                  .children("Private")
+              : h.span.class("hidden").children("")
           ),
           b.description
             ? h.p.class("text-xs text-[var(--sp-text-subtle)] m-0 leading-relaxed line-clamp-2").children(b.description)
@@ -1032,9 +1034,11 @@ const buildContributionGraph = (
                       repoLink(b)
                         .class("inline-flex items-center min-h-6 font-mono text-[15px] font-semibold text-[var(--sp-text)] group-hover:text-[var(--sp-accent)] no-underline after:content-[''] after:absolute after:inset-0")
                         .children(b.name),
-                      h.span
-                        .class("px-2 py-0.5 rounded-full text-[10px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-muted)]")
-                        .children(isPrivate ? "Private" : "Public"),
+                      isPrivate
+                        ? h.span
+                            .class("px-2 py-0.5 rounded-full text-[10px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-muted)]")
+                            .children("Private")
+                        : h.span.class("hidden").children(""),
                       Number(b.branchCount || 0) > 0
                         ? h.span
                             .class("px-2 py-0.5 rounded-full text-[10px] font-mono font-medium border border-[var(--sp-accent-border)] bg-[var(--sp-accent-tint)] text-[var(--sp-accent)]")

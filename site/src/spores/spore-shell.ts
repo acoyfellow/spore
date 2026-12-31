@@ -33,6 +33,7 @@ import {
   lockIcon,
   moreHorizontalIcon,
   plusIcon,
+  refreshIcon,
   settingsIcon,
   shieldCheckIcon,
   splitBottomIcon,
@@ -667,7 +668,7 @@ export function renderSporeShellView<M>(
   const activeTermTab = shell.terminal.tabs.find((t) => t.id === shell.terminal.activeTabId) || shell.terminal.tabs[0];
   const canManage = Boolean(settings?.boxMeta?.canManage);
   const currentVis = settings?.boxMeta?.visibility || "public";
-  const visibilityLabel = currentVis === "private" ? "Private" : "Public";
+  const isPrivate = currentVis === "private";
   const canPopOut = !meta.boxName.startsWith("lab-");
 
   const countFilesInTree = (nodes: ReadonlyArray<TreeNode>): number => {
@@ -1013,6 +1014,141 @@ export function renderSporeShellView<M>(
                 )
               )
             : h.span.class("hidden").children("")
+        )
+    );
+  };
+
+  const renderBranchesPage = () => {
+    const card = "min-w-0 p-4 sm:p-5 rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-4";
+    const cardTitle = "m-0 flex items-center gap-2 text-sm font-semibold text-[var(--sp-text)]";
+    const cardText = "m-0 text-[13px] leading-relaxed text-[var(--sp-text-subtle)]";
+    const fieldLabel = "text-xs font-medium text-[var(--sp-text-subtle)]";
+    const fieldRow = "flex items-center gap-2";
+    const field = "sp-input flex-1 max-sm:h-11! max-sm:text-[16px]!";
+    return h.div.class("mx-auto w-full max-w-5xl px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-5").children(
+      h.div.class("flex items-center justify-between gap-4").children(
+        h.div.class("min-w-0 flex flex-col gap-1.5").children(
+          h.h2.class("m-0 flex items-baseline gap-2 text-lg font-semibold leading-7 text-[var(--sp-text)]").children(
+            h.span.children("Branches"),
+            h.span
+              .id("branches-page-meta")
+              .attr("aria-live", "polite")
+              .class("text-sm font-normal text-[var(--sp-text-muted)] tabular-nums")
+              .children("")
+          ),
+          h.p
+            .id("branches-page-intro")
+            .attr("hidden", "true")
+            .class("m-0 max-w-2xl text-sm leading-relaxed text-pretty text-[var(--sp-text-subtle)]")
+            .children(
+              "No branches yet. A branch is an isolated copy of this repo with its own live preview. Diff it and merge it back when it is ready."
+            )
+        ),
+        h.button
+          .attr("type", "button")
+          .id("btn-branches-toggle-actions")
+          .attr("hidden", "true")
+          .attr("aria-expanded", "false")
+          .attr("aria-controls", "branches-actions-drawer")
+          .class("sp-btn sp-btn-secondary sp-btn-xs max-sm:h-11 shrink-0")
+          .children(plusIcon(h), "New")
+      ),
+      h.div
+        .id("branches-actions-drawer")
+        .attr("hidden", "true")
+        .class("grid grid-cols-1 md:grid-cols-2 gap-4")
+        .children(
+          h.form.id("branches-fork-form").class(card).children(
+            h.div.class("flex flex-col gap-1").children(
+              h.h3.class(cardTitle).children(gitBranchIcon(h, "w-4 h-4 shrink-0 text-[var(--sp-text-muted)]"), "Create a branch"),
+              h.p.class(cardText).children(`Starts from the current files in ${effectiveParent || meta.displayName}.`)
+            ),
+            h.div.class("flex flex-col gap-1.5").children(
+              h.label.attr("for", "branches-fork-name").class(fieldLabel).children("Branch name"),
+              h.div.class(fieldRow).children(
+                h.input
+                  .id("branches-fork-name")
+                  .attrs({ type: "text", placeholder: "faster-checkout", autocomplete: "off", autocapitalize: "none", spellcheck: "false" })
+                  .class(field),
+                h.button
+                  .attr("type", "submit")
+                  .id("btn-branches-fork")
+                  .class("sp-btn sp-btn-primary max-sm:h-11 shrink-0")
+                  .children("Create branch")
+              )
+            ),
+            h.p.class("m-0 text-xs leading-5 text-[var(--sp-text-muted)]").children("Leave blank to use a generated name.")
+          ),
+          h.form.id("branches-sync-form").class(card).children(
+            h.div.class("flex flex-col gap-1").children(
+              h.h3.class(cardTitle).children(refreshIcon(h, "w-4 h-4 shrink-0 text-[var(--sp-text-muted)]"), "Sync from GitHub"),
+              h.p.class(cardText).children("Imports open PRs and issues as branches.")
+            ),
+            h.div.class("flex flex-col gap-1.5").children(
+              h.label.attr("for", "branches-sync-repo").class(fieldLabel).children("GitHub repository"),
+              h.div.class(fieldRow).children(
+                h.input
+                  .id("branches-sync-repo")
+                  .attrs({ type: "text", placeholder: "owner/repo", autocomplete: "off", autocapitalize: "none", spellcheck: "false" })
+                  .class(field),
+                h.button
+                  .attr("type", "submit")
+                  .id("btn-branches-sync")
+                  .class("sp-btn sp-btn-secondary max-sm:h-11 shrink-0")
+                  .children("Sync")
+              )
+            ),
+            h.details.class("group text-xs text-[var(--sp-text-muted)]").children(
+              h.summary
+                .class("inline-flex items-center gap-1 min-h-5 max-sm:min-h-11 max-sm:-my-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden rounded hover:text-[var(--sp-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sp-accent-dot)]")
+                .children(
+                  chevronRightIcon(h, "w-3 h-3 shrink-0 transition-transform group-open:rotate-90"),
+                  "Private repo? Add an access token"
+                ),
+              h.input
+                .id("branches-sync-token")
+                .attrs({ type: "password", placeholder: "GitHub token", autocomplete: "off", "aria-label": "GitHub access token (optional)" })
+                .class("sp-input mt-3 w-full max-sm:h-11! max-sm:text-[16px]!")
+            )
+          )
+        ),
+      h.div
+        .id("branches-page-status")
+        .attr("role", "status")
+        .class("text-[13px] leading-5 text-[var(--sp-text-subtle)] empty:hidden")
+        .children(""),
+      h.div
+        .id("branches-page-toolbar")
+        .attr("hidden", "true")
+        .class("flex flex-col sm:flex-row sm:items-center gap-3")
+        .children(
+          h.input
+            .id("branches-page-search")
+            .attrs({ type: "search", placeholder: "Filter branches…", "aria-label": "Filter branches" })
+            .class("sp-input sp-input-sm w-full sm:flex-1 max-sm:h-11! max-sm:text-[16px]!"),
+          h.div.attrs({ role: "group", "aria-label": "Filter by status" }).class("sp-seg max-sm:w-full").children(
+            ...[
+              ["all", "All"],
+              ["p0-bug", "P0"],
+              ["quick-win", "Quick Win"],
+              ["stale-dirty", "Dirty"],
+              ["active", "Active"],
+            ].map(([key, label]) =>
+              h.button
+                .key(key)
+                .attr("type", "button")
+                .attr("data-branch-filter", key)
+                .attr("aria-pressed", key === "all" ? "true" : "false")
+                .class("max-sm:flex-1 max-sm:h-9!")
+                .children(label)
+            )
+          )
+        ),
+      h.div
+        .id("branches-page-list")
+        .class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-base)] overflow-hidden")
+        .children(
+          h.div.class("py-10 text-center text-[13px] text-[var(--sp-text-muted)]").children("Loading branches…")
         )
     );
   };
@@ -1939,14 +2075,16 @@ export function renderSporeShellView<M>(
                       h.span.id("shell-breadcrumb-leaf").class("truncate").children(effectiveLeaf)
                     )
                 ),
-              h.span
-                .attr("data-visibility", currentVis)
-                .attr("title", visibilityLabel)
-                .class("sp-shell-visibility")
-                .children(
-                  currentVis === "private" ? lockIcon(h, "w-3 h-3 shrink-0") : h.span.class("hidden").children(""),
-                  h.span.class("sp-shell-visibility-label").children(visibilityLabel)
-                )
+              isPrivate
+                ? h.span
+                    .attr("data-visibility", "private")
+                    .attr("title", "Private")
+                    .class("sp-shell-visibility")
+                    .children(
+                      lockIcon(h, "w-3 h-3 shrink-0"),
+                      h.span.class("sp-shell-visibility-label").children("Private")
+                    )
+                : h.span.class("hidden").children("")
             ),
             h.nav
               .attr("aria-label", "Repository views")
@@ -1963,29 +2101,17 @@ export function renderSporeShellView<M>(
                     fileIcon(h, "sp-shell-tab-icon"),
                     h.span.class("sp-shell-tab-label").children("Files")
                   ),
-                h.div.class("inline-flex items-stretch").children(
-                  h.a
-                    .attr("href", stageHref("preview"))
-                    .on("click", opts.onShellAction("workspace", "preview"), { preventDefault: true })
-                    .id("btn-shell-subnav-preview")
-                    .attr("title", "Preview")
-                    .attr("aria-current", shell.stage.kind === "display" || shell.stage.kind === "split" ? "page" : undefined)
-                    .class("sp-shell-tab")
-                    .children(
-                      eyeIcon(h, "sp-shell-tab-icon"),
-                      h.span.class("sp-shell-tab-label").children("Preview")
-                    ),
-                  canPopOut
-                    ? h.a
-                        .attr("href", appHref)
-                        .attr("target", "_blank")
-                        .attr("rel", "noreferrer")
-                        .attr("title", `Open ${appHref} in new tab`)
-                        .attr("aria-label", `Open ${appHref} in new tab`)
-                        .class("sp-shell-popout")
-                        .children("↗")
-                    : h.span.class("hidden").children("")
-                ),
+                h.a
+                  .attr("href", stageHref("preview"))
+                  .on("click", opts.onShellAction("workspace", "preview"), { preventDefault: true })
+                  .id("btn-shell-subnav-preview")
+                  .attr("title", "Preview")
+                  .attr("aria-current", shell.stage.kind === "display" || shell.stage.kind === "split" ? "page" : undefined)
+                  .class("sp-shell-tab")
+                  .children(
+                    eyeIcon(h, "sp-shell-tab-icon"),
+                    h.span.class("sp-shell-tab-label").children("Preview")
+                  ),
                 (opts.branchParent ? h.a.attr("href",workspacePath(meta.ownerHandle,opts.branchParent,"branches")) : h.a
                   .attr("href", workspacePath(meta.ownerHandle, meta.displayName, "branches"))
                   .on("click", opts.onShellAction("workspace", "branches"), { preventDefault: true }))
@@ -2003,6 +2129,17 @@ export function renderSporeShellView<M>(
                   )
               ),
             h.div.id("repo-actions").class("sp-repo-actions").children(
+              canPopOut
+                ? h.a
+                    .id("btn-shell-open-app")
+                    .attr("href", appHref)
+                    .attr("target", "_blank")
+                    .attr("rel", "noreferrer")
+                    .attr("title", `Open ${appHref} in new tab`)
+                    .attr("aria-label", "Open app in new tab")
+                    .class("sp-btn sp-btn-ghost sp-header-action sp-shell-open-app")
+                    .children(h.span.children("Open app"), externalIcon(h, "w-3.5 h-3.5 shrink-0"))
+                : h.span.class("hidden").children(""),
               h.div
                 .id("repo-actions-overflow")
                 .attr("data-overflow-open", "false")
@@ -2016,7 +2153,9 @@ export function renderSporeShellView<M>(
                       .class("sp-repo-menu-owner")
                       .on("click", opts.onOpenOwner(meta.ownerHandle))
                       .children(meta.ownerHandle),
-                    h.span.class("sp-repo-menu-visibility").children(visibilityLabel)
+                    isPrivate
+                      ? h.span.class("sp-repo-menu-visibility").children("Private")
+                      : h.span.class("hidden").children("")
                   ),
                   canPopOut
                     ? h.a
@@ -2025,7 +2164,7 @@ export function renderSporeShellView<M>(
                         .attr("rel", "noreferrer")
                         .attr("data-overflow-dismiss", "true")
                         .class("sp-btn sp-btn-secondary sp-header-action sp-repo-menu-popout")
-                        .children(externalIcon(h, "w-4 h-4 shrink-0"), h.span.children("Open in new tab"))
+                        .children(externalIcon(h, "w-4 h-4 shrink-0"), h.span.children("Open app"))
                     : h.span.class("hidden").children(""),
                   h.button
                     .attr("type", "button")
@@ -2203,89 +2342,9 @@ export function renderSporeShellView<M>(
               : h.span.class("hidden").children(""),
             shell.stage.kind === "branches"
               ? h.section.id("shell-branches-page").attr("aria-label", "Branches")
-                .class("flex flex-col h-full min-h-0 overflow-hidden")
+                .class("h-full min-h-0 overflow-y-auto")
                 .onMount(BranchesPageMount({ boxName: meta.boxName, ownerHandle: meta.ownerHandle }))
-                .children(
-              h.div.class("h-12 shrink-0 px-4 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex items-center justify-between gap-3").children(
-                h.div.class("flex items-center gap-2 min-w-0").children(
-                  gitBranchIcon(h, "w-3.5 h-3.5 text-[var(--sp-text-subtle)] shrink-0"),
-                  h.span.class("text-sm font-semibold text-[var(--sp-text)] whitespace-nowrap").children("Branches"),
-                  h.span.id("branches-page-meta").class("text-xs font-mono text-[var(--sp-text-muted)] tabular-nums truncate").children("")
-                ),
-                h.div.class("flex items-center gap-1.5 shrink-0").children(
-                  h.button
-                    .attr("type", "button")
-                    .id("btn-branches-toggle-actions")
-                    .attr("aria-expanded", "false")
-                    .class("sp-btn sp-btn-ghost sp-btn-xs")
-                    .children("+ New")
-                )
-              ),
-              h.div.class("px-4 py-2.5 border-b border-[var(--sp-hairline)] bg-[var(--sp-base)] flex flex-wrap items-center gap-2 shrink-0").children(
-                h.input
-                  .id("branches-page-search")
-                  .attrs({ type: "search", placeholder: "Filter branches…", "aria-label": "Filter branches" })
-                  .class("sp-input sp-input-sm flex-1 min-w-[160px]"),
-                h.div.class("flex flex-wrap items-center gap-1").children(
-                  ...[
-                    ["all", "All"],
-                    ["p0-bug", "P0"],
-                    ["quick-win", "Quick Win"],
-                    ["stale-dirty", "Dirty"],
-                    ["active", "Active"],
-                  ].map(([key, label]) =>
-                    h.button
-                      .key(key)
-                      .attr("type", "button")
-                      .attr("data-branch-filter", key)
-                      .attr("aria-pressed", key === "all" ? "true" : "false")
-                      .class(
-                        "px-2.5 h-7 rounded-md text-[11px] font-medium border border-[var(--sp-hairline)] bg-[var(--sp-surface)] text-[var(--sp-text-subtle)] hover:text-[var(--sp-text)] aria-pressed:bg-[var(--sp-text)] aria-pressed:text-[var(--sp-base)] aria-pressed:border-[var(--sp-text)] cursor-pointer"
-                      )
-                      .children(label)
-                  )
-                )
-              ),
-              h.div
-                .id("branches-actions-drawer")
-                .attr("hidden", "true")
-                .class("px-4 py-3 border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] flex flex-col gap-2 shrink-0")
-                .children(
-                  h.div.class("flex flex-wrap items-center gap-2").children(
-                    h.input
-                      .id("branches-fork-name")
-                      .attrs({ type: "text", placeholder: "New branch name…", "aria-label": "New branch name" })
-                      .class("sp-input sp-input-sm flex-1 min-w-[160px]"),
-                    h.button
-                      .attr("type", "button")
-                      .id("btn-branches-fork")
-                      .class("sp-btn sp-btn-secondary sp-btn-xs")
-                      .children("Create branch")
-                  ),
-                  h.div.class("flex flex-wrap items-center gap-2").children(
-                    h.input
-                      .id("branches-sync-repo")
-                      .attrs({ type: "text", placeholder: "owner/repo", "aria-label": "Repository slug" })
-                      .class("sp-input sp-input-sm flex-1 min-w-[140px] font-mono text-xs"),
-                    h.input
-                      .id("branches-sync-token")
-                      .attrs({ type: "password", placeholder: "Token (optional)", autocomplete: "off", "aria-label": "Access token" })
-                      .class("sp-input sp-input-sm w-36 font-mono text-xs"),
-                    h.button
-                      .attr("type", "button")
-                      .id("btn-branches-sync")
-                      .class("sp-btn sp-btn-primary sp-btn-xs")
-                      .children("Sync")
-                  )
-                ),
-              h.div.id("branches-page-status").class("px-4 py-1.5 text-[11px] font-mono text-[var(--sp-text-muted)] border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] empty:hidden shrink-0").children(""),
-              h.div
-                .id("branches-page-list")
-                .class("flex-1 min-h-0 overflow-y-auto")
-                .children(
-                  h.div.class("py-10 text-center text-xs text-[var(--sp-text-muted)]").children("Loading branches…")
-                )
-                )
+                .children(renderBranchesPage())
               : shell.stage.kind === "files" || shell.stage.kind === "file" || shell.stage.kind === "display"
               ? h.span.class("hidden").children("")
               : shell.stage.kind === "diff"

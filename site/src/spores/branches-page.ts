@@ -50,6 +50,8 @@ interface SyncApiResult {
   readonly ok?: boolean;
   readonly error?: string;
   readonly durationMs?: number;
+  readonly parentBox?: string;
+  readonly parentWorkbenchUrl?: string;
   readonly summary?: { readonly totalBranches?: number };
 }
 
@@ -111,9 +113,11 @@ export const BranchesPageMount = Mount.make(
         const metaEl = document.getElementById("branches-page-meta");
         const searchEl = document.getElementById("branches-page-search") as HTMLInputElement | null;
         const forkInput = document.getElementById("branches-fork-name") as HTMLInputElement | null;
+        const forkForm = document.getElementById("branches-fork-form") as HTMLFormElement | null;
         const forkBtn = document.getElementById("btn-branches-fork") as HTMLButtonElement | null;
         const syncRepoInput = document.getElementById("branches-sync-repo") as HTMLInputElement | null;
         const syncTokenInput = document.getElementById("branches-sync-token") as HTMLInputElement | null;
+        const syncForm = document.getElementById("branches-sync-form") as HTMLFormElement | null;
         const syncBtn = document.getElementById("btn-branches-sync") as HTMLButtonElement | null;
         const statusEl = document.getElementById("branches-page-status");
         const parentTrail = document.getElementById("branches-parent-trail");
@@ -121,26 +125,76 @@ export const BranchesPageMount = Mount.make(
         const leafLabel = document.getElementById("shell-breadcrumb-leaf");
         const toggleActionsBtn = document.getElementById("btn-branches-toggle-actions");
         const actionsDrawer = document.getElementById("branches-actions-drawer");
+        const introEl = document.getElementById("branches-page-intro");
+        const toolbarEl = document.getElementById("branches-page-toolbar");
 
         let payload: BranchesPayload | null = null;
         let activeFilter = "all";
+        let loadFailed = false;
+        let actionsOpen = false;
 
         const setStatus = (msg: string, isErr = false) => {
           if (!statusEl) {return;}
           statusEl.textContent = msg;
           statusEl.className = isErr
-            ? "px-4 py-1.5 text-[11px] font-mono text-[var(--sp-danger)] border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] empty:hidden shrink-0"
-            : "px-4 py-1.5 text-[11px] font-mono text-[var(--sp-text-muted)] border-b border-[var(--sp-hairline)] bg-[var(--sp-surface)] empty:hidden shrink-0";
+            ? "text-[13px] leading-5 text-[var(--sp-danger)] empty:hidden"
+            : "text-[13px] leading-5 text-[var(--sp-text-subtle)] empty:hidden";
+        };
+
+        const renderLayout = () => {
+          const isEmpty = payload?.totalBranches === 0;
+          const hasBranches = Boolean(payload) && !isEmpty;
+          if (introEl) {introEl.hidden = !isEmpty;}
+          if (toolbarEl) {toolbarEl.hidden = !hasBranches;}
+          if (listEl) {listEl.hidden = isEmpty;}
+          if (actionsDrawer) {actionsDrawer.hidden = !isEmpty && !(hasBranches && actionsOpen);}
+          if (toggleActionsBtn) {
+            toggleActionsBtn.hidden = !hasBranches;
+            toggleActionsBtn.setAttribute("aria-expanded", actionsOpen ? "true" : "false");
+          }
+        };
+
+        const setActiveFilter = (key: string) => {
+          activeFilter = key;
+          for (const btn of document.querySelectorAll("[data-branch-filter]")) {
+            btn.setAttribute("aria-pressed", btn.getAttribute("data-branch-filter") === key ? "true" : "false");
+          }
+        };
+
+        const renderMessage = (text: string, action?: { readonly label: string; readonly run: () => void }) => {
+          const box = document.createElement("div");
+          box.className = "px-4 py-10 flex flex-col items-center gap-3 text-center text-[13px] text-[var(--sp-text-muted)]";
+          const line = document.createElement("span");
+          line.textContent = text;
+          box.append(line);
+          if (action) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "sp-btn sp-btn-secondary sp-btn-xs max-sm:h-11";
+            btn.textContent = action.label;
+            btn.addEventListener("click", action.run);
+            box.append(btn);
+          }
+          listEl?.append(box);
         };
 
         const renderList = () => {
+          renderLayout();
           if (!listEl) {return;}
           listEl.textContent = "";
           if (!payload) {
-            const d = document.createElement("div");
-            d.className = "py-10 text-center text-xs text-[var(--sp-text-muted)]";
-            d.textContent = "Loading branches…";
-            listEl.append(d);
+            if (loadFailed) {
+              renderMessage("Could not load branches.", {
+                label: "Try again",
+                run: () => {
+                  loadFailed = false;
+                  renderList();
+                  void loadBranches(true);
+                },
+              });
+            } else {
+              renderMessage("Loading branches…");
+            }
             return;
           }
           const q = (searchEl?.value || "").trim().toLowerCase();
@@ -157,20 +211,22 @@ export const BranchesPageMount = Mount.make(
           });
 
           if (metaEl) {
-            metaEl.textContent =
-              items.length === payload.totalBranches
-                ? String(payload.totalBranches)
-                : `${items.length} / ${payload.totalBranches}`;
+            const total = payload.totalBranches;
+            const matchText = items.length === total ? String(total) : `${items.length} of ${total}`;
+            metaEl.textContent = total === 0 ? "" : matchText;
           }
+          if (payload.totalBranches === 0) {return;}
 
           if (items.length === 0) {
-            const d = document.createElement("div");
-            d.className = "py-10 text-center text-xs text-[var(--sp-text-muted)]";
-            d.textContent =
-              payload.totalBranches === 0
-                ? "No branches yet. Click + New to create or sync."
-                : "No branches match this filter.";
-            listEl.append(d);
+            renderMessage("No branches match this filter.", {
+              label: "Clear filter",
+              run: () => {
+                if (searchEl) {searchEl.value = "";}
+                setActiveFilter("all");
+                renderList();
+                searchEl?.focus();
+              },
+            });
             return;
           }
 
@@ -182,39 +238,41 @@ export const BranchesPageMount = Mount.make(
             row.href = it.kind === "branch"
               ? branchPath(resolvedHandle, payload.parentBox || boxName, it.box)
               : `/${encodeURIComponent(resolvedHandle)}/${encodeURIComponent(it.box)}`;
-            row.className = isCurrent
-              ? "grid grid-cols-[36px_minmax(0,1fr)] items-center border-b border-[var(--sp-hairline)] last:border-b-0 bg-[var(--sp-surface)] hover:bg-[var(--sp-hover)] transition-colors no-underline text-inherit"
-              : "grid grid-cols-[36px_minmax(0,1fr)] items-center border-b border-[var(--sp-hairline)] last:border-b-0 hover:bg-[var(--sp-hover)] transition-colors no-underline text-inherit";
+            row.className = "flex items-start sm:items-center gap-3 px-4 py-3 border-b border-[var(--sp-hairline)] last:border-b-0 hover:bg-[var(--sp-hover)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--sp-accent-dot)] transition-colors no-underline text-inherit";
+            if (isCurrent) {row.setAttribute("aria-current", "true");}
 
-            const dotCell = document.createElement("div");
-            dotCell.className = "flex items-center justify-center self-stretch border-r border-[var(--sp-hairline)]/70";
             const dot = document.createElement("span");
-            dot.className = `w-2 h-2 rounded-full ${dotColorClassForItem(it)}`;
-            dot.title = statusText;
-            dot.setAttribute("aria-label", statusText);
-            dotCell.append(dot);
+            dot.className = `w-2 h-2 rounded-full shrink-0 max-sm:mt-1.5 ${dotColorClassForItem(it)}`;
+            dot.setAttribute("aria-hidden", "true");
 
-            const branchCell = document.createElement("div");
-            branchCell.className = "min-w-0 px-3.5 py-2.5 flex flex-col gap-0.5";
+            const main = document.createElement("span");
+            main.className = "min-w-0 flex-1 flex flex-col gap-0.5";
 
             const title = document.createElement("span");
-            title.className = "text-[13px] font-medium text-[var(--sp-text)] truncate";
+            title.className = "text-sm font-medium leading-5 text-[var(--sp-text)] line-clamp-2 sm:line-clamp-1 break-words";
             title.textContent = it.title;
 
-            const subParts = [statusText];
-            if (it.author) {subParts.push(`@${it.author}`);}
-            subParts.push(it.box);
-            if (isCurrent) {subParts.push("current");}
-
             const sub = document.createElement("span");
-            sub.className = "text-[11px] font-mono text-[var(--sp-text-muted)] truncate";
-            sub.textContent = subParts.join(" · ");
+            sub.className = "text-xs leading-5 text-[var(--sp-text-muted)] truncate";
+            const mobileStatus = document.createElement("span");
+            mobileStatus.className = "sm:hidden";
+            mobileStatus.textContent = `${statusText} · `;
+            sub.append(mobileStatus, it.author ? `@${it.author} · ${it.box}` : it.box);
 
-            branchCell.append(title);
-            branchCell.append(sub);
+            main.append(title, sub);
+            row.append(dot, main);
 
-            row.append(dotCell);
-            row.append(branchCell);
+            if (isCurrent) {
+              const current = document.createElement("span");
+              current.className = "shrink-0 px-2 py-0.5 rounded-full text-[11px] font-medium border border-[var(--sp-hairline)] text-[var(--sp-text-subtle)]";
+              current.textContent = "Current";
+              row.append(current);
+            }
+
+            const status = document.createElement("span");
+            status.className = "hidden sm:inline shrink-0 text-xs text-[var(--sp-text-subtle)] tabular-nums";
+            status.textContent = statusText;
+            row.append(status);
             listEl.append(row);
           }
         };
@@ -227,9 +285,13 @@ export const BranchesPageMount = Mount.make(
               credentials: "same-origin",
               cache: "no-store",
             });
-            if (!res.ok) {setStatus("Unable to load branches", true); return;}
             const data = res.data;
-            if (!data || !data.ok) {return;}
+            if (!res.ok || !data || !data.ok) {
+              loadFailed = true;
+              renderList();
+              return;
+            }
+            loadFailed = false;
             payload = data;
             if (countEl) {
               countEl.textContent = data.totalBranches > 0 ? String(data.totalBranches) : "";
@@ -254,17 +316,31 @@ export const BranchesPageMount = Mount.make(
               }
             }
             renderList();
-          } catch {}
+          } catch {
+            loadFailed = true;
+            renderList();
+          }
         };
 
         if (toggleActionsBtn && actionsDrawer) {
+          const setActionsOpen = (open: boolean) => {
+            actionsOpen = open;
+            renderLayout();
+          };
           const onToggleActions = () => {
-            const nextOpen = actionsDrawer.hidden;
-            actionsDrawer.hidden = !nextOpen;
-            toggleActionsBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
+            setActionsOpen(!actionsOpen);
+            if (actionsOpen) {forkInput?.focus();}
+          };
+          const onDrawerKey = (ev: KeyboardEvent) => {
+            if (ev.key !== "Escape" || !actionsOpen) {return;}
+            ev.stopPropagation();
+            setActionsOpen(false);
+            toggleActionsBtn.focus();
           };
           toggleActionsBtn.addEventListener("click", onToggleActions);
+          actionsDrawer.addEventListener("keydown", onDrawerKey);
           cleanups.push(() => toggleActionsBtn.removeEventListener("click", onToggleActions));
+          cleanups.push(() => actionsDrawer.removeEventListener("keydown", onDrawerKey));
         }
 
         if (searchEl) {
@@ -278,17 +354,14 @@ export const BranchesPageMount = Mount.make(
         const filterButtons = Array.from(document.querySelectorAll("[data-branch-filter]"));
         for (const btn of filterButtons) {
           const onFilter = () => {
-            activeFilter = btn.getAttribute("data-branch-filter") || "all";
-            for (const b of filterButtons) {
-              b.setAttribute("aria-pressed", b === btn ? "true" : "false");
-            }
+            setActiveFilter(btn.getAttribute("data-branch-filter") || "all");
             renderList();
           };
           btn.addEventListener("click", onFilter);
           cleanups.push(() => btn.removeEventListener("click", onFilter));
         }
 
-        if (forkBtn) {
+        if (forkForm && forkBtn) {
           const doFork = async () => {
             const rawName = (forkInput?.value || "").trim() || `exp-${Date.now().toString(36).slice(-4)}`;
             const sourceBox = payload?.parentBox || boxName;
@@ -306,8 +379,9 @@ export const BranchesPageMount = Mount.make(
                 setStatus(d.error || "Create failed", true);
               } else {
                 if (forkInput) {forkInput.value = "";}
-                setStatus(`Created ${d.box || rawName}`);
-                await loadBranches();
+                actionsOpen = false;
+                setStatus(`Created ${rawName}`);
+                await loadBranches(true);
               }
             } catch (err) {
               setStatus(String(err), true);
@@ -315,18 +389,20 @@ export const BranchesPageMount = Mount.make(
               forkBtn.disabled = false;
             }
           };
-          const onForkClick = () => {
-            void doFork();
+          const onForkSubmit = (ev: Event) => {
+            ev.preventDefault();
+            if (!forkBtn.disabled) {void doFork();}
           };
-          forkBtn.addEventListener("click", onForkClick);
-          cleanups.push(() => forkBtn.removeEventListener("click", onForkClick));
+          forkForm.addEventListener("submit", onForkSubmit);
+          cleanups.push(() => forkForm.removeEventListener("submit", onForkSubmit));
         }
 
-        if (syncBtn) {
+        if (syncForm && syncBtn) {
           const doSync = async () => {
             const repo = (syncRepoInput?.value || payload?.repoSlug || "").trim();
             if (!repo) {
-              setStatus("Enter owner/repo (e.g. cloudflare/mcp)", true);
+              setStatus("Enter a GitHub repository as owner/repo, for example cloudflare/mcp.", true);
+              syncRepoInput?.focus();
               return;
             }
             const token = (syncTokenInput?.value || "").trim();
@@ -345,8 +421,19 @@ export const BranchesPageMount = Mount.make(
               if (!res.ok || !d.ok) {
                 setStatus(d.error || `Sync failed (${res.status})`, true);
               } else {
-                setStatus(`Synced ${d.summary?.totalBranches ?? 0} branches in ${d.durationMs ?? 0}ms`);
-                await loadBranches();
+                const synced = d.summary?.totalBranches ?? 0;
+                const syncedText = `Synced ${synced} ${synced === 1 ? "branch" : "branches"} from ${repo}`;
+                const landedElsewhere = d.parentBox && d.parentBox !== (payload?.parentBox || boxName);
+                actionsOpen = false;
+                setStatus(landedElsewhere ? `${syncedText} into ` : `${syncedText}.`);
+                if (landedElsewhere && d.parentWorkbenchUrl) {
+                  const link = document.createElement("a");
+                  link.href = `${new URL(d.parentWorkbenchUrl, window.location.origin).pathname}/branches`;
+                  link.className = "font-medium text-[var(--sp-text)] underline underline-offset-2";
+                  link.textContent = d.parentBox || "";
+                  statusEl?.append(link);
+                }
+                await loadBranches(true);
               }
             } catch (err) {
               setStatus(String(err), true);
@@ -354,11 +441,12 @@ export const BranchesPageMount = Mount.make(
               syncBtn.disabled = false;
             }
           };
-          const onSyncClick = () => {
-            void doSync();
+          const onSyncSubmit = (ev: Event) => {
+            ev.preventDefault();
+            if (!syncBtn.disabled) {void doSync();}
           };
-          syncBtn.addEventListener("click", onSyncClick);
-          cleanups.push(() => syncBtn.removeEventListener("click", onSyncClick));
+          syncForm.addEventListener("submit", onSyncSubmit);
+          cleanups.push(() => syncForm.removeEventListener("submit", onSyncSubmit));
         }
 
         void loadBranches();

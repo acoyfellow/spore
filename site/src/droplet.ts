@@ -984,18 +984,14 @@ export const renderBoxView = <M>(h: Html.H<M>, p: BoxViewProps<M>) => {
                 ),
 
                 h.div.class("shrink-0 flex items-center gap-1.5 pl-2 border-l border-[var(--sp-hairline)]").children(
-                  p.boxMeta
+                  p.boxMeta && p.boxMeta.visibility !== "public"
                     ? h.button
                         .attr("type", "button")
                         .id("btn-inline-visibility")
                         .attr("title", "Box visibility (editable in Settings)")
-                        .class(
-                          p.boxMeta.visibility === "public"
-                            ? "hidden min-[520px]:inline-flex sp-badge sp-badge-live cursor-pointer"
-                            : "hidden min-[520px]:inline-flex sp-badge cursor-pointer"
-                        )
+                        .class("hidden min-[520px]:inline-flex sp-badge cursor-pointer")
                         .on("click", p.onOpenDrawer("settings"))
-                        .children(p.boxMeta.visibility === "public" ? "Public" : "Private")
+                        .children("Private")
                     : h.span.class("hidden").children(""),
                   h.button
                     .id("btn-toggle-display")
