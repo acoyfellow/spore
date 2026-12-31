@@ -285,6 +285,45 @@ test("real workerd E2E: Linux 7.3 kernel boot, measured bootMs, kw_warden symlin
     assert.equal(jsgPatched.data.leakedBytes, 0);
     assert.match(jsgPatched.data.proofDigest, /^[0-9a-f]{64}$/);
 
+    const ptyOutput = await new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/pty?box=${encodeURIComponent(box)}&cols=80&rows=24`);
+      ws.binaryType = "arraybuffer";
+      const dec = new TextDecoder();
+      let buf = "";
+      let cprReplied = false;
+      const timer = setTimeout(() => {
+        try { ws.close(); } catch {}
+        reject(new Error(`Timed out waiting for WORKERD_BIN_OK; got: ${JSON.stringify(buf)}`));
+      }, 10_000);
+      ws.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error("workerd /ws/pty WebSocket error"));
+      };
+      ws.onmessage = (ev) => {
+        if (typeof ev.data === "string") {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "ready") {
+            setTimeout(() => ws.send(new TextEncoder().encode("echo WORKERD_BIN_OK\r")), 250);
+          }
+          return;
+        }
+        if (ev.data instanceof ArrayBuffer) {
+          const text = dec.decode(new Uint8Array(ev.data), { stream: true });
+          buf += text;
+          if (!cprReplied && text.includes("\u001b[6n")) {
+            cprReplied = true;
+            ws.send(new TextEncoder().encode("\u001b[1;25R"));
+          }
+          if (buf.includes("WORKERD_BIN_OK")) {
+            clearTimeout(timer);
+            try { ws.close(1000, "done"); } catch {}
+            resolve(buf);
+          }
+        }
+      };
+    });
+    assert.match(ptyOutput, /WORKERD_BIN_OK/);
+
     const radarScan = await apiJson(baseUrl, `/api/hacktron/nday-radar/scan?box=${box}`, {
       method: "POST",
       headers: { "content-type": "application/json" },

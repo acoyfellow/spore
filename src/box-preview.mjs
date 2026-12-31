@@ -579,8 +579,9 @@ async function runWorkerPreviewInLoader({
     } catch {
       querySearch = "";
     }
+    const forwardMethod = method === "HEAD" ? "GET" : method;
     const forwarded = new Request(URL_SCHEME + PREVIEW_HOST + normalizeRoute(subpath) + querySearch, {
-      method,
+      method: forwardMethod,
       headers,
       body,
     });
@@ -594,6 +595,10 @@ async function runWorkerPreviewInLoader({
       }
     }
     const output = mergePreviewHeaders(response, previewHeaders);
+    if (method === "HEAD") {
+      await output.body?.cancel();
+      return new Response(null, { status: output.status, statusText: output.statusText, headers: output.headers });
+    }
     if (!appBase || !isRead || !/^text\/html\b/i.test(output.headers.get("content-type") || "")) {return output;}
     for (const name of ["content-length", "etag"]) {output.headers.delete(name);}
     const inlineScript = cspAllowsInlineScript(output.headers.get("content-security-policy"));
@@ -606,8 +611,17 @@ async function runWorkerPreviewInLoader({
       const asset = serveDeclaredAsset("worker-binding-missing");
       if (asset) {return asset;}
     }
-    if (/no such module\s+"[^"]+"/i.test(errMessage) || (missingBinding && hasDocument && isRoot)) {
-      return serveDocument(missingBinding ? "worker-binding-missing" : "worker-module-unresolved", errMessage);
+    if (
+      /no such module\s+"[^"]+"/i.test(errMessage) ||
+      (missingBinding && hasDocument && isRoot) ||
+      (isRead && isRoot && /Exported value's prototype chain does not end in Object|does not implement fetch/i.test(errMessage))
+    ) {
+      const reason = missingBinding
+        ? "worker-binding-missing"
+        : /Exported value's prototype chain does not end in Object|does not implement fetch/i.test(errMessage)
+          ? "worker-no-fetch"
+          : "worker-module-unresolved";
+      return serveDocument(reason, errMessage);
     }
     return previewJson(previewHeaders, 502, {
       ok: false,

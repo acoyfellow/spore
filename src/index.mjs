@@ -1756,6 +1756,7 @@ export class LinuxBox extends DurableObject {
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
+    server.binaryType = "arraybuffer";
     server.accept();
     this.activeDisplaySockets.add(server);
 

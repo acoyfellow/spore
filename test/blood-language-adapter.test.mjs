@@ -22,7 +22,7 @@ test("evaluateBlood refuses tampered blood binary digest", () => {
   try {
     writeFileSync(join(fakeDir, "blood"), "#!/bin/sh\necho fake\n");
     assert.throws(
-      () => evaluateBlood("examples/blood/main.blood", { dir: fakeDir, action: "check" }),
+      () => evaluateBlood("examples/blood/main.blood", { dir: fakeDir, action: "check", target: BLOOD_PINS[`${process.platform}-${process.arch}`] ? `${process.platform}-${process.arch}` : "linux-arm64" }),
       /Unexpected blood digest/,
     );
   } finally {

@@ -51,11 +51,13 @@
       document.documentElement.classList.add('dark');
     }
   } catch {}
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
-    });
-  }
+  try {
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        try { navigator.serviceWorker.register('/sw.js').catch(() => {}); } catch {}
+      });
+    }
+  } catch {}
 </script>
 </head>
 <body class="bg-[var(--sp-canvas)] text-[var(--sp-text)] font-sans antialiased selection:bg-emerald-500/20">

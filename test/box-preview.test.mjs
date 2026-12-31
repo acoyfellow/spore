@@ -612,3 +612,62 @@ test("allows HTTPS iframes in static HTML preview CSP", async () => {
   const csp = res.headers.get("content-security-policy") || "";
   assert.match(csp, /frame-src 'self' data: blob: https:/);
 });
+
+test("handles HEAD requests on streaming worker previews and non-fetch ESM libraries", async () => {
+  const loader = {
+    get(_id, factory) {
+      return {
+        getEntrypoint() {
+          return {
+            async fetch(req) {
+              assert.equal(req.method, "GET");
+              const stream = new ReadableStream({
+                start(controller) {
+                  controller.enqueue(new TextEncoder().encode("data: ping\n\n"));
+                },
+              });
+              return new Response(stream, {
+                status: 200,
+                headers: { "content-type": "text/event-stream" },
+              });
+            },
+          };
+        },
+      };
+    },
+  };
+  const headRes = await serveBoxLivePreview({
+    env: { LOADER: loader },
+    boxName: "pocket-galaxy",
+    fileMap: new Map([["worker.js", new TextEncoder().encode("export default { fetch() {} }")]]),
+    request: new Request("https://spore.customer0.dev/apps/acoyfellow/pocket-galaxy/__cosmic/events", { method: "HEAD" }),
+  });
+  assert.equal(headRes.status, 200);
+  assert.equal(headRes.headers.get("content-type"), "text/event-stream");
+  assert.equal(headRes.body, null);
+
+  const libLoader = {
+    get() {
+      return {
+        getEntrypoint() {
+          return {
+            fetch() {
+              throw new Error("Exported value's prototype chain does not end in Object.");
+            },
+          };
+        },
+      };
+    },
+  };
+  const libRes = await serveBoxLivePreview({
+    env: { LOADER: libLoader },
+    boxName: "s0",
+    fileMap: new Map([
+      ["index.mjs", new TextEncoder().encode("export const x = 1;")],
+      ["README.md", new TextEncoder().encode("# s0\n\nWorld-building kit.")],
+    ]),
+    request: new Request("https://spore.customer0.dev/apps/acoyfellow/s0/"),
+  });
+  assert.equal(libRes.status, 200);
+  assert.equal(libRes.headers.get("x-spore-preview-fallback"), "worker-no-fetch");
+});

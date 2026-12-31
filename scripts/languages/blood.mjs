@@ -9,17 +9,16 @@ export const BLOOD_PINS = {
   "linux-arm64": "352096ddb14ad462c8464e39ce1c2222098fda6a1f8b16ab679fafea10199853",
 };
 
-export function evaluateBlood(file, { dir = process.env.BLOOD_DIR, action = "run", repeat = 1, expected } = {}) {
-  const target = `${process.platform}-${process.arch}`;
-  const expectedHash = BLOOD_PINS[target];
-  if (!expectedHash) {
-    throw new Error(`Unsupported Blood target: ${target}`);
+export function evaluateBlood(file, { dir = process.env.BLOOD_DIR, action = "run", repeat = 1, expected, target = `${process.platform}-${process.arch}` } = {}) {
+  if (!["check", "test", "run", "bench"].includes(action) || !Number.isInteger(repeat) || repeat < 1 || repeat > 20) {
+    throw new Error("Invalid action or repeat count");
   }
   if (!dir) {
     throw new Error(`Set BLOOD_DIR to the pinned Blood v0.0.28 (${target}) toolchain`);
   }
-  if (!["check", "test", "run", "bench"].includes(action) || !Number.isInteger(repeat) || repeat < 1 || repeat > 20) {
-    throw new Error("Invalid action or repeat count");
+  const expectedHash = BLOOD_PINS[target];
+  if (!expectedHash) {
+    throw new Error(`Unsupported Blood target: ${target}`);
   }
   const root = realpathSync(dir);
   const binPath = realpathSync(join(root, "blood"));

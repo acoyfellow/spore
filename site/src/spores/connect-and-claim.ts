@@ -173,10 +173,16 @@ export const WatchPopoverMount = Mount.make(
               const keyJson = (await keyRes.json().catch(() => ({}))) as { ok?: boolean; publicKey?: string };
               let endpoint = "";
               let keys: { p256dh?: string; auth?: string } = {};
+              let hasServiceWorker = false;
+              try {
+                hasServiceWorker = typeof navigator !== "undefined" && "serviceWorker" in navigator;
+              } catch {
+                hasServiceWorker = false;
+              }
               if (
                 typeof window !== "undefined" &&
                 "Notification" in window &&
-                "serviceWorker" in navigator &&
+                hasServiceWorker &&
                 "PushManager" in window &&
                 keyJson.publicKey
               ) {
