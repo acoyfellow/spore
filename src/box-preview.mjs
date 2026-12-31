@@ -4,7 +4,7 @@ import { readBucketBindings } from "./preview-bucket.mjs";
 import { PREVIEW_OBJECTS_ENV, readObjectBindings } from "./preview-objects.mjs";
 import { attachPreviewBindings, readAssetConfig } from "./preview-assets.mjs";
 import { cspAllowsInlineScript, readPreflight, rebasePreviewHtml } from "./preview-urls.mjs";
-import { loadPrebuiltFiles } from "./preview-prebuilt.mjs";
+import { loadPrebuiltFiles, readBucketSeeds, readScratchSecrets } from "./preview-prebuilt.mjs";
 import { PREVIEW_COMPILER_VERSION, buildPreviewModuleGraph } from "./preview-modules.mjs";
 import {
   basePath,
@@ -459,14 +459,17 @@ async function buildPreviewWorkerCode({ workspace, entryPath, prebuiltBucket, ob
   const config = readWranglerConfig(workspace);
   const prebuilt = await loadPrebuiltFiles(workspace, prebuiltBucket);
   const graph = await buildPreviewModuleGraph(workspace, entryPath, { rules: config?.rules, prebuilt });
-  const bindings = { assets: readAssetConfig(config), objects: objects ? readObjectBindings(config) : [], buckets: objects ? readBucketBindings(config) : [] };
+  const seeds = readBucketSeeds(workspace);
+  const secretNames = objects ? readScratchSecrets(workspace) : [];
+  const secrets = secretNames.length > 0 ? await objects.secretValues(secretNames) : {};
+  const bindings = { assets: readAssetConfig(config), objects: objects ? readObjectBindings(config) : [], buckets: objects ? readBucketBindings(config).map((item) => ({ ...item, seeds: seeds.get(item.binding) || [] })) : [] };
   const { mainModule, modules } = attachPreviewBindings(graph, new Map([...prebuilt, ...workspace]), bindings, contentTypeFor);
   return {
     compatibilityDate: PREVIEW_COMPATIBILITY_DATE,
     mainModule,
     modules,
     globalOutbound: null,
-    ...(objects ? { env: { [PREVIEW_OBJECTS_ENV]: objects } } : {}),
+    env: { ...config?.vars, ...secrets, ...(objects ? { [PREVIEW_OBJECTS_ENV]: objects } : {}) },
   };
 }
 

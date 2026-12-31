@@ -112,7 +112,7 @@ test("previews get only the scratch stub and the host refuses changed code", asy
   } };
   const base = { env: { LOADER, SPORE: "production" }, boxName: "b", isolateScope: "b", fileMap };
   await serveBoxLivePreview(base);
-  assert.equal(seen.code.env, undefined);
+  assert.deepEqual(seen.code.env, {});
   assert.doesNotMatch(seen.id, /-do$/);
   let target;
   await serveBoxLivePreview({ ...base, createObjects: (props) => {target = props; return "stub";} });
@@ -125,4 +125,13 @@ test("previews get only the scratch stub and the host refuses changed code", asy
   loadPreviewObjectWorker({ env: { LOADER }, target, readFileMap: async () => ({ ...fileMap, "new.js": "" }), objects: "stub" });
   await assert.rejects(seen.build(), /preview code changed/);
   assert.notEqual(previewObjectHostName("b"), "b");
+});
+
+test("scratch secrets are random, stable for one host and different between hosts", () => {
+  const { host } = createHost();
+  const first = host.secretValues(["KEY", "OTHER"]);
+  assert.ok(first.KEY.length >= 64);
+  assert.notEqual(first.KEY, first.OTHER);
+  assert.deepEqual(host.secretValues(["KEY", "OTHER"]), first);
+  assert.notEqual(createHost().host.secretValues(["KEY"]).KEY, first.KEY);
 });

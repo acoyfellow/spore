@@ -173,6 +173,7 @@ import { runVekletLab } from "./veklet.mjs";
 import { runTriadSwarm } from "./spores/heal-swarm.mjs";
 import { buildBoxPreviewManifest, detectPreviewEntrypoint, loadPreviewObjectWorker, serveBoxLivePreview } from "./box-preview.mjs";
 import { createPreviewBuckets } from "./preview-bucket.mjs";
+import { readSeedFile } from "./preview-prebuilt.mjs";
 import { PREVIEW_TICKET_HEADER, createPreviewObjectHost, previewObjectHostName } from "./preview-objects.mjs";
 import { cspAllowsInlineScript } from "./preview-urls.mjs";
 import { applyBoardClaim, applyBoardPost, buildBoardStatus, validBoardSessionId, validBoardTaskId } from "./board.mjs";
@@ -810,6 +811,10 @@ export class LinuxBox extends DurableObject {
     this.previewBuckets ||= createPreviewBuckets({ storage: this.ctx.storage });
     if (!["head", "get", "put", "delete", "list"].includes(operation)) {throw new TypeError("Unknown preview bucket operation");}
     return this.previewBuckets[operation](bucket, ...args);
+  }
+
+  previewSecretValues(names) {
+    return this.getPreviewObjectHost().secretValues(names);
   }
 
   previewObjectTicket(target, className, key) {
@@ -9414,6 +9419,14 @@ export class PreviewObjects extends WorkerEntrypoint {
 
   bucketCall(bucket, operation, args) {
     return this.host().previewBucketCall(bucket, operation, args);
+  }
+
+  secretValues(names) {
+    return this.host().previewSecretValues(names);
+  }
+
+  seedFile(sha256, range) {
+    return readSeedFile(this.env.SPORE_BINS, sha256, range);
   }
 
   objectTicket(className, key) {

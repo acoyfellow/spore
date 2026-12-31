@@ -10,6 +10,8 @@ const PACKAGES = [
   { name: "effect", entries: { index: 'export * from "effect";', "http-api": 'export * from "effect/http-api";' } },
   { name: "sucrase", entries: { index: 'export { transform } from "sucrase";' } },
 ];
+const SCRATCH_SECRETS = ["SPORE_SESSION_SECRET"];
+const BUCKET_FILES = ["manifest.json", "unkernel/initrd-f0758ed6.cpio", "qjs", "jq", "sqlite3"];
 const IMPRINT_STUB = 'export const BUILD_IMPRINT = Object.freeze({ schema: "spore.build-imprint.v1", gitSha: "", sourceImprintSha: "", fileCount: 0, ssrSha256: "", distIndexSha256: "", builtAt: "" });\n';
 
 function bundlePackage({ name, entries }, work) {
@@ -40,6 +42,26 @@ function bundlePackage({ name, entries }, work) {
   return [[`node_modules/${name}/package.json`, Buffer.from(`${JSON.stringify({ name, version, type: "module", exports })}\n`)], ...files];
 }
 
+function runWrangler(args, attempts = 3) {
+  try {
+    execFileSync(path.join(ROOT, "node_modules/.bin/wrangler"), ["r2", "object", ...args, "--remote"], {
+      stdio: ["ignore", "ignore", "inherit"],
+      env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID },
+    });
+  } catch (error) {
+    if (attempts <= 1) {throw error;}
+    runWrangler(args, attempts - 1);
+  }
+}
+
+function downloadBucketFiles(work) {
+  return BUCKET_FILES.map((key, index) => {
+    const file = path.join(work, `bucket-${index}`);
+    runWrangler(["get", `${BUCKET}/${key}`, "--file", file]);
+    return [key, readFileSync(file)];
+  });
+}
+
 function readSiteBuild() {
   const base = path.join(ROOT, "site/dist");
   return readdirSync(base, { recursive: true, withFileTypes: true })
@@ -60,19 +82,20 @@ try {
   ].sort(([a], [b]) => (a < b ? -1 : 1));
   const files = {};
   for (const [file, bytes] of outputs) {files[file] = { sha256: await sha256Hex(bytes), bytes: bytes.length };}
-  const manifest = `${JSON.stringify({ schema: "spore.preview-prebuilt.v1", files }, null, 2)}\n`;
+  const bucketOutputs = downloadBucketFiles(work);
+  const seeds = {};
+  for (const [key, bytes] of bucketOutputs) {seeds[key] = { sha256: await sha256Hex(bytes), bytes: bytes.length };}
+  const manifest = `${JSON.stringify({ schema: "spore.preview-prebuilt.v1", scratchSecrets: SCRATCH_SECRETS, buckets: { SPORE_BINS: seeds }, files }, null, 2)}\n`;
   const target = path.join(ROOT, PREBUILT_MANIFEST);
   if (process.argv.includes("--check")) {
     if (readFileSync(target, "utf8") !== manifest) {throw new Error(`${PREBUILT_MANIFEST} is out of date: run node scripts/sync-preview-prebuilt.mjs`);}
   } else {
     if (!process.argv.includes("--no-r2")) {
-      for (const [file, bytes] of outputs) {
-        const blob = path.join(work, files[file].sha256);
+      for (const [name, bytes] of [...bucketOutputs, ...outputs]) {
+        const { sha256 } = files[name] || seeds[name];
+        const blob = path.join(work, sha256);
         writeFileSync(blob, bytes);
-        execFileSync(path.join(ROOT, "node_modules/.bin/wrangler"), ["r2", "object", "put", `${BUCKET}/${PREBUILT_PREFIX}${files[file].sha256}`, "--file", blob, "--remote"], {
-          stdio: "inherit",
-          env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID },
-        });
+        runWrangler(["put", `${BUCKET}/${PREBUILT_PREFIX}${sha256}`, "--file", blob]);
       }
     }
     writeFileSync(target, manifest);

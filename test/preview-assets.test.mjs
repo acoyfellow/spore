@@ -78,7 +78,7 @@ test("previews hand assets to the isolate and leave custom-domain html untouched
   const mounted = await run("/apps/o/site");
   assert.equal(mounted.code.mainModule, "__spore_preview__/main.js");
   assert.equal(mounted.code.globalOutbound, null);
-  assert.equal(mounted.code.env, undefined);
+  assert.deepEqual(mounted.code.env, {});
   assert.match(mounted.body, /src="\/apps\/o\/site\/app\.js"/);
   assert.equal(mounted.length, null);
   assert.equal((await run("")).body, html);

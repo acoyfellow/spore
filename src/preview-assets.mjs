@@ -69,7 +69,7 @@ export function createEnvExtender({ assets, objects, buckets = [], internal }) {
     if (assets) {rest[assets.binding] = assets.value;}
     if (stub) {
       for (const { binding, className } of objects) {rest[binding] = createPreviewNamespace(stub, className);}
-      for (const { binding, bucket } of buckets) {rest[binding] = createPreviewBucket(stub, bucket);}
+      for (const { binding, bucket, seeds } of buckets) {rest[binding] = createPreviewBucket(stub, bucket, seeds);}
     }
     return rest;
   };

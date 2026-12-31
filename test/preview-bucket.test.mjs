@@ -8,7 +8,7 @@ import { PREVIEW_OBJECTS_ENV } from "../src/preview-objects.mjs";
 const buckets = [{ binding: "FILES", bucket: "files" }, { binding: "OTHER", bucket: "other" }];
 const limits = { keyBytes: 64, metadataBytes: 200, fileBytes: 20, totalBytes: 40, files: 4, chunkBytes: 4 };
 
-async function createEnv() {
+async function createEnv(seeds = []) {
   const db = new DatabaseSync(":memory:");
   const storage = {
     sql: { exec: (query, ...args) => {
@@ -23,8 +23,9 @@ async function createEnv() {
   const store = createPreviewBuckets({ storage, now: () => state.at, limits });
   const graph = attachPreviewBindings({ mainModule: "a.js", modules: {} }, new Map(), { buckets }, () => "");
   const { createEnvExtender } = await import(`data:text/javascript,${encodeURIComponent(graph.modules["__spore_preview__/runtime.js"])}`);
-  const stub = { bucketCall: async (bucket, operation, args) => structuredClone(await store[operation](bucket, ...structuredClone(args))) };
-  const env = createEnvExtender({ assets: null, objects: [], buckets, internal: PREVIEW_OBJECTS_ENV })({ [PREVIEW_OBJECTS_ENV]: stub });
+  const seedFile = async (sha256, range) => ({ bytes: new TextEncoder().encode("pinned").slice(range?.offset ?? 0), range: { offset: range?.offset ?? 0, length: 6 - (range?.offset ?? 0) } });
+  const stub = { seedFile, bucketCall: async (bucket, operation, args) => structuredClone(await store[operation](bucket, ...structuredClone(args))) };
+  const env = createEnvExtender({ assets: null, objects: [], buckets: buckets.map((item) => ({ ...item, seeds: item.binding === "FILES" ? seeds : [] })), internal: PREVIEW_OBJECTS_ENV })({ [PREVIEW_OBJECTS_ENV]: stub });
   return { ...env, state, db };
 }
 
@@ -117,4 +118,16 @@ test("storage is capped across all buckets and overwrites free space", async () 
   await assert.rejects(FILES.put("f", ""), /storage is full/);
   await assert.rejects(FILES.put("k".repeat(65), ""), /Invalid preview bucket key/);
   await assert.rejects(FILES.put("d", "", { customMetadata: { k: "v".repeat(300) } }), /metadata is too large/);
+});
+
+test("pinned files fill in for missing keys and scratch writes win", async () => {
+  const { FILES, OTHER } = await createEnv([["boot", { sha256: "a".repeat(64), size: 6 }]]);
+  assert.equal((await FILES.head("boot")).size, 6);
+  assert.equal(await (await FILES.get("boot")).text(), "pinned");
+  assert.equal(await (await FILES.get("boot", { range: { offset: 3 } })).text(), "ned");
+  assert.equal(await OTHER.get("boot"), null);
+  assert.equal(await FILES.get("constructor"), null);
+  await FILES.put("boot", "mine");
+  assert.equal(await (await FILES.get("boot")).text(), "mine");
+  assert.equal((await FILES.head("boot")).size, 4);
 });

@@ -1,24 +1,57 @@
 export const PREBUILT_MANIFEST = "preview-prebuilt.json";
 export const PREBUILT_PREFIX = "preview-prebuilt/v1/sha256/";
 const LIMITS = Object.freeze({ files: 128, bytes: 16 * 1024 * 1024 });
+const SEED_LIMITS = Object.freeze({ files: 64, fileBytes: 16 * 1024 * 1024, keyLength: 1024 });
+const MAX_SECRETS = 16;
+const SHA256 = /^[0-9a-f]{64}$/;
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const SAFE_PATH = /^[A-Za-z0-9_@.-]+(?:\/[A-Za-z0-9_@.-]+)*$/;
 
 export async function sha256Hex(bytes) {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export function readPrebuiltEntries(workspace, limits = LIMITS) {
+function readManifest(workspace) {
   const raw = workspace.get(PREBUILT_MANIFEST);
-  if (!raw) {return [];}
-  let manifest;
+  if (!raw) {return null;}
   try {
-    manifest = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw));
+    return JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw));
   } catch {
     throw new Error(`Cannot parse ${PREBUILT_MANIFEST}`);
   }
+}
+
+export function readScratchSecrets(workspace) {
+  const names = readManifest(workspace)?.scratchSecrets ?? [];
+  if (!Array.isArray(names) || names.length > MAX_SECRETS || !names.every((name) => typeof name === "string" && IDENTIFIER.test(name))) {
+    throw new Error(`${PREBUILT_MANIFEST} has an invalid scratchSecrets list`);
+  }
+  return names;
+}
+
+export function readBucketSeeds(workspace, limits = SEED_LIMITS) {
+  const buckets = Object.entries(readManifest(workspace)?.buckets || {});
+  const entries = buckets.flatMap(([, files]) => Object.entries(files || {}));
+  const isValid = entries.length <= limits.files && entries.every(([key, file]) =>
+    key && key.length <= limits.keyLength && SHA256.test(String(file?.sha256)) && Number.isSafeInteger(file.bytes) && file.bytes >= 0 && file.bytes <= limits.fileBytes);
+  if (!isValid) {throw new Error(`${PREBUILT_MANIFEST} has an invalid bucket file`);}
+  return new Map(buckets.map(([binding, files]) => [binding, Object.entries(files || {}).map(([key, { sha256, bytes }]) => [key, { sha256, size: bytes }])]));
+}
+
+export async function readSeedFile(bucket, sha256, range) {
+  if (!SHA256.test(String(sha256))) {throw new TypeError("Invalid preview file hash");}
+  const object = await bucket?.get(`${PREBUILT_PREFIX}${sha256}`, range ? { range } : undefined);
+  if (!object) {throw new Error("The pinned preview file is not stored");}
+  const bytes = new Uint8Array(await object.arrayBuffer());
+  if (!range && (await sha256Hex(bytes)) !== sha256) {throw new Error("The pinned preview file does not match its sha256");}
+  return { bytes, range: object.range };
+}
+
+export function readPrebuiltEntries(workspace, limits = LIMITS) {
+  const manifest = readManifest(workspace);
   const entries = Object.entries(manifest?.files || {}).map(([path, file]) => ({ path, sha256: String(file?.sha256 || ""), bytes: Number(file?.bytes) }));
   const isValid = entries.every(({ path, sha256, bytes }) =>
-    SAFE_PATH.test(path) && !path.split("/").some((part) => part === "." || part === "..") && /^[0-9a-f]{64}$/.test(sha256) && Number.isSafeInteger(bytes) && bytes >= 0);
+    SAFE_PATH.test(path) && !path.split("/").some((part) => part === "." || part === "..") && SHA256.test(sha256) && Number.isSafeInteger(bytes) && bytes >= 0);
   if (!isValid) {throw new Error(`${PREBUILT_MANIFEST} has an invalid file entry`);}
   if (entries.length > limits.files || entries.reduce((sum, { bytes }) => sum + bytes, 0) > limits.bytes) {
     throw new Error(`${PREBUILT_MANIFEST} lists too many files or bytes`);

@@ -31,6 +31,14 @@ export function createPreviewObjectHost({ ctx, loadWorker, now = Date.now, limit
   };
 
   const host = {
+    secretValues(names) {
+      sql.exec("CREATE TABLE IF NOT EXISTS preview_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL)");
+      return Object.fromEntries(names.map((name) => {
+        sql.exec("INSERT INTO preview_secrets (name, value) VALUES (?, ?) ON CONFLICT(name) DO NOTHING", name, `${crypto.randomUUID()}${crypto.randomUUID()}`);
+        return [name, sql.exec("SELECT value FROM preview_secrets WHERE name = ?", name).toArray()[0].value];
+      }));
+    },
+
     issueTicket(object) {
       const at = now();
       for (const [id, { expires }] of tickets) {if (expires <= at) {tickets.delete(id);}}

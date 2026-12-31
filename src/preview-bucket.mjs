@@ -174,15 +174,26 @@ function makeObject(data) {
   };
 }
 
-export function createPreviewBucket(stub, bucket) {
+export function createPreviewBucket(stub, bucket, seeds = []) {
+  const pinned = new Map(seeds);
+  const describeSeed = (key) => {
+    const seed = pinned.get(key);
+    return seed ? { key, size: seed.size, etag: seed.sha256.slice(0, 32), version: seed.sha256, uploaded: 0, httpMetadata: {}, customMetadata: {} } : null;
+  };
   const call = (operation, ...args) => stub.bucketCall(bucket, operation, args);
   return {
     async head(key) {
-      const data = await call("head", String(key));
+      const data = (await call("head", String(key))) || describeSeed(String(key));
       return data && makeObject(data);
     },
     async get(key, options = {}) {
-      const found = await call("get", String(key), { range: readRange(options.range), onlyIf: readConditions(options.onlyIf) });
+      const range = readRange(options.range);
+      let found = await call("get", String(key), { range, onlyIf: readConditions(options.onlyIf) });
+      const seed = found ? null : pinned.get(String(key));
+      if (seed) {
+        const file = await stub.seedFile(seed.sha256, range);
+        found = { object: { ...describeSeed(String(key)), range: file.range }, bytes: file.bytes };
+      }
       if (!found) {return null;}
       const object = makeObject(found.object);
       if (!found.bytes) {return object;}

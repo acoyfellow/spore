@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { buildPreviewModuleGraph } from "../src/preview-modules.mjs";
-import { PREBUILT_MANIFEST, PREBUILT_PREFIX, loadPrebuiltFiles, readPrebuiltEntries, sha256Hex } from "../src/preview-prebuilt.mjs";
+import { PREBUILT_MANIFEST, PREBUILT_PREFIX, loadPrebuiltFiles, readBucketSeeds, readPrebuiltEntries, readScratchSecrets, readSeedFile, sha256Hex } from "../src/preview-prebuilt.mjs";
 
 const encode = (text) => new TextEncoder().encode(text);
 const readRoot = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -84,4 +84,29 @@ test("Spore's prebuilt package versions match its lockfile", async () => {
     const text = `${JSON.stringify({ name, version: lock[`node_modules/${name}`].version, type: "module", exports })}\n`;
     assert.equal(files[`node_modules/${name}/package.json`].sha256, await sha256Hex(encode(text)), `run node scripts/sync-preview-prebuilt.mjs after changing ${name}`);
   }
+});
+
+test("scratch secrets and bucket files are validated", () => {
+  const workspace = (manifest) => new Map([[PREBUILT_MANIFEST, JSON.stringify(manifest)]]);
+  const sha256 = "a".repeat(64);
+  assert.deepEqual(readScratchSecrets(new Map()), []);
+  assert.deepEqual(readScratchSecrets(workspace({ scratchSecrets: ["KEY"] })), ["KEY"]);
+  for (const scratchSecrets of ["KEY", ["A;B"], [1], Array.from({ length: 17 }, (_, index) => `K${index}`)]) {
+    assert.throws(() => readScratchSecrets(workspace({ scratchSecrets })), /invalid scratchSecrets/);
+  }
+  assert.equal(readBucketSeeds(new Map()).size, 0);
+  assert.deepEqual(readBucketSeeds(workspace({ buckets: { FILES: { "a/b": { sha256, bytes: 3 } } } })).get("FILES"), [["a/b", { sha256, size: 3 }]]);
+  for (const file of [{ sha256: "../../secret", bytes: 1 }, { sha256, bytes: -1 }, { sha256, bytes: 1e9 }, null]) {
+    assert.throws(() => readBucketSeeds(workspace({ buckets: { FILES: { a: file } } })), /invalid bucket file/);
+  }
+});
+
+test("pinned bucket files are only readable by hash and whole reads are verified", async () => {
+  const { blobs, files, bucket } = await setup({ "a": "good" }, {});
+  const { sha256 } = files.a;
+  assert.equal(new TextDecoder().decode((await readSeedFile(bucket, sha256)).bytes), "good");
+  await assert.rejects(readSeedFile(bucket, "../../private"), /Invalid preview file hash/);
+  await assert.rejects(readSeedFile(bucket, "b".repeat(64)), /not stored/);
+  blobs.set(`${PREBUILT_PREFIX}${sha256}`, encode("evil"));
+  await assert.rejects(readSeedFile(bucket, sha256), /does not match/);
 });

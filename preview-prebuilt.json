@@ -1,5 +1,32 @@
 {
   "schema": "spore.preview-prebuilt.v1",
+  "scratchSecrets": [
+    "SPORE_SESSION_SECRET"
+  ],
+  "buckets": {
+    "SPORE_BINS": {
+      "manifest.json": {
+        "sha256": "9e46797fb5e23d067c094a5ee82505fc2adb48c1d867a2597a2c73aeaf31353e",
+        "bytes": 6086
+      },
+      "unkernel/initrd-f0758ed6.cpio": {
+        "sha256": "7df979660b5b969d6b0dbb72625589bb0a34b90887e243996bb0aedbadf7d801",
+        "bytes": 1607040
+      },
+      "qjs": {
+        "sha256": "2c005c7171424a598d31c53c8dc4a0ae2e4958eb6fbb37908c885a307c78187c",
+        "bytes": 2546640
+      },
+      "jq": {
+        "sha256": "8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309",
+        "bytes": 1797688
+      },
+      "sqlite3": {
+        "sha256": "5ead45cc16821d60b85c1ac1375a67b5ff1f87b10a45365f1417fb261ac2d87a",
+        "bytes": 1347712
+      }
+    }
+  },
   "files": {
     "node_modules/effect/chunk-HZ2DE5V3.mjs": {
       "sha256": "9b42b35aafe1cbe940e1d711f6cb6129a048a5777500eeddc3d6792f15259a5d",
