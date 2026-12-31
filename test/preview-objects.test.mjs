@@ -39,6 +39,8 @@ test("only local, well-formed Durable Object bindings are provided", () => {
   assert.deepEqual(read([{ name: "BOX", class_name: "Box" }]), objects);
   assert.deepEqual(read([{ name: "BOX", class_name: "Box", script_name: "production" }, { name: "A;B", class_name: "Box" }, { name: "A" }, null]), []);
   assert.deepEqual(readObjectBindings(null), []);
+  const many = Array.from({ length: 40 }, (_, index) => ({ name: `B${index}`, class_name: `C${index}` }));
+  assert.equal(read(many).length, 40);
 });
 
 test("the preview namespace maps ids, fetch and methods onto the scratch stub", async () => {

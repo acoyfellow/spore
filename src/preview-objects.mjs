@@ -3,7 +3,7 @@ export const PREVIEW_TICKET_HEADER = "x-spore-preview-ticket";
 const TICKET_MS = 10_000;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const isIdentifier = (value) => typeof value === "string" && IDENTIFIER.test(value);
-const LIMITS = Object.freeze({ bindings: 16, objects: 32, keyLength: 1024, idleMs: 24 * 60 * 60 * 1000 });
+const LIMITS = Object.freeze({ bindings: 64, objects: 128, keyLength: 1024, idleMs: 24 * 60 * 60 * 1000 });
 
 export function readObjectBindings(config) {
   const declared = config?.durable_objects?.bindings;

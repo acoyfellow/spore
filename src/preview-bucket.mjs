@@ -1,5 +1,5 @@
 const BINDING = /^[A-Za-z_$][\w$]*$/;
-const LIMITS = Object.freeze({ buckets: 16, keyBytes: 1024, metadataBytes: 8192, fileBytes: 8 * 1024 * 1024, totalBytes: 64 * 1024 * 1024, files: 1000, chunkBytes: 1024 * 1024 });
+const LIMITS = Object.freeze({ buckets: 64, keyBytes: 1024, metadataBytes: 8192, fileBytes: 8 * 1024 * 1024, totalBytes: 64 * 1024 * 1024, files: 1000, chunkBytes: 1024 * 1024 });
 const COLUMNS = "key, size, etag, version, uploaded, metadata";
 
 export function readBucketBindings(config) {
