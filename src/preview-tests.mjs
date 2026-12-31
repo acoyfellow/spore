@@ -1,5 +1,5 @@
 import { canonicalJsonString } from "./core/primitives.mjs";
-import { BUILD_RECEIPT_SCHEMA, SITE_TARGET, buildDeployment, buildSite, readBuildTarget, streamDeployment } from "./preview-build.mjs";
+import { BUILD_RECEIPT_SCHEMA, SITE_TARGET, buildDeployment, buildSite, compileSite, readBuildTarget, streamDeployment } from "./preview-build.mjs";
 import { CHECK_RECEIPT_SCHEMA, CHECK_RUNNER, CHECK_RUNTIME, MAX_OUTPUT_CHARS, listChecks, readCheckCommand, wrapScript } from "./preview-checks.mjs";
 import { findStaleTestFiles, hashSources, loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
 import { RELEASE_RECEIPT_SCHEMA, findCheckProblem, judgeRelease, readReleasePolicy } from "./preview-release.mjs";
@@ -501,17 +501,19 @@ async function serveReleaseReceipt({ release, receipts, checks, identity, box, w
   return reply({ ok: signed.receipt.ok, ...signed });
 }
 
-export async function buildIdentified({ workspace, config, bucket, commit, aliases = null, loader = null }) {
+export async function buildIdentified({ workspace, config, bucket, commit, aliases = null, loader = null, siteLoader = null }) {
+  const site = siteLoader ? await compileSite({ workspace, bucket, loader: siteLoader }) : null;
   const pinned = await loadPrebuiltFiles(workspace, bucket, { tests: true });
-  const built = loader ? await buildSite({ workspace, bucket, commit, loader }) : await buildDeployment({ workspace, config, bucket, commit, pinned, aliases });
+  const built = loader ? await buildSite({ workspace, bucket, commit, loader }) : await buildDeployment({ workspace, config, bucket, commit, pinned, aliases, site });
   return { built, identity: await identifyRun(readRepoFiles(workspace, pinned)) };
 }
 
-async function serveBuild({ env, workspace, config, target, commit, box, worker, sign, reply }) {
+async function serveBuild({ env, workspace, config, target, site, commit, box, worker, sign, reply }) {
   let built;
   let identity;
   try {
-    let source = { config };
+    if (site !== null && (site !== "source" || target !== null)) {throw new Error("Only ?build&site=source, without a target, is supported");}
+    let source = { config, siteLoader: site ? env.LOADER : null };
     if (target === SITE_TARGET) {source = { loader: env.LOADER };} else if (target !== null) {source = readBuildTarget(workspace, target);}
     ({ built, identity } = await buildIdentified({ workspace, bucket: env.SPORE_BINS, commit, ...source }));
   } catch (error) {
@@ -542,7 +544,7 @@ export async function servePreviewTest({ env, request, workspace, config = null,
   }
   if (file === null && request.method === "GET") {return reply({ ok: true, box, files: available, checks: listChecks(workspace) });}
   if (request.method !== "POST") {return new Response(null, { status: 405, headers: { allow: "GET, POST" } });}
-  if (file === null && url.searchParams.has("build")) {return serveBuild({ env, workspace, config, target: url.searchParams.get("target"), commit: url.searchParams.get("commit"), box, worker, sign, reply });}
+  if (file === null && url.searchParams.has("build")) {return serveBuild({ env, workspace, config, target: url.searchParams.get("target"), site: url.searchParams.get("site"), commit: url.searchParams.get("commit"), box, worker, sign, reply });}
   if (release || (file === null && url.searchParams.has("suite"))) {return serveSuiteReceipt({ release, env, request, workspace, available, box, worker, sign, verify, reply });}
   const check = file === null ? url.searchParams.get("check") : null;
   const target = check === null ? null : readCheckCommand(workspace, check);

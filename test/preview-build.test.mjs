@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { createDeployConfig, readDeployment } from "../scripts/build-in-spore.mjs";
 import { computeSiteBuildImprint } from "../src/deploy-cas.mjs";
-import { hashSiteSources } from "../src/preview-build.mjs";
+import { buildDeployment, hashSiteSources } from "../src/preview-build.mjs";
 import { hashSettings } from "../src/deploy-settings.mjs";
 import { PREBUILT_PREFIX, hashSources } from "../src/preview-prebuilt.mjs";
 import { servePreviewTest } from "../src/preview-tests.mjs";
@@ -111,6 +111,30 @@ test("a build that cannot be current says why", async () => {
   await refused({ config: null }, undefined, /no main file/);
   await refused({ files: { "src/index.ts": 'import "./gone.mjs";' } }, undefined, /gone\.mjs/);
   assert.notEqual((await (await createHost()).build(undefined, "GET")).status, 422);
+});
+
+test("a build from site sources drops every pinned site file and works after an edit", async () => {
+  const { build, workspace, pinned, publicKey } = await createHost({ siteInput: "edited", siteStyle: "b{}" });
+  const bucket = { get: async (key) => {
+    const text = Object.values(pinned).find((value) => key.endsWith(sha256(value)));
+    return { size: text.length, arrayBuffer: async () => encoder.encode(text).buffer };
+  } };
+  const site = new Map([["index.html", encoder.encode("new")], ["assets/b.js", encoder.encode("b()")]]);
+  const options = { workspace, config: CONFIG, bucket, commit: COMMIT };
+  const { summary, files } = await buildDeployment({ ...options, site });
+  assert.deepEqual([...files.keys()].filter((path) => path.startsWith("assets/")).sort((a, b) => (a < b ? -1 : 1)), ["assets/assets/b.js", "assets/imprint.json", "assets/index.html"]);
+  const imprint = JSON.parse(decoder.decode(files.get("assets/imprint.json").bytes));
+  assert.deepEqual([summary.site, imprint.distIndexSha256, imprint.ssrSha256, imprint.sourceImprintSha], ["source", sha256("new"), "", (await hashSiteSources(workspace)).sourceImprintSha]);
+  await assert.rejects(buildDeployment(options), /built from different source files/);
+  await assert.rejects(buildDeployment({ ...options, config: { main: "src/index.ts" }, site }), /Only a Worker that serves site\/dist\//);
+  for (const query of ["site=pinned", "site=", "site=source&target=site"]) {
+    const { status, bytes } = await build(`commit=${COMMIT}&${query}`);
+    assert.equal(status, 422);
+    await assert.rejects(readDeployment(bytes, { publicKey, commit: COMMIT }), /Only \?build&site=source/);
+  }
+  const current = await createHost();
+  const { bytes } = await current.build();
+  await assert.rejects(readDeployment(bytes, { publicKey: current.publicKey, commit: COMMIT, script: "app", site: "source" }), /has a pinned site/);
 });
 
 test("the page renderer is compiled from site sources, not from its pinned bundle", async () => {

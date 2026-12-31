@@ -25,6 +25,7 @@ const SOURCE_WORKERS = new Map([
 export const SITE_TARGET = "site";
 const SITE_SCRIPT = "spore-site";
 const SITE_PUBLIC = "site/public/";
+const SITE_DIST = "site/dist/";
 const encoder = new TextEncoder();
 const toBytes = (value) => (typeof value === "string" ? encoder.encode(value) : new Uint8Array(value));
 const isSiteFile = (path) => path.startsWith("site/src/") || path.startsWith("site/public/") || SITE_FILES.has(path);
@@ -51,16 +52,16 @@ function findMissingImport(files) {
   return "";
 }
 
-async function createImprint({ workspace, config, prebuilt, assetRoot, commit }) {
+async function createImprint({ workspace, config, prebuilt, assetRoot, commit, isSource }) {
   const site = await hashSiteSources(workspace);
-  if (site.sourceImprintSha !== readSiteSourcesHash(workspace)) {throw new Error(`${assetRoot || "The site"} was built from different source files. Rebuild it and update the pinned copy`);}
+  if (!isSource && site.sourceImprintSha !== readSiteSourcesHash(workspace)) {throw new Error(`${assetRoot || "The site"} was built from different source files. Rebuild it and update the pinned copy`);}
   const hash = async (path) => (prebuilt.has(path) ? sha256Hex(prebuilt.get(path)) : "");
   return {
     schema: "spore.build-imprint.v1",
     gitSha: commit,
     sourceImprintSha: site.sourceImprintSha,
     fileCount: site.fileCount,
-    ssrSha256: await hash(SITE_SSR),
+    ssrSha256: isSource ? "" : await hash(SITE_SSR),
     distIndexSha256: await hash(`${assetRoot}index.html`),
     settings: await hashSettings(config),
     builtAt: "",
@@ -75,17 +76,24 @@ export function readBuildTarget(workspace, name) {
   return { config: { ...config, main: `${target.folder}/${String(config?.main || "").replace(/^\.\//, "")}` }, aliases: target.aliases };
 }
 
-export async function buildDeployment({ workspace, config, bucket, commit, pinned = null, aliases = null }) {
+export async function buildDeployment({ workspace, config, bucket, commit, pinned = null, aliases = null, site = null }) {
   if (!COMMIT.test(String(commit))) {throw new Error(COMMIT_PROBLEM);}
   const main = String(config?.main || "").replace(/^\.\//, "");
   if (!workspace.has(main)) {throw new Error("wrangler.jsonc has no main file in this workspace");}
   const stale = await findStaleTestFiles(workspace);
-  if (!aliases && stale.length > 0) {throw new Error(`${stale.join(", ")} was built from different source files. Rebuild it and update the pinned copy`);}
+  if (!aliases && !site && stale.length > 0) {throw new Error(`${stale.join(", ")} was built from different source files. Rebuild it and update the pinned copy`);}
   const prebuilt = new Map(pinned || await loadPrebuiltFiles(workspace, bucket, { tests: true }));
   const assetRoot = config.assets?.directory ? `${config.assets.directory.replace(/^\.\/|\/+$/g, "")}/` : "";
+  if (site) {
+    if (assetRoot !== SITE_DIST) {throw new Error(`Only a Worker that serves ${SITE_DIST} can build its site from source`);}
+    for (const path of prebuilt.keys()) {
+      if (path.startsWith(assetRoot)) {prebuilt.delete(path);}
+    }
+    for (const [path, bytes] of site) {prebuilt.set(`${assetRoot}${path}`, bytes);}
+  }
   const files = new Map();
   if (!aliases && prebuilt.has(IMPRINT_MODULE)) {
-    const imprint = await createImprint({ workspace, config, prebuilt, assetRoot, commit });
+    const imprint = await createImprint({ workspace, config, prebuilt, assetRoot, commit, isSource: Boolean(site) });
     prebuilt.set(IMPRINT_MODULE, encoder.encode(`export const BUILD_IMPRINT = Object.freeze(${JSON.stringify(imprint, null, 2)});\n`));
     if (assetRoot) {files.set(`${ASSETS_FOLDER}/imprint.json`, { type: "Asset", bytes: encoder.encode(`${JSON.stringify(imprint, null, 2)}\n`) });}
   }
@@ -102,16 +110,23 @@ export async function buildDeployment({ workspace, config, bucket, commit, pinne
       if (path.startsWith(assetRoot)) {files.set(`${ASSETS_FOLDER}/${path.slice(assetRoot.length)}`, { type: "Asset", bytes: toBytes(bytes) });}
     }
   }
-  return summarizeBuild({ files, commit, script: String(config.name || ""), main: ENTRY });
+  const built = await summarizeBuild({ files, commit, script: String(config.name || ""), main: ENTRY });
+  if (assetRoot) {built.summary.site = site ? "source" : "pinned";}
+  return built;
 }
 
-export async function buildSite({ workspace, bucket, commit, loader, bundle = bundleSite, compileStyles = compileSiteStyles }) {
-  if (!COMMIT.test(String(commit))) {throw new Error(COMMIT_PROBLEM);}
+export async function compileSite({ workspace, bucket, loader, bundle = bundleSite, compileStyles = compileSiteStyles }) {
   const css = await compileStyles({ workspace, tools: await loadPrebuiltFiles(workspace, bucket, { tools: STYLE_FILES }), loader });
   const style = `assets/index-${(await sha256Hex(encoder.encode(css))).slice(0, 8)}.css`;
   const built = await bundle({ workspace, tools: await loadPrebuiltFiles(workspace, bucket, { tools: BUNDLE_FILES }), styles: [style], loader });
   const shared = [...workspace].filter(([path]) => path.startsWith(SITE_PUBLIC)).map(([path, bytes]) => [path.slice(SITE_PUBLIC.length), bytes]);
-  const files = new Map([...shared, [style, css], ...built].map(([path, bytes]) => [`${ASSETS_FOLDER}/${path}`, { type: "Asset", bytes: toBytes(bytes) }]));
+  return new Map([...shared, [style, css], ...built].map(([path, bytes]) => [path, toBytes(bytes)]));
+}
+
+export async function buildSite({ workspace, bucket, commit, loader, ...steps }) {
+  if (!COMMIT.test(String(commit))) {throw new Error(COMMIT_PROBLEM);}
+  const site = await compileSite({ workspace, bucket, loader, ...steps });
+  const files = new Map([...site].map(([path, bytes]) => [`${ASSETS_FOLDER}/${path}`, { type: "Asset", bytes }]));
   return summarizeBuild({ files, commit, script: SITE_SCRIPT, main: "" });
 }
 

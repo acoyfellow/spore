@@ -2,7 +2,7 @@ const CPU_LIMIT_MS = 15_000;
 const TIMEOUT_MS = 25_000;
 
 export const decode = (value) => (typeof value === "string" ? value : new TextDecoder().decode(value));
-export const toWasm = (bytes) => ({ wasm: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
+export const toWasm = (bytes) => ({ wasm: bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer });
 
 export async function runBuildTool({ loader, name, main, modules, input, compatibilityDate = "2026-11-01", timeoutMs = TIMEOUT_MS }) {
   const worker = loader.get(`spore-${name}-${crypto.randomUUID()}`, () => ({
