@@ -14,8 +14,9 @@ export function readObjectBindings(config) {
     .map((item) => ({ binding: item.name, className: item.class_name }));
 }
 
-export function previewObjectHostName(scope) {
-  return `__preview_objects__:${scope}`;
+export function previewObjectHostName(scope, visitor = "") {
+  const cleanVisitor = String(visitor || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
+  return cleanVisitor ? `__preview_objects__:${scope}:${cleanVisitor}` : `__preview_objects__:${scope}`;
 }
 
 export function createPreviewObjectHost({ ctx, loadWorker, now = Date.now, limits = LIMITS }) {

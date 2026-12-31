@@ -350,3 +350,20 @@ test("a suite receipt is refused when any file receipt is missing, altered or fr
     assert.equal((await host.submit(body)).status, 400);
   }
 });
+
+test("distinguishes pinned-repo receipts from generated-module receipts", async (t) => {
+  const pinned = await runFile(t, {
+    "test/a.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\ntest("pinned", () => assert.equal(1 + 1, 2));\n`,
+  });
+  assert.equal(pinned.body.ok, true);
+  assert.equal(pinned.body.receipt.pinnedRepoOnly, true);
+  assert.equal(pinned.body.receipt.hasGeneratedModules, false);
+
+  const dynamic = await runFile(t, {
+    "test/a.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\ntest("dyn", async () => { const mod = await import("data:text/javascript,export const n = 7;"); assert.equal(mod.n, 7); });\n`,
+  });
+  assert.equal(dynamic.body.ok, true);
+  assert.equal(dynamic.body.receipt.pinnedRepoOnly, false);
+  assert.equal(dynamic.body.receipt.hasGeneratedModules, true);
+  assert.ok(dynamic.body.receipt.generatedModules >= 1);
+});

@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { verifyDetachedReceipt } from "../src/receipt-chain.mjs";
@@ -7,11 +9,23 @@ import { verifyDetachedReceipt } from "../src/receipt-chain.mjs";
 const ATTEMPTS = 8;
 export const wait = (ms) => new Promise((resolve) => {setTimeout(resolve, ms);});
 
+export function sporeAuthHeaders(fetchImpl) {
+  if (fetchImpl !== fetch) {return {};}
+  let token = String(process.env.SPORE_TOKEN || process.env.SPORE_GIT_TOKEN || "").trim();
+  if (!token) {
+    const tokenPath = path.join(homedir(), ".spore", "git-push-token");
+    if (existsSync(tokenPath)) {token = readFileSync(tokenPath, "utf8").trim();}
+  }
+  return token ? { authorization: `Bearer ${token}` } : {};
+}
+
 export async function request(fetchImpl, url, init, sleep) {
   let failure;
+  const auth = sporeAuthHeaders(fetchImpl);
+  const nextInit = Object.keys(auth).length ? { ...init, headers: { ...auth, ...(init?.headers || {}) } } : init;
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     try {
-      const response = await fetchImpl(url, init);
+      const response = await fetchImpl(url, nextInit);
       const body = await response.json();
       if (response.status !== 429 && response.status < 500) {return body;}
       failure = `HTTP ${response.status}`;

@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 import { readWranglerConfig } from "../src/box-preview.mjs";
 import { BUILD_RECEIPT_SCHEMA } from "../src/preview-build.mjs";
 import { verifyDetachedReceipt } from "../src/receipt-chain.mjs";
+import { sporeAuthHeaders } from "./run-suite-in-spore.mjs";
 
 const SAFE_PATH = /^(?:worker|assets)(?:\/[\w@+.-]+)+$/;
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -45,7 +46,7 @@ export function createDeployConfig(config, { main, index }) {
 }
 
 export async function buildInSpore(base, { commit, publicKey, config, out, fetchImpl = fetch }) {
-  const response = await fetchImpl(`${base.replace(/\/+$/, "")}/__spore/test?build&commit=${commit}`, { method: "POST" });
+  const response = await fetchImpl(`${base.replace(/\/+$/, "")}/__spore/test?build&commit=${commit}`, { method: "POST", headers: sporeAuthHeaders(fetchImpl) });
   const { signed, index, files } = await readDeployment(new Uint8Array(await response.arrayBuffer()), { publicKey, commit });
   rmSync(out, { recursive: true, force: true });
   for (const [name, content] of files) {

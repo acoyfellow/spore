@@ -398,6 +398,8 @@ async function runLinkedTestFile({ loader, workspace, file, rules, compatibility
       ...(error ? { error } : {}),
       sourcesSha256,
       sourceCount,
+      pinnedRepoOnly: generated.files.size === 0,
+      hasGeneratedModules: generated.files.size > 0,
       ...(rounds > 1 ? { generatedModules: generated.files.size, rounds } : {}),
       ...(readsRepo && stale.length ? { staleFiles: stale } : {}),
       ...sqlite.summary,
@@ -459,12 +461,16 @@ async function summarizeSuite(receipts, identity) {
   const summaries = receipts.map(({ receipt }) => receipt);
   const failedFiles = summaries.filter(({ ok }) => ok !== true).map(({ file }) => file).sort(comparePaths);
   const staleFiles = [...new Set(summaries.flatMap((summary) => summary.staleFiles || []))].sort(comparePaths);
+  const generatedFiles = summaries.filter((summary) => summary.hasGeneratedModules === true || Number(summary.generatedModules || 0) > 0).map(({ file }) => file).sort(comparePaths);
   const total = (key) => summaries.reduce((sum, summary) => sum + summary[key], 0);
   return {
     ok: failedFiles.length === 0,
     files: summaries.length,
     filesOk: summaries.length - failedFiles.length,
     failedFiles,
+    pinnedRepoOnly: generatedFiles.length === 0,
+    hasGeneratedModules: generatedFiles.length > 0,
+    ...(generatedFiles.length ? { generatedFiles } : {}),
     ...Object.fromEntries(["tests", "pass", "fail", "skipped", "todo"].map((key) => [key, total(key)])),
     ...(staleFiles.length ? { staleFiles } : {}),
     firstFinishedAt: Math.min(...summaries.map(({ finishedAt }) => finishedAt)),

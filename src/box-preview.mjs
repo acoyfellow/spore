@@ -223,6 +223,7 @@ export async function serveBoxLivePreview({
   owner = "",
   appBase = "",
   isolateScope = "",
+  visitorScope = "",
   createObjects = null,
 }) {
   const workspace = normalizeWorkspace(fileMap);
@@ -269,6 +270,7 @@ export async function serveBoxLivePreview({
       owner,
       appBase,
       isolateScope,
+      visitorScope,
     });
   }
 
@@ -476,7 +478,7 @@ async function buildPreviewWorkerCode({ workspace, entryPath, prebuiltBucket, ob
 export function loadPreviewObjectWorker({ env, target, readFileMap, objects }) {
   return env.LOADER.get(target.isolateId, async () => {
     const workspace = normalizeWorkspace(await readFileMap(target.scope));
-    if (`${previewIsolatePrefix(target.scope)}${await hashPreviewWorkspace(target.scope, target.entryPath, workspace)}-do` !== target.isolateId) {
+    if (`${previewIsolatePrefix(target.scope)}${await hashPreviewWorkspace(target.scope, target.entryPath, workspace)}${previewVisitorSuffix(target.visitor)}-do` !== target.isolateId) {
       throw new Error("The preview code changed; reload the page");
     }
     return buildPreviewWorkerCode({ workspace, entryPath: target.entryPath, prebuiltBucket: env.SPORE_BINS, objects });
@@ -485,6 +487,11 @@ export function loadPreviewObjectWorker({ env, target, readFileMap, objects }) {
 
 function previewIsolatePrefix(scope) {
   return `spore-preview-${slugify(scope, 24)}-`;
+}
+
+function previewVisitorSuffix(visitor) {
+  const clean = String(visitor || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
+  return clean ? `-v-${clean}` : "";
 }
 
 async function runWorkerPreviewInLoader({
@@ -502,12 +509,14 @@ async function runWorkerPreviewInLoader({
   owner = "",
   appBase = "",
   isolateScope = "",
+  visitorScope = "",
 }) {
   const scopeLabel = isolateScope || box;
   const contentHash = await hashPreviewWorkspace(scopeLabel, entryPath, workspace);
   const config = readWranglerConfig(workspace);
   const hasObjects = Boolean(createObjects) && readObjectBindings(config).length + readBucketBindings(config).length > 0;
-  const isolateId = `${previewIsolatePrefix(scopeLabel)}${contentHash}${hasObjects ? "-do" : ""}`;
+  const visitorKey = String(visitorScope || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
+  const isolateId = `${previewIsolatePrefix(scopeLabel)}${contentHash}${hasObjects ? `${previewVisitorSuffix(visitorKey)}-do` : ""}`;
   const isRead = method === "GET" || method === "HEAD";
   const serveDeclaredAsset = (reason) => {
     const path = findDeclaredAsset(workspace, subpath);
@@ -544,7 +553,7 @@ async function runWorkerPreviewInLoader({
       workspace,
       entryPath,
       prebuiltBucket,
-      objects: hasObjects ? createObjects({ scope: scopeLabel, entryPath, isolateId }) : null,
+      objects: hasObjects ? createObjects({ scope: scopeLabel, visitor: visitorKey, entryPath, isolateId }) : null,
     }));
     const entrypoint = worker.getEntrypoint();
     const headers = new Headers();

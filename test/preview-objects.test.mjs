@@ -135,3 +135,12 @@ test("scratch secrets are random, stable for one host and different between host
   assert.deepEqual(host.secretValues(["KEY", "OTHER"]), first);
   assert.notEqual(createHost().host.secretValues(["KEY"]).KEY, first.KEY);
 });
+
+test("previewObjectHostName scopes per visitor when visitor key is provided", () => {
+  assert.equal(previewObjectHostName("demo-box"), "__preview_objects__:demo-box");
+  assert.equal(previewObjectHostName("demo-box", "abcd1234"), "__preview_objects__:demo-box:abcd1234");
+  assert.notEqual(
+    previewObjectHostName("demo-box", "visitorA"),
+    previewObjectHostName("demo-box", "visitorB"),
+  );
+});

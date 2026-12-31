@@ -1,3 +1,5 @@
+export const INSTALL_SCRIPT_VERSION = "2026-12-31.1";
+
 export function buildInstallScript(origin) {
   const safeOrigin = String(origin || "https://spore.customer0.dev").replace(/\/+$/, "");
   const cont = String.fromCharCode(92);
@@ -6,13 +8,12 @@ export function buildInstallScript(origin) {
     "#!/bin/sh",
     "set -eu",
     "",
+    `SPORE_INSTALL_VERSION="${INSTALL_SCRIPT_VERSION}"`,
     `SPORE_ORIGIN="\${SPORE_ORIGIN:-${safeOrigin}}"`,
     'SKILL_URL="${SPORE_ORIGIN}/SKILL.md"',
     'MCP_URL="${SPORE_ORIGIN}/mcp"',
-    'SKILL_ONLY="${SPORE_SKILL_ONLY:-0}"',
-    'if [ "${1:-}" = "--skill-only" ]; then SKILL_ONLY=1; fi',
     "",
-    `printf "Spore agent setup (%s)${nl}" "$SPORE_ORIGIN"`,
+    `printf "Spore agent setup (%s, v%s)${nl}" "$SPORE_ORIGIN" "$SPORE_INSTALL_VERSION"`,
     'TMP_SKILL="$(mktemp "${TMPDIR:-/tmp}/spore-skill.XXXXXX")"',
     "trap 'rm -f \"$TMP_SKILL\"' EXIT INT TERM",
     'curl -fsSL "$SKILL_URL" -o "$TMP_SKILL"',
@@ -44,16 +45,17 @@ export function buildInstallScript(origin) {
     '  fi',
     'done',
     "",
-    'if [ "$SKILL_ONLY" != "1" ] && command -v claude >/dev/null 2>&1; then',
-    '  if claude mcp add --transport http spore "$MCP_URL" >/dev/null 2>&1; then',
-    `    printf "  + mcp   -> Claude Code (%s)${nl}" "$MCP_URL"`,
-    '  fi',
-    'fi',
-    "",
     `printf "${nl}Done. Detected harnesses: %s${nl}" "\${DETECTED:-universal (~/.agents/skills/spore)}"`,
     `printf "MCP URL:  %s${nl}" "$MCP_URL"`,
     `printf "Skill:    %s${nl}" "$SKILL_URL"`,
+    `printf "Opt-in Claude Code MCP: claude mcp add --transport http spore \"%s\"${nl}" "$MCP_URL"`,
     `printf "Try now:  curl -sS -X POST %s/try${nl}" "$SPORE_ORIGIN"`,
     "",
   ].join("\n");
+}
+
+export async function sha256InstallScript(body) {
+  const bytes = new TextEncoder().encode(String(body || ""));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }

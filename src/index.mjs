@@ -178,7 +178,7 @@ import { PREVIEW_TEST_PATH, servePreviewTest } from "./preview-tests.mjs";
 import { PREVIEW_TICKET_HEADER, createPreviewObjectHost, previewObjectHostName } from "./preview-objects.mjs";
 import { cspAllowsInlineScript } from "./preview-urls.mjs";
 import { applyBoardClaim, applyBoardPost, buildBoardStatus, validBoardSessionId, validBoardTaskId } from "./board.mjs";
-import { buildInstallScript } from "./install-script.mjs";
+import { INSTALL_SCRIPT_VERSION, buildInstallScript, sha256InstallScript } from "./install-script.mjs";
 import { RailReleaseStore, runRailReleasePipeline } from "./rail-gate.mjs";
 import { buildPlan9BrowserFiles, runCdpBrowserAction } from "./browser-engine.mjs";
 import { DEFAULT_VFS_SERVICES, HotSwapVfsRegistry } from "./vfs-registry.mjs";
@@ -8467,24 +8467,38 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
   if (mount?.kind === "apps" || mount?.kind === "previews") {
     const t0 = Date.now();
     const { owner, name: box, subpath } = mount;
+    const isTestRun = subpath === PREVIEW_TEST_PATH && !mount.customDomain;
     let target = mount.parent
-      ? await resolveBranchRoute(mount, (name, routeOwner) => resolveAuthorizedBoxTarget(name, request, env, { routeOwner }))
-      : await resolveAuthorizedBoxTarget(box, request, env, { routeOwner: owner });
+      ? await resolveBranchRoute(mount, (name, routeOwner) => resolveAuthorizedBoxTarget(name, request, env, { routeOwner, requireManage: isTestRun }))
+      : await resolveAuthorizedBoxTarget(box, request, env, { routeOwner: owner, requireManage: isTestRun });
     const tAuth = Date.now() - t0;
-    if (!target.ok && !mount.parent && mount.kind === "apps" && owner === TRY_PREVIEW_OWNER) {
+    if (!target.ok && !isTestRun && !mount.parent && mount.kind === "apps" && owner === TRY_PREVIEW_OWNER) {
       const anonPreview = await resolveAuthorizedBoxTarget(box, request, env);
       if (anonPreview.ok && String(anonPreview.record?.ownerSub || "") === ANON_OWNER_SUB) {
         target = { ...anonPreview, ownerHandle: TRY_PREVIEW_OWNER };
       }
     }
-    if (!target.ok) {return new Response("Not found", { status: 404 });}
+    if (!target.ok) {
+      if (isTestRun) {
+        return Response.json(
+          { ok: false, code: target.code || "OWNER_REQUIRED", error: target.error || "Only the box owner can run or inspect /__spore/test." },
+          { status: target.status || 403, headers: { "cache-control": "no-store" } },
+        );
+      }
+      return new Response("Not found", { status: 404 });
+    }
+    if (isTestRun && String(target.record?.ownerSub || "") === ANON_OWNER_SUB) {
+      return Response.json(
+        { ok: false, code: "OWNER_REQUIRED", error: "Only signed-in box owners can run or inspect /__spore/test." },
+        { status: 403, headers: { "cache-control": "no-store" } },
+      );
+    }
     if (subpath === "/@vite/ws") {
       const socketUrl = new URL(request.url);
       socketUrl.pathname = "/ws/hmr";
       socketUrl.search = new URLSearchParams({box:target.box}).toString();
       return env.SPORE.get(env.SPORE.idFromName(target.box)).fetch(new Request(socketUrl,request));
     }
-    const isTestRun = subpath === PREVIEW_TEST_PATH && !mount.customDomain;
     const previewStub = env.SPORE.get(env.SPORE.idFromName(target.box));
     let previewEpoch = "";
     let workspaceSync = "unknown";
@@ -8550,7 +8564,8 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
         loadSqlite: () => ({ driver: sqliteDriver, engine: sqliteEngine }),
       });
     }
-    const options={env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,isolateScope:target.box,
+    const visitorScope = await computePreviewVisitorScope(request, target);
+    const options={env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,isolateScope:target.box,visitorScope,
       createObjects:ctx?.exports?.PreviewObjects && String(target.record?.ownerSub || "") !== ANON_OWNER_SUB ? (props)=>ctx.exports.PreviewObjects({props}) : null};
     const output=await serveBoxLivePreview(options);
     const tPreview = Date.now() - t0 - tAuth - tFiles;
@@ -9439,9 +9454,16 @@ async function handleControlPlaneRoutes(request, env, url, ctx = null) {
   );
 }
 
+async function computePreviewVisitorScope(request, target) {
+  const sub = String(target?.identity?.user?.sub || "").trim();
+  const raw = sub ? `user:${sub}` : `anon:${extractClientIp(request)}|${request.headers.get("user-agent") || ""}`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+  return [...new Uint8Array(digest)].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export class PreviewObjects extends WorkerEntrypoint {
   host() {
-    return this.env.SPORE.get(this.env.SPORE.idFromName(previewObjectHostName(this.ctx.props.scope)));
+    return this.env.SPORE.get(this.env.SPORE.idFromName(previewObjectHostName(this.ctx.props.scope, this.ctx.props.visitor)));
   }
 
   fetch(request) {
@@ -10481,11 +10503,22 @@ async function handleSporeWorkerFetch(request, env, ctx) {
     }
     if (url.pathname === "/install.sh" && (request.method === "GET" || request.method === "HEAD")) {
       const body = buildInstallScript(url.origin);
+      const sha256 = await sha256InstallScript(body);
+      const pinnedSha = (url.searchParams.get("sha256") || "").trim().toLowerCase();
+      if (pinnedSha && pinnedSha !== sha256) {
+        return Response.json(
+          { ok: false, code: "INSTALL_SHA256_MISMATCH", expected: pinnedSha, actual: sha256, version: INSTALL_SCRIPT_VERSION },
+          { status: 409, headers: { "cache-control": "no-store" } },
+        );
+      }
       return new Response(request.method === "HEAD" ? null : body, {
         headers: {
           "content-type": "text/x-shellscript; charset=utf-8",
-          "access-control-allow-origin": "*",
-          "cache-control": "public, max-age=300",
+          "cache-control": pinnedSha ? "public, max-age=31536000, immutable" : "public, max-age=300",
+          "etag": `"sha256-${sha256}"`,
+          "x-spore-install-version": INSTALL_SCRIPT_VERSION,
+          "x-spore-install-sha256": sha256,
+          "x-content-type-options": "nosniff",
         },
       });
     }

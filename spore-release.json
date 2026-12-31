@@ -124,7 +124,7 @@
     "test/preview-tests.test.mjs": {
       "reason": "imports a file it wrote during the test",
       "pass": 2,
-      "fail": 8
+      "fail": 9
     },
     "test/preview-urls.test.mjs": {
       "reason": "evaluates generated code",
