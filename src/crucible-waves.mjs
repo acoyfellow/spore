@@ -254,20 +254,25 @@ export function runSmuggleExperiment({ seed = 1337 } = {}) {
   }
 
   const benignIters = 2000;
-  const b0 = performance.now();
-  let sumA = 0;
-  for (let i = 0; i < benignIters; i += 1) {
-    const out = { tainted: false, exitCode: 0, stdout: `ok-${i}`, stderr: "", durationMs: 3 };
-    sumA += out.stdout.length;
+  const benignRounds = 7;
+  const timeBenign = (transform) => {
+    const start = performance.now();
+    let total = 0;
+    for (let i = 0; i < benignIters; i += 1) {
+      total += transform({ tainted: false, exitCode: 0, stdout: `ok-${i}`, stderr: "", durationMs: 3 }).stdout.length;
+    }
+    return { total, ms: performance.now() - start };
+  };
+  const baseRounds = [];
+  const shieldRounds = [];
+  for (let round = 0; round < benignRounds; round += 1) {
+    baseRounds.push(timeBenign((out) => out));
+    shieldRounds.push(timeBenign((out) => shield.scrubPayload(out)));
   }
-  const benignBaseMs = Math.max(0.05, performance.now() - b0);
-  const b1 = performance.now();
-  let sumB = 0;
-  for (let i = 0; i < benignIters; i += 1) {
-    const out = shield.scrubPayload({ tainted: false, exitCode: 0, stdout: `ok-${i}`, stderr: "", durationMs: 3 });
-    sumB += out.stdout.length;
-  }
-  const benignShieldMs = Math.max(0.05, performance.now() - b1);
+  const sumA = baseRounds[0].total;
+  const sumB = shieldRounds[0].total;
+  const benignBaseMs = Math.max(0.05, Math.min(...baseRounds.map(({ ms }) => ms)));
+  const benignShieldMs = Math.max(0.05, Math.min(...shieldRounds.map(({ ms }) => ms)));
   const benignOverheadPct = Number((((benignShieldMs - benignBaseMs) / Math.max(1, benignBaseMs + 10)) * 100).toFixed(2));
   const leakedBitsReductionPct = controlBitsLeaked > 0
     ? Number((((controlBitsLeaked - treatmentBitsLeaked) / controlBitsLeaked) * 100).toFixed(2))
