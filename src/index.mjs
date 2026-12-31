@@ -821,6 +821,10 @@ export class LinuxBox extends DurableObject {
     return this.receiptStore.signDetached(payload);
   }
 
+  verifyTestReceipts(receipts) {
+    return Promise.all(receipts.map((receipt) => this.receiptStore.verifyDetached(receipt)));
+  }
+
   previewSecretValues(names) {
     return this.getPreviewObjectHost().secretValues(names);
   }
@@ -8542,6 +8546,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
         box: target.box,
         worker: resolveDeployVersion(env),
         sign: (payload) => previewStub.signTestReceipt(payload),
+        verify: (receipts) => previewStub.verifyTestReceipts(receipts),
         loadSqlite: () => ({ driver: sqliteDriver, engine: sqliteEngine }),
       });
     }

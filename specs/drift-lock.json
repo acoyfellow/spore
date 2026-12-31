@@ -39,7 +39,7 @@
         "src/ifc-lattice.mjs": "f7299cdb4675911aefd991cbd1284052ec5e817567d7a036890b50cd8c281125",
         "src/kw-warden-host.mjs": "10fe032aa0d3b9a23f4bc8a04c1cefb2a9ba1ca056bb67b30d0cfe9ed2484aca",
         "src/net-proxy.mjs": "ac671891a3aa0adc4283f4a847f82bfc1463eed6a3c79d9e78f223bd37afba70",
-        "src/receipt-chain.mjs": "414f4b445dceb96ddd594806243336b7fbee0dec123835e9920397698f7877ee",
+        "src/receipt-chain.mjs": "25b0588865d6edbfac6e797fe2ff942e297f8faaaef204d0e68eb72625959e93",
         "src/verified-run.mjs": "da91a266dbcc93fbf22e0536871d02e892c04969cbcff5374f59811b2879041b"
       }
     },

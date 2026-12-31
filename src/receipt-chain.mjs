@@ -303,6 +303,14 @@ export class ReceiptChainStore {
     return { receipt, receiptSha256, signature, algorithm: "Ed25519", publicKey: await this.publicKey() };
   }
 
+  async verifyDetached(signed) {
+    try {
+      return await verifyDetachedReceipt(signed, await this.publicKey());
+    } catch {
+      return false;
+    }
+  }
+
   async exportBundle() {
     const publicKey = await this.publicKey();
     const receipts = this.list();

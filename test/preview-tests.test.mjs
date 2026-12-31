@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { PREBUILT_MANIFEST, PREBUILT_PREFIX, hashSources, loadPrebuiltFiles, sha256Hex } from "../src/preview-prebuilt.mjs";
+import { runSuite } from "../scripts/run-suite-in-spore.mjs";
 import { NODE_TEST_RUNTIME, listTestFiles, servePreviewTest } from "../src/preview-tests.mjs";
 import { ReceiptChainStore, verifyDetachedReceipt } from "../src/receipt-chain.mjs";
 
@@ -43,6 +44,37 @@ function createLoader(t, seen = []) {
   } };
 }
 
+function createSuiteHost(t, files, store = createStore()) {
+  const loader = createLoader(t);
+  const encoder = new TextEncoder();
+  const host = { files: { ...files }, worker: "v1", box: "box" };
+  host.fetch = (url, init = {}) => {
+    return servePreviewTest({
+      env: { LOADER: loader },
+      request: new Request(url, init),
+      workspace: new Map(Object.entries(host.files).map(([name, text]) => [name, encoder.encode(text)])),
+      compatibilityDate: "2026-11-01",
+      box: host.box,
+      worker: host.worker,
+      sign: (payload) => store.signDetached(payload),
+      verify: (receipts) => Promise.all(receipts.map((receipt) => store.verifyDetached(receipt))),
+    });
+  };
+  host.submit = async (receipts) => {
+    const response = await host.fetch("https://spore.test/__spore/test?suite", { method: "POST", body: typeof receipts === "string" ? receipts : JSON.stringify({ receipts }) });
+    return { status: response.status, body: await response.json() };
+  };
+  return host;
+}
+
+const passing = (name) => `import test from "node:test";\ntest("${name}", () => {});\n`;
+const SUITE_FILES = {
+  "src/lib.mjs": "export const value = 1;",
+  "test/a.test.mjs": passing("a"),
+  "test/b.test.mjs": `import test from "node:test";\ntest("b", () => { throw new Error("no"); });\n`,
+  "test/c.test.mjs": `import "not-installed";\n`,
+};
+
 async function runFile(t, files, { file = "test/a.test.mjs", method = "POST", loader = createLoader(t), store = createStore(), bucket } = {}) {
   const encode = new TextEncoder();
   const response = await servePreviewTest({
@@ -53,6 +85,7 @@ async function runFile(t, files, { file = "test/a.test.mjs", method = "POST", lo
     box: "box",
     worker: "v1",
     sign: (payload) => store.signDetached(payload),
+    verify: (receipts) => Promise.all(receipts.map((receipt) => store.verifyDetached(receipt))),
   });
   return { status: response.status, body: await response.json().catch(() => null) };
 }
@@ -199,7 +232,7 @@ test("generated test files load only while they match the sources they were buil
   const { "site/lock.json": _lock, ...withoutLock } = files;
   for (const changed of [{ ...files, "site/page.ts": "export const page = 2;" }, withoutLock]) {
     const stale = await runFile(t, changed, { bucket });
-    assert.deepEqual([stale.status, stale.body.ok, stale.body.receipt], [422, false, undefined]);
+    assert.deepEqual([stale.status, stale.body.ok, stale.body.receipt.ok, stale.body.receipt.pass], [422, false, false, 0]);
     assert.match(stale.body.error, /vendor\/page\.mjs was built from different source files/);
     assert.deepEqual((await runFile(t, changed, { bucket, file: "test/b.test.mjs" })).body.receipt.staleFiles, ["vendor/page.mjs"]);
   }
@@ -266,4 +299,54 @@ test("mocks behave as they do in Node", async (t) => {
 test("unsupported mock options fail loudly", async (t) => {
   const source = `import test from "node:test";\ntest("times", (t) => { t.mock.method({ a() {} }, "a", () => 1, { times: 1 }); });\ntest("timers", (t) => { t.mock.timers.enable(); });\n`;
   assert.equal((await runFile(t, { "test/a.test.mjs": source })).body.receipt.fail, 2);
+});
+
+test("a suite receipt covers every test file, failures included", async (t) => {
+  const host = createSuiteHost(t, SUITE_FILES);
+  let refusals = 2;
+  const waits = [];
+  const fetchImpl = (url, init) => (init.method === "POST" && refusals-- > 0 ? Response.json({ ok: false }, { status: 429, headers: { "retry-after": "7" } }) : host.fetch(url, init));
+  const { suite, runs } = await runSuite("https://spore.test/", { fetchImpl, sleep: (ms) => {waits.push(ms);} });
+  assert.deepEqual(waits, [7000, 7000]);
+  const { receipt } = suite;
+  assert.deepEqual([receipt.ok, receipt.files, receipt.filesOk, receipt.tests, receipt.pass, receipt.fail], [false, 3, 1, 2, 1, 1]);
+  assert.deepEqual(receipt.failedFiles, ["test/b.test.mjs", "test/c.test.mjs"]);
+  assert.match(runs["test/c.test.mjs"].receipt.error, /not-installed/);
+  assert.equal(receipt.repoSha256, (await hashSources(new Map(Object.entries(SUITE_FILES)))).sourcesSha256);
+  assert.equal(await verifyDetachedReceipt(suite, suite.publicKey), true);
+  assert.equal(await verifyDetachedReceipt({ ...suite, receipt: { ...receipt, ok: true } }, suite.publicKey), false);
+  const green = createSuiteHost(t, { "test/a.test.mjs": passing("a"), "b.test.ts": passing("b") });
+  assert.equal((await runSuite("https://spore.test", { fetchImpl: green.fetch })).suite.receipt.ok, true);
+});
+
+test("a suite receipt is refused when any file receipt is missing, altered or from other code", async (t) => {
+  const store = createStore();
+  const host = createSuiteHost(t, SUITE_FILES, store);
+  const { suite, runs } = await runSuite("https://spore.test", { fetchImpl: host.fetch });
+  const [a, b, c] = Object.keys(runs).sort().map((file) => runs[file]);
+  assert.equal((await host.submit([c, b, a])).body.receipt.receiptsSha256, suite.receipt.receiptsSha256);
+  const refused = async (receipts, reason, files) => {
+    const { status, body } = await host.submit(receipts);
+    assert.deepEqual([status, body.ok, body.receipt, body.files], [422, false, undefined, files]);
+    assert.match(body.error, reason);
+  };
+  await refused([a, c], /have no receipt/, ["test/b.test.mjs"]);
+  await refused([a, a, b, c], /more than one receipt/, ["test/a.test.mjs"]);
+  await refused([a, { ...b, receipt: { ...b.receipt, ok: true } }, c], /not signed by this Spore/, ["test/b.test.mjs"]);
+  await refused([a, { ...b, signature: "zz" }, c], /not signed by this Spore/, ["test/b.test.mjs"]);
+  const foreign = await createStore().signDetached({ ...b.receipt, ok: true });
+  await refused([a, foreign, c], /not signed by this Spore/, ["test/b.test.mjs"]);
+  await refused([a, b, suite].map((item) => (item === suite ? { ...suite, receipt: { ...suite.receipt, file: "test/c.test.mjs" } } : item)), /not signed by this Spore/, ["test/c.test.mjs"]);
+  const all = ["test/a.test.mjs", "test/b.test.mjs", "test/c.test.mjs"];
+  host.worker = "v2";
+  await refused([a, b, c], /other code, another Spore version/, all);
+  host.worker = "v1";
+  host.box = "other";
+  await refused([a, b, c], /other code, another Spore version/, all);
+  host.box = "box";
+  host.files["src/lib.mjs"] = "export const value = 2;";
+  await refused([a, b, c], /other code, another Spore version/, all);
+  for (const body of ["", "{}", '{"receipts":[]}', '{"receipts":[null]}', JSON.stringify({ receipts: Array.from({ length: 7 }, () => a) }), " ".repeat(4 * 1024 * 1024 + 1)]) {
+    assert.equal((await host.submit(body)).status, 400);
+  }
 });

@@ -6,6 +6,8 @@ import { PREVIEW_COMPILER_VERSION, buildPreviewModuleGraph } from "./preview-mod
 
 export const PREVIEW_TEST_PATH = "/__spore/test";
 export const TEST_RECEIPT_SCHEMA = "spore.test-receipt.v1";
+export const SUITE_RECEIPT_SCHEMA = "spore.suite-receipt.v1";
+const MAX_SUITE_BYTES = 4 * 1024 * 1024;
 const TEST_FILE = /\.test\.(?:mjs|js|jsx|ts|mts|tsx)$/i;
 const RUNNER = "__spore_test__/node-test.mjs";
 const MAIN = "__spore_test__/main.mjs";
@@ -270,6 +272,29 @@ async function runInIsolate({ loader, modules, compatibilityDate, timeoutMs }) {
 export async function runPreviewTestFile({ loader, workspace, file, rules, prebuiltBucket, compatibilityDate, loadSqlite, timeoutMs = TIMEOUT_MS }) {
   const [prebuilt, stale] = await Promise.all([loadPrebuiltFiles(workspace, prebuiltBucket, { tests: true }), findStaleTestFiles(workspace)]);
   const repoFiles = readRepoFiles(workspace, prebuilt);
+  const identity = await identifyRun(repoFiles);
+  try {
+    return await runLinkedTestFile({ loader, workspace, file, rules, compatibilityDate, loadSqlite, timeoutMs, prebuilt, stale, repoFiles, identity });
+  } catch (error) {
+    const results = [];
+    const { sources, sourcesSha256 } = await hashSources(new Map());
+    const summary = { file, ok: false, ...summarize(results), error: String(error?.message || error).slice(0, 1000), resultsSha256: await hashResults(results), sourcesSha256, sourceCount: 0, ...identity };
+    return { blocked: true, results, sources, summary };
+  }
+}
+
+const hashResults = (results) => sha256Hex(encoder.encode(canonicalJsonString(results)));
+
+async function identifyRun(repoFiles) {
+  return {
+    repoSha256: (await hashSources(repoFiles)).sourcesSha256,
+    repoCount: repoFiles.size,
+    runnerSha256: await sha256Hex(encoder.encode(canonicalJsonString(RUNNER_FILES()))),
+    compiler: PREVIEW_COMPILER_VERSION,
+  };
+}
+
+async function runLinkedTestFile({ loader, workspace, file, rules, compatibilityDate, loadSqlite, timeoutMs, prebuilt, stale, repoFiles, identity }) {
   const runnerFiles = RUNNER_FILES();
   const placeholders = Object.keys(runnerFiles).map((name) => [name, ""]);
   const graph = await buildPreviewModuleGraph(workspace, file, {
@@ -309,18 +334,71 @@ export async function runPreviewTestFile({ loader, workspace, file, rules, prebu
       ok: !error && counts.fail === 0,
       ...counts,
       ...(error ? { error } : {}),
-      resultsSha256: await sha256Hex(encoder.encode(canonicalJsonString(results))),
+      resultsSha256: await hashResults(results),
       sourcesSha256,
       sourceCount: graph.sources.size,
-      ...(readsRepo ? { repoSha256: (await hashSources(repoFiles)).sourcesSha256, repoCount: repoFiles.size, ...(stale.length ? { staleFiles: stale } : {}) } : {}),
-      runnerSha256: await sha256Hex(encoder.encode(canonicalJsonString(runnerFiles))),
+      ...(readsRepo && stale.length ? { staleFiles: stale } : {}),
       ...sqlite.summary,
-      compiler: PREVIEW_COMPILER_VERSION,
+      ...identity,
     },
   };
 }
 
-export async function servePreviewTest({ env, request, workspace, rules, compatibilityDate, box, worker, sign, loadSqlite, now = Date.now }) {
+async function readSuiteReceipts(request) {
+  if (Number(request.headers.get("content-length")) > MAX_SUITE_BYTES) {return null;}
+  const text = await request.text();
+  if (text.length > MAX_SUITE_BYTES) {return null;}
+  try {
+    const { receipts } = JSON.parse(text);
+    const isValid = Array.isArray(receipts) && receipts.every((item) => item?.receipt && typeof item.receipt === "object" && typeof item.receipt.file === "string" && typeof item.receiptSha256 === "string" && typeof item.signature === "string");
+    return isValid ? receipts.map(({ receipt, receiptSha256, signature }) => ({ receipt, receiptSha256, signature })) : null;
+  } catch {
+    return null;
+  }
+}
+
+function findSuiteProblem({ receipts, valid, available, expected }) {
+  const list = (reason, files) => (files.length ? { error: reason, files } : null);
+  const names = receipts.map(({ receipt }) => receipt.file);
+  const covered = new Set(names);
+  return list("These receipts were not signed by this Spore", names.filter((_name, index) => !valid[index])) ||
+    list("These receipts are from other code, another Spore version or another runner. Run them again", receipts.filter(({ receipt }) => Object.entries(expected).some(([key, value]) => receipt[key] !== value)).map(({ receipt }) => receipt.file)) ||
+    list("These files have more than one receipt", [...new Set(names.filter((name, index) => names.indexOf(name) !== index))]) ||
+    list("These are not test files in this workspace", names.filter((name) => !available.includes(name))) ||
+    list("These test files have no receipt", available.filter((name) => !covered.has(name)));
+}
+
+async function summarizeSuite(receipts, identity) {
+  const lines = receipts.map(({ receipt, receiptSha256 }) => [receipt.file, `${receiptSha256}  ${receipt.file}\n`]).sort(([a], [b]) => comparePaths(a, b)).map(([, line]) => line).join("");
+  const summaries = receipts.map(({ receipt }) => receipt);
+  const failedFiles = summaries.filter(({ ok }) => ok !== true).map(({ file }) => file).sort(comparePaths);
+  const staleFiles = [...new Set(summaries.flatMap((summary) => summary.staleFiles || []))].sort(comparePaths);
+  const total = (key) => summaries.reduce((sum, summary) => sum + summary[key], 0);
+  return {
+    ok: failedFiles.length === 0,
+    files: summaries.length,
+    filesOk: summaries.length - failedFiles.length,
+    failedFiles,
+    ...Object.fromEntries(["tests", "pass", "fail", "skipped", "todo"].map((key) => [key, total(key)])),
+    ...(staleFiles.length ? { staleFiles } : {}),
+    firstFinishedAt: Math.min(...summaries.map(({ finishedAt }) => finishedAt)),
+    lastFinishedAt: Math.max(...summaries.map(({ finishedAt }) => finishedAt)),
+    receiptsSha256: await sha256Hex(encoder.encode(lines)),
+    ...identity,
+  };
+}
+
+async function serveSuiteReceipt({ env, request, workspace, available, box, worker, sign, verify, reply }) {
+  const receipts = await readSuiteReceipts(request);
+  if (!receipts || receipts.length === 0 || receipts.length > available.length * 2) {return reply({ ok: false, error: "Send { receipts: [...] } with one signed receipt for each test file" }, 400);}
+  const identity = await identifyRun(readRepoFiles(workspace, await loadPrebuiltFiles(workspace, env.SPORE_BINS, { tests: true })));
+  const problem = findSuiteProblem({ receipts, valid: await verify(receipts), available, expected: { schema: TEST_RECEIPT_SCHEMA, box, worker, ...identity } });
+  if (problem) {return reply({ ok: false, ...problem }, 422);}
+  const signed = await sign({ schema: SUITE_RECEIPT_SCHEMA, box, worker, ...(await summarizeSuite(receipts, identity)) });
+  return reply({ ok: signed.receipt.ok, ...signed });
+}
+
+export async function servePreviewTest({ env, request, workspace, rules, compatibilityDate, box, worker, sign, verify, loadSqlite, now = Date.now }) {
   const reply = (body, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
   const url = new URL(request.url);
   const file = url.searchParams.get("file");
@@ -331,6 +409,7 @@ export async function servePreviewTest({ env, request, workspace, rules, compati
   }
   if (file === null && request.method === "GET") {return reply({ ok: true, box, files: available });}
   if (request.method !== "POST") {return new Response(null, { status: 405, headers: { allow: "GET, POST" } });}
+  if (file === null && url.searchParams.has("suite")) {return serveSuiteReceipt({ env, request, workspace, available, box, worker, sign, verify, reply });}
   if (!available.includes(file)) {return reply({ ok: false, error: "No such test file in this workspace" }, 404);}
   const startedAt = now();
   let run;
@@ -341,5 +420,5 @@ export async function servePreviewTest({ env, request, workspace, rules, compati
   }
   const finishedAt = now();
   const signed = await sign({ schema: TEST_RECEIPT_SCHEMA, box, worker, finishedAt, ...run.summary });
-  return reply({ ok: run.summary.ok, durationMs: finishedAt - startedAt, ...signed, results: run.results, sources: run.sources });
+  return reply({ ok: run.summary.ok, durationMs: finishedAt - startedAt, ...signed, results: run.results, sources: run.sources, ...(run.blocked ? { error: run.summary.error } : {}) }, run.blocked ? 422 : 200);
 }
