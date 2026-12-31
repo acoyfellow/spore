@@ -3,7 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { CANONICAL_SPORE_REPO_URL, validateSporeDeployRepoUrl } from "../scripts/deploy-from-spore.mjs";
+import { readDeploySettings } from "../scripts/seal-build-imprint.mjs";
 import { readWranglerConfig } from "../src/box-preview.mjs";
+import { hashSettings } from "../src/deploy-settings.mjs";
 import { describeSelfDeploy, executeSelfDeploy, findConfigProblem, findReleaseProblem } from "../src/self-deploy.mjs";
 
 const SLASH = String.fromCharCode(47);
@@ -139,26 +141,53 @@ test("only a current release of the same code at the repository head can deploy"
   assert.match(await check({}, { headCommit: "" }), /not the head/);
 });
 
-test("settings that a self-deploy cannot apply are refused", () => {
+test("settings that a self-deploy cannot apply are refused", async () => {
   const config = { ...CONFIG, vars: { MODE: "x" }, durable_objects: { bindings: [{ name: "ROOM", class_name: "Room" }] }, queues: { producers: [{ binding: "JOBS", queue: "q" }] }, ai: { binding: "AI" } };
   const env = { ASSETS: {}, MODE: "x", ROOM: {}, JOBS: {}, AI: {} };
-  assert.equal(findConfigProblem(config, env), "");
-  assert.match(findConfigProblem(config, { ASSETS: {}, MODE: "x" }), /values: JOBS, AI, ROOM\./);
-  assert.match(findConfigProblem(config, { ...env, MODE: "old" }), /values: MODE\./);
-  assert.match(findConfigProblem({ ...config, limits: { cpu_ms: 5 } }, env), /cannot apply these wrangler settings: limits/);
+  const live = await hashSettings(config);
+  assert.equal(await findConfigProblem(config, env, live), "");
+  assert.match(await findConfigProblem(config, { ASSETS: {}, MODE: "x" }, live), /values: JOBS, AI, ROOM\./);
+  assert.match(await findConfigProblem(config, { ...env, MODE: "old" }, live), /values: MODE\./);
+  assert.match(await findConfigProblem({ ...config, limits: { cpu_ms: 5 } }, env, live), /cannot apply these wrangler settings: limits/);
+  assert.match(await findConfigProblem({ ...config, assets: { ...CONFIG.assets, extra: 1 } }, env, live), /cannot apply these wrangler settings: assets\.extra/);
+  assert.match(await findConfigProblem(config, env), /does not record which wrangler settings/);
 });
 
-test("every binding in the real Spore config is kept", async () => {
-  const live = readWranglerConfig(new Map([["wrangler.jsonc", fs.readFileSync(path.resolve("wrangler.jsonc"))]]));
+test("every setting in the real Spore config is kept or its change is refused", async () => {
+  const workspace = new Map([["wrangler.jsonc", fs.readFileSync(path.resolve("wrangler.jsonc"))]]);
+  const read = () => readWranglerConfig(workspace);
+  const live = await hashSettings(read());
   const everything = new Proxy({}, { get: () => ({}) });
-  assert.equal(findConfigProblem(live, everything), "");
+  const check = (config) => findConfigProblem(config, everything, live);
+  assert.equal(await check(read()), "");
+  assert.ok(Object.keys(live).length > 10);
+  assert.deepEqual(await readDeploySettings(path.resolve(".")), live);
+  assert.equal(await readDeploySettings(path.resolve("docs")), null);
+  const reordered = Object.fromEntries(Object.entries(read()).toReversed());
+  reordered.queues = Object.fromEntries(Object.entries(reordered.queues).toReversed());
+  assert.equal(await check({ ...reordered, compatibility_date: "2026-12-01", minify: false }), "");
+  const edits = {
+    routes: (config) => {config.routes.pop();},
+    migrations: (config) => {config.migrations.push({ tag: "v2", deleted_classes: ["LinuxBox"] });},
+    queues: (config) => {config.queues.consumers[0].max_retries = 9;},
+    r2_buckets: (config) => {config.r2_buckets[0].bucket_name = "other";},
+    services: (config) => {config.services[0].service = "other";},
+    workers_dev: (config) => {config.workers_dev = false;},
+    vectorize: (config) => {delete config.vectorize;},
+    vars: (config) => {config.vars = { MODE: "new" };},
+  };
+  for (const [setting, edit] of Object.entries(edits)) {
+    const config = read();
+    edit(config);
+    assert.match(await check(config), new RegExp(`cannot apply them: ${setting}\\.`));
+  }
   const cloudflare = createCloudflare();
   await cloudflare.run();
   for (const type of ["vectorize", "workflow", "service", "r2_bucket", "worker_loader", "artifacts", "secret_text"]) {assert.ok(cloudflare.metadata.keep_bindings.includes(type), type);}
 });
 
 test("the status never contains the token", () => {
-  assert.deepEqual([describeSelfDeploy({ env: {}, filesCount: 3 }).ready, describeSelfDeploy({ env: { CF_SELF_DEPLOY_TOKEN: "secret" }, filesCount: 3 }).ready], [false, true]);
+  assert.deepEqual([describeSelfDeploy({ env: {}, filesCount: 3, changedSettings: [] }).ready, ...[[], ["routes"], null].map((changedSettings) => describeSelfDeploy({ env: { CF_SELF_DEPLOY_TOKEN: "secret" }, filesCount: 3, changedSettings }).ready)], [false, true, false, false]);
   assert.ok(!JSON.stringify(describeSelfDeploy({ env: { CF_SELF_DEPLOY_TOKEN: "secret" } })).includes("secret"));
 });
 

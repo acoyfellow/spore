@@ -1,4 +1,5 @@
 import { contentTypeFor } from "./box-preview.mjs";
+import { findChangedSettings } from "./deploy-settings.mjs";
 import { ASSETS_FOLDER, WORKER_FOLDER } from "./preview-build.mjs";
 import { sha256Hex } from "./preview-prebuilt.mjs";
 import { RELEASE_RECEIPT_SCHEMA } from "./preview-release.mjs";
@@ -6,6 +7,7 @@ import { RELEASE_RECEIPT_SCHEMA } from "./preview-release.mjs";
 const SLASH = String.fromCharCode(47);
 const CF_API_BASE = `https:${SLASH}${SLASH}api.cloudflare.com/client/v4`;
 const MODULE_MIME = Object.freeze({ ESModule: "application/javascript+module", CompiledWasm: "application/wasm", Data: "application/octet-stream", Text: "text/plain" });
+const ASSET_SETTINGS = new Set(["directory", "binding"]);
 const ASSET_OPTIONS = new Set(["html_handling", "not_found_handling", "run_worker_first"]);
 export const SELF_DEPLOY_BOX = "spore";
 
@@ -41,9 +43,15 @@ function bindingNames(value) {
   return [...(typeof value.binding === "string" ? [value.binding] : []), ...Object.values(value).flatMap(bindingNames)];
 }
 
-export function findConfigProblem(config, env) {
-  const unknown = Object.keys(config || {}).filter((key) => !OTHER_SETTINGS.has(key) && !BINDING_TYPES[key]);
+export async function findConfigProblem(config, env, liveSettings) {
+  const unknown = [
+    ...Object.keys(config || {}).filter((key) => !OTHER_SETTINGS.has(key) && !BINDING_TYPES[key]),
+    ...Object.keys(config?.assets || {}).filter((key) => !ASSET_SETTINGS.has(key) && !ASSET_OPTIONS.has(key)).map((key) => `assets.${key}`),
+  ];
   if (unknown.length > 0) {return `Self-deploy cannot apply these wrangler settings: ${unknown.join(", ")}. Deploy with wrangler`;}
+  const changedSettings = await findChangedSettings(config, liveSettings);
+  if (!changedSettings) {return "The live Worker does not record which wrangler settings it was deployed with. Deploy with wrangler once";}
+  if (changedSettings.length > 0) {return `These wrangler settings changed since the live deploy, and self-deploy cannot apply them: ${changedSettings.join(", ")}. Deploy with wrangler`;}
   const objects = (config?.durable_objects?.bindings || []).map(({ name }) => name);
   const missing = [...new Set([...bindingNames(config), ...objects])].filter((name) => env?.[name] === undefined);
   const changed = Object.entries(config?.vars || {}).filter(([name, value]) => JSON.stringify(env?.[name]) !== JSON.stringify(value)).map(([name]) => name);
@@ -63,9 +71,9 @@ export async function findReleaseProblem({ release, identity, box, worker, commi
   return "";
 }
 
-export function describeSelfDeploy({ env = {}, filesCount = 0 } = {}) {
+export function describeSelfDeploy({ env = {}, filesCount = 0, changedSettings = null } = {}) {
   const hasToken = Boolean(String(env.CF_SELF_DEPLOY_TOKEN || "").trim());
-  return { ready: hasToken && filesCount > 0, hasToken, requiresRelease: true, scriptName: String(env.CF_SELF_DEPLOY_SCRIPT || "spore"), currentVersionId: String(env.CF_VERSION_METADATA?.id || "dev"), workspaceFilesCount: filesCount };
+  return { ready: hasToken && filesCount > 0 && changedSettings?.length === 0, hasToken, changedSettings, requiresRelease: true, scriptName: String(env.CF_SELF_DEPLOY_SCRIPT || "spore"), currentVersionId: String(env.CF_VERSION_METADATA?.id || "dev"), workspaceFilesCount: filesCount };
 }
 
 function toBase64(bytes) {

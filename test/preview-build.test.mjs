@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { createDeployConfig, readDeployment } from "../scripts/build-in-spore.mjs";
 import { computeSiteBuildImprint } from "../src/deploy-cas.mjs";
+import { hashSettings } from "../src/deploy-settings.mjs";
 import { PREBUILT_PREFIX, hashSources } from "../src/preview-prebuilt.mjs";
 import { servePreviewTest } from "../src/preview-tests.mjs";
 import { ReceiptChainStore } from "../src/receipt-chain.mjs";
@@ -57,7 +58,7 @@ test("a build holds the compiled Worker, its assets and the commit it came from"
   assert.equal(decoder.decode(files.get("worker/src/data.json")), 'export default {"count":3};\n');
   const imprint = JSON.parse(decoder.decode(files.get("assets/imprint.json")));
   const site = await computeSiteBuildImprint(new Map([...workspace].filter(([name]) => /^site\/(?:src|public)\//.test(name))));
-  assert.deepEqual(imprint, { schema: "spore.build-imprint.v1", gitSha: COMMIT, ...site, ssrSha256: sha256(pinned["vendor/site-ssr.mjs"]), distIndexSha256: sha256(pinned["site/dist/index.html"]), builtAt: "" });
+  assert.deepEqual(imprint, { schema: "spore.build-imprint.v1", gitSha: COMMIT, ...site, ssrSha256: sha256(pinned["vendor/site-ssr.mjs"]), distIndexSha256: sha256(pinned["site/dist/index.html"]), settings: await hashSettings(CONFIG), builtAt: "" });
   assert.match(decoder.decode(files.get("worker/vendor/build-imprint.mjs")), new RegExp(COMMIT));
   assert.deepEqual((await build()).bytes, first.bytes);
   const { main, no_bundle: noBundle, minify, assets, rules } = createDeployConfig(CONFIG, { main: receipt.main, index });

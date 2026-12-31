@@ -1,5 +1,6 @@
 import { parse } from "es-module-lexer/js";
 import { computeSiteBuildImprint } from "./deploy-cas.mjs";
+import { hashSettings } from "./deploy-settings.mjs";
 import { findStaleTestFiles, hashSources, loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
 import { buildPreviewModuleGraph } from "./preview-modules.mjs";
 
@@ -36,7 +37,7 @@ function findMissingImport(files) {
   return "";
 }
 
-async function createImprint({ workspace, prebuilt, assetRoot, commit }) {
+async function createImprint({ workspace, config, prebuilt, assetRoot, commit }) {
   const site = await computeSiteBuildImprint(new Map([...workspace].filter(([path]) => isSiteFile(path))));
   const hash = async (path) => (prebuilt.has(path) ? sha256Hex(prebuilt.get(path)) : "");
   return {
@@ -46,6 +47,7 @@ async function createImprint({ workspace, prebuilt, assetRoot, commit }) {
     fileCount: site.fileCount,
     ssrSha256: await hash(SITE_SSR),
     distIndexSha256: await hash(`${assetRoot}index.html`),
+    settings: await hashSettings(config),
     builtAt: "",
   };
 }
@@ -60,7 +62,7 @@ export async function buildDeployment({ workspace, config, bucket, commit }) {
   const assetRoot = config.assets?.directory ? `${config.assets.directory.replace(/^\.\/|\/+$/g, "")}/` : "";
   const files = new Map();
   if (prebuilt.has(IMPRINT_MODULE)) {
-    const imprint = await createImprint({ workspace, prebuilt, assetRoot, commit });
+    const imprint = await createImprint({ workspace, config, prebuilt, assetRoot, commit });
     prebuilt.set(IMPRINT_MODULE, encoder.encode(`export const BUILD_IMPRINT = Object.freeze(${JSON.stringify(imprint, null, 2)});\n`));
     if (assetRoot) {files.set(`${ASSETS_FOLDER}/imprint.json`, { type: "Asset", bytes: encoder.encode(`${JSON.stringify(imprint, null, 2)}\n`) });}
   }

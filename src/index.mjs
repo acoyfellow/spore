@@ -72,6 +72,7 @@ import {
   runDo86MachineAction,
 } from "./do86-bridge.mjs";
 import { createGlibcLazyFs, createSporeBinsFs, DEFAULT_GLIBC_LIB_NAMES, GLIBC_LIB_SET, createManifestLoader } from "./bin-lazy-fs.mjs";
+import { findChangedSettings } from "./deploy-settings.mjs";
 import { SELF_DEPLOY_BOX, describeSelfDeploy, executeSelfDeploy, findConfigProblem, findReleaseProblem } from "./self-deploy.mjs";
 import { NetProxyStore } from "./net-proxy.mjs";
 import { R2WritableFs } from "./r2-rw-fs.mjs";
@@ -2860,7 +2861,9 @@ export class LinuxBox extends DurableObject {
       for (const entry of map.values()) {
         if (entry.kind === "file") {filesCount += 1;}
       }
-      const status = describeSelfDeploy({ env: this.env, filesCount });
+      const configBytes = this.boxName === SELF_DEPLOY_BOX ? this.workspaceStore.readFile("/wrangler.jsonc") : null;
+      const changedSettings = configBytes ? await findChangedSettings(readWranglerConfig(new Map([["wrangler.jsonc", configBytes]])), BUILD_IMPRINT.settings) : null;
+      const status = describeSelfDeploy({ env: this.env, filesCount, changedSettings });
       return Response.json({ ok: true, box: this.boxName, ...status }, { headers: { "cache-control": "no-store" } });
     }
 
@@ -6975,7 +6978,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     const headCommit = String((await getGitEngineRepoStatus(env, target.box)).headOid || "");
     const problem = await findReleaseProblem({ release: body?.release, identity: prepared.identity, box: target.box, worker, commit, headCommit, verify: async (release) => (await stub.verifyTestReceipts([release]))[0] });
     if (problem) {return refuse("release", problem, 422);}
-    const configProblem = findConfigProblem(config, env);
+    const configProblem = await findConfigProblem(config, env, BUILD_IMPRINT.settings);
     if (configProblem) {return refuse("config", configProblem, 422);}
     const result = await executeSelfDeploy({
       built: prepared.built,

@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readWranglerConfig } from "../src/box-preview.mjs";
 import { computeSiteBuildImprint } from "../src/deploy-cas.mjs";
+import { hashSettings } from "../src/deploy-settings.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -60,6 +62,11 @@ export async function collectSiteSourceImprint(repoRoot = REPO_ROOT) {
   return computeSiteBuildImprint(files);
 }
 
+export async function readDeploySettings(repoRoot = REPO_ROOT) {
+  const file = path.join(repoRoot, "wrangler.jsonc");
+  return hashSettings(fs.existsSync(file) ? readWranglerConfig(new Map([["wrangler.jsonc", fs.readFileSync(file)]])) : null);
+}
+
 export async function sealBuildImprint(repoRoot = REPO_ROOT) {
   const siteImprint = await collectSiteSourceImprint(repoRoot);
   const gitSha = resolveHeadGitSha(repoRoot);
@@ -72,6 +79,7 @@ export async function sealBuildImprint(repoRoot = REPO_ROOT) {
     fileCount: siteImprint.fileCount,
     ssrSha256,
     distIndexSha256,
+    settings: await readDeploySettings(repoRoot),
     builtAt: new Date().toISOString(),
   };
 
