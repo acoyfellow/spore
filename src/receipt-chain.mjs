@@ -242,29 +242,37 @@ export class ReceiptChainStore {
     this.sql = sql;
     this.keyPair = null;
     this.publicKeyJwk = null;
+    this.keysReady = null;
     for (const stmt of SCHEMA_SQL) {this.sql.exec(stmt);}
   }
 
-  async ensureKeys() {
-    if (this.keyPair) {return this.keyPair;}
-    const row = [...this.sql.exec("SELECT public_jwk, private_jwk FROM receipt_keys WHERE id = 1")][0];
-    if (row) {
-      this.keyPair = await importSigningKeyPair(JSON.parse(String(row.private_jwk)));
-      this.publicKeyJwk = JSON.parse(String(row.public_jwk));
-      return this.keyPair;
-    }
+  ensureKeys() {
+    this.keysReady ||= this.loadKeys().catch((error) => {
+      this.keysReady = null;
+      throw error;
+    });
+    return this.keysReady;
+  }
+
+  async loadKeys() {
+    const readRow = () => [...this.sql.exec("SELECT public_jwk, private_jwk FROM receipt_keys WHERE id = 1")][0];
+    if (!readRow()) {await this.createKeys();}
+    const row = readRow();
+    this.keyPair = await importSigningKeyPair(JSON.parse(String(row.private_jwk)));
+    this.publicKeyJwk = JSON.parse(String(row.public_jwk));
+    return this.keyPair;
+  }
+
+  async createKeys() {
     const keyPair = await generateSigningKeyPair();
     const publicJwk = await exportPublicKeyJwk(keyPair);
     const privateJwk = await exportPrivateKeyJwk(keyPair);
     this.sql.exec(
-      "INSERT INTO receipt_keys (id, public_jwk, private_jwk, created_at) VALUES (1, ?, ?, ?)",
+      "INSERT OR IGNORE INTO receipt_keys (id, public_jwk, private_jwk, created_at) VALUES (1, ?, ?, ?)",
       JSON.stringify(publicJwk),
       JSON.stringify(privateJwk),
       Date.now(),
     );
-    this.keyPair = keyPair;
-    this.publicKeyJwk = publicJwk;
-    return keyPair;
   }
 
   async publicKey() {

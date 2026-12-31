@@ -222,3 +222,29 @@ test("ReceiptChainStore persists keys and chain across instances", async () => {
   assert.equal(afterTamper.ok, false);
   assert.equal(afterTamper.brokenAt, 1);
 });
+
+test("receipts signed at the same moment on a new box share one key", async () => {
+  const db = new DatabaseSync(":memory:");
+  const sql = { exec: (query, ...args) => {
+    const statement = db.prepare(query);
+    return /^\s*select/i.test(query) ? statement.all(...args) : (statement.run(...args), []);
+  } };
+  const stores = [new ReceiptChainStore(sql), new ReceiptChainStore(sql)];
+  const signed = await Promise.all([0, 1, 2, 3].map((n) => stores[n % 2].signDetached({ n })));
+  assert.equal(new Set(signed.map(({ publicKey }) => JSON.stringify(publicKey))).size, 1);
+  const later = new ReceiptChainStore(sql);
+  assert.deepEqual(await Promise.all(signed.map((item) => later.verifyDetached(item))), [true, true, true, true]);
+});
+
+test("a failed key load is tried again", async () => {
+  const db = new DatabaseSync(":memory:");
+  let broken = true;
+  const store = new ReceiptChainStore({ exec: (query, ...args) => {
+    if (broken && /^\s*insert/i.test(query)) {throw new Error("disk");}
+    const statement = db.prepare(query);
+    return /^\s*select/i.test(query) ? statement.all(...args) : (statement.run(...args), []);
+  } });
+  await assert.rejects(store.signDetached({}), /disk/);
+  broken = false;
+  assert.equal(await store.verifyDetached(await store.signDetached({})), true);
+});
