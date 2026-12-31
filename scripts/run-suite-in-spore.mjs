@@ -5,9 +5,9 @@ import { parseArgs } from "node:util";
 import { verifyDetachedReceipt } from "../src/receipt-chain.mjs";
 
 const ATTEMPTS = 8;
-const wait = (ms) => new Promise((resolve) => {setTimeout(resolve, ms);});
+export const wait = (ms) => new Promise((resolve) => {setTimeout(resolve, ms);});
 
-async function request(fetchImpl, url, init, sleep) {
+export async function request(fetchImpl, url, init, sleep) {
   let failure;
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     try {

@@ -30,8 +30,9 @@ function createLoader(t) {
   } };
 }
 
-function run(t, files, loader = createLoader(t)) {
-  return runPreviewTestFile({ loader, workspace: new Map(Object.entries(files).map(([name, text]) => [name, encoder.encode(text)])), file: "test/a.test.mjs", compatibilityDate: "2026-11-01" });
+async function run(t, files, loader = createLoader(t)) {
+  const { outcome, ...rest } = await runPreviewTestFile({ loader, workspace: new Map(Object.entries(files).map(([name, text]) => [name, encoder.encode(text)])), file: "test/a.test.mjs", compatibilityDate: "2026-11-01" });
+  return { ...rest, results: outcome };
 }
 
 function runInNode(t, files) {

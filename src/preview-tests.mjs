@@ -1,4 +1,5 @@
 import { canonicalJsonString } from "./core/primitives.mjs";
+import { CHECK_RECEIPT_SCHEMA, CHECK_RUNNER, CHECK_RUNTIME, MAX_OUTPUT_CHARS, listChecks, readCheckCommand, wrapScript } from "./preview-checks.mjs";
 import { findStaleTestFiles, hashSources, loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
 import { REPO_ROOT, TEST_FS_ALIASES, TEST_FS_PATHS, TEST_FS_SOURCES, packRepoFiles } from "./preview-test-fs.mjs";
 import { MAX_IMPORT_ROUNDS, TEST_IMPORT_PATHS, TEST_IMPORTS_SOURCE, createGeneratedModules } from "./preview-test-imports.mjs";
@@ -15,7 +16,7 @@ const MAIN = "__spore_test__/main.mjs";
 const TIMEOUT_MS = 25_000;
 const CPU_LIMIT_MS = 15_000;
 const encoder = new TextEncoder();
-const RUNNER_FILES = () => ({ [RUNNER]: NODE_TEST_RUNTIME, ...TEST_FS_SOURCES, [TEST_IMPORT_PATHS.hook]: TEST_IMPORTS_SOURCE, [TEST_SQLITE_PATHS.api]: SQLITE_SOURCE, [TEST_SQLITE_PATHS.wrappers]: SQLITE_WRAPPERS_SOURCE });
+const RUNNER_FILES = () => ({ [RUNNER]: NODE_TEST_RUNTIME, [CHECK_RUNNER]: CHECK_RUNTIME, ...TEST_FS_SOURCES, [TEST_IMPORT_PATHS.hook]: TEST_IMPORTS_SOURCE, [TEST_SQLITE_PATHS.api]: SQLITE_SOURCE, [TEST_SQLITE_PATHS.wrappers]: SQLITE_WRAPPERS_SOURCE });
 
 export const NODE_TEST_RUNTIME = String.raw`const HOOKS = ["before", "after", "beforeEach", "afterEach"];
 const MAX_RESULTS = 2000;
@@ -274,7 +275,35 @@ function isResult(value) {
   return value && typeof value.name === "string" && ["pass", "fail", "skip", "todo"].includes(value.status);
 }
 
-async function runInIsolate({ loader, modules, compatibilityDate, timeoutMs }) {
+const hashResults = (results) => sha256Hex(encoder.encode(canonicalJsonString(results)));
+
+const TEST_ENTRY = {
+  label: "test file",
+  empty: [],
+  main: (target) => `import "./setup.mjs";\nimport { listNeeds, start } from "./imports.mjs";\nimport { runRegisteredTests } from "./node-test.mjs";\nimport ${JSON.stringify(target)};\nexport default { fetch: async () => {start(); const outcome = await runRegisteredTests(); return Response.json({ outcome, needs: listNeeds() });} };\n`,
+  isValid: (results) => Array.isArray(results) && results.length <= 2000 && results.every(isResult),
+  problem: (results) => (results.length === 0 ? "The file registered no tests" : ""),
+  async summarize(results) {
+    const counts = summarize(results);
+    return { passed: counts.fail === 0, fields: { ...counts, resultsSha256: await hashResults(results) } };
+  },
+};
+
+function createCheckEntry({ command, file, args }, name) {
+  return {
+    label: "check",
+    prepare: (code) => wrapScript(code),
+    empty: { exitCode: null, output: "" },
+    main: (target) => `import "./setup.mjs";\nimport { listNeeds, start } from "./imports.mjs";\nimport { runScript } from "./run-script.mjs";\nexport default { fetch: async () => {start(); const outcome = await runScript(${JSON.stringify(`${REPO_ROOT}/${file}`)}, ${JSON.stringify(args)}, async () => (await import(${JSON.stringify(target)})).default()); return Response.json({ outcome, needs: listNeeds() });} };\n`,
+    isValid: (outcome) => Number.isInteger(outcome?.exitCode) && typeof outcome.output === "string" && outcome.output.length <= MAX_OUTPUT_CHARS + 100,
+    problem: ({ exitCode, output }) => (exitCode === 0 && !output.trim() ? "The check printed nothing, so there is no evidence it ran" : ""),
+    async summarize({ exitCode, output }) {
+      return { passed: exitCode === 0, fields: { check: name, command, exitCode, outputSha256: await sha256Hex(encoder.encode(output)) } };
+    },
+  };
+}
+
+async function runInIsolate({ loader, modules, compatibilityDate, timeoutMs, entry }) {
   const worker = loader.get(`spore-test-${crypto.randomUUID()}`, () => ({
     compatibilityDate,
     compatibilityFlags: ["nodejs_compat"],
@@ -285,33 +314,32 @@ async function runInIsolate({ loader, modules, compatibilityDate, timeoutMs }) {
     limits: { cpuMs: CPU_LIMIT_MS },
   }));
   let timer;
-  const expired = new Promise((_resolve, reject) => {timer = setTimeout(() => reject(new Error(`The test file did not finish within ${timeoutMs} ms`)), timeoutMs);});
+  const expired = new Promise((_resolve, reject) => {timer = setTimeout(() => reject(new Error(`The ${entry.label} did not finish within ${timeoutMs} ms`)), timeoutMs);});
   try {
     const output = await Promise.race([worker.getEntrypoint().fetch("https://test.spore.internal/").then((response) => response.json()), expired]);
-    const { results, needs } = output || {};
+    const { outcome, needs } = output || {};
     if (!Array.isArray(needs) || needs.length > 1000 || !needs.every((need) => typeof need === "string")) {throw new Error("The test runner returned an invalid result");}
-    if (!Array.isArray(results) || results.length > 2000 || !results.every(isResult)) {throw new Error("The test runner returned an invalid result");}
-    return { results, needs };
+    if (!entry.isValid(outcome)) {throw new Error("The test runner returned an invalid result");}
+    return { outcome, needs };
   } finally {
     clearTimeout(timer);
   }
 }
 
-export async function runPreviewTestFile({ loader, workspace, file, rules, prebuiltBucket, compatibilityDate, loadSqlite, timeoutMs = TIMEOUT_MS }) {
+export async function runPreviewTestFile({ loader, workspace, file, rules, prebuiltBucket, compatibilityDate, loadSqlite, timeoutMs = TIMEOUT_MS, entry = TEST_ENTRY }) {
   const [prebuilt, stale] = await Promise.all([loadPrebuiltFiles(workspace, prebuiltBucket, { tests: true }), findStaleTestFiles(workspace)]);
   const repoFiles = readRepoFiles(workspace, prebuilt);
   const identity = await identifyRun(repoFiles);
   try {
-    return await runLinkedTestFile({ loader, workspace, file, rules, compatibilityDate, loadSqlite, timeoutMs, prebuilt, stale, repoFiles, identity });
+    return await runLinkedTestFile({ loader, workspace, file, rules, compatibilityDate, loadSqlite, timeoutMs, prebuilt, stale, repoFiles, identity, entry });
   } catch (error) {
-    const results = [];
+    const outcome = entry.empty;
+    const { fields } = await entry.summarize(outcome);
     const { sources, sourcesSha256 } = await hashSources(new Map());
-    const summary = { file, ok: false, ...summarize(results), error: String(error?.message || error).slice(0, 1000), resultsSha256: await hashResults(results), sourcesSha256, sourceCount: 0, ...identity };
-    return { blocked: true, results, sources, summary };
+    const summary = { file, ok: false, ...fields, error: String(error?.message || error).slice(0, 1000), sourcesSha256, sourceCount: 0, ...identity };
+    return { blocked: true, outcome, sources, summary };
   }
 }
-
-const hashResults = (results) => sha256Hex(encoder.encode(canonicalJsonString(results)));
 
 async function identifyRun(repoFiles) {
   return {
@@ -322,7 +350,7 @@ async function identifyRun(repoFiles) {
   };
 }
 
-async function runLinkedTestFile({ loader, workspace, file, rules, compatibilityDate, loadSqlite, timeoutMs, prebuilt, stale, repoFiles, identity }) {
+async function runLinkedTestFile({ loader, workspace, file, rules, compatibilityDate, loadSqlite, timeoutMs, prebuilt, stale, repoFiles, identity, entry }) {
   const runnerFiles = RUNNER_FILES();
   const placeholders = Object.keys(runnerFiles).map((name) => [name, ""]);
   const generated = createGeneratedModules(new Map([...prebuilt, ...workspace]));
@@ -336,21 +364,20 @@ async function runLinkedTestFile({ loader, workspace, file, rules, compatibility
   const deadline = Date.now() + timeoutMs;
   let rounds = 0;
   let linked;
-  let results;
+  let outcome;
   let error;
   let needs = [];
   let retry;
   do {
     rounds += 1;
     retry = false;
-    error = "";
     for (const need of needs) {await generated.add(need);}
-    linked = await linkTestModules({ graph: await buildGraph(), generated, stale, runnerFiles, repoFiles, loadSqlite });
-    results = [];
+    linked = await linkTestModules({ graph: await buildGraph(), generated, stale, runnerFiles, repoFiles, loadSqlite, entry });
+    outcome = entry.empty;
     needs = [];
     try {
-      ({ results, needs } = await runInIsolate({ loader, modules: linked.modules, compatibilityDate, timeoutMs: Math.max(1, deadline - Date.now()) }));
-      if (results.length === 0) {error = "The file registered no tests";}
+      ({ outcome, needs } = await runInIsolate({ loader, modules: linked.modules, compatibilityDate, timeoutMs: Math.max(1, deadline - Date.now()), entry }));
+      error = entry.problem(outcome);
     } catch (caught) {
       error = String(caught?.message || caught).slice(0, 1000);
       retry = generated.rejectBrokenSource(error, linked.keys);
@@ -358,16 +385,15 @@ async function runLinkedTestFile({ loader, workspace, file, rules, compatibility
   } while ((retry || (!error && needs.length > 0)) && rounds < MAX_IMPORT_ROUNDS);
   if (!error && needs.length > 0) {error = `The file still imported new generated code after ${rounds} runs`;}
   const { readsRepo, sources, sourcesSha256, sourceCount, sqlite } = linked;
-  const counts = summarize(results);
+  const { passed, fields } = await entry.summarize(outcome);
   return {
-    results,
+    outcome,
     sources,
     summary: {
       file,
-      ok: !error && counts.fail === 0,
-      ...counts,
+      ok: !error && passed,
+      ...fields,
       ...(error ? { error } : {}),
-      resultsSha256: await hashResults(results),
       sourcesSha256,
       sourceCount,
       ...(rounds > 1 ? { generatedModules: generated.files.size, rounds } : {}),
@@ -378,7 +404,7 @@ async function runLinkedTestFile({ loader, workspace, file, rules, compatibility
   };
 }
 
-async function linkTestModules({ graph, generated, stale, runnerFiles, repoFiles, loadSqlite }) {
+async function linkTestModules({ graph, generated, stale, runnerFiles, repoFiles, loadSqlite, entry }) {
   const readsRepo = graph.sources.has(TEST_FS_PATHS.fs) || graph.sources.has(TEST_FS_PATHS.promises);
   const outdated = stale.find((name) => graph.sources.has(name));
   if (outdated) {throw new Error(`${outdated} was built from different source files, so this test would check old code. Rebuild it and update the pinned copy`);}
@@ -386,13 +412,16 @@ async function linkTestModules({ graph, generated, stale, runnerFiles, repoFiles
   const sqlite = usesSqlite ? await loadSqliteModules(loadSqlite) : { modules: {}, summary: {} };
   for (const name of Object.keys(runnerFiles)) {graph.sources.delete(name);}
   const { sources, sourcesSha256 } = await hashSources(graph.sources);
+  const mainCode = graph.modules[graph.mainModule];
+  const runModule = entry.prepare ? graph.mainModule.replace(/\.(\w+)$/, ".__spore_run.$1") : graph.mainModule;
   const modules = {
     ...graph.modules,
     ...Object.fromEntries(Object.entries(runnerFiles).filter(([name]) => (readsRepo || !name.includes("/fs")) && (usesSqlite || !name.includes("/sqlite"))).map(([name, js]) => [name, { js }])),
     ...(readsRepo ? packRepoFiles(repoFiles) : {}),
     ...sqlite.modules,
     [TEST_IMPORT_PATHS.table]: { js: generated.tableSource(graph.keys) },
-    [MAIN]: { js: `import "./setup.mjs";\nimport { listNeeds, start } from "./imports.mjs";\nimport { runRegisteredTests } from "./node-test.mjs";\nimport ${JSON.stringify(`../${graph.mainModule}`)};\nexport default { fetch: async () => {start(); const results = await runRegisteredTests(); return Response.json({ results, needs: listNeeds() });} };\n` },
+    ...(entry.prepare ? { [runModule]: { js: entry.prepare(mainCode.js ?? mainCode) } } : {}),
+    [MAIN]: { js: entry.main(`../${runModule}`) },
   };
   return { keys: graph.keys, modules, readsRepo, sources, sourcesSha256, sourceCount: graph.sources.size, sqlite };
 }
@@ -460,18 +489,21 @@ export async function servePreviewTest({ env, request, workspace, rules, compati
     const { sources } = await hashSources(readRepoFiles(workspace, await loadPrebuiltFiles(workspace, env.SPORE_BINS, { tests: true })));
     return new Response(sources, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
   }
-  if (file === null && request.method === "GET") {return reply({ ok: true, box, files: available });}
+  if (file === null && request.method === "GET") {return reply({ ok: true, box, files: available, checks: listChecks(workspace) });}
   if (request.method !== "POST") {return new Response(null, { status: 405, headers: { allow: "GET, POST" } });}
   if (file === null && url.searchParams.has("suite")) {return serveSuiteReceipt({ env, request, workspace, available, box, worker, sign, verify, reply });}
-  if (!available.includes(file)) {return reply({ ok: false, error: "No such test file in this workspace" }, 404);}
+  const check = file === null ? url.searchParams.get("check") : null;
+  const target = check === null ? null : readCheckCommand(workspace, check);
+  if (target && !target.file) {return reply({ ok: false, error: target.command ? "Spore can only run checks of the form: node <file in this workspace> [arguments]" : "No such script in package.json", checks: listChecks(workspace) }, 404);}
+  if (!target && !available.includes(file)) {return reply({ ok: false, error: "No such test file in this workspace" }, 404);}
   const startedAt = now();
   let run;
   try {
-    run = await runPreviewTestFile({ loader: env.LOADER, workspace, file, rules, prebuiltBucket: env.SPORE_BINS, compatibilityDate, loadSqlite });
+    run = await runPreviewTestFile({ loader: env.LOADER, workspace, file: target?.file || file, rules, prebuiltBucket: env.SPORE_BINS, compatibilityDate, loadSqlite, ...(target ? { entry: createCheckEntry(target, check) } : {}) });
   } catch (error) {
     return reply({ ok: false, file, error: String(error?.message || error).slice(0, 1000) }, 422);
   }
   const finishedAt = now();
-  const signed = await sign({ schema: TEST_RECEIPT_SCHEMA, box, worker, finishedAt, ...run.summary });
-  return reply({ ok: run.summary.ok, durationMs: finishedAt - startedAt, ...signed, results: run.results, sources: run.sources, ...(run.blocked ? { error: run.summary.error } : {}) }, run.blocked ? 422 : 200);
+  const signed = await sign({ schema: target ? CHECK_RECEIPT_SCHEMA : TEST_RECEIPT_SCHEMA, box, worker, finishedAt, ...run.summary });
+  return reply({ ok: run.summary.ok, durationMs: finishedAt - startedAt, ...signed, ...(target ? { output: run.outcome.output } : { results: run.outcome }), sources: run.sources, ...(run.blocked ? { error: run.summary.error } : {}) }, run.blocked ? 422 : 200);
 }
