@@ -1682,7 +1682,19 @@ export const SporeEventsMount = Mount.makeStream(
       Effect.acquireRelease(
         Effect.sync(() => {
           const scope = args.box === "__global__" ? "global" : args.box === "__owner__" ? "owner" : "repo";
-          return attachSporeEventsSocket(args.box, args.owner, (ev) => {
+          const onPtyUi = (ev: Event) => {
+            const detail = (ev as CustomEvent<{ action?: string; path?: string }>).detail;
+            if (!detail || typeof detail.action !== "string") {return;}
+            if (detail.action === "edit" && detail.path) {
+              Queue.offerUnsafe(queue, AppMessage.ShellActionTriggered({ action: "select-file", arg: detail.path }));
+            } else if (detail.action === "preview") {
+              Queue.offerUnsafe(queue, AppMessage.ShellActionTriggered({ action: "stage-display", arg: "" }));
+            }
+          };
+          if (typeof window !== "undefined") {
+            window.addEventListener("spore:pty-ui", onPtyUi);
+          }
+          const detachEvents = attachSporeEventsSocket(args.box, args.owner, (ev) => {
             Queue.offerUnsafe(
               queue,
               AppMessage.SporeLiveEventReceived({
@@ -1694,6 +1706,12 @@ export const SporeEventsMount = Mount.makeStream(
               })
             );
           }, scope);
+          return () => {
+            if (typeof window !== "undefined") {
+              window.removeEventListener("spore:pty-ui", onPtyUi);
+            }
+            detachEvents();
+          };
         }),
         (detach) => Effect.sync(detach)
       ).pipe(Effect.andThen(Effect.never))

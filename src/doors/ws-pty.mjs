@@ -41,12 +41,17 @@ export function parsePtyControlMessage(raw) {
 
 export function buildPtyEnv({ box, cols, pathEnv }) {
   const safeBox = String(box || "default").replaceAll(/[^a-zA-Z0-9._-]/g, "").slice(0, 32) || "default";
-  const ps1 = cols < 60 ? "$ " : `spore@${safeBox}:~$ `;
+  const cwdPs1 = cols < 60 ? "$ " : `spore@${safeBox}:\\w$ `;
   return {
     PATH: pathEnv,
     HOME: "/workspace",
     TERM: "xterm-256color",
-    PS1: ps1,
+    EDITOR: "nano",
+    VISUAL: "nano",
+    ENV: "/opt/bin/spore-shrc",
+    HISTFILE: "/tmp/.ash_history",
+    HISTFILESIZE: "1000",
+    PS1: cwdPs1,
     COLUMNS: String(cols),
   };
 }

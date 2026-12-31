@@ -35,6 +35,15 @@ describe("Live DO PTY WebSocket helpers (/ws/pty)", () => {
     assert.equal(mobile.TERM, "xterm-256color");
 
     const desktop = buildPtyEnv({ box: "my-box", cols: 106, pathEnv: "/opt/spore:/bin" });
-    assert.equal(desktop.PS1, "spore@my-box:~$ ");
+    assert.equal(desktop.PS1, String.raw`spore@my-box:\w$ `);
   });
+});
+
+it("buildPtyEnv configures nano, shrc, and /tmp history", () => {
+  const env = buildPtyEnv({ box: "pqc-check", cols: 80, pathEnv: "/opt/bin:/opt/spore:/bin" });
+  assert.equal(env.EDITOR, "nano");
+  assert.equal(env.VISUAL, "nano");
+  assert.equal(env.ENV, "/opt/bin/spore-shrc");
+  assert.equal(env.HISTFILE, "/tmp/.ash_history");
+  assert.equal(env.PS1, String.raw`spore@pqc-check:\w$ `);
 });

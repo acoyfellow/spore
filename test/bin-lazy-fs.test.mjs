@@ -164,3 +164,22 @@ describe("BinLazyFs", () => {
     assert.deepEqual([...libm.read(0, 5)], [0x7f, 0x45, 0x4c, 0x46, 0x0d]);
   });
 });
+
+it("BinLazyFs includes nano and rejects tampered binary bytes on sha256 mismatch", async () => {
+  const realBytes = new TextEncoder().encode("real-nano-binary");
+  const digest = await crypto.subtle.digest("SHA-256", realBytes);
+  const sha256 = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  const badFs = new BinLazyFs({
+    entries: [{ name: "nano", key: "nano", size: realBytes.length, mode: 0o755, sha256 }],
+    fetchBinary: async () => new TextEncoder().encode("tampered-binary!!"),
+  });
+  await assert.rejects(() => badFs.open("/nano"), /SHA-256 mismatch/);
+  assert.equal(badFs.stats().fetchedBins.length, 0);
+
+  const okFs = new BinLazyFs({
+    entries: [{ name: "nano", key: "nano", size: realBytes.length, mode: 0o755, sha256 }],
+    fetchBinary: async () => realBytes,
+  });
+  const handle = await okFs.open("/nano");
+  assert.equal(handle.getattr().size, realBytes.length);
+});

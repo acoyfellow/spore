@@ -36,6 +36,7 @@ export const DEFAULT_BIN_NAMES = [
   "qjs",
   "jq",
   "sqlite3",
+  "nano",
 ];
 
 export const DEFAULT_GLIBC_LIB_NAMES = [
@@ -74,10 +75,10 @@ export class BinLazyFs {
       if (!name) {continue;}
       this.entries.set(name, {
         name,
-        size: name === "ultra" ? 5766208 : name === "qjs" ? 2546640 : name === "jq" ? 1797688 : name === "sqlite3" ? 1347712 : name === "zero" ? ZERO.size : Number(item.size || 0),
+        size: name === "ultra" ? 5766208 : name === "qjs" ? 2546640 : name === "jq" ? 1797688 : name === "sqlite3" ? 1347712 : name === "nano" ? 457640 : name === "zero" ? ZERO.size : Number(item.size || 0),
         mode: Number(item.mode || (name.endsWith(".tar.gz") ? 0o644 : 0o755)),
         key: item.key || name,
-        sha256: item.sha256 || null,
+        sha256: item.sha256 || (name === "nano" ? "62ce111b9175f445fce9f24daa6d311875ffebc1d964aa398cc79e2e51e50f31" : null),
       });
     }
   }
@@ -113,8 +114,15 @@ export class BinLazyFs {
     let pending = this.inFlight.get(clean);
     if (!pending) {
       pending = Promise.resolve(this.fetchBinary(clean, meta))
-        .then((raw) => {
+        .then(async (raw) => {
           const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+          if (meta?.sha256) {
+            const digest = await crypto.subtle.digest("SHA-256", bytes);
+            const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+            if (hex !== String(meta.sha256).toLowerCase()) {
+              throw new Error(`Binary SHA-256 mismatch for ${clean}: ${hex}`);
+            }
+          }
           if (bytes.byteLength <= this.maxCacheBytes) {
             const prev = this.cache.get(clean);
             if (prev) { this.cacheBytes -= prev.byteLength; this.cache.delete(clean); }

@@ -1,16 +1,20 @@
 import type { Terminal } from 'cloudterm';
 import { syncCloudtermTheme } from "./term";
+import { extractPtyUiOsc } from "./pty-osc";
 
 export interface EmbeddedPtyEvent {
-  readonly kind: "ready" | "peers" | "exit" | "error";
+  readonly kind: "ready" | "peers" | "exit" | "error" | "disconnected" | "ui";
   readonly bootMs?: number | null;
   readonly pts?: number;
   readonly peers?: number;
   readonly message?: string;
+  readonly action?: "edit" | "preview";
+  readonly path?: string;
+  readonly line?: number;
 }
 
 interface EmbeddedHandle {
-  sendInput: (data: string) => void;
+  sendInput: (data: string | Uint8Array) => void;
   serialize: () => string | null;
   restore: (snap: string) => void;
   disconnect: (notice?: string) => void;
@@ -19,6 +23,8 @@ interface EmbeddedHandle {
 }
 
 const embeddedHandles = new Map<string, EmbeddedHandle>();
+const OSC_PREFIX = "\u001b]7337;";
+const MAX_PENDING_INPUT = 64;
 
 export function sendEmbeddedPtyInput(id: string, data: string): void {
   embeddedHandles.get(id)?.sendInput(data);
@@ -55,13 +61,37 @@ export function attachEmbeddedPty(
   let ready = false;
   let cols = typeof window !== "undefined" && window.innerWidth < 640 ? 48 : 68;
   let rows = 16;
+  let oscTail = "";
+  const pendingInput: Array<Uint8Array> = [];
+  const encoder = new TextEncoder();
   const decoder = new TextDecoder();
 
-  const sendInput = (data: string) => {
-    if (!ws || ws.readyState !== WebSocket.OPEN || !ready) {return;}
+  const writeRaw = (bytes: Uint8Array) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN || !ready) {
+      if (pendingInput.length < MAX_PENDING_INPUT) {
+        pendingInput.push(bytes);
+      }
+      return;
+    }
     try {
-      ws.send(JSON.stringify({ type: "input", data }));
+      ws.send(bytes);
     } catch {}
+  };
+
+  const sendInput = (data: string | Uint8Array) => {
+    const bytes = data instanceof Uint8Array ? data : encoder.encode(data);
+    writeRaw(bytes);
+  };
+
+  const flushPending = () => {
+    while (pendingInput.length > 0 && ws && ws.readyState === WebSocket.OPEN && ready) {
+      const next = pendingInput.shift();
+      if (next) {
+        try {
+          ws.send(next);
+        } catch {}
+      }
+    }
   };
 
   const sendResize = (c: number, r: number) => {
@@ -79,7 +109,7 @@ export function attachEmbeddedPty(
       cols: String(cols),
       rows: String(rows),
     });
-    if (opts.owner) {params.set("owner",opts.owner);}
+    if (opts.owner) {params.set("owner", opts.owner);}
     if (opts.session) {params.set("session", opts.session);}
     const sock = new WebSocket(`${proto}//${location.host}/ws/pty?${params.toString()}`);
     sock.binaryType = "arraybuffer";
@@ -93,6 +123,8 @@ export function attachEmbeddedPty(
           const msg = JSON.parse(ev.data) as Record<string, unknown>;
           if (msg.type === "ready") {
             ready = true;
+            sendResize(cols, rows);
+            flushPending();
             const bootMs = typeof msg.bootMs === "number" ? msg.bootMs : null;
             const pts = typeof msg.pts === "number" ? msg.pts : 0;
             const peers = typeof msg.peers === "number" ? msg.peers : 1;
@@ -123,15 +155,17 @@ export function attachEmbeddedPty(
       }
       if (ev.data instanceof ArrayBuffer) {
         const bytes = new Uint8Array(ev.data);
-        term?.write(bytes);
-        if (bytes.length >= 4) {
-          for (let i = 0; i <= bytes.length - 4; i++) {
-            if (bytes[i] === 0x1b && bytes[i + 1] === 0x5b && bytes[i + 2] === 0x36 && bytes[i + 3] === 0x6e) {
-              const col = cols < 60 ? 3 : Math.min(cols, opts.box.length + 11);
-              sendInput(`\u001b[1;${col}R`);
-              break;
-            }
+        const text = decoder.decode(bytes, { stream: true });
+        if (text.includes(OSC_PREFIX) || oscTail.length > 0) {
+          const { clean, tail } = extractPtyUiOsc(text, oscTail, (ui) => {
+            opts.onEvent?.({ kind: "ui", action: ui.action, path: ui.path, line: ui.line });
+          });
+          oscTail = tail;
+          if (clean) {
+            term?.write(encoder.encode(clean));
           }
+        } else {
+          term?.write(bytes);
         }
       }
     };
@@ -139,6 +173,7 @@ export function attachEmbeddedPty(
     sock.onclose = () => {
       if (destroyed || ws !== sock) {return;}
       ready = false;
+      opts.onEvent?.({ kind: "disconnected" });
     };
   };
 
@@ -149,7 +184,7 @@ export function attachEmbeddedPty(
       mount(host, {
         onData: (bytes: Uint8Array) => {
           if (destroyed) {return;}
-          sendInput(decoder.decode(bytes));
+          sendInput(bytes);
         },
         onResize: (c: number, r: number) => {
           cols = c;
@@ -165,55 +200,59 @@ export function attachEmbeddedPty(
       })
     )
     .then((mounted) => {
-    syncCloudtermTheme();
-    if (destroyed) {
-      mounted.destroy();
-      return;
-    }
-    term = mounted;
-    cols = mounted.cols || cols;
-    rows = mounted.rows || rows;
-    if (opts.restoreSnapshot) {
-      try {
-        mounted.restore(opts.restoreSnapshot);
-        mounted.fit();
-      } catch {}
-    }
-    observer = new ResizeObserver(() => { mounted.fit(); });
-    observer.observe(host);
-    embeddedHandles.set(opts.id, {
-      sendInput: (data: string) => {
-        sendInput(data);
-        mounted.focus();
-      },
-      serialize: () => {
+      syncCloudtermTheme();
+      if (destroyed) {
+        mounted.destroy();
+        return;
+      }
+      term = mounted;
+      cols = mounted.cols || cols;
+      rows = mounted.rows || rows;
+      if (opts.restoreSnapshot) {
         try {
-          return String(mounted.serialize());
-        } catch {
-          return null;
-        }
-      },
-      restore: (snap: string) => {
-        try {
-          mounted.restore(snap);
+          mounted.restore(opts.restoreSnapshot);
           mounted.fit();
         } catch {}
-      },
-      disconnect: (notice?: string) => {
-        ready = false;
-        if (ws) {
-          try {
-            ws.close(1000, "hibernated");
-          } catch {}
-          ws = null;
+      }
+      observer = new ResizeObserver(() => {
+        if (host.offsetWidth > 0 && host.offsetHeight > 0) {
+          mounted.fit();
         }
-        if (notice) {mounted.write(`\r\n\x1b[2m${notice}\x1b[0m\r\n`);}
-      },
-      focus: () => { mounted.focus(); },
-      destroy: () => { mounted.destroy(); },
+      });
+      observer.observe(host);
+      embeddedHandles.set(opts.id, {
+        sendInput: (data: string | Uint8Array) => {
+          sendInput(data);
+          mounted.focus();
+        },
+        serialize: () => {
+          try {
+            return String(mounted.serialize());
+          } catch {
+            return null;
+          }
+        },
+        restore: (snap: string) => {
+          try {
+            mounted.restore(snap);
+            mounted.fit();
+          } catch {}
+        },
+        disconnect: (notice?: string) => {
+          ready = false;
+          if (ws) {
+            try {
+              ws.close(1000, "hibernated");
+            } catch {}
+            ws = null;
+          }
+          if (notice) {mounted.write(`\r\n\x1b[2m${notice}\x1b[0m\r\n`);}
+        },
+        focus: () => { mounted.focus(); },
+        destroy: () => { mounted.destroy(); },
+      });
+      connect();
     });
-    connect();
-  });
 
   return () => {
     destroyed = true;

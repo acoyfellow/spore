@@ -467,7 +467,7 @@ function extractClientIp(request) {
   return "local";
 }
 const DEFAULT_PATH = "/opt/bin:/opt/spore:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
-const BUILTIN_TOOLS = ["jq", "qjs", "sqlite3", "tcc"];
+const BUILTIN_TOOLS = ["jq", "qjs", "sqlite3", "tcc", "nano", "edit", "preview"];
 const TELEMETRY_MAX_BYTES = 4 * 1024 * 1024;
 
 vclock.minStepMs = 0.05;
@@ -478,12 +478,21 @@ const WORKER_PLATFORM = {
   devices: coreDevices,
 };
 
+const SPORE_SHRC = "export EDITOR=nano\nexport VISUAL=nano\nexport HISTFILE=/tmp/.ash_history\nexport HISTFILESIZE=1000\nalias ll=\"ls -la\"\nalias code=\"edit\"\ncommand_not_found_handle() {\n  cmd=\"$1\"\n  case \"$cmd\" in\n    node) printf \"node is not installed in this box. Try: qjs %s or llrt %s\\n\" \"$2\" \"$2\" >&2 ;;\n    curl) printf \"curl is not installed in this box. Try: wget -qO- %s\\n\" \"$2\" >&2 ;;\n    python|python3) printf \"%s is not installed in this box. Try: micropython %s\\n\" \"$cmd\" \"$2\" >&2 ;;\n    *) printf \"%s: not found (available: nano, vi, edit, preview, jq, rg, qjs, sqlite3, tcc)\\n\" \"$cmd\" >&2 ;;\n  esac\n  return 127\n}\n";
+const EDIT_WRAPPER_SH = "#!/bin/sh\nif [ \"$#\" -eq 0 ]; then\n  printf \"usage: edit <file[:line]>\\n\" >&2\n  exit 1\nfi\nraw=\"$1\"\nline=\"\"\ncase \"$raw\" in\n  *:[0-9]*) line=\"${raw##*:}\"; raw=\"${raw%:*}\" ;;\nesac\ncase \"$raw\" in\n  /*) abs=\"$raw\" ;;\n  *) abs=\"${PWD%/}/$raw\" ;;\nesac\ncase \"$abs\" in\n  /workspace/*) rel=\"${abs#/workspace/}\" ;;\n  *) printf \"edit: path must be inside /workspace (%s)\\n\" \"$abs\" >&2; exit 1 ;;\nesac\nesc=$(printf \"%s\" \"$rel\" | sed \"s/\\\\\\\\/\\\\\\\\\\\\\\\\/g; s/\\\"/\\\\\\\\\\\"/g\")\nif [ -n \"$line\" ]; then\n  printf \"\\033]7337;edit;{\\\"path\\\":\\\"%s\\\",\\\"line\\\":%s}\\007\" \"$esc\" \"$line\"\nelse\n  printf \"\\033]7337;edit;{\\\"path\\\":\\\"%s\\\"}\\007\" \"$esc\"\nfi\n";
+const PREVIEW_WRAPPER_SH = "#!/bin/sh\nprintf \"\\033]7337;preview;{}\\007\"\n";
+
 function createToolsFs() {
   const fs = new MemoryFs();
   fs.writeFile("/jq", new TextEncoder().encode("#!/bin/sh\nexec /opt/spore/jq \"$@\"\n"), { mode: 0o755 });
   fs.writeFile("/qjs", new TextEncoder().encode("#!/bin/sh\nexec /opt/spore/qjs \"$@\"\n"), { mode: 0o755 });
   fs.writeFile("/sqlite3", new TextEncoder().encode("#!/bin/sh\nexec /opt/spore/sqlite3 \"$@\"\n"), { mode: 0o755 });
   fs.writeFile("/tcc", new TextEncoder().encode(TCC_WRAPPER_SH), { mode: 0o755 });
+  fs.writeFile("/nano", new TextEncoder().encode("#!/bin/sh\nexec /opt/spore/nano \"$@\"\n"), { mode: 0o755 });
+  fs.writeFile("/edit", new TextEncoder().encode(EDIT_WRAPPER_SH), { mode: 0o755 });
+  fs.writeFile("/code", new TextEncoder().encode(EDIT_WRAPPER_SH), { mode: 0o755 });
+  fs.writeFile("/preview", new TextEncoder().encode(PREVIEW_WRAPPER_SH), { mode: 0o755 });
+  fs.writeFile("/spore-shrc", new TextEncoder().encode(SPORE_SHRC), { mode: 0o644 });
   return fs;
 }
 
@@ -607,9 +616,33 @@ export class LinuxBox extends DurableObject {
         }
       },
     });
+    this.pendingTerminalEvents = new Map();
     this.workspaceFs.onChange((change) => {
       try {
         this.workspaceStore.applyFsChange(change);
+        const rawPath = String(change?.toPath || change?.path || "");
+        const rel = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
+        const base = rel.slice(rel.lastIndexOf("/") + 1);
+        if (rel === "/" || rel.startsWith("/.git/") || (base.startsWith(".") && base.endsWith(".swp")) || base.endsWith("~")) {
+          return;
+        }
+        const deleted = change?.op === "unlink" || change?.op === "rmdir";
+        const prevTimer = this.pendingTerminalEvents.get(rel);
+        if (prevTimer) {clearTimeout(prevTimer);}
+        const timer = setTimeout(() => {
+          this.pendingTerminalEvents.delete(rel);
+          try {
+            this.eventsHub.broadcast({
+              type: "files_changed",
+              box: this.boxName,
+              path: rel,
+              ...(deleted ? { deleted: true } : {}),
+              step: this.workspaceStore.currentStep(),
+            });
+            this.broadcastViteHmr(rel);
+          } catch {}
+        }, 90);
+        this.pendingTerminalEvents.set(rel, timer);
       } catch (error) {
         this.tracer?.record("workspace_sync_error", {
           verdict: "error",

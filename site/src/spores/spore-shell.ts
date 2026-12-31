@@ -12,7 +12,7 @@ import { RepoMarkdownMount, renderEffectMarkdown } from "./markdown-view";
 import { renderRichFileView, richFileKind } from "./rich-file-view";
 import { LatestCommitBarMount, RepoMetaRailMount, StarButtonMount } from "./repo-meta-rail";
 import { ConnectPopoverMount, WatchPopoverMount } from "./connect-and-claim";
-import { attachEmbeddedPty } from "../pty-embed";
+import { attachEmbeddedPty, sendEmbeddedPtyInput } from "../pty-embed";
 import {
   arrowLeftIcon,
   checkIcon,
@@ -493,15 +493,95 @@ const SporeShellPtyMount = Mount.make(
   { args: { box: Schema.String, owner: Schema.String, tabId: Schema.String } },
   (node: HTMLElement, args) =>
     Effect.acquireRelease(
-      Effect.sync(() =>
-        attachEmbeddedPty(node, {
+      Effect.sync(() => {
+        const setStatus = (label: string, tone: "connecting" | "ready" | "warn") => {
+          const el = node.closest("section")?.querySelector<HTMLElement>("[data-pty-status]");
+          if (!el) {return;}
+          el.textContent = label;
+          el.setAttribute("data-tone", tone);
+        };
+        setStatus("Booting", "connecting");
+        return attachEmbeddedPty(node, {
           id: `shell-pty-${args.box}-${args.tabId}`,
-          box: args.box, owner: args.owner,
+          box: args.box,
+          owner: args.owner,
           session: `${args.box}-${args.tabId}`,
           initialCmd: null,
           restoreSnapshot: null,
-        })
-      ),
+          onEvent: (ev) => {
+            if (ev.kind === "ready") {
+              setStatus("Ready", "ready");
+            } else if (ev.kind === "disconnected") {
+              setStatus("Disconnected", "warn");
+            } else if (ev.kind === "exit") {
+              setStatus("Exited", "warn");
+            } else if (ev.kind === "error") {
+              setStatus(ev.message ? `Error: ${ev.message}` : "Error", "warn");
+            } else if (ev.kind === "ui" && typeof window !== "undefined") {
+              window.dispatchEvent(new CustomEvent("spore:pty-ui", { detail: { action: ev.action, path: ev.path, line: ev.line } }));
+            }
+          },
+        });
+      }),
+      (detach) => Effect.sync(detach)
+    ).pipe(Effect.as(Component.noop))
+);
+
+const SporeTermKeysMount = Mount.make(
+  "SporeTermKeysMount",
+  { args: { box: Schema.String, tabId: Schema.String } },
+  (bar: HTMLElement, args) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        let ctrlArmed = false;
+        const ctrlBtn = bar.querySelector<HTMLButtonElement>('[data-term-key="ctrl"]');
+        const syncCtrl = () => {
+          if (!ctrlBtn) {return;}
+          ctrlBtn.setAttribute("aria-pressed", ctrlArmed ? "true" : "false");
+          ctrlBtn.className = ctrlArmed
+            ? "px-2 py-0.5 rounded bg-[#84ff4e] text-[#070b08] text-[11px] font-mono font-semibold cursor-pointer"
+            : "px-2 py-0.5 rounded bg-[#15241a] text-[#dcfce7] hover:bg-[#1f3526] text-[11px] font-mono cursor-pointer";
+        };
+        const onClick = (ev: Event) => {
+          const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-term-key]");
+          if (!btn) {return;}
+          const key = btn.getAttribute("data-term-key") || "";
+          const termId = `shell-pty-${args.box}-${args.tabId}`;
+          if (key === "ctrl") {
+            ctrlArmed = !ctrlArmed;
+            syncCtrl();
+            return;
+          }
+          const seqMap: Record<string, string> = {
+            esc: "\u001b",
+            tab: "\t",
+            left: "\u001b[D",
+            down: "\u001b[B",
+            up: "\u001b[A",
+            right: "\u001b[C",
+            pipe: "|",
+            slash: "/",
+            "ctrl-c": "\u0003",
+            "ctrl-o": "\u000f",
+            "ctrl-x": "\u0018",
+          };
+          let payload = seqMap[key] || "";
+          if (ctrlArmed && payload.length === 1) {
+            const code = payload.toUpperCase().charCodeAt(0);
+            if (code >= 64 && code <= 95) {
+              payload = String.fromCharCode(code - 64);
+            }
+            ctrlArmed = false;
+            syncCtrl();
+          } else if (ctrlArmed) {
+            ctrlArmed = false;
+            syncCtrl();
+          }
+          if (payload) {sendEmbeddedPtyInput(termId, payload);}
+        };
+        bar.addEventListener("click", onClick);
+        return () => bar.removeEventListener("click", onClick);
+      }),
       (detach) => Effect.sync(detach)
     ).pipe(Effect.as(Component.noop))
 );
@@ -2438,7 +2518,12 @@ export function renderSporeShellView<M>(
                         .on("click", opts.onShellAction("terminal-new-tab"))
                         .children("+")
                     ),
-                    h.div.class("flex items-center shrink-0").children(
+                    h.div.class("flex items-center gap-2 shrink-0").children(
+                      h.span
+                        .attr("data-pty-status", "1")
+                        .attr("data-tone", "connecting")
+                        .class("text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#15241a] text-[#8aa391] data-[tone=ready]:text-[#84ff4e] data-[tone=warn]:text-[#fbbf24]")
+                        .children("Booting"),
                       h.button
                         .attr("type", "button")
                         .id("btn-shell-terminal-close")
@@ -2449,6 +2534,32 @@ export function renderSporeShellView<M>(
                         .children(closeIcon(h, "w-4 h-4"))
                     )
                   ),
+                  h.div
+                    .key(`term-keys-${activeTermTab.id}`)
+                    .onMount(SporeTermKeysMount({ box: meta.boxName, tabId: activeTermTab.id }))
+                    .class("shrink-0 px-2 py-1 border-b border-[#1b2b20] bg-[#080e0a] flex items-center gap-1 overflow-x-auto sm:hidden")
+                    .children(
+                      ...[
+                        ["esc", "Esc"],
+                        ["ctrl", "Ctrl"],
+                        ["tab", "Tab"],
+                        ["ctrl-c", "^C"],
+                        ["ctrl-o", "^O"],
+                        ["ctrl-x", "^X"],
+                        ["left", "←"],
+                        ["down", "↓"],
+                        ["up", "↑"],
+                        ["right", "→"],
+                        ["pipe", "|"],
+                        ["slash", "/"],
+                      ].map(([key, label]) =>
+                        h.button
+                          .attr("type", "button")
+                          .attr("data-term-key", key)
+                          .class("px-2 py-0.5 rounded bg-[#15241a] text-[#dcfce7] hover:bg-[#1f3526] text-[11px] font-mono shrink-0 cursor-pointer")
+                          .children(label)
+                      )
+                    ),
                   h.div.class("flex-1 min-h-0 relative").children(
                     ...shell.terminal.tabs.map((tab) =>
                       h.div
