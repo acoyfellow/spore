@@ -114,7 +114,28 @@ function importMetaValue(root, path, field) {
   return field === "url" ? new URL(`file://${file.split("/").map(encodeURIComponent).join("/")}`).href : file;
 }
 
-async function linkSource({ files, packages, aliases, root }, path, code) {
+function hookDynamicImport({ files, generated, root }, path, code, { importStart, dynamicStart }) {
+  const url = generated.isData(path) ? "data:," : importMetaValue(root, path, "url");
+  return { text: `globalThis.__sporeImport(${JSON.stringify({ key: previewModuleKey(files, path), url })}, (target, options) => import(target, options), `, start: importStart, end: dynamicStart + 1 };
+}
+
+async function resolveTarget({ files, packages, aliases, generated }, path, specifier, isPath) {
+  if (aliases.has(specifier)) {return aliases.get(specifier);}
+  if (generated && /^data:/i.test(specifier)) {
+    const added = await generated.add(new URL(specifier).href);
+    if (added.error) {throw new Error(added.error);}
+    files.set(added.key, generated.files.get(added.key));
+    return added.key;
+  }
+  if (generated?.isData(path)) {
+    if (isPath) {throw new Error(`A data: module cannot import "${specifier}"`);}
+    return "";
+  }
+  return isPath ? resolvePreviewImport(files, path, specifier) : packages.resolve(path, specifier);
+}
+
+async function linkSource(context, path, code) {
+  const { files, packages, generated, root } = context;
   const [imports] = parse(code);
   const deps = [];
   let computed = false;
@@ -124,19 +145,26 @@ async function linkSource({ files, packages, aliases, root }, path, code) {
     if (entry.type === "import-meta") {
       const field = root ? IMPORT_META_FIELD.exec(code.slice(entry.end, entry.end + 12)) : null;
       if (field) {
-        out += `${code.slice(cursor, entry.start)}${JSON.stringify(importMetaValue(root, path, field[1]))}`;
+        const value = generated?.has(path) && field[1] === "url" ? generated.urlOf(path) : importMetaValue(root, path, field[1]);
+        out += `${code.slice(cursor, entry.start)}${JSON.stringify(value)}`;
         cursor = entry.end + field[0].length;
       }
       continue;
     }
     const raw = code.slice(entry.start, entry.end);
-    if (typeof entry.specifier !== "string" || (raw.startsWith("`") && raw.includes("${"))) {
+    const isComputed = typeof entry.specifier !== "string" || (raw.startsWith("`") && raw.includes("${"));
+    if (isComputed || (generated && entry.type === "dynamic" && /^(?:data|file):|^\.{0,2}\/.*[?#]/i.test(entry.specifier))) {
       computed = true;
+      if (generated && entry.phase === null && !path.split("/").includes("node_modules")) {
+        const hook = hookDynamicImport(context, path, code, entry);
+        out += `${code.slice(cursor, hook.start)}${hook.text}`;
+        cursor = hook.end;
+      }
       continue;
     }
     const { specifier } = entry;
     const isPath = /^\.{0,2}\//.test(specifier) || specifier === "." || specifier === "..";
-    const target = aliases.get(specifier) || (isPath ? resolvePreviewImport(files, path, specifier) : await packages.resolve(path, specifier));
+    const target = await resolveTarget(context, path, specifier, isPath);
     if (!target) {
       const reason = packages.unresolved.get(specifier);
       if (reason && !/^["'`]/.test(raw) && !files.has(specifier)) {
@@ -186,13 +214,14 @@ async function loadPreviewModule(context, path) {
   return null;
 }
 
-export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fetchPackage, limits, prebuilt = new Map(), aliases = new Map(), root = "" } = {}) {
-  const files = new Map([...prebuilt, ...workspace]);
-  const context = { files, aliases, root, rules: compilePreviewRules(rules), packages: createPackageResolver({ files, fetchPackage, limits }) };
+export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fetchPackage, limits, prebuilt = new Map(), aliases = new Map(), root = "", generated = null } = {}) {
+  const files = new Map([...prebuilt, ...workspace, ...(generated?.files || [])]);
+  const context = { files, aliases, root, generated, rules: compilePreviewRules(rules), packages: createPackageResolver({ files, fetchPackage, limits }) };
   const modules = {};
   const sources = new Map();
-  const seen = new Set([entryPath]);
-  const queue = [{ path: entryPath, optional: false }];
+  const entries = [...(generated?.files.keys() || [])];
+  const seen = new Set([entryPath, ...entries]);
+  const queue = [{ path: entryPath, optional: false }, ...entries.map((path) => ({ path, optional: true }))];
   let computed = false;
   let widened = false;
   for (let index = 0; index < queue.length || (computed && !widened); index += 1) {
@@ -211,6 +240,7 @@ export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fet
       loaded = await loadPreviewModule(context, path);
     } catch (error) {
       if (!optional) {throw error;}
+      if (generated?.has(path)) {generated.fail(path, String(error?.message || error));}
     }
     if (!loaded) {continue;}
     modules[previewModuleKey(files, path)] = loaded.value;
@@ -222,5 +252,6 @@ export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fet
     }
     computed ||= loaded.computed && workspace.has(path);
   }
-  return { mainModule: previewModuleKey(files, entryPath), modules, sources };
+  const keys = Object.fromEntries([...sources.keys()].map((path) => [path, previewModuleKey(files, path)]));
+  return { mainModule: keys[entryPath], modules, sources, keys };
 }

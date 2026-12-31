@@ -1,6 +1,7 @@
 import { canonicalJsonString } from "./core/primitives.mjs";
 import { findStaleTestFiles, hashSources, loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
 import { REPO_ROOT, TEST_FS_ALIASES, TEST_FS_PATHS, TEST_FS_SOURCES, packRepoFiles } from "./preview-test-fs.mjs";
+import { MAX_IMPORT_ROUNDS, TEST_IMPORT_PATHS, TEST_IMPORTS_SOURCE, createGeneratedModules } from "./preview-test-imports.mjs";
 import { SQLITE_SOURCE, SQLITE_WRAPPERS_SOURCE, sqliteWrapperModules, TEST_SQLITE_ALIASES, TEST_SQLITE_PATHS } from "./preview-test-sqlite.mjs";
 import { PREVIEW_COMPILER_VERSION, buildPreviewModuleGraph } from "./preview-modules.mjs";
 
@@ -14,7 +15,7 @@ const MAIN = "__spore_test__/main.mjs";
 const TIMEOUT_MS = 25_000;
 const CPU_LIMIT_MS = 15_000;
 const encoder = new TextEncoder();
-const RUNNER_FILES = () => ({ [RUNNER]: NODE_TEST_RUNTIME, ...TEST_FS_SOURCES, [TEST_SQLITE_PATHS.api]: SQLITE_SOURCE, [TEST_SQLITE_PATHS.wrappers]: SQLITE_WRAPPERS_SOURCE });
+const RUNNER_FILES = () => ({ [RUNNER]: NODE_TEST_RUNTIME, ...TEST_FS_SOURCES, [TEST_IMPORT_PATHS.hook]: TEST_IMPORTS_SOURCE, [TEST_SQLITE_PATHS.api]: SQLITE_SOURCE, [TEST_SQLITE_PATHS.wrappers]: SQLITE_WRAPPERS_SOURCE });
 
 export const NODE_TEST_RUNTIME = String.raw`const HOOKS = ["before", "after", "beforeEach", "afterEach"];
 const MAX_RESULTS = 2000;
@@ -78,7 +79,30 @@ async function withTimeout(promise, ms) {
   }
 }
 
+function createTimers() {
+  let real = null;
+  const reset = () => {
+    if (real) {globalThis.Date = real;}
+    real = null;
+  };
+  return {
+    enable({ apis, now = 0 } = {}) {
+      if (!Array.isArray(apis) || apis.length !== 1 || apis[0] !== "Date") {throw new Error("Spore tests can only mock the Date timer");}
+      if (real) {throw new Error("MockTimers is already enabled!");}
+      real = globalThis.Date;
+      const time = Number(now);
+      globalThis.Date = new Proxy(real, {
+        apply: (target) => new target(time).toString(),
+        construct: (target, args, newTarget) => Reflect.construct(target, args.length > 0 ? args : [time], newTarget),
+        get: (target, name) => (name === "now" ? () => time : Reflect.get(target, name)),
+      });
+    },
+    reset,
+  };
+}
+
 function createMock() {
+  const timers = createTimers();
   const restores = [];
   const track = (original, implementation) => {
     const calls = [];
@@ -98,6 +122,7 @@ function createMock() {
     return mocked;
   };
   return {
+    timers,
     fn(original = () => {}, implementation = original, ...rest) {
       if (typeof original !== "function" || typeof implementation !== "function" || rest.length > 0) {throw new Error("mock.fn options are not supported in Spore tests");}
       return track(original, implementation);
@@ -117,6 +142,7 @@ function createMock() {
       return mocked;
     },
     restoreAll() {
+      timers.reset();
       for (const restore of restores.splice(0).reverse()) {restore();}
     },
   };
@@ -261,9 +287,11 @@ async function runInIsolate({ loader, modules, compatibilityDate, timeoutMs }) {
   let timer;
   const expired = new Promise((_resolve, reject) => {timer = setTimeout(() => reject(new Error(`The test file did not finish within ${timeoutMs} ms`)), timeoutMs);});
   try {
-    const results = await Promise.race([worker.getEntrypoint().fetch("https://test.spore.internal/").then((response) => response.json()), expired]);
+    const output = await Promise.race([worker.getEntrypoint().fetch("https://test.spore.internal/").then((response) => response.json()), expired]);
+    const { results, needs } = output || {};
+    if (!Array.isArray(needs) || needs.length > 1000 || !needs.every((need) => typeof need === "string")) {throw new Error("The test runner returned an invalid result");}
     if (!Array.isArray(results) || results.length > 2000 || !results.every(isResult)) {throw new Error("The test runner returned an invalid result");}
-    return results;
+    return { results, needs };
   } finally {
     clearTimeout(timer);
   }
@@ -297,12 +325,60 @@ async function identifyRun(repoFiles) {
 async function runLinkedTestFile({ loader, workspace, file, rules, compatibilityDate, loadSqlite, timeoutMs, prebuilt, stale, repoFiles, identity }) {
   const runnerFiles = RUNNER_FILES();
   const placeholders = Object.keys(runnerFiles).map((name) => [name, ""]);
-  const graph = await buildPreviewModuleGraph(workspace, file, {
+  const generated = createGeneratedModules(new Map([...prebuilt, ...workspace]));
+  const buildGraph = () => buildPreviewModuleGraph(workspace, file, {
     rules,
+    generated,
     prebuilt: new Map([...prebuilt, ...placeholders]),
     aliases: new Map([["node:test", RUNNER], ...TEST_FS_ALIASES, ...TEST_SQLITE_ALIASES]),
     root: REPO_ROOT,
   });
+  const deadline = Date.now() + timeoutMs;
+  let rounds = 0;
+  let linked;
+  let results;
+  let error;
+  let needs = [];
+  let retry;
+  do {
+    rounds += 1;
+    retry = false;
+    error = "";
+    for (const need of needs) {await generated.add(need);}
+    linked = await linkTestModules({ graph: await buildGraph(), generated, stale, runnerFiles, repoFiles, loadSqlite });
+    results = [];
+    needs = [];
+    try {
+      ({ results, needs } = await runInIsolate({ loader, modules: linked.modules, compatibilityDate, timeoutMs: Math.max(1, deadline - Date.now()) }));
+      if (results.length === 0) {error = "The file registered no tests";}
+    } catch (caught) {
+      error = String(caught?.message || caught).slice(0, 1000);
+      retry = generated.rejectBrokenSource(error, linked.keys);
+    }
+  } while ((retry || (!error && needs.length > 0)) && rounds < MAX_IMPORT_ROUNDS);
+  if (!error && needs.length > 0) {error = `The file still imported new generated code after ${rounds} runs`;}
+  const { readsRepo, sources, sourcesSha256, sourceCount, sqlite } = linked;
+  const counts = summarize(results);
+  return {
+    results,
+    sources,
+    summary: {
+      file,
+      ok: !error && counts.fail === 0,
+      ...counts,
+      ...(error ? { error } : {}),
+      resultsSha256: await hashResults(results),
+      sourcesSha256,
+      sourceCount,
+      ...(rounds > 1 ? { generatedModules: generated.files.size, rounds } : {}),
+      ...(readsRepo && stale.length ? { staleFiles: stale } : {}),
+      ...sqlite.summary,
+      ...identity,
+    },
+  };
+}
+
+async function linkTestModules({ graph, generated, stale, runnerFiles, repoFiles, loadSqlite }) {
   const readsRepo = graph.sources.has(TEST_FS_PATHS.fs) || graph.sources.has(TEST_FS_PATHS.promises);
   const outdated = stale.find((name) => graph.sources.has(name));
   if (outdated) {throw new Error(`${outdated} was built from different source files, so this test would check old code. Rebuild it and update the pinned copy`);}
@@ -315,33 +391,10 @@ async function runLinkedTestFile({ loader, workspace, file, rules, compatibility
     ...Object.fromEntries(Object.entries(runnerFiles).filter(([name]) => (readsRepo || !name.includes("/fs")) && (usesSqlite || !name.includes("/sqlite"))).map(([name, js]) => [name, { js }])),
     ...(readsRepo ? packRepoFiles(repoFiles) : {}),
     ...sqlite.modules,
-    [MAIN]: { js: `import "./setup.mjs";\nimport { runRegisteredTests } from "./node-test.mjs";\nimport ${JSON.stringify(`../${graph.mainModule}`)};\nexport default { fetch: async () => Response.json(await runRegisteredTests()) };\n` },
+    [TEST_IMPORT_PATHS.table]: { js: generated.tableSource(graph.keys) },
+    [MAIN]: { js: `import "./setup.mjs";\nimport { listNeeds, start } from "./imports.mjs";\nimport { runRegisteredTests } from "./node-test.mjs";\nimport ${JSON.stringify(`../${graph.mainModule}`)};\nexport default { fetch: async () => {start(); const results = await runRegisteredTests(); return Response.json({ results, needs: listNeeds() });} };\n` },
   };
-  let results = [];
-  let error = "";
-  try {
-    results = await runInIsolate({ loader, modules, compatibilityDate, timeoutMs });
-    if (results.length === 0) {error = "The file registered no tests";}
-  } catch (caught) {
-    error = String(caught?.message || caught).slice(0, 1000);
-  }
-  const counts = summarize(results);
-  return {
-    results,
-    sources,
-    summary: {
-      file,
-      ok: !error && counts.fail === 0,
-      ...counts,
-      ...(error ? { error } : {}),
-      resultsSha256: await hashResults(results),
-      sourcesSha256,
-      sourceCount: graph.sources.size,
-      ...(readsRepo && stale.length ? { staleFiles: stale } : {}),
-      ...sqlite.summary,
-      ...identity,
-    },
-  };
+  return { keys: graph.keys, modules, readsRepo, sources, sourcesSha256, sourceCount: graph.sources.size, sqlite };
 }
 
 async function readSuiteReceipts(request) {
