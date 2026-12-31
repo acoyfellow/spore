@@ -163,6 +163,7 @@ async function linkSource(context, path, code) {
       continue;
     }
     const { specifier } = entry;
+    if (context.isExternal(specifier)) {continue;}
     const isPath = /^\.{0,2}\//.test(specifier) || specifier === "." || specifier === "..";
     const target = await resolveTarget(context, path, specifier, isPath);
     if (!target) {
@@ -214,9 +215,9 @@ async function loadPreviewModule(context, path) {
   return null;
 }
 
-export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fetchPackage, limits, prebuilt = new Map(), aliases = new Map(), root = "", generated = null, includeComputed = true } = {}) {
+export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fetchPackage, limits, prebuilt = new Map(), aliases = new Map(), root = "", generated = null, includeComputed = true, isExternal = () => false } = {}) {
   const files = new Map([...prebuilt, ...workspace, ...(generated?.files || [])]);
-  const context = { files, aliases, root, generated, rules: compilePreviewRules(rules), packages: createPackageResolver({ files, fetchPackage, limits }) };
+  const context = { files, aliases, root, generated, isExternal, rules: compilePreviewRules(rules), packages: createPackageResolver({ files, fetchPackage, limits }) };
   const modules = {};
   const sources = new Map();
   const entries = [...(generated?.files.keys() || [])];

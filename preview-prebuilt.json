@@ -569,5 +569,19 @@
         "site/package-lock.json"
       ]
     }
+  },
+  "buildFiles": {
+    "node_modules/esbuild-wasm/esm/browser.min.js": {
+      "sha256": "0d8890748ceca85752d40d62753c6c3517c9ffa3ae369b20485246ac9403b805",
+      "bytes": 52913
+    },
+    "node_modules/esbuild-wasm/esbuild.wasm": {
+      "sha256": "b1831a5c0f6cf688034fb94d0419812f165ea316a3380d3fc00a151e562d2eaf",
+      "bytes": 13978850
+    },
+    "site/node_modules/effect.sources.json": {
+      "sha256": "80f43648e0497f148c53b4974bb3306046a542ccc2b050499a7f65fd9143e757",
+      "bytes": 3472805
+    }
   }
 }

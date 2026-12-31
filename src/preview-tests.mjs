@@ -1,5 +1,5 @@
 import { canonicalJsonString } from "./core/primitives.mjs";
-import { BUILD_RECEIPT_SCHEMA, buildDeployment, readBuildTarget, streamDeployment } from "./preview-build.mjs";
+import { BUILD_RECEIPT_SCHEMA, SITE_TARGET, buildDeployment, buildSite, readBuildTarget, streamDeployment } from "./preview-build.mjs";
 import { CHECK_RECEIPT_SCHEMA, CHECK_RUNNER, CHECK_RUNTIME, MAX_OUTPUT_CHARS, listChecks, readCheckCommand, wrapScript } from "./preview-checks.mjs";
 import { findStaleTestFiles, hashSources, loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
 import { RELEASE_RECEIPT_SCHEMA, findCheckProblem, judgeRelease, readReleasePolicy } from "./preview-release.mjs";
@@ -501,9 +501,9 @@ async function serveReleaseReceipt({ release, receipts, checks, identity, box, w
   return reply({ ok: signed.receipt.ok, ...signed });
 }
 
-export async function buildIdentified({ workspace, config, bucket, commit, aliases = null }) {
+export async function buildIdentified({ workspace, config, bucket, commit, aliases = null, loader = null }) {
   const pinned = await loadPrebuiltFiles(workspace, bucket, { tests: true });
-  const built = await buildDeployment({ workspace, config, bucket, commit, pinned, aliases });
+  const built = loader ? await buildSite({ workspace, bucket, commit, loader, pinned }) : await buildDeployment({ workspace, config, bucket, commit, pinned, aliases });
   return { built, identity: await identifyRun(readRepoFiles(workspace, pinned)) };
 }
 
@@ -511,7 +511,9 @@ async function serveBuild({ env, workspace, config, target, commit, box, worker,
   let built;
   let identity;
   try {
-    ({ built, identity } = await buildIdentified({ workspace, bucket: env.SPORE_BINS, commit, ...(target === null ? { config } : readBuildTarget(workspace, target)) }));
+    let source = { config };
+    if (target === SITE_TARGET) {source = { loader: env.LOADER };} else if (target !== null) {source = readBuildTarget(workspace, target);}
+    ({ built, identity } = await buildIdentified({ workspace, bucket: env.SPORE_BINS, commit, ...source }));
   } catch (error) {
     return reply({ ok: false, error: String(error?.message || error).slice(0, 1000) }, 422);
   }

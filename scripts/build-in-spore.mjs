@@ -5,7 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { readWranglerConfig } from "../src/box-preview.mjs";
-import { BUILD_RECEIPT_SCHEMA } from "../src/preview-build.mjs";
+import { BUILD_RECEIPT_SCHEMA, SITE_TARGET } from "../src/preview-build.mjs";
 import { verifyDetachedReceipt } from "../src/receipt-chain.mjs";
 import { withSporeAuth } from "./run-suite-in-spore.mjs";
 
@@ -46,17 +46,17 @@ export function createDeployConfig(config, { main, index }) {
   return { ...rest, main, base_dir: "worker", no_bundle: true, find_additional_modules: true, rules, ...(rest.assets ? { assets: { ...rest.assets, directory: "assets" } } : {}) };
 }
 
-export async function buildInSpore(base, { commit, publicKey, config, out, target = "", fetchImpl = fetch }) {
+export async function buildInSpore(base, { commit, publicKey, config, script = config?.name, out, target = "", fetchImpl = fetch }) {
   const url = `${base.replace(/\/+$/, "")}/__spore/test?build&commit=${commit}${target ? `&target=${encodeURIComponent(target)}` : ""}`;
   const response = await fetchImpl(url, withSporeAuth(url, { method: "POST" }));
-  const { signed, index, files } = await readDeployment(new Uint8Array(await response.arrayBuffer()), { publicKey, commit, script: config.name });
+  const { signed, index, files } = await readDeployment(new Uint8Array(await response.arrayBuffer()), { publicKey, commit, script });
   rmSync(out, { recursive: true, force: true });
   for (const [name, content] of files) {
     mkdirSync(path.dirname(path.join(out, name)), { recursive: true });
     writeFileSync(path.join(out, name), content);
   }
   writeFileSync(path.join(out, "build.json"), JSON.stringify({ ...signed, index }));
-  writeFileSync(path.join(out, "wrangler.json"), `${JSON.stringify(createDeployConfig(config, { main: signed.receipt.main, index }), null, 2)}\n`);
+  if (config) {writeFileSync(path.join(out, "wrangler.json"), `${JSON.stringify(createDeployConfig(config, { main: signed.receipt.main, index }), null, 2)}\n`);}
   return signed;
 }
 
@@ -67,7 +67,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   const { receipt, receiptSha256 } = await buildInSpore(positionals[0] || "https://spore.customer0.dev/apps/acoyfellow/spore", {
     commit: values.commit || execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
     publicKey: values.key ? JSON.parse(values.key) : JSON.parse(readFileSync(path.join(root, "spore-release.json"), "utf8")).publicKey,
-    config: readWranglerConfig(new Map([["wrangler.jsonc", readFileSync(path.join(root, values.target ? `workers/${values.target}` : "", "wrangler.jsonc"))]])),
+    ...(values.target === SITE_TARGET ? { script: "spore-site" } : { config: readWranglerConfig(new Map([["wrangler.jsonc", readFileSync(path.join(root, values.target ? `workers/${values.target}` : "", "wrangler.jsonc"))]])) }),
     target: values.target,
     out: path.resolve(values.out),
   });

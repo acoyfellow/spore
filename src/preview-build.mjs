@@ -4,6 +4,7 @@ import { computeSiteBuildImprint } from "./deploy-cas.mjs";
 import { hashSettings } from "./deploy-settings.mjs";
 import { findStaleTestFiles, hashSources, loadPrebuiltFiles, readSiteSourcesHash, sha256Hex } from "./preview-prebuilt.mjs";
 import { buildPreviewModuleGraph } from "./preview-modules.mjs";
+import { bundleSite } from "./site-bundle.mjs";
 
 export const BUILD_RECEIPT_SCHEMA = "spore.build-receipt.v1";
 export const WORKER_FOLDER = "worker";
@@ -12,6 +13,7 @@ const ENTRY = `${WORKER_FOLDER}/spore-entry.mjs`;
 const IMPRINT_MODULE = "vendor/build-imprint.mjs";
 const SITE_SSR = "vendor/site-ssr.mjs";
 const COMMIT = /^[0-9a-f]{40}$/;
+const COMMIT_PROBLEM = "Name the full Git commit to build: ?build&commit=<40 hex digits>";
 const SITE_FILES = new Set(["site/index.html", "site/package.json", "site/vite.config.ts", "site/vite.ssr.config.ts"]);
 const SOURCE_WORKERS = new Map([
   ["site-ssr", {
@@ -19,6 +21,10 @@ const SOURCE_WORKERS = new Map([
     aliases: new Map([["../../vendor/site-ssr.mjs", "site/src/entry-server.ts"], ["cloudterm", "site/src/ssr-cloudterm-stub.ts"]]),
   }],
 ]);
+export const SITE_TARGET = "site";
+const SITE_SCRIPT = "spore-site";
+const SITE_PUBLIC = "site/public/";
+const SITE_STYLE = /^site\/dist\/(assets\/[\w.-]+\.css)$/;
 const encoder = new TextEncoder();
 const toBytes = (value) => (typeof value === "string" ? encoder.encode(value) : new Uint8Array(value));
 const isSiteFile = (path) => path.startsWith("site/src/") || path.startsWith("site/public/") || SITE_FILES.has(path);
@@ -64,13 +70,13 @@ async function createImprint({ workspace, config, prebuilt, assetRoot, commit })
 export function readBuildTarget(workspace, name) {
   const target = SOURCE_WORKERS.get(name);
   const text = target && workspace.get(`${target.folder}/wrangler.jsonc`);
-  if (!text) {throw new Error(`No such Worker to build: ${name}. Known: ${[...SOURCE_WORKERS.keys()].join(", ")}`);}
+  if (!text) {throw new Error(`No such Worker to build: ${name}. Known: ${[SITE_TARGET, ...SOURCE_WORKERS.keys()].join(", ")}`);}
   const config = readWranglerConfig(new Map([["wrangler.jsonc", text]]));
   return { config: { ...config, main: `${target.folder}/${String(config?.main || "").replace(/^\.\//, "")}` }, aliases: target.aliases };
 }
 
 export async function buildDeployment({ workspace, config, bucket, commit, pinned = null, aliases = null }) {
-  if (!COMMIT.test(String(commit))) {throw new Error("Name the full Git commit to build: ?build&commit=<40 hex digits>");}
+  if (!COMMIT.test(String(commit))) {throw new Error(COMMIT_PROBLEM);}
   const main = String(config?.main || "").replace(/^\.\//, "");
   if (!workspace.has(main)) {throw new Error("wrangler.jsonc has no main file in this workspace");}
   const stale = await findStaleTestFiles(workspace);
@@ -96,6 +102,22 @@ export async function buildDeployment({ workspace, config, bucket, commit, pinne
       if (path.startsWith(assetRoot)) {files.set(`${ASSETS_FOLDER}/${path.slice(assetRoot.length)}`, { type: "Asset", bytes: toBytes(bytes) });}
     }
   }
+  return summarizeBuild({ files, commit, script: String(config.name || ""), main: ENTRY });
+}
+
+export async function buildSite({ workspace, bucket, commit, loader, pinned, bundle = bundleSite }) {
+  if (!COMMIT.test(String(commit))) {throw new Error(COMMIT_PROBLEM);}
+  const site = await hashSiteSources(workspace);
+  if (site.sourceImprintSha !== readSiteSourcesHash(workspace)) {throw new Error("The site stylesheet was built from different source files. Rebuild it and update the pinned copy");}
+  const tools = await loadPrebuiltFiles(workspace, bucket, { tools: true });
+  const styles = new Map([...pinned].flatMap(([path, bytes]) => (SITE_STYLE.test(path) ? [[SITE_STYLE.exec(path)[1], bytes]] : [])));
+  const built = await bundle({ workspace, tools, styles: [...styles.keys()], loader });
+  const shared = [...workspace].filter(([path]) => path.startsWith(SITE_PUBLIC)).map(([path, bytes]) => [path.slice(SITE_PUBLIC.length), bytes]);
+  const files = new Map([...shared, ...styles, ...built].map(([path, bytes]) => [`${ASSETS_FOLDER}/${path}`, { type: "Asset", bytes: toBytes(bytes) }]));
+  return summarizeBuild({ files, commit, script: SITE_SCRIPT, main: "" });
+}
+
+async function summarizeBuild({ files, commit, script, main }) {
   const { sources, sourcesSha256 } = await hashSources(new Map([...files].map(([path, { bytes }]) => [path, bytes])));
   const index = sources.split("\n").filter(Boolean).map((line) => {
     const path = line.slice(66);
@@ -105,8 +127,8 @@ export async function buildDeployment({ workspace, config, bucket, commit, pinne
   const summary = {
     ok: true,
     commit,
-    script: String(config.name || ""),
-    main: ENTRY,
+    script,
+    main,
     modules: index.filter(({ type }) => type !== "Asset").length,
     assets: index.filter(({ type }) => type === "Asset").length,
     bytes: index.reduce((sum, { bytes }) => sum + bytes, 0),

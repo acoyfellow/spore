@@ -1,6 +1,7 @@
 export const PREBUILT_MANIFEST = "preview-prebuilt.json";
 export const PREBUILT_PREFIX = "preview-prebuilt/v1/sha256/";
 const LIMITS = Object.freeze({ files: 128, bytes: 16 * 1024 * 1024 });
+const BUILD_LIMITS = Object.freeze({ files: 16, bytes: 32 * 1024 * 1024 });
 const SEED_LIMITS = Object.freeze({ files: 64, fileBytes: 16 * 1024 * 1024, keyLength: 1024 });
 const MAX_SECRETS = 16;
 const MAX_INPUTS = 1000;
@@ -72,9 +73,9 @@ export async function findStaleTestFiles(workspace) {
   return checked.flat();
 }
 
-export function readPrebuiltEntries(workspace, limits = LIMITS, { tests = false } = {}) {
+export function readPrebuiltEntries(workspace, limits = LIMITS, { tests = false, tools = false } = {}) {
   const manifest = readManifest(workspace);
-  const entries = Object.entries({ ...manifest?.files, ...(tests ? manifest?.testFiles : {}) }).map(([path, file]) => ({ path, sha256: String(file?.sha256 || ""), bytes: Number(file?.bytes) }));
+  const entries = Object.entries(tools ? manifest?.buildFiles || {} : { ...manifest?.files, ...(tests ? manifest?.testFiles : {}) }).map(([path, file]) => ({ path, sha256: String(file?.sha256 || ""), bytes: Number(file?.bytes) }));
   const isValid = entries.every(({ path, sha256, bytes }) =>
     SAFE_PATH.test(path) && !path.split("/").some((part) => part === "." || part === "..") && SHA256.test(sha256) && Number.isSafeInteger(bytes) && bytes >= 0);
   if (!isValid) {throw new Error(`${PREBUILT_MANIFEST} has an invalid file entry`);}
@@ -85,7 +86,7 @@ export function readPrebuiltEntries(workspace, limits = LIMITS, { tests = false 
 }
 
 export async function loadPrebuiltFiles(workspace, bucket, options) {
-  const entries = readPrebuiltEntries(workspace, LIMITS, options);
+  const entries = readPrebuiltEntries(workspace, options?.tools ? BUILD_LIMITS : LIMITS, options);
   const missing = (path, reason) => new Error(`No such module "${path}": prebuilt file ${reason}`);
   const files = await Promise.all(entries.map(async ({ path, sha256, bytes }) => {
     const object = await bucket?.get(`${PREBUILT_PREFIX}${sha256}`);
