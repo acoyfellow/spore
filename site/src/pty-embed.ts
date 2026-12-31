@@ -62,25 +62,27 @@ export function attachEmbeddedPty(
   let cols = typeof window !== "undefined" && window.innerWidth < 640 ? 48 : 68;
   let rows = 16;
   let oscTail = "";
-  const pendingInput: Array<Uint8Array> = [];
+  const pendingInput: Array<string> = [];
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
+  const inputDecoder = new TextDecoder();
 
-  const writeRaw = (bytes: Uint8Array) => {
+  const sendTextInput = (text: string) => {
+    if (!text) {return;}
     if (!ws || ws.readyState !== WebSocket.OPEN || !ready) {
       if (pendingInput.length < MAX_PENDING_INPUT) {
-        pendingInput.push(bytes);
+        pendingInput.push(text);
       }
       return;
     }
     try {
-      ws.send(bytes as Uint8Array<ArrayBuffer>);
+      ws.send(JSON.stringify({ type: "input", data: text }));
     } catch {}
   };
 
   const sendInput = (data: string | Uint8Array) => {
-    const bytes = data instanceof Uint8Array ? data : encoder.encode(data);
-    writeRaw(bytes);
+    const text = typeof data === "string" ? data : inputDecoder.decode(data);
+    sendTextInput(text);
   };
 
   const flushPending = () => {
@@ -88,7 +90,7 @@ export function attachEmbeddedPty(
       const next = pendingInput.shift();
       if (next) {
         try {
-          ws.send(next as Uint8Array<ArrayBuffer>);
+          ws.send(JSON.stringify({ type: "input", data: next }));
         } catch {}
       }
     }
@@ -133,7 +135,7 @@ export function attachEmbeddedPty(
               const cmd = opts.initialCmd.trim();
               setTimeout(() => {
                 if (!destroyed && ws === sock && sock.readyState === WebSocket.OPEN) {
-                  sendInput(cmd + "\r");
+                  sendTextInput(cmd + "\r");
                 }
               }, 220);
             }
@@ -166,6 +168,15 @@ export function attachEmbeddedPty(
           }
         } else {
           term?.write(bytes);
+        }
+        if (bytes.length >= 4) {
+          for (let i = 0; i <= bytes.length - 4; i++) {
+            if (bytes[i] === 0x1b && bytes[i + 1] === 0x5b && bytes[i + 2] === 0x36 && bytes[i + 3] === 0x6e) {
+              const col = cols < 60 ? 3 : Math.min(cols, opts.box.length + 11);
+              sendTextInput(`\u001b[1;${col}R`);
+              break;
+            }
+          }
         }
       }
     };
