@@ -1,5 +1,6 @@
 import { canonicalJsonString } from "./core/primitives.mjs";
 import { loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
+import { REPO_ROOT, TEST_FS_ALIASES, TEST_FS_PATHS, TEST_FS_SOURCES, packRepoFiles } from "./preview-test-fs.mjs";
 import { PREVIEW_COMPILER_VERSION, buildPreviewModuleGraph } from "./preview-modules.mjs";
 
 export const PREVIEW_TEST_PATH = "/__spore/test";
@@ -10,6 +11,7 @@ const MAIN = "__spore_test__/main.mjs";
 const TIMEOUT_MS = 25_000;
 const CPU_LIMIT_MS = 15_000;
 const encoder = new TextEncoder();
+const RUNNER_FILES = () => ({ [RUNNER]: NODE_TEST_RUNTIME, ...TEST_FS_SOURCES });
 
 export const NODE_TEST_RUNTIME = String.raw`const HOOKS = ["before", "after", "beforeEach", "afterEach"];
 const MAX_RESULTS = 2000;
@@ -174,6 +176,11 @@ export function listTestFiles(workspace) {
   return [...workspace.keys()].filter((path) => TEST_FILE.test(path) && !path.split("/").includes("node_modules")).sort(comparePaths);
 }
 
+function readRepoFiles(workspace, prebuilt) {
+  const entries = [...prebuilt, ...workspace].map(([name, value]) => [name, typeof value === "string" ? encoder.encode(value) : value]);
+  return new Map(entries.filter(([name]) => !name.split("/").includes("node_modules")));
+}
+
 function summarize(results) {
   const count = (status) => results.filter((result) => result.status === status).length;
   return { tests: results.length, pass: count("pass"), fail: count("fail"), skipped: count("skip"), todo: count("todo") };
@@ -214,14 +221,23 @@ async function runInIsolate({ loader, modules, compatibilityDate, timeoutMs }) {
 
 export async function runPreviewTestFile({ loader, workspace, file, rules, prebuiltBucket, compatibilityDate, timeoutMs = TIMEOUT_MS }) {
   const prebuilt = await loadPrebuiltFiles(workspace, prebuiltBucket);
-  const files = new Map([...prebuilt, ...workspace, [RUNNER, NODE_TEST_RUNTIME]]);
-  const graph = await buildPreviewModuleGraph(workspace, file, { rules, prebuilt: files, aliases: new Map([["node:test", RUNNER]]) });
-  graph.sources.delete(RUNNER);
+  const repoFiles = readRepoFiles(workspace, prebuilt);
+  const runnerFiles = RUNNER_FILES();
+  const placeholders = Object.keys(runnerFiles).map((name) => [name, ""]);
+  const graph = await buildPreviewModuleGraph(workspace, file, {
+    rules,
+    prebuilt: new Map([...prebuilt, ...placeholders]),
+    aliases: new Map([["node:test", RUNNER], ...TEST_FS_ALIASES]),
+    root: REPO_ROOT,
+  });
+  const readsRepo = graph.sources.has(TEST_FS_PATHS.fs) || graph.sources.has(TEST_FS_PATHS.promises);
+  for (const name of Object.keys(runnerFiles)) {graph.sources.delete(name);}
   const { sources, sourcesSha256 } = await hashSources(graph.sources);
   const modules = {
     ...graph.modules,
-    [RUNNER]: { js: NODE_TEST_RUNTIME },
-    [MAIN]: { js: `import { runRegisteredTests } from "./node-test.mjs";\nimport ${JSON.stringify(`../${graph.mainModule}`)};\nexport default { fetch: async () => Response.json(await runRegisteredTests()) };\n` },
+    ...Object.fromEntries(Object.entries(runnerFiles).filter(([name]) => readsRepo || !name.includes("/fs")).map(([name, js]) => [name, { js }])),
+    ...(readsRepo ? packRepoFiles(repoFiles) : {}),
+    [MAIN]: { js: `import "./setup.mjs";\nimport { runRegisteredTests } from "./node-test.mjs";\nimport ${JSON.stringify(`../${graph.mainModule}`)};\nexport default { fetch: async () => Response.json(await runRegisteredTests()) };\n` },
   };
   let results = [];
   let error = "";
@@ -243,7 +259,8 @@ export async function runPreviewTestFile({ loader, workspace, file, rules, prebu
       resultsSha256: await sha256Hex(encoder.encode(canonicalJsonString(results))),
       sourcesSha256,
       sourceCount: graph.sources.size,
-      runnerSha256: await sha256Hex(encoder.encode(NODE_TEST_RUNTIME)),
+      ...(readsRepo ? { repoSha256: (await hashSources(repoFiles)).sourcesSha256, repoCount: repoFiles.size } : {}),
+      runnerSha256: await sha256Hex(encoder.encode(canonicalJsonString(runnerFiles))),
       compiler: PREVIEW_COMPILER_VERSION,
     },
   };
@@ -251,8 +268,13 @@ export async function runPreviewTestFile({ loader, workspace, file, rules, prebu
 
 export async function servePreviewTest({ env, request, workspace, rules, compatibilityDate, box, worker, sign, now = Date.now }) {
   const reply = (body, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
-  const file = new URL(request.url).searchParams.get("file");
+  const url = new URL(request.url);
+  const file = url.searchParams.get("file");
   const available = listTestFiles(workspace);
+  if (request.method === "GET" && url.searchParams.has("repo")) {
+    const { sources } = await hashSources(readRepoFiles(workspace, await loadPrebuiltFiles(workspace, env.SPORE_BINS)));
+    return new Response(sources, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+  }
   if (file === null && request.method === "GET") {return reply({ ok: true, box, files: available });}
   if (request.method !== "POST") {return new Response(null, { status: 405, headers: { allow: "GET, POST" } });}
   if (!available.includes(file)) {return reply({ ok: false, error: "No such test file in this workspace" }, 404);}

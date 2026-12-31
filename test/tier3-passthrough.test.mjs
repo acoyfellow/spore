@@ -251,14 +251,14 @@ describe("streamTier3Object", () => {
 });
 
 describe("withSporeSpan", () => {
-  it("executes the callback and returns its value under Node", async () => {
+  it("executes the callback and returns its value with or without a tracing runtime", async () => {
     let observed = null;
     const value = await withSporeSpan("spore.test.span", { "spore.test": 1 }, async (span) => {
       observed = span;
       return 42;
     });
     assert.equal(value, 42);
-    assert.equal(observed, null);
+    assert.ok(observed === null || typeof observed.setAttribute === "function");
   });
 
   it("supports two-argument form and propagates errors", async () => {

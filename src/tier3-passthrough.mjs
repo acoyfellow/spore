@@ -136,8 +136,11 @@ export async function withSporeSpan(name, attrs, fn) {
   }
   const tracing = await loadCloudflareTracing();
   if (tracing && typeof tracing.enterSpan === "function") {
-    return tracing.enterSpan(spanName, attributes, async (span) => {
+    return tracing.enterSpan(spanName, async (span) => {
       try {
+        if (typeof span?.setAttribute === "function") {
+          for (const [key, value] of Object.entries(attributes)) {span.setAttribute(key, value);}
+        }
         const result = await callback(span);
         if (span && typeof span.setAttribute === "function") {span.setAttribute("spore.span.ok", true);}
         return result;

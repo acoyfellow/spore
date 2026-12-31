@@ -19,15 +19,22 @@ function createStore() {
 
 function createLoader(t, seen = []) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "spore-preview-tests-"));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const cwd = process.cwd.bind(process);
+  t.after(() => {
+    process.cwd = cwd;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
   return { get(id, build) {
     const code = build();
     seen.push(code);
     return { getEntrypoint: () => ({ async fetch() {
       for (const [name, value] of Object.entries(code.modules)) {
-        const target = path.join(root, id, name);
+        const isSource = typeof value === "string" || typeof value.js === "string";
+        const target = path.join(root, id, isSource ? name : `${name}.mjs`);
         fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.writeFileSync(target, typeof value === "string" ? value : value.js);
+        const literal = value.json ? JSON.stringify(value.json) : `new Uint8Array(${JSON.stringify([...new Uint8Array(value.data || 0)])}).buffer`;
+        const source = isSource ? String(value.js ?? value).replace(/"\.\/(repo-index\.json|repo\.bin)"/g, '"./$1.mjs"') : `export default ${literal};`;
+        fs.writeFileSync(target, source);
       }
       const main = await import(pathToFileURL(path.join(root, id, code.mainModule)));
       return main.default.fetch();
@@ -114,4 +121,59 @@ describe("crashed", () => { throw new Error("suite"); });
   });
   assert.equal(body.receipt.fail, 6);
   assert.ok(NODE_TEST_RUNTIME.length < 10_000);
+});
+
+test("tests read the original repo files and the receipt covers them", async (t) => {
+  const source = `import test from "node:test";
+import assert from "node:assert/strict";
+import fs, { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { value } from "../src/lib.ts";
+const root = path.resolve(import.meta.dirname, "..");
+test("original text", async () => {
+  assert.equal(value, 1);
+  const text = "export const value: number = 1;\\n";
+  assert.equal(readFileSync(new URL("../src/lib.ts", import.meta.url), "utf8"), text);
+  assert.equal(readFileSync(path.join(root, "src/lib.ts")).toString(), text);
+  assert.equal(readFileSync(path.resolve("src/lib.ts"), { encoding: "utf8" }), text);
+  assert.equal(readFileSync("/bundle/src/lib.ts", "utf8"), text);
+  assert.equal(await readFile("src/lib.ts", "utf8"), text);
+  assert.equal(import.meta.filename, "/repo/test/a.test.mjs");
+});
+test("listing and stats", () => {
+  assert.deepEqual(fs.readdirSync(root), ["README.md", "src", "test"]);
+  assert.deepEqual(fs.readdirSync(root, { recursive: true }), ["README.md", "src", "src/lib.ts", "test", "test/a.test.mjs"]);
+  assert.equal(fs.readdirSync(root, { withFileTypes: true })[1].isDirectory(), true);
+  assert.deepEqual([fs.statSync("README.md").size, fs.statSync("src").isDirectory()], [2, true]);
+  assert.deepEqual([existsSync("src"), existsSync("README.md"), existsSync("nope")], [true, true, false]);
+  assert.throws(() => readFileSync("nope"), { code: "ENOENT" });
+  assert.throws(() => readFileSync("src"), { code: "EISDIR" });
+  assert.throws(() => readFileSync("README.md/x"), { code: "ENOTDIR" });
+});
+test("unsupported access is loud", async () => {
+  assert.throws(() => fs.writeFileSync("README.md", "x"), { code: "EROFS" });
+  assert.throws(() => fs.renameSync("/tmp/a", path.join(root, "b")), { code: "EROFS" });
+  assert.throws(() => fs.openSync("README.md"), { code: "EROFS" });
+  await assert.rejects(fs.promises.rm("README.md"), { code: "EROFS" });
+  assert.throws(() => existsSync("node_modules/x"), /not available/);
+  assert.throws(() => existsSync(".git"), /not available/);
+});
+test("scratch files still work", () => {
+  const folder = fs.mkdtempSync("/tmp/spore-shim-");
+  fs.writeFileSync(folder + "/a", "scratch");
+  assert.equal(readFileSync(folder + "/a", "utf8"), "scratch");
+  fs.rmSync(folder, { recursive: true });
+});
+`;
+  const files = { "README.md": "hi", "src/lib.ts": "export const value: number = 1;\n", "test/a.test.mjs": source };
+  const { body } = await runFile(t, files);
+  assert.deepEqual(body.results.filter(({ status }) => status !== "pass"), []);
+  assert.equal(body.ok, true);
+  assert.equal(body.receipt.repoCount, 3);
+  const lines = await Promise.all(Object.keys(files).sort((a, b) => (a < b ? -1 : 1)).map(async (name) => `${await sha256Hex(new TextEncoder().encode(files[name]))}  ${name}\n`));
+  assert.equal(body.receipt.repoSha256, await sha256Hex(new TextEncoder().encode(lines.join(""))));
+  const changed = await runFile(t, { ...files, "README.md": "yo" });
+  assert.equal(changed.body.receipt.sourcesSha256, body.receipt.sourcesSha256);
+  assert.notEqual(changed.body.receipt.repoSha256, body.receipt.repoSha256);
 });

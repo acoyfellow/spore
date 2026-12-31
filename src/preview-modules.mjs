@@ -106,14 +106,29 @@ function moduleType(rules, path) {
   return WASM_EXT.test(path) ? "CompiledWasm" : "";
 }
 
-async function linkSource({ files, packages, aliases }, path, code) {
+const IMPORT_META_FIELD = /^\.(url|dirname|filename)\b/;
+
+function importMetaValue(root, path, field) {
+  const file = `${root}/${path}`;
+  if (field === "dirname") {return file.slice(0, file.lastIndexOf("/"));}
+  return field === "url" ? new URL(`file://${file.split("/").map(encodeURIComponent).join("/")}`).href : file;
+}
+
+async function linkSource({ files, packages, aliases, root }, path, code) {
   const [imports] = parse(code);
   const deps = [];
   let computed = false;
   let out = "";
   let cursor = 0;
   for (const entry of imports) {
-    if (entry.type === "import-meta") {continue;}
+    if (entry.type === "import-meta") {
+      const field = root ? IMPORT_META_FIELD.exec(code.slice(entry.end, entry.end + 12)) : null;
+      if (field) {
+        out += `${code.slice(cursor, entry.start)}${JSON.stringify(importMetaValue(root, path, field[1]))}`;
+        cursor = entry.end + field[0].length;
+      }
+      continue;
+    }
     const raw = code.slice(entry.start, entry.end);
     if (typeof entry.specifier !== "string" || (raw.startsWith("`") && raw.includes("${"))) {
       computed = true;
@@ -171,9 +186,9 @@ async function loadPreviewModule(context, path) {
   return null;
 }
 
-export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fetchPackage, limits, prebuilt = new Map(), aliases = new Map() } = {}) {
+export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fetchPackage, limits, prebuilt = new Map(), aliases = new Map(), root = "" } = {}) {
   const files = new Map([...prebuilt, ...workspace]);
-  const context = { files, aliases, rules: compilePreviewRules(rules), packages: createPackageResolver({ files, fetchPackage, limits }) };
+  const context = { files, aliases, root, rules: compilePreviewRules(rules), packages: createPackageResolver({ files, fetchPackage, limits }) };
   const modules = {};
   const sources = new Map();
   const seen = new Set([entryPath]);
