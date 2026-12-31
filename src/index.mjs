@@ -1975,6 +1975,12 @@ export class LinuxBox extends DurableObject {
       }
       if (ArrayBuffer.isView(event.data)) {
         writeToPty(new Uint8Array(event.data.buffer, event.data.byteOffset, event.data.byteLength).slice());
+        return;
+      }
+      if (event.data && typeof event.data.arrayBuffer === "function") {
+        void event.data.arrayBuffer().then((buf) => {
+          writeToPty(new Uint8Array(buf));
+        }).catch(() => {});
       }
     });
 
@@ -2157,6 +2163,12 @@ export class LinuxBox extends DurableObject {
       }
       if (ArrayBuffer.isView(event.data)) {
         writeToRoom(new Uint8Array(event.data.buffer, event.data.byteOffset, event.data.byteLength).slice());
+        return;
+      }
+      if (event.data && typeof event.data.arrayBuffer === "function") {
+        void event.data.arrayBuffer().then((buf) => {
+          writeToRoom(new Uint8Array(buf));
+        }).catch(() => {});
       }
     });
 
