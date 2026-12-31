@@ -1,0 +1,200 @@
+{
+  "schema": "spore.release-policy.v1",
+  "publicKey": {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "cJgDt6l_hc3LIHgOfyol9FSTBYfDlbFhMT_A4xABXYw"
+  },
+  "checks": [
+    "guards",
+    "specs:check",
+    "drift:check"
+  ],
+  "exceptions": {
+    "domain/test/SporeCrucibleJudge.test.ts": {
+      "reason": "imports @alchemy.run/domain, which is not in package-lock.json",
+      "pass": 0,
+      "fail": 0
+    },
+    "domain/test/SporeGitRepo.test.ts": {
+      "reason": "imports @alchemy.run/domain, which is not in package-lock.json",
+      "pass": 0,
+      "fail": 0
+    },
+    "domain/test/SporePreviewClaims.test.ts": {
+      "reason": "imports @alchemy.run/domain, which is not in package-lock.json",
+      "pass": 0,
+      "fail": 0
+    },
+    "domain/test/SporeRamXray.test.ts": {
+      "reason": "imports @alchemy.run/domain, which is not in package-lock.json",
+      "pass": 0,
+      "fail": 0
+    },
+    "test/amber-bridge.test.mjs": {
+      "reason": "compiles WebAssembly at run time",
+      "pass": 0,
+      "fail": 0
+    },
+    "test/bitboard-gate.test.mjs": {
+      "reason": "compiles WebAssembly at run time",
+      "pass": 2,
+      "fail": 1
+    },
+    "test/blood-language-adapter.test.mjs": {
+      "reason": "needs a macOS or Linux arm64 build of Blood",
+      "pass": 1,
+      "fail": 3
+    },
+    "test/box-preview.test.mjs": {
+      "reason": "imports esbuild, a CommonJS package",
+      "pass": 0,
+      "fail": 0
+    },
+    "test/cell-deployer.test.mjs": {
+      "reason": "imports esbuild, a CommonJS package",
+      "pass": 0,
+      "fail": 0
+    },
+    "test/cffs.test.mjs": {
+      "reason": "imports esbuild, a CommonJS package",
+      "pass": 0,
+      "fail": 0
+    },
+    "test/cross-cell-signature.test.mjs": {
+      "reason": "starts child processes",
+      "pass": 11,
+      "fail": 1
+    },
+    "test/engine-workspace-sync.test.mjs": {
+      "reason": "starts child processes",
+      "pass": 0,
+      "fail": 4
+    },
+    "test/git-commit-tool.test.mjs": {
+      "reason": "starts child processes",
+      "pass": 15,
+      "fail": 1
+    },
+    "test/golden-e2e/community-explore-profile.e2e.test.mjs": {
+      "reason": "needs playwright",
+      "pass": 0,
+      "fail": 0
+    },
+    "test/golden-e2e/workspace-core-loop.e2e.test.mjs": {
+      "reason": "imports unkernel, whose package is too large",
+      "pass": 0,
+      "fail": 0
+    },
+    "test/hot-reload-runtimes.test.mjs": {
+      "reason": "evaluates generated code",
+      "pass": 16,
+      "fail": 2
+    },
+    "test/install-script.test.mjs": {
+      "reason": "starts child processes",
+      "pass": 0,
+      "fail": 1
+    },
+    "test/kitchen-sink.test.mjs": {
+      "reason": "imports a file it wrote during the test",
+      "pass": 0,
+      "fail": 1
+    },
+    "test/p0-browserfs-codemode-distro.test.mjs": {
+      "reason": "evaluates generated code",
+      "pass": 4,
+      "fail": 1
+    },
+    "test/preview-checks.test.mjs": {
+      "reason": "starts child processes",
+      "pass": 1,
+      "fail": 2
+    },
+    "test/preview-test-imports.test.mjs": {
+      "reason": "imports a file it wrote during the test",
+      "pass": 0,
+      "fail": 5
+    },
+    "test/preview-test-sqlite.test.mjs": {
+      "reason": "imports a file it wrote during the test",
+      "pass": 0,
+      "fail": 0
+    },
+    "test/preview-tests.test.mjs": {
+      "reason": "imports a file it wrote during the test",
+      "pass": 2,
+      "fail": 8
+    },
+    "test/preview-urls.test.mjs": {
+      "reason": "evaluates generated code",
+      "pass": 2,
+      "fail": 3
+    },
+    "test/rail-ws-push.test.mjs": {
+      "reason": "evaluates generated code",
+      "pass": 7,
+      "fail": 2
+    },
+    "test/routing/browser-file.test.mjs": {
+      "reason": "imports esbuild, a CommonJS package",
+      "pass": 0,
+      "fail": 0
+    },
+    "test/routing/git-view.test.mjs": {
+      "reason": "starts child processes",
+      "pass": 0,
+      "fail": 0
+    },
+    "test/scout-handoff-cow.test.mjs": {
+      "reason": "imports unkernel, whose package is too large",
+      "pass": 0,
+      "fail": 0
+    },
+    "test/splat.test.mjs": {
+      "reason": "starts child processes",
+      "pass": 0,
+      "fail": 0
+    },
+    "test/spore.test.mjs": {
+      "reason": "needs static binaries that are not in Git",
+      "pass": 6,
+      "fail": 1
+    },
+    "test/sqlite-mmu-pager.test.mjs": {
+      "reason": "exceeds the isolate memory or CPU limit",
+      "pass": 0,
+      "fail": 0
+    },
+    "test/sqlite.test.mjs": {
+      "reason": "needs static binaries that are not in Git",
+      "pass": 0,
+      "fail": 1
+    },
+    "test/tcc-semguard.test.mjs": {
+      "reason": "starts child processes",
+      "pass": 4,
+      "fail": 3
+    },
+    "test/universes.test.mjs": {
+      "reason": "starts child processes",
+      "pass": 0,
+      "fail": 0
+    },
+    "test/wasm-fast-tier.test.mjs": {
+      "reason": "compiles WebAssembly at run time",
+      "pass": 1,
+      "fail": 4
+    },
+    "test/workerd/kernel-boot.e2e.test.mjs": {
+      "reason": "starts child processes",
+      "pass": 0,
+      "fail": 1
+    },
+    "test/workerd/scout-handoff-cow.e2e.test.mjs": {
+      "reason": "imports esbuild, a CommonJS package",
+      "pass": 0,
+      "fail": 0
+    }
+  }
+}

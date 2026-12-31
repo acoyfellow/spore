@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runCasPreflight } from "./cas-deploy.mjs";
+import { verifyReleaseCheckout } from "./verify-release-receipt.mjs";
 
 const SLASH = String.fromCharCode(47);
 const HTTPS = `https:${SLASH}${SLASH}`;
@@ -101,6 +102,15 @@ async function main() {
     run("git", ["clone", "--branch", ref, "--single-branch", check.url, tmpDir], { env });
     const commitSha = runCapture("git", ["rev-parse", "HEAD"], { cwd: tmpDir, env });
     console.log(`[deploy-from-spore] checked out Spore commit ${commitSha}`);
+
+    if (process.env.SPORE_RELEASE_RECEIPT) {
+      const health = await fetch(`${CANONICAL_SPORE_ORIGIN}/health`, { headers: { "cache-control": "no-cache" } }).then((response) => response.json());
+      const release = await verifyReleaseCheckout({ checkout: tmpDir, receiptFile: process.env.SPORE_RELEASE_RECEIPT, worker: health.versionId });
+      if (!release.ok) {
+        throw new Error(`Release receipt refused: ${release.error}`);
+      }
+      console.log(`[deploy-from-spore] release receipt ${release.receiptSha256} covers ${commitSha}: ${release.files} files, ${release.exceptions} accepted exceptions`);
+    }
 
     run("npm", ["ci"], { cwd: tmpDir, env });
     run("npm", ["--prefix", "site", "ci"], { cwd: tmpDir, env });

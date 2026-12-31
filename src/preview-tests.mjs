@@ -1,6 +1,7 @@
 import { canonicalJsonString } from "./core/primitives.mjs";
 import { CHECK_RECEIPT_SCHEMA, CHECK_RUNNER, CHECK_RUNTIME, MAX_OUTPUT_CHARS, listChecks, readCheckCommand, wrapScript } from "./preview-checks.mjs";
 import { findStaleTestFiles, hashSources, loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
+import { RELEASE_RECEIPT_SCHEMA, findCheckProblem, judgeRelease, readReleasePolicy } from "./preview-release.mjs";
 import { REPO_ROOT, TEST_FS_ALIASES, TEST_FS_PATHS, TEST_FS_SOURCES, packRepoFiles } from "./preview-test-fs.mjs";
 import { MAX_IMPORT_ROUNDS, TEST_IMPORT_PATHS, TEST_IMPORTS_SOURCE, createGeneratedModules } from "./preview-test-imports.mjs";
 import { SQLITE_SOURCE, SQLITE_WRAPPERS_SOURCE, sqliteWrapperModules, TEST_SQLITE_ALIASES, TEST_SQLITE_PATHS } from "./preview-test-sqlite.mjs";
@@ -426,14 +427,16 @@ async function linkTestModules({ graph, generated, stale, runnerFiles, repoFiles
   return { keys: graph.keys, modules, readsRepo, sources, sourcesSha256, sourceCount: graph.sources.size, sqlite };
 }
 
+const isSigned = (item, key) => item?.receipt && typeof item.receipt === "object" && typeof item.receipt[key] === "string" && typeof item.receiptSha256 === "string" && typeof item.signature === "string";
+const readSigned = (items, key) => (Array.isArray(items) && items.every((item) => isSigned(item, key)) ? items.map(({ receipt, receiptSha256, signature }) => ({ receipt, receiptSha256, signature })) : null);
+
 async function readSuiteReceipts(request) {
   if (Number(request.headers.get("content-length")) > MAX_SUITE_BYTES) {return null;}
   const text = await request.text();
   if (text.length > MAX_SUITE_BYTES) {return null;}
   try {
-    const { receipts } = JSON.parse(text);
-    const isValid = Array.isArray(receipts) && receipts.every((item) => item?.receipt && typeof item.receipt === "object" && typeof item.receipt.file === "string" && typeof item.receiptSha256 === "string" && typeof item.signature === "string");
-    return isValid ? receipts.map(({ receipt, receiptSha256, signature }) => ({ receipt, receiptSha256, signature })) : null;
+    const { receipts, checks } = JSON.parse(text);
+    return { receipts: readSigned(receipts, "file"), checks: readSigned(checks, "check") };
   } catch {
     return null;
   }
@@ -470,13 +473,24 @@ async function summarizeSuite(receipts, identity) {
   };
 }
 
-async function serveSuiteReceipt({ env, request, workspace, available, box, worker, sign, verify, reply }) {
-  const receipts = await readSuiteReceipts(request);
+async function serveSuiteReceipt({ env, request, workspace, available, box, worker, sign, verify, reply, release }) {
+  const { receipts, checks } = (await readSuiteReceipts(request)) || {};
+  if (release && !checks) {return reply({ ok: false, error: "Send { receipts: [...], checks: [...] } with one signed receipt for each test file and required check" }, 400);}
   if (!receipts || receipts.length === 0 || receipts.length > available.length * 2) {return reply({ ok: false, error: "Send { receipts: [...] } with one signed receipt for each test file" }, 400);}
   const identity = await identifyRun(readRepoFiles(workspace, await loadPrebuiltFiles(workspace, env.SPORE_BINS, { tests: true })));
   const problem = findSuiteProblem({ receipts, valid: await verify(receipts), available, expected: { schema: TEST_RECEIPT_SCHEMA, box, worker, ...identity } });
   if (problem) {return reply({ ok: false, ...problem }, 422);}
+  if (release) {return serveReleaseReceipt({ release, receipts, checks, identity, box, worker, sign, verify, reply });}
   const signed = await sign({ schema: SUITE_RECEIPT_SCHEMA, box, worker, ...(await summarizeSuite(receipts, identity)) });
+  return reply({ ok: signed.receipt.ok, ...signed });
+}
+
+async function serveReleaseReceipt({ release, receipts, checks, identity, box, worker, sign, verify, reply }) {
+  const { policy, policySha256 } = release;
+  const problem = findCheckProblem({ checks, valid: await verify(checks), required: policy.checks, expected: { schema: CHECK_RECEIPT_SCHEMA, box, worker, ...identity } });
+  if (problem) {return reply({ ok: false, ...problem }, 422);}
+  const suite = await summarizeSuite(receipts, {});
+  const signed = await sign({ schema: RELEASE_RECEIPT_SCHEMA, box, worker, ...judgeRelease({ policy, receipts, checks, staleFiles: suite.staleFiles }), policySha256, suite, ...identity });
   return reply({ ok: signed.receipt.ok, ...signed });
 }
 
@@ -489,9 +503,18 @@ export async function servePreviewTest({ env, request, workspace, rules, compati
     const { sources } = await hashSources(readRepoFiles(workspace, await loadPrebuiltFiles(workspace, env.SPORE_BINS, { tests: true })));
     return new Response(sources, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
   }
+  let release = null;
+  if (file === null && url.searchParams.has("release")) {
+    try {
+      release = await readReleasePolicy(workspace);
+    } catch (error) {
+      return reply({ ok: false, error: error.message }, 422);
+    }
+    if (request.method === "GET") {return reply({ ok: true, box, ...release });}
+  }
   if (file === null && request.method === "GET") {return reply({ ok: true, box, files: available, checks: listChecks(workspace) });}
   if (request.method !== "POST") {return new Response(null, { status: 405, headers: { allow: "GET, POST" } });}
-  if (file === null && url.searchParams.has("suite")) {return serveSuiteReceipt({ env, request, workspace, available, box, worker, sign, verify, reply });}
+  if (release || (file === null && url.searchParams.has("suite"))) {return serveSuiteReceipt({ release, env, request, workspace, available, box, worker, sign, verify, reply });}
   const check = file === null ? url.searchParams.get("check") : null;
   const target = check === null ? null : readCheckCommand(workspace, check);
   if (target && !target.file) {return reply({ ok: false, error: target.command ? "Spore can only run checks of the form: node <file in this workspace> [arguments]" : "No such script in package.json", checks: listChecks(workspace) }, 404);}
