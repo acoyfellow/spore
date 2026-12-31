@@ -1,7 +1,8 @@
 import { parse } from "es-module-lexer/js";
+import { readWranglerConfig } from "./box-preview.mjs";
 import { computeSiteBuildImprint } from "./deploy-cas.mjs";
 import { hashSettings } from "./deploy-settings.mjs";
-import { findStaleTestFiles, hashSources, loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
+import { findStaleTestFiles, hashSources, loadPrebuiltFiles, readSiteSourcesHash, sha256Hex } from "./preview-prebuilt.mjs";
 import { buildPreviewModuleGraph } from "./preview-modules.mjs";
 
 export const BUILD_RECEIPT_SCHEMA = "spore.build-receipt.v1";
@@ -12,9 +13,16 @@ const IMPRINT_MODULE = "vendor/build-imprint.mjs";
 const SITE_SSR = "vendor/site-ssr.mjs";
 const COMMIT = /^[0-9a-f]{40}$/;
 const SITE_FILES = new Set(["site/index.html", "site/package.json", "site/vite.config.ts", "site/vite.ssr.config.ts"]);
+const SOURCE_WORKERS = new Map([
+  ["site-ssr", {
+    folder: "workers/site-ssr",
+    aliases: new Map([["../../vendor/site-ssr.mjs", "site/src/entry-server.ts"], ["cloudterm", "site/src/ssr-cloudterm-stub.ts"]]),
+  }],
+]);
 const encoder = new TextEncoder();
 const toBytes = (value) => (typeof value === "string" ? encoder.encode(value) : new Uint8Array(value));
 const isSiteFile = (path) => path.startsWith("site/src/") || path.startsWith("site/public/") || SITE_FILES.has(path);
+export const hashSiteSources = (workspace) => computeSiteBuildImprint(new Map([...workspace].filter(([path]) => isSiteFile(path))));
 
 function toModule(value) {
   if (typeof value === "string") {return { type: "ESModule", bytes: encoder.encode(value) };}
@@ -38,7 +46,8 @@ function findMissingImport(files) {
 }
 
 async function createImprint({ workspace, config, prebuilt, assetRoot, commit }) {
-  const site = await computeSiteBuildImprint(new Map([...workspace].filter(([path]) => isSiteFile(path))));
+  const site = await hashSiteSources(workspace);
+  if (site.sourceImprintSha !== readSiteSourcesHash(workspace)) {throw new Error(`${assetRoot || "The site"} was built from different source files. Rebuild it and update the pinned copy`);}
   const hash = async (path) => (prebuilt.has(path) ? sha256Hex(prebuilt.get(path)) : "");
   return {
     schema: "spore.build-imprint.v1",
@@ -52,21 +61,31 @@ async function createImprint({ workspace, config, prebuilt, assetRoot, commit })
   };
 }
 
-export async function buildDeployment({ workspace, config, bucket, commit, pinned = null }) {
+export function readBuildTarget(workspace, name) {
+  const target = SOURCE_WORKERS.get(name);
+  const text = target && workspace.get(`${target.folder}/wrangler.jsonc`);
+  if (!text) {throw new Error(`No such Worker to build: ${name}. Known: ${[...SOURCE_WORKERS.keys()].join(", ")}`);}
+  const config = readWranglerConfig(new Map([["wrangler.jsonc", text]]));
+  return { config: { ...config, main: `${target.folder}/${String(config?.main || "").replace(/^\.\//, "")}` }, aliases: target.aliases };
+}
+
+export async function buildDeployment({ workspace, config, bucket, commit, pinned = null, aliases = null }) {
   if (!COMMIT.test(String(commit))) {throw new Error("Name the full Git commit to build: ?build&commit=<40 hex digits>");}
   const main = String(config?.main || "").replace(/^\.\//, "");
   if (!workspace.has(main)) {throw new Error("wrangler.jsonc has no main file in this workspace");}
   const stale = await findStaleTestFiles(workspace);
-  if (stale.length > 0) {throw new Error(`${stale.join(", ")} was built from different source files. Rebuild it and update the pinned copy`);}
+  if (!aliases && stale.length > 0) {throw new Error(`${stale.join(", ")} was built from different source files. Rebuild it and update the pinned copy`);}
   const prebuilt = new Map(pinned || await loadPrebuiltFiles(workspace, bucket, { tests: true }));
   const assetRoot = config.assets?.directory ? `${config.assets.directory.replace(/^\.\/|\/+$/g, "")}/` : "";
   const files = new Map();
-  if (prebuilt.has(IMPRINT_MODULE)) {
+  if (!aliases && prebuilt.has(IMPRINT_MODULE)) {
     const imprint = await createImprint({ workspace, config, prebuilt, assetRoot, commit });
     prebuilt.set(IMPRINT_MODULE, encoder.encode(`export const BUILD_IMPRINT = Object.freeze(${JSON.stringify(imprint, null, 2)});\n`));
     if (assetRoot) {files.set(`${ASSETS_FOLDER}/imprint.json`, { type: "Asset", bytes: encoder.encode(`${JSON.stringify(imprint, null, 2)}\n`) });}
   }
-  const graph = await buildPreviewModuleGraph(workspace, main, { rules: config.rules, prebuilt });
+  const graph = await buildPreviewModuleGraph(workspace, main, { rules: config.rules, prebuilt, ...(aliases ? { aliases, includeComputed: false } : {}) });
+  const used = stale.filter((path) => graph.sources.has(path));
+  if (used.length > 0) {throw new Error(`${used.join(", ")} was built from different source files. Rebuild it and update the pinned copy`);}
   for (const [path, value] of Object.entries(graph.modules)) {files.set(`${WORKER_FOLDER}/${path}`, toModule(value));}
   const target = JSON.stringify(`./${graph.mainModule}`);
   files.set(ENTRY, { type: "ESModule", bytes: encoder.encode(`export * from ${target};\nexport { default } from ${target};\n`) });
@@ -86,6 +105,7 @@ export async function buildDeployment({ workspace, config, bucket, commit, pinne
   const summary = {
     ok: true,
     commit,
+    script: String(config.name || ""),
     main: ENTRY,
     modules: index.filter(({ type }) => type !== "Asset").length,
     assets: index.filter(({ type }) => type === "Asset").length,

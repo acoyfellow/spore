@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { hashSiteSources } from "../src/preview-build.mjs";
 import { PREBUILT_MANIFEST, PREBUILT_PREFIX, hashSources, sha256Hex } from "../src/preview-prebuilt.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -12,16 +13,20 @@ const PACKAGES = [
   { name: "effect", entries: { index: 'export * from "effect";', "http-api": 'export * from "effect/http-api";' } },
   { name: "sucrase", entries: { index: 'export { transform } from "sucrase";' } },
 ];
+const SITE_EFFECT = { name: "effect", root: "site", entries: Object.fromEntries(["index", "ui", "ui/html", "ui/html/Html", "Schema", "Effect", "Scope"].map((entry) => [entry, `export * from "effect${entry === "index" ? "" : `/${entry}`}";`])) };
 const SCRATCH_SECRETS = ["SPORE_SESSION_SECRET"];
 const BUCKET_FILES = ["manifest.json", "unkernel/initrd-f0758ed6.cpio", "qjs", "jq", "sqlite3"];
 const IMPRINT_STUB = 'export const BUILD_IMPRINT = Object.freeze({ schema: "spore.build-imprint.v1", gitSha: "", sourceImprintSha: "", fileCount: 0, ssrSha256: "", distIndexSha256: "", builtAt: "" });\n';
 
-function bundlePackage({ name, entries }, work) {
-  const entryDir = path.join(work, "entries", name);
-  const outDir = path.join(work, "out", name);
+function bundlePackage({ name, entries, root = "" }, work) {
+  const entryDir = root ? path.join(ROOT, root, ".cache", path.basename(work), name) : path.join(work, "entries", name);
+  const outDir = path.join(work, "out", root, name);
   mkdirSync(entryDir, { recursive: true });
   const names = Object.keys(entries);
-  for (const entry of names) {writeFileSync(path.join(entryDir, `${entry}.mjs`), `${entries[entry]}\n`);}
+  for (const entry of names) {
+    mkdirSync(path.dirname(path.join(entryDir, entry)), { recursive: true });
+    writeFileSync(path.join(entryDir, `${entry}.mjs`), `${entries[entry]}\n`);
+  }
   execFileSync(path.join(ROOT, "node_modules/.bin/esbuild"), [
     ...names.map((entry) => path.join(entryDir, `${entry}.mjs`)),
     "--bundle",
@@ -31,17 +36,19 @@ function bundlePackage({ name, entries }, work) {
     "--main-fields=module,main",
     "--conditions=workerd,worker,browser,import",
     "--minify",
+    "--preserve-symlinks",
     "--log-level=error",
     `--outbase=${entryDir}`,
     `--outdir=${outDir}`,
     "--out-extension:.js=.mjs",
   ], { cwd: ROOT, stdio: "inherit" });
-  const { version } = JSON.parse(readFileSync(path.join(ROOT, "node_modules", name, "package.json"), "utf8"));
+  const { version } = JSON.parse(readFileSync(path.join(ROOT, root, "node_modules", name, "package.json"), "utf8"));
   const exports = Object.fromEntries(names.map((entry) => [entry === "index" ? "." : `./${entry}`, `./${entry}.mjs`]));
-  const files = readdirSync(outDir)
-    .filter((file) => !/^httpApi(?:Scalar|Swagger)-/.test(file))
-    .map((file) => [`node_modules/${name}/${file}`, readFileSync(path.join(outDir, file))]);
-  return [[`node_modules/${name}/package.json`, Buffer.from(`${JSON.stringify({ name, version, type: "module", exports })}\n`)], ...files];
+  const prefix = `${root ? `${root}/` : ""}node_modules/${name}`;
+  const files = readdirSync(outDir, { recursive: true })
+    .filter((file) => file.endsWith(".mjs") && !/^httpApi(?:Scalar|Swagger)-/.test(file))
+    .map((file) => [`${prefix}/${file.split(path.sep).join("/")}`, readFileSync(path.join(outDir, file))]);
+  return [[`${prefix}/package.json`, Buffer.from(`${JSON.stringify({ name, version, type: "module", exports })}\n`)], ...files];
 }
 
 const relative = (file) => path.relative(ROOT, file).split(path.sep).join("/");
@@ -103,15 +110,17 @@ try {
   const files = {};
   for (const [file, bytes] of outputs) {files[file] = { sha256: await sha256Hex(bytes), bytes: bytes.length };}
   const bucketOutputs = downloadBucketFiles(work);
-  const testOutputs = [await buildSiteSsr(work)];
+  const testOutputs = [await buildSiteSsr(work), ...bundlePackage(SITE_EFFECT, work).map(([file, bytes]) => [file, bytes, ["package-lock.json", "site/package-lock.json"]])];
   const testFiles = {};
   for (const [file, bytes, inputs] of testOutputs) {
     const { sourcesSha256 } = await hashSources(new Map(inputs.map((input) => [input, readFileSync(path.join(ROOT, input))])));
     testFiles[file] = { sha256: await sha256Hex(bytes), bytes: bytes.length, inputsSha256: sourcesSha256, inputs };
   }
+  const siteFiles = execFileSync("git", ["ls-files", "-co", "--exclude-standard", "site"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter((file) => file && existsSync(path.join(ROOT, file)) && statSync(path.join(ROOT, file)).isFile());
+  const { sourceImprintSha: siteSourcesSha256 } = await hashSiteSources(new Map(siteFiles.map((file) => [file, readFileSync(path.join(ROOT, file))])));
   const seeds = {};
   for (const [key, bytes] of bucketOutputs) {seeds[key] = { sha256: await sha256Hex(bytes), bytes: bytes.length };}
-  const manifest = `${JSON.stringify({ schema: "spore.preview-prebuilt.v1", scratchSecrets: SCRATCH_SECRETS, buckets: { SPORE_BINS: seeds }, files, testFiles }, null, 2)}\n`;
+  const manifest = `${JSON.stringify({ schema: "spore.preview-prebuilt.v1", scratchSecrets: SCRATCH_SECRETS, buckets: { SPORE_BINS: seeds }, siteSourcesSha256, files, testFiles }, null, 2)}\n`;
   const target = path.join(ROOT, PREBUILT_MANIFEST);
   if (process.argv.includes("--check")) {
     if (readFileSync(target, "utf8") !== manifest) {throw new Error(`${PREBUILT_MANIFEST} is out of date: run node scripts/sync-preview-prebuilt.mjs`);}
@@ -129,4 +138,5 @@ try {
   console.log(`${PREBUILT_MANIFEST}: ${outputs.length} files, ${outputs.reduce((sum, [, bytes]) => sum + bytes.length, 0)} bytes`);
 } finally {
   rmSync(work, { recursive: true, force: true });
+  rmSync(path.join(ROOT, "site/.cache", path.basename(work)), { recursive: true, force: true });
 }

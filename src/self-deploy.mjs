@@ -1,4 +1,4 @@
-import { contentTypeFor } from "./box-preview.mjs";
+import { contentTypeFor, readWranglerConfig } from "./box-preview.mjs";
 import { findChangedSettings } from "./deploy-settings.mjs";
 import { ASSETS_FOLDER, WORKER_FOLDER } from "./preview-build.mjs";
 import { sha256Hex } from "./preview-prebuilt.mjs";
@@ -74,6 +74,11 @@ export async function findReleaseProblem({ release, identity, box, worker, commi
 export function describeSelfDeploy({ env = {}, filesCount = 0, changedSettings = null } = {}) {
   const hasToken = Boolean(String(env.CF_SELF_DEPLOY_TOKEN || "").trim());
   return { ready: hasToken && filesCount > 0 && changedSettings?.length === 0, hasToken, changedSettings, requiresRelease: true, scriptName: String(env.CF_SELF_DEPLOY_SCRIPT || "spore"), currentVersionId: String(env.CF_VERSION_METADATA?.id || "dev"), workspaceFilesCount: filesCount };
+}
+
+export async function readSelfDeployStatus({ env, filesCount, wranglerConfig, liveSettings }) {
+  const config = wranglerConfig ? readWranglerConfig(new Map([["wrangler.jsonc", new TextEncoder().encode(wranglerConfig)]])) : null;
+  return describeSelfDeploy({ env, filesCount, changedSettings: config ? await findChangedSettings(config, liveSettings) : null });
 }
 
 function toBase64(bytes) {

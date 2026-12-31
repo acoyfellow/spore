@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { createDeployConfig, readDeployment } from "../scripts/build-in-spore.mjs";
 import { computeSiteBuildImprint } from "../src/deploy-cas.mjs";
+import { hashSiteSources } from "../src/preview-build.mjs";
 import { hashSettings } from "../src/deploy-settings.mjs";
 import { PREBUILT_PREFIX, hashSources } from "../src/preview-prebuilt.mjs";
 import { servePreviewTest } from "../src/preview-tests.mjs";
@@ -15,7 +16,7 @@ const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const COMMIT = "a".repeat(40);
 const CONFIG = { name: "app", main: "./src/index.ts", minify: true, assets: { directory: "./site/dist/", binding: "ASSETS" }, rules: [{ type: "Data", globs: ["**/*.bin"] }] };
 
-async function createHost({ files = {}, siteInput = "site", config = CONFIG } = {}) {
+async function createHost({ files = {}, siteInput = "site", siteStyle = "a{}", config = CONFIG } = {}) {
   const db = new DatabaseSync(":memory:");
   const store = new ReceiptChainStore({ exec: (query, ...args) => {
     const statement = db.prepare(query);
@@ -25,11 +26,13 @@ async function createHost({ files = {}, siteInput = "site", config = CONFIG } = 
   const entry = (path) => ({ sha256: sha256(pinned[path]), bytes: pinned[path].length });
   const { "vendor/site-ssr.mjs": ssr, ...rest } = pinned;
   const { sourcesSha256: inputsSha256 } = await hashSources(new Map([["site/src/app.ts", "site"]]));
-  const manifest = { files: Object.fromEntries(Object.keys(rest).map((path) => [path, entry(path)])), testFiles: { "vendor/site-ssr.mjs": { ...entry("vendor/site-ssr.mjs"), inputs: ["site/src/app.ts"], inputsSha256 } } };
+  const { sourceImprintSha: siteSourcesSha256 } = await hashSiteSources(new Map([["site/src/app.ts", "site"], ["site/src/app.css", "a{}"], ["site/public/robots.txt", "all"]]));
+  const manifest = { siteSourcesSha256, files: Object.fromEntries(Object.keys(rest).map((path) => [path, entry(path)])), testFiles: { "vendor/site-ssr.mjs": { ...entry("vendor/site-ssr.mjs"), inputs: ["site/src/app.ts"], inputsSha256 } } };
   const blobs = new Map(Object.values({ ...rest, ssr }).map((text) => [`${PREBUILT_PREFIX}${sha256(text)}`, encoder.encode(text)]));
   const source = {
     "preview-prebuilt.json": JSON.stringify(manifest),
     "site/src/app.ts": siteInput,
+    "site/src/app.css": siteStyle,
     "site/public/robots.txt": "all",
     "site/readme.md": "not an input",
     "src/index.ts": `import { BUILD_IMPRINT } from "../vendor/build-imprint.mjs";\nimport data from "./data.json" with { type: "json" };\nimport raw from "./raw.bin";\nconst count: number = data.count;\nexport default { fetch: () => Response.json([BUILD_IMPRINT, count, raw.byteLength]) };\n`,
@@ -53,7 +56,7 @@ test("a build holds the compiled Worker, its assets and the commit it came from"
   const first = await build();
   assert.equal(first.status, 200);
   assert.equal(reads.length, Object.keys(pinned).length);
-  const { signed: { receipt }, index, files } = await readDeployment(first.bytes, { publicKey, commit: COMMIT });
+  const { signed: { receipt }, index, files } = await readDeployment(first.bytes, { publicKey, commit: COMMIT, script: "app" });
   assert.deepEqual([...files.keys()], ["assets/assets/a.js", "assets/imprint.json", "assets/index.html", "worker/spore-entry.mjs", "worker/src/data.json", "worker/src/index.js", "worker/src/raw.bin", "worker/vendor/build-imprint.mjs"]);
   assert.deepEqual([receipt.main, receipt.modules, receipt.assets, receipt.commit], ["worker/spore-entry.mjs", 5, 3, COMMIT]);
   assert.deepEqual(index.filter(({ type }) => type === "Data").map(({ path }) => path), ["worker/src/raw.bin"]);
@@ -78,7 +81,7 @@ test("changed, cut off, unsafe or unsigned builds are refused", async () => {
     change(head);
     return new Uint8Array([...encoder.encode(`${JSON.stringify(head)}\n`), ...bytes.subarray(end + 1)]);
   };
-  const refused = (value, reason, options) => assert.rejects(readDeployment(value, { publicKey, commit: COMMIT, ...options }), reason);
+  const refused = (value, reason, options) => assert.rejects(readDeployment(value, { publicKey, commit: COMMIT, script: "app", ...options }), reason);
   const flipped = bytes.slice();
   flipped[flipped.length - 3] ^= 1;
   await refused(flipped, /does not match its hash/);
@@ -89,6 +92,7 @@ test("changed, cut off, unsafe or unsigned builds are refused", async () => {
   await refused(rewrite(({ receipt }) => {receipt.commit = "b".repeat(40);}), /not signed by this Spore/, { commit: "b".repeat(40) });
   await refused(bytes, /not signed by this Spore/, { publicKey: (await createHost()).publicKey });
   await refused(bytes, /not a build of b/, { commit: "b".repeat(40) });
+  await refused(bytes, /a build of app, not site/, { script: "site" });
 });
 
 test("a build that cannot be current says why", async () => {
@@ -101,7 +105,26 @@ test("a build that cannot be current says why", async () => {
   await refused({}, "", /full Git commit/);
   await refused({}, "commit=abc", /full Git commit/);
   await refused({ siteInput: "changed" }, undefined, /site-ssr\.mjs was built from different source files/);
+  await refused({ siteStyle: "b{}" }, undefined, /site\/dist\/ was built from different source files/);
+  await refused({}, `commit=${COMMIT}&target=other`, /No such Worker to build: other/);
+  await refused({}, `commit=${COMMIT}&target=constructor`, /No such Worker to build/);
   await refused({ config: null }, undefined, /no main file/);
   await refused({ files: { "src/index.ts": 'import "./gone.mjs";' } }, undefined, /gone\.mjs/);
   assert.notEqual((await (await createHost()).build(undefined, "GET")).status, 422);
+});
+
+test("the page renderer is compiled from site sources, not from its pinned bundle", async () => {
+  const files = {
+    "workers/site-ssr/wrangler.jsonc": '{ "name": "renderer", "main": "index.mjs" }',
+    "workers/site-ssr/index.mjs": 'import { render } from "../../vendor/site-ssr.mjs";\nexport default { fetch: () => new Response(render()) };\n',
+    "site/src/entry-server.ts": 'import { title } from "./app";\nimport { mount } from "cloudterm";\nexport const load = (url: string) => import(url);\nexport const render = (): string => `${title} ${typeof mount}`;\n',
+    "site/src/ssr-cloudterm-stub.ts": "export async function mount() {}\n",
+  };
+  const { build, publicKey } = await createHost({ files, siteInput: 'export const title: string = "edited";\n' });
+  const { status, bytes } = await build(`commit=${COMMIT}&target=site-ssr`);
+  assert.equal(status, 200);
+  const { signed: { receipt }, files: built } = await readDeployment(bytes, { publicKey, commit: COMMIT, script: "renderer" });
+  assert.deepEqual([...built.keys()], ["worker/site/src/app.js", "worker/site/src/entry-server.js", "worker/site/src/ssr-cloudterm-stub.js", "worker/spore-entry.mjs", "worker/workers/site-ssr/index.mjs"]);
+  assert.match(decoder.decode(built.get("worker/site/src/app.js")), /edited/);
+  assert.deepEqual([receipt.script, receipt.assets], ["renderer", 0]);
 });

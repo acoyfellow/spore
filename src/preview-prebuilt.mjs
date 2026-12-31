@@ -57,6 +57,10 @@ export async function hashSources(files) {
   return { sources: lines.join(""), sourcesSha256: await sha256Hex(new TextEncoder().encode(lines.join(""))) };
 }
 
+export function readSiteSourcesHash(workspace) {
+  return String(readManifest(workspace)?.siteSourcesSha256 || "");
+}
+
 export async function findStaleTestFiles(workspace) {
   const entries = Object.entries(readManifest(workspace)?.testFiles || {}).filter(([path]) => !workspace.has(path));
   const checked = await Promise.all(entries.map(async ([path, file]) => {

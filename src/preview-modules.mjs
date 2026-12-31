@@ -214,7 +214,7 @@ async function loadPreviewModule(context, path) {
   return null;
 }
 
-export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fetchPackage, limits, prebuilt = new Map(), aliases = new Map(), root = "", generated = null } = {}) {
+export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fetchPackage, limits, prebuilt = new Map(), aliases = new Map(), root = "", generated = null, includeComputed = true } = {}) {
   const files = new Map([...prebuilt, ...workspace, ...(generated?.files || [])]);
   const context = { files, aliases, root, generated, rules: compilePreviewRules(rules), packages: createPackageResolver({ files, fetchPackage, limits }) };
   const modules = {};
@@ -250,7 +250,7 @@ export async function buildPreviewModuleGraph(workspace, entryPath, { rules, fet
       seen.add(dep);
       queue.push({ path: dep, optional });
     }
-    computed ||= loaded.computed && workspace.has(path);
+    computed ||= includeComputed && loaded.computed && workspace.has(path);
   }
   const keys = Object.fromEntries([...sources.keys()].map((path) => [path, previewModuleKey(files, path)]));
   return { mainModule: keys[entryPath], modules, sources, keys };

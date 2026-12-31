@@ -6,7 +6,7 @@ import { CANONICAL_SPORE_REPO_URL, validateSporeDeployRepoUrl } from "../scripts
 import { readDeploySettings } from "../scripts/seal-build-imprint.mjs";
 import { readWranglerConfig } from "../src/box-preview.mjs";
 import { hashSettings } from "../src/deploy-settings.mjs";
-import { describeSelfDeploy, executeSelfDeploy, findConfigProblem, findReleaseProblem } from "../src/self-deploy.mjs";
+import { describeSelfDeploy, executeSelfDeploy, findConfigProblem, findReleaseProblem, readSelfDeployStatus } from "../src/self-deploy.mjs";
 
 const SLASH = String.fromCharCode(47);
 const COMMIT = "a".repeat(40);
@@ -190,6 +190,18 @@ test("every setting in the real Spore config is kept or its change is refused", 
 test("the status never contains the token", () => {
   assert.deepEqual([describeSelfDeploy({ env: {}, filesCount: 3, changedSettings: [] }).ready, ...[[], ["routes"], null].map((changedSettings) => describeSelfDeploy({ env: { CF_SELF_DEPLOY_TOKEN: "secret" }, filesCount: 3, changedSettings }).ready)], [false, true, false, false]);
   assert.ok(!JSON.stringify(describeSelfDeploy({ env: { CF_SELF_DEPLOY_TOKEN: "secret" } })).includes("secret"));
+});
+
+test("the status compares stored settings with the version that answers", async () => {
+  const env = { CF_VERSION_METADATA: { id: "v2" }, CF_SELF_DEPLOY_TOKEN: "secret" };
+  const read = async (wranglerConfig, liveSettings) => {
+    const { ready, currentVersionId, changedSettings } = await readSelfDeployStatus({ env, filesCount: 1, wranglerConfig, liveSettings });
+    return [ready, currentVersionId, changedSettings];
+  };
+  const liveSettings = await hashSettings({ name: "app", routes: ["a"] });
+  assert.deepEqual(await read('{ "name": "app", "routes": ["a"] }', liveSettings), [true, "v2", []]);
+  assert.deepEqual(await read('{ "name": "app", "routes": ["b"] }', liveSettings), [false, "v2", ["routes"]]);
+  assert.deepEqual(await read(null, liveSettings), [false, "v2", null]);
 });
 
 test("forbids GitHub Actions prod deploys and enforces Spore-only deploy source", () => {

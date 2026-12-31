@@ -72,8 +72,7 @@ import {
   runDo86MachineAction,
 } from "./do86-bridge.mjs";
 import { createGlibcLazyFs, createSporeBinsFs, DEFAULT_GLIBC_LIB_NAMES, GLIBC_LIB_SET, createManifestLoader } from "./bin-lazy-fs.mjs";
-import { findChangedSettings } from "./deploy-settings.mjs";
-import { SELF_DEPLOY_BOX, describeSelfDeploy, executeSelfDeploy, findConfigProblem, findReleaseProblem } from "./self-deploy.mjs";
+import { SELF_DEPLOY_BOX, executeSelfDeploy, findConfigProblem, findReleaseProblem, readSelfDeployStatus } from "./self-deploy.mjs";
 import { NetProxyStore } from "./net-proxy.mjs";
 import { R2WritableFs } from "./r2-rw-fs.mjs";
 import { McpFs } from "./mcp-fs.mjs";
@@ -2862,9 +2861,7 @@ export class LinuxBox extends DurableObject {
         if (entry.kind === "file") {filesCount += 1;}
       }
       const configBytes = this.boxName === SELF_DEPLOY_BOX ? this.workspaceStore.readFile("/wrangler.jsonc") : null;
-      const changedSettings = configBytes ? await findChangedSettings(readWranglerConfig(new Map([["wrangler.jsonc", configBytes]])), BUILD_IMPRINT.settings) : null;
-      const status = describeSelfDeploy({ env: this.env, filesCount, changedSettings });
-      return Response.json({ ok: true, box: this.boxName, ...status }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ box: this.boxName, filesCount, wranglerConfig: configBytes ? new TextDecoder().decode(configBytes) : null }, { headers: { "cache-control": "no-store" } });
     }
 
     if (url.pathname === "/mcpfs/status" && request.method === "GET") {
@@ -6944,11 +6941,11 @@ async function handleGitRoutes(request, env, url, ctx = null) {
   if (url.pathname === "/api/self-deploy/status" && request.method === "GET") {
     const box = splitBoxRef(url.searchParams.get("box") || "spore") || "spore";
     const stub = env.SPORE.get(env.SPORE.idFromName(box));
-    return stub.fetch(
-      new Request(`https:${String.fromCharCode(47, 47)}spore.internal/self-deploy/status?box=${encodeURIComponent(box)}`, {
-        method: "GET",
-      }),
-    );
+    const stored = await stub.fetch(`https:${String.fromCharCode(47, 47)}spore.internal/self-deploy/status?box=${encodeURIComponent(box)}`);
+    if (!stored.ok) {return stored;}
+    const { filesCount = 0, wranglerConfig = null, box: storedBox = box } = await stored.json();
+    const status = await readSelfDeployStatus({ env, filesCount, wranglerConfig, liveSettings: BUILD_IMPRINT.settings });
+    return Response.json({ ok: true, box: storedBox, ...status }, { headers: { "cache-control": "no-store" } });
   }
   const selfDeployMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/self-deploy$/);
   if (selfDeployMatch && request.method === "POST") {
