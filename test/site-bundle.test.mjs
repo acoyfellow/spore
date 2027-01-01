@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { EFFECT_SOURCES, bundleSite, createEffectEntry, createPage, linkEffect, runBundler } from "../src/site-bundle.mjs";
+import { EFFECT_SOURCES, bundleSite, createPage, groupEffect, linkEffect, listExports, runBundler } from "../src/site-bundle.mjs";
 
 const PAGE = '<head>\n</head>\n<body>\n<div id="root"></div>\n<script type="module" src="/src/main.ts"></script>\n</body>\n';
 const SOURCES = {
@@ -43,13 +43,14 @@ test("the site and effect are bundled apart, with only what the site uses", asyn
   const files = await build();
   const [effect, site] = calls;
   assert.equal(calls.length, 2);
-  assert.deepEqual(Object.keys(effect.files).sort((a, b) => (a < b ? -1 : 1)), ["effect-Effect.js", "effect/dist/Effect.js", "effect/dist/core.js"]);
-  assert.equal(effect.files["effect-Effect.js"], 'export { run } from "./effect/dist/Effect.js";\n');
-  assert.deepEqual(site.external, { "/effect/dist/Effect.js": "./effect-Effect-AAAAAAAA.js" });
+  assert.deepEqual(Object.keys(effect.files).sort((a, b) => (a < b ? -1 : 1)), ["effect.js", "effect/dist/Effect.js", "effect/dist/core.js"]);
+  assert.equal(effect.files["effect.js"], 'export { run as e1 } from "./effect/dist/Effect.js";\n');
+  assert.deepEqual(site.external, { effect: "./effect-AAAAAAAA.js" });
   assert.deepEqual(site.entries, { index: "site/src/main.js" });
-  assert.deepEqual(Object.keys(site.files).sort((a, b) => (a < b ? -1 : 1)), ["shared/title.json", "site/src/lazy.js", "site/src/main.js"]);
+  assert.equal(site.files["/effect/dist/Effect.js"], 'export { e1 as run } from "effect";\n');
+  assert.deepEqual(Object.keys(site.files).sort((a, b) => (a < b ? -1 : 1)), ["/effect/dist/Effect.js", "shared/title.json", "site/src/lazy.js", "site/src/main.js"]);
   const page = files.get("index.html");
-  assert.match(page, /<script type="module" crossorigin src="\/assets\/index-AAAAAAAA\.js"><\/script>\n {2}<link rel="modulepreload" crossorigin href="\/assets\/effect-Effect-AAAAAAAA\.js">\n {2}<link rel="stylesheet" crossorigin href="\/assets\/index-b\.css">\n<\/head>/);
+  assert.match(page, /<script type="module" crossorigin src="\/assets\/index-AAAAAAAA\.js"><\/script>\n {2}<link rel="modulepreload" crossorigin href="\/assets\/effect-AAAAAAAA\.js">\n {2}<link rel="stylesheet" crossorigin href="\/assets\/index-b\.css">\n<\/head>/);
   assert.doesNotMatch(page, /src\/main\.ts/);
 });
 
@@ -85,14 +86,28 @@ test("an effect namespace used as a value keeps every member", () => {
   }
 });
 
-test("an effect entry exports only real members and opens up when it cannot tell", () => {
-  const source = SOURCES.modules["dist/Effect.js"];
-  const entry = (code, ...names) => createEffectEntry(code, "dist/Effect.js", new Set(names));
-  assert.equal(entry(source, "run", "missing"), 'export { run } from "./effect/dist/Effect.js";\n');
-  assert.equal(entry(source, "run", "*"), 'export * from "./effect/dist/Effect.js";\n');
-  assert.equal(entry(`export * from "./core.js";\n${source}`, "run"), 'export { run } from "./effect/dist/Effect.js";\n');
-  assert.equal(entry(`export * from "./core.js";\n${source}`, "core"), 'export * from "./effect/dist/Effect.js";\n');
-  assert.equal(entry("const a = 1;\nexport {\n  a as b\n};\n", "b", "a"), 'export { b } from "./effect/dist/Effect.js";\n');
+test("effect code needed only by lazy pages stays out of the first load", async () => {
+  const { calls, build } = createSite({ files: {
+    "site/src/main.ts": 'import { start } from "./start";\nexport const run = () => [start, import("./lazy")];\n',
+    "site/src/start.ts": 'import { Effect } from "effect";\nexport const start = Effect.run;\n',
+    "site/src/lazy.ts": 'import { Effect, Queue } from "effect";\nexport const load = [Effect.run, Effect.extra, Queue.make];\n',
+  } });
+  await build();
+  const [effect, site] = calls;
+  assert.deepEqual(effect.entries, { "effect": "effect.js", "effect-lazy": "effect-lazy.js" });
+  assert.equal(effect.files["effect.js"], 'export { run as e1 } from "./effect/dist/Effect.js";\n');
+  assert.equal(effect.files["effect-lazy.js"], 'export { extra as e2 } from "./effect/dist/Effect.js";\nexport { make as e3 } from "./effect/dist/Queue.js";\n');
+  assert.equal(site.files["/effect/dist/Effect.js"], 'export { e1 as run } from "effect";\nexport { e2 as extra } from "effect-lazy";\n');
+  assert.deepEqual(site.external, { "effect": "./effect-AAAAAAAA.js", "effect-lazy": "./effect-lazy-AAAAAAAA.js" });
+});
+
+test("an effect group exports only real members, and all of them for a namespace value", () => {
+  const modules = { "dist/a.js": 'export * from "./b.js";\nconst a = 1;\nexport {\n  a as own\n};\n', "dist/b.js": 'export * from "./a.js";\nexport const deep = 1;\nexport default 1;\n' };
+  const group = (...names) => groupEffect({ modules, groups: { all: new Map([["dist/a.js", new Set(names)]]) } });
+  assert.deepEqual(listExports(modules, "dist/a.js"), ["own", "deep"]);
+  assert.deepEqual(group("own", "missing", "a"), { entries: { "all.js": 'export { own as e1 } from "./effect/dist/a.js";\n' }, links: { "/effect/dist/a.js": 'export { e1 as own } from "all";\n' } });
+  assert.equal(group("*").entries["all.js"], 'export { deep as e1, own as e2 } from "./effect/dist/a.js";\n');
+  assert.deepEqual(group("missing"), { entries: {}, links: { "/effect/dist/a.js": "" } });
 });
 
 test("the bundler isolate gets no network or bindings, and its result is checked", async () => {
