@@ -171,7 +171,7 @@ import { runCfFsLab } from "./spores/cffs.mjs";
 import { runMarioVmLab } from "./spores/mario-vm.mjs";
 import { runVekletLab } from "./veklet.mjs";
 import { runTriadSwarm } from "./spores/heal-swarm.mjs";
-import { PREVIEW_COMPATIBILITY_DATE, buildBoxPreviewManifest, detectPreviewEntrypoint, loadPreviewObjectWorker, normalizeWorkspace, readWranglerConfig, serveBoxLivePreview } from "./box-preview.mjs";
+import { PREVIEW_COMPATIBILITY_DATE, buildBoxPreviewManifest, detectPreviewEntrypoint, findPreviewObjectCode, loadPreviewObjectWorker, normalizeWorkspace, readWranglerConfig, serveBoxLivePreview, storePreviewObjectCode } from "./box-preview.mjs";
 import { createPreviewBuckets } from "./preview-bucket.mjs";
 import { readSeedFile } from "./preview-prebuilt.mjs";
 import { selectSiteLoader } from "./preview-build.mjs";
@@ -443,6 +443,7 @@ import {
   resolveAuthenticatedMcpBox,
 } from "./public-mcp-gate.mjs";
 import { createEngineWorkspaceSync } from "./engine-workspace-sync.mjs";
+import { createPreviewCodeSender } from "./preview-code-sender.mjs";
 import { createPreviewTiming, formatPreviewTiming } from "./preview-timing.mjs";
 import { WorkspaceStore } from "./workspace-store.mjs";
 import wardenBin from "./warden/warden_gen1.bin";
@@ -876,6 +877,14 @@ export class LinuxBox extends DurableObject {
     const output = await run();
     this.previewTiming.mark("run");
     return output;
+  }
+
+  needsPreviewCode(target) {
+    return !findPreviewObjectCode(target);
+  }
+
+  receivePreviewCode(target, code) {
+    storePreviewObjectCode(target, code);
   }
 
   previewStartStages() {
@@ -9481,9 +9490,12 @@ async function computePreviewVisitorScope(request, target) {
   return [...new Uint8Array(digest)].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+const getPreviewHost = (env, target) => env.SPORE.get(env.SPORE.idFromName(previewObjectHostName(target.scope, target.visitor)));
+const sendPreviewCode = createPreviewCodeSender({ find: findPreviewObjectCode });
+
 export class PreviewObjects extends WorkerEntrypoint {
   host() {
-    return this.env.SPORE.get(this.env.SPORE.idFromName(previewObjectHostName(this.ctx.props.scope, this.ctx.props.visitor)));
+    return getPreviewHost(this.env, this.ctx.props);
   }
 
   fetch(request) {
@@ -9503,15 +9515,18 @@ export class PreviewObjects extends WorkerEntrypoint {
     return readSeedFile(this.env.SPORE_BINS, sha256, range);
   }
 
-  objectTicket(className, key) {
+  async objectTicket(className, key) {
+    await sendPreviewCode(this.ctx.props, this.host());
     return this.host().previewObjectTicket(this.ctx.props, className, key);
   }
 
-  objectFetch(className, key, request) {
+  async objectFetch(className, key, request) {
+    await sendPreviewCode(this.ctx.props, this.host());
     return this.host().previewObjectFetch(this.ctx.props, className, key, request);
   }
 
-  objectCall(className, key, method, args) {
+  async objectCall(className, key, method, args) {
+    await sendPreviewCode(this.ctx.props, this.host());
     return this.host().previewObjectCall(this.ctx.props, className, key, method, args);
   }
 }

@@ -493,10 +493,23 @@ async function buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath, prebu
   };
 }
 
-export function loadPreviewObjectWorker({ env, target, readFileMap, objects, timing = null }) {
+function readTargetCodeKey(target) {
   const suffix = `${previewVisitorSuffix(target.visitor)}-do`;
   const isExpected = target.isolateId.startsWith(previewIsolatePrefix(target.scope)) && target.isolateId.endsWith(suffix);
-  const codeKey = isExpected ? previewCodeKey(target.scope, target.entryPath, target.isolateId.slice(previewIsolatePrefix(target.scope).length, -suffix.length), true) : "";
+  return isExpected ? previewCodeKey(target.scope, target.entryPath, target.isolateId.slice(previewIsolatePrefix(target.scope).length, -suffix.length), true) : "";
+}
+
+export function findPreviewObjectCode(target) {
+  return PREVIEW_CODE_CACHE.get(readTargetCodeKey(target));
+}
+
+export function storePreviewObjectCode(target, code) {
+  const codeKey = readTargetCodeKey(target);
+  if (codeKey) {PREVIEW_CODE_CACHE.set(codeKey, code);}
+}
+
+export function loadPreviewObjectWorker({ env, target, readFileMap, objects, timing = null }) {
+  const codeKey = readTargetCodeKey(target);
   const readWorkspace = async () => {
     const workspace = normalizeWorkspace(await readFileMap(target.scope));
     if (!codeKey || previewCodeKey(target.scope, target.entryPath, await hashPreviewWorkspace(target.scope, target.entryPath, workspace), true) !== codeKey) {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { loadPreviewObjectWorker, serveBoxLivePreview } from "../src/box-preview.mjs";
+import { findPreviewObjectCode, storePreviewObjectCode, loadPreviewObjectWorker, serveBoxLivePreview } from "../src/box-preview.mjs";
 import { attachPreviewBindings } from "../src/preview-assets.mjs";
 import { createPreviewTiming } from "../src/preview-timing.mjs";
 import { PREBUILT_MANIFEST, sha256Hex } from "../src/preview-prebuilt.mjs";
@@ -165,6 +165,17 @@ test("visitors and their Durable Objects share one build but never bindings or s
   assert.deepEqual([Object.keys(timing.stages), timing.usesObjectHost], [["wait", "build", "run"], true]);
   state.codes.pop();
   const [ann, bob, object] = state.codes;
+  const known = targets.at(-1);
+  const code = findPreviewObjectCode(known);
+  assert.equal(code.modules, bob.modules);
+  assert.equal(JSON.stringify(code).includes("secret-"), false);
+  const foreign = { ...known, scope: "foreign" };
+  storePreviewObjectCode(foreign, code);
+  assert.equal(findPreviewObjectCode(foreign), null);
+  const moved = { ...foreign, isolateId: known.isolateId.replace("share", "foreign") };
+  assert.equal(findPreviewObjectCode(moved), null);
+  storePreviewObjectCode(moved, code);
+  assert.equal(findPreviewObjectCode(moved), code);
   assert.notEqual(ann.id, bob.id);
   assert.equal(object.id, bob.id);
   assert.equal(ann.modules, bob.modules);
