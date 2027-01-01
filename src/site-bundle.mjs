@@ -11,6 +11,8 @@ const ENTRY = "site/src/main.ts";
 const PAGE = "site/index.html";
 const SCRIPT_TAG = '<script type="module" src="/src/main.ts"></script>\n';
 const EFFECT = /^effect(?:\/|$)/;
+const NAMED = /^(import|export)\s*\{([^}]*)\}\s*from\b/;
+const NAMESPACE = /^import\s*\*\s*as\s+([\w$]+)\s+from\b/;
 const OUTPUT_PATH = /^assets\/[\w.-]+\.js$/;
 const BUNDLER = String.raw`
 import wasm from "./esbuild.wasm";
@@ -97,42 +99,64 @@ function withSiteLock(workspace) {
   return new Map([...workspace, ["package-lock.json", JSON.stringify({ packages })]]);
 }
 
-function readImportedNames(statement) {
-  const named = /^(?:import|export)\s*\{([^}]*)\}\s*from\b/.exec(statement);
-  return named ? named[1].split(",").map((part) => part.trim().split(/\s+as\s+/)[0]).filter(Boolean) : ["*"];
-}
-
-export function findEffectImports(modules) {
-  const used = new Map();
-  for (const value of Object.values(modules)) {
-    const code = typeof value === "string" ? value : value.js;
-    if (code === undefined) {continue;}
-    const [imports] = parse(code);
-    for (const entry of imports) {
-      if (typeof entry.specifier !== "string" || !EFFECT.test(entry.specifier)) {continue;}
-      const names = used.get(entry.specifier) || new Set();
-      for (const name of entry.type === "dynamic" ? ["*"] : readImportedNames(code.slice(entry.importStart, entry.importEnd))) {names.add(name);}
-      used.set(entry.specifier, names);
-    }
-  }
-  return used;
-}
-
 function findNamespaces(source) {
   const locals = new Map([...source.matchAll(/^import \* as ([\w$]+) from "\.\/([^"]+)";$/gm)].map(([, name, file]) => [name, file]));
   const exported = [...source.matchAll(/^export \{([^}]*)\};$/gm)].flatMap(([, list]) => list.split(",").map((part) => part.trim().split(/\s+as\s+/)));
   return new Map(exported.filter(([local]) => locals.has(local)).map(([local, name = local]) => [name, locals.get(local)]));
 }
 
-export function createEffectEntry({ manifest, modules }, specifier, names) {
-  const subpath = `.${specifier.slice("effect".length)}`;
-  const target = String(resolvePackageExport(manifest, subpath) || "").replace(/^\.\//, "");
-  const source = modules[target];
-  if (source === undefined) {throw new Error(`No such module "${specifier}" in the pinned effect sources`);}
-  if (names.has("*")) {return `export * from "./effect/${target}";\n`;}
+function findMembers(code, local) {
+  const names = new Set();
+  const uses = code.matchAll(new RegExp(String.raw`(?<![\w$]|(?<!\.\.)\.)${local.replaceAll("$", String.raw`\$`)}(?![\w$])(?:\s*\.\s*([A-Za-z_$][\w$]*))?`, "g"));
+  for (const [, name = "*"] of uses) {names.add(name);}
+  return names;
+}
+
+function findTarget({ manifest, modules }, specifier) {
+  const target = String(resolvePackageExport(manifest, `.${specifier.slice("effect".length)}`) || "").replace(/^\.\//, "");
+  if (modules[target] === undefined) {throw new Error(`No such module "${specifier}" in the pinned effect sources`);}
+  return target;
+}
+
+function linkStatement(sources, specifier, statement, body) {
+  const target = findTarget(sources, specifier);
+  const from = (path) => JSON.stringify(`/effect/${path}`);
+  const named = NAMED.exec(statement);
+  if (!named) {
+    const local = NAMESPACE.exec(statement)?.[1];
+    return { code: statement.replace(/(["'])effect(?:\/[^"']*)?\1/, () => from(target)), uses: [[target, local ? findMembers(body, local) : ["*"]]] };
+  }
   const folder = target.slice(0, target.lastIndexOf("/") + 1);
-  const members = findNamespaces(source);
-  return [...names].sort((a, b) => (a < b ? -1 : 1)).map((name) => (members.has(name) ? `export * as ${name} from "./effect/${folder}${members.get(name)}";\n` : `export { ${name} } from "./effect/${target}";\n`)).join("");
+  const members = findNamespaces(sources.modules[target]);
+  const lines = [];
+  const uses = [];
+  for (const part of named[2].split(",").map((text) => text.trim()).filter(Boolean)) {
+    const [name, local = name] = part.split(/\s+as\s+/);
+    const path = members.has(name) ? `${folder}${members.get(name)}` : target;
+    lines.push(`${named[1]} ${members.has(name) ? `* as ${local}` : `{ ${part} }`} from ${from(path)}`);
+    uses.push([path, members.has(name) ? (named[1] === "import" ? findMembers(body, local) : ["*"]) : [name]]);
+  }
+  return { code: lines.join("; "), uses };
+}
+
+export function linkEffect(code, used, readSources) {
+  const [imports] = parse(code);
+  const found = imports.filter(({ specifier }) => typeof specifier === "string" && EFFECT.test(specifier)).toReversed();
+  const body = found.reduce((text, { importStart, importEnd }) => text.slice(0, importStart) + text.slice(importEnd), code);
+  let linked = code;
+  for (const { specifier, importStart, importEnd } of found) {
+    const { code: statement, uses } = linkStatement(readSources(), specifier, code.slice(importStart, importEnd), body);
+    linked = linked.slice(0, importStart) + statement + linked.slice(importEnd);
+    for (const [path, names] of uses) {used.set(path, new Set([used.get(path) || [], names].flatMap((list) => Array.from(list))));}
+  }
+  return linked;
+}
+
+export function createEffectEntry(source, path, names) {
+  const exported = new Set([...source.matchAll(/^export \{([^}]*)\}/gm)].flatMap(([, list]) => list.split(",").map((part) => part.trim().split(/\s+as\s+/).at(-1))));
+  const isOpen = names.has("*") || (/^export \*/m.test(source) && [...names].some((name) => !exported.has(name)));
+  const list = [...names].filter((name) => exported.has(name)).sort((a, b) => (a < b ? -1 : 1));
+  return `export ${isOpen ? "*" : `{ ${list.join(", ")} }`} from "./effect/${path}";\n`;
 }
 
 function selectReachable(modules, entries) {
@@ -152,13 +176,13 @@ function selectReachable(modules, entries) {
   return files;
 }
 
-async function bundleEffect({ sources, used, bundler }) {
-  const specifiers = [...used.keys()].sort((a, b) => (a < b ? -1 : 1));
-  const nameOf = (specifier) => specifier.replace(/\W+/g, "-");
-  const entries = Object.fromEntries(specifiers.map((specifier) => [`${nameOf(specifier)}.js`, createEffectEntry(sources, specifier, used.get(specifier))]));
-  const output = await bundler({ files: selectReachable(sources.modules, entries), external: {}, entries: Object.fromEntries(Object.keys(entries).map((path) => [path.slice(0, -3), path])) });
+async function bundleEffect({ modules, used, bundler }) {
+  const targets = [...used.keys()].sort((a, b) => (a < b ? -1 : 1));
+  const nameOf = (path) => `effect-${path.replace(/^dist\/|\.js$/g, "").replace(/\W+/g, "-")}`;
+  const entries = Object.fromEntries(targets.map((path) => [`${nameOf(path)}.js`, createEffectEntry(modules[path], path, used.get(path))]));
+  const output = await bundler({ files: selectReachable(modules, entries), external: {}, entries: Object.fromEntries(Object.keys(entries).map((path) => [path.slice(0, -3), path])) });
   const paths = new Map(Object.entries(output.chunks).filter(([, { entry }]) => entry).map(([path, { entry }]) => [entry, path]));
-  return { ...output, external: Object.fromEntries(specifiers.map((specifier) => [specifier, `./${paths.get(`${nameOf(specifier)}.js`).slice("assets/".length)}`])) };
+  return { ...output, external: Object.fromEntries(targets.map((path) => [`/effect/${path}`, `./${paths.get(`${nameOf(path)}.js`).slice("assets/".length)}`])) };
 }
 
 function findPreloads(chunks, entry) {
@@ -184,9 +208,14 @@ export async function bundleSite({ workspace, tools, styles, loader, fetchPackag
   if (!workspace.has(ENTRY) || !workspace.has(PAGE)) {throw new Error(`This workspace has no ${ENTRY} and ${PAGE}`);}
   const bundler = (input) => run({ loader, tools, input });
   const graph = await buildPreviewModuleGraph(withSiteLock(workspace), ENTRY, { fetchPackage, includeComputed: false, isExternal: (specifier) => EFFECT.test(specifier) });
-  const used = findEffectImports(graph.modules);
-  const effect = used.size > 0 ? await bundleEffect({ sources: readEffectSources(workspace, tools), used, bundler }) : { files: {}, chunks: {}, external: {} };
-  const files = Object.fromEntries(Object.entries(graph.modules).map(([path, value]) => [path, typeof value === "string" ? value : value.js ?? value.text ?? JSON.stringify(value.json)]));
+  const used = new Map();
+  let sources;
+  const readSources = () => (sources ??= readEffectSources(workspace, tools));
+  const files = Object.fromEntries(Object.entries(graph.modules).map(([path, value]) => {
+    const code = typeof value === "string" ? value : value.js;
+    return [path, code === undefined ? value.text ?? JSON.stringify(value.json) : linkEffect(code, used, readSources)];
+  }));
+  const effect = sources ? await bundleEffect({ modules: sources.modules, used, bundler }) : { files: {}, chunks: {}, external: {} };
   const site = await bundler({ files, external: effect.external, entries: { index: graph.mainModule } });
   const chunks = { ...effect.chunks, ...site.chunks };
   const entry = Object.keys(site.chunks).find((path) => site.chunks[path].entry === graph.mainModule);
