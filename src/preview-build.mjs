@@ -69,6 +69,17 @@ async function createImprint({ workspace, config, prebuilt, assetRoot, commit, i
   };
 }
 
+const readAssetRoot = (config) => (config?.assets?.directory ? `${config.assets.directory.replace(/^\.\/|\/+$/g, "")}/` : "");
+
+export async function selectSiteLoader({ workspace, config, site, loader }) {
+  if (site === "source") {return loader;}
+  if (site !== undefined && site !== null) {throw new Error("site can only be \"source\"");}
+  const pinned = readSiteSourcesHash(workspace);
+  if (!loader || !pinned || readAssetRoot(config) !== SITE_DIST) {return null;}
+  const isCurrent = pinned === (await hashSiteSources(workspace)).sourceImprintSha && !(await findStaleTestFiles(workspace)).includes(SITE_SSR);
+  return isCurrent ? null : loader;
+}
+
 export function readBuildTarget(workspace, name) {
   const target = SOURCE_WORKERS.get(name);
   const text = target && workspace.get(`${target.folder}/wrangler.jsonc`);
@@ -84,7 +95,7 @@ export async function buildDeployment({ workspace, config, bucket, commit, pinne
   const stale = await findStaleTestFiles(workspace);
   if (!aliases && !site && stale.length > 0) {throw new Error(`${stale.join(", ")} was built from different source files. Rebuild it and update the pinned copy`);}
   const prebuilt = new Map(pinned || await loadPrebuiltFiles(workspace, bucket, { tests: true }));
-  const assetRoot = config.assets?.directory ? `${config.assets.directory.replace(/^\.\/|\/+$/g, "")}/` : "";
+  const assetRoot = readAssetRoot(config);
   if (site) {
     if (assetRoot !== SITE_DIST) {throw new Error(`Only a Worker that serves ${SITE_DIST} can build its site from source`);}
     for (const path of prebuilt.keys()) {

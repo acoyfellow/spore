@@ -19,7 +19,7 @@ export async function readDeployment(bytes, { publicKey, commit, script, site = 
   if (!receipt) {throw new Error(signed.error || "Spore returned no build receipt");}
   if (!(await verifyDetachedReceipt(signed, publicKey).catch(() => false))) {throw new Error("The build receipt was not signed by this Spore");}
   if (receipt.schema !== BUILD_RECEIPT_SCHEMA || receipt.ok !== true || receipt.commit !== commit) {throw new Error(`This is not a build of ${commit}`);}
-  if ((receipt.site === "source") !== (site === "source")) {throw new Error(`This build has a ${receipt.site || "pinned"} site`);}
+  if (site && receipt.site !== site) {throw new Error(`This build has a ${receipt.site || "pinned"} site`);}
   if (receipt.script !== script) {throw new Error(`This is a build of ${receipt.script}, not ${script}`);}
   const files = new Map();
   let offset = end + 1;

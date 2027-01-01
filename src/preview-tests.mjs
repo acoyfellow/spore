@@ -1,5 +1,5 @@
 import { canonicalJsonString } from "./core/primitives.mjs";
-import { BUILD_RECEIPT_SCHEMA, RENDERER_TARGET, SITE_TARGET, buildDeployment, buildSite, compileSite, readBuildTarget, streamDeployment } from "./preview-build.mjs";
+import { BUILD_RECEIPT_SCHEMA, RENDERER_TARGET, SITE_TARGET, buildDeployment, buildSite, compileSite, readBuildTarget, selectSiteLoader, streamDeployment } from "./preview-build.mjs";
 import { CHECK_RECEIPT_SCHEMA, CHECK_RUNNER, CHECK_RUNTIME, MAX_OUTPUT_CHARS, listChecks, readCheckCommand, wrapScript } from "./preview-checks.mjs";
 import { findStaleTestFiles, hashSources, loadPrebuiltFiles, sha256Hex } from "./preview-prebuilt.mjs";
 import { RELEASE_RECEIPT_SCHEMA, findCheckProblem, judgeRelease, readReleasePolicy } from "./preview-release.mjs";
@@ -522,8 +522,8 @@ async function serveBuild({ env, workspace, config, target, site, commit, box, w
   let identity;
   try {
     if (site !== null && (site !== "source" || target !== null)) {throw new Error("Only ?build&site=source, without a target, is supported");}
-    let source = { config, siteLoader: site ? env.LOADER : null };
-    if (target === SITE_TARGET) {source = { loader: env.LOADER };} else if (target !== null) {source = readBuildTarget(workspace, target);}
+    let source;
+    if (target === SITE_TARGET) {source = { loader: env.LOADER };} else if (target === null) {source = { config, siteLoader: await selectSiteLoader({ workspace, config, site, loader: env.LOADER }) };} else {source = readBuildTarget(workspace, target);}
     ({ built, identity } = await buildIdentified({ workspace, bucket: env.SPORE_BINS, commit, ...source }));
   } catch (error) {
     return reply({ ok: false, error: String(error?.message || error).slice(0, 1000) }, 422);

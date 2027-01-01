@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { createDeployConfig, readDeployment } from "../scripts/build-in-spore.mjs";
 import { computeSiteBuildImprint } from "../src/deploy-cas.mjs";
-import { buildDeployment, hashSiteSources } from "../src/preview-build.mjs";
+import { buildDeployment, hashSiteSources, selectSiteLoader } from "../src/preview-build.mjs";
 import { hashSettings } from "../src/deploy-settings.mjs";
 import { PREBUILT_PREFIX, hashSources } from "../src/preview-prebuilt.mjs";
 import { servePreviewTest } from "../src/preview-tests.mjs";
@@ -16,7 +16,7 @@ const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const COMMIT = "a".repeat(40);
 const CONFIG = { name: "app", main: "./src/index.ts", minify: true, assets: { directory: "./site/dist/", binding: "ASSETS" }, rules: [{ type: "Data", globs: ["**/*.bin"] }] };
 
-async function createHost({ files = {}, siteInput = "site", siteStyle = "a{}", config = CONFIG } = {}) {
+async function createHost({ files = {}, rendererInput = "shared", siteInput = "site", siteStyle = "a{}", config = CONFIG } = {}) {
   const db = new DatabaseSync(":memory:");
   const store = new ReceiptChainStore({ exec: (query, ...args) => {
     const statement = db.prepare(query);
@@ -25,12 +25,13 @@ async function createHost({ files = {}, siteInput = "site", siteStyle = "a{}", c
   const pinned = { "vendor/build-imprint.mjs": "export const BUILD_IMPRINT = {};\n", "site/dist/index.html": "<h1>built</h1>", "site/dist/assets/a.js": "a()", "vendor/site-ssr.mjs": "export const ssr = 1;\n" };
   const entry = (path) => ({ sha256: sha256(pinned[path]), bytes: pinned[path].length });
   const { "vendor/site-ssr.mjs": ssr, ...rest } = pinned;
-  const { sourcesSha256: inputsSha256 } = await hashSources(new Map([["site/src/app.ts", "site"]]));
+  const { sourcesSha256: inputsSha256 } = await hashSources(new Map([["shared/route.mjs", "shared"], ["site/src/app.ts", "site"]]));
   const { sourceImprintSha: siteSourcesSha256 } = await hashSiteSources(new Map([["site/src/app.ts", "site"], ["site/src/app.css", "a{}"], ["site/public/robots.txt", "all"]]));
-  const manifest = { siteSourcesSha256, files: Object.fromEntries(Object.keys(rest).map((path) => [path, entry(path)])), testFiles: { "vendor/site-ssr.mjs": { ...entry("vendor/site-ssr.mjs"), inputs: ["site/src/app.ts"], inputsSha256 } } };
+  const manifest = { siteSourcesSha256, files: Object.fromEntries(Object.keys(rest).map((path) => [path, entry(path)])), testFiles: { "vendor/site-ssr.mjs": { ...entry("vendor/site-ssr.mjs"), inputs: ["shared/route.mjs", "site/src/app.ts"], inputsSha256 } } };
   const blobs = new Map(Object.values({ ...rest, ssr }).map((text) => [`${PREBUILT_PREFIX}${sha256(text)}`, encoder.encode(text)]));
   const source = {
     "preview-prebuilt.json": JSON.stringify(manifest),
+    "shared/route.mjs": rendererInput,
     "site/src/app.ts": siteInput,
     "site/src/app.css": siteStyle,
     "site/public/robots.txt": "all",
@@ -135,6 +136,20 @@ test("a build from site sources drops every pinned site file and works after an 
   const current = await createHost();
   const { bytes } = await current.build();
   await assert.rejects(readDeployment(bytes, { publicKey: current.publicKey, commit: COMMIT, script: "app", site: "source" }), /has a pinned site/);
+});
+
+test("the pinned site is used while it is current, and the site is built from source after an edit", async () => {
+  const loader = {};
+  const select = async (options, choice) => selectSiteLoader({ workspace: (await createHost(options)).workspace, config: CONFIG, loader, ...choice });
+  assert.equal(await select({}), null);
+  assert.equal(await select({}, { site: null }), null);
+  assert.equal(await select({}, { site: "source" }), loader);
+  assert.equal(await select({ siteStyle: "b{}" }), loader);
+  assert.equal(await select({ siteInput: "edited" }), loader);
+  assert.equal(await select({ rendererInput: "edited" }), loader);
+  assert.equal(await select({ siteInput: "edited" }, { config: { main: "src/index.ts" } }), null);
+  assert.equal(await select({ files: { "preview-prebuilt.json": "{}" } }), null);
+  for (const site of ["pinned", "", false]) {await assert.rejects(select({}, { site }), /site can only be "source"/);}
 });
 
 test("the page renderer is compiled from site sources, not from its pinned bundle", async () => {

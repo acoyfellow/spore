@@ -248,13 +248,14 @@ async function restoreWorkers(workers, note) {
 export async function executeSelfDeploy({ built, config, renderer = null, liveVersionId, healthUrl, apiToken, accountId, scriptName = "spore", message = "", tag = "self-deploy", promote = true, attempts = 10, delayMs = 3000, fetchImpl = fetch }) {
   const token = String(apiToken || "").trim();
   if (!token || !accountId) {return { ok: false, stage: "auth", promoted: false, error: "CF_SELF_DEPLOY_TOKEN and CF_ACCOUNT_ID must be set on this Worker" };}
-  const { commit, outputSha256 } = built.summary;
+  const { commit, outputSha256, site } = built.summary;
   const note = (message || `Self-deploy ${commit}`).slice(0, 100);
   const workers = createWorkers({ built, config, renderer, liveVersionId, healthUrl, accountId, token, scriptName, note, tag: tag.slice(0, 25), fetchImpl });
   const [main, page] = workers;
   const describe = () => ({
     commit,
     outputSha256,
+    ...(site ? { site } : {}),
     previousVersionId: liveVersionId,
     ...(main.versionId ? { versionId: main.versionId } : {}),
     ...(page ? { renderer: { scriptName: page.scriptName, outputSha256: renderer.built.summary.outputSha256, previousVersionId: page.live, versionId: page.versionId || "" } } : {}),

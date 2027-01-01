@@ -14,7 +14,7 @@ const encoder = new TextEncoder();
 const CONFIG = { compatibility_date: "2026-11-01", compatibility_flags: ["nodejs_compat"], assets: { directory: "site/dist", binding: "ASSETS", run_worker_first: true } };
 const FILES = { "assets/index.html": ["Asset", "<h1>new</h1>"], "assets/a/b.js": ["Asset", "b()"], "worker/entry.mjs": ["ESModule", "export default {};"], "worker/lib/x.wasm": ["CompiledWasm", "wasm"], "worker/lib/y.bin": ["Data", "data"] };
 const built = {
-  summary: { commit: COMMIT, main: "worker/entry.mjs", outputSha256: "f".repeat(64) },
+  summary: { commit: COMMIT, main: "worker/entry.mjs", outputSha256: "f".repeat(64), site: "source" },
   index: Object.entries(FILES).map(([name, [type]]) => ({ path: name, type })),
   files: new Map(Object.entries(FILES).map(([name, [type, text]]) => [name, { type, bytes: encoder.encode(text) }])),
 };
@@ -66,7 +66,7 @@ function createCloudflare({ health = () => ({}), hook = () => {}, assetsStored =
 test("a self-deploy uploads the build, checks it without traffic, then sends it all traffic", async () => {
   const cloudflare = createCloudflare();
   const result = await cloudflare.run();
-  assert.deepEqual([result.ok, result.stage, result.promoted, result.versionId, result.previousVersionId, result.outputSha256], [true, "promoted", true, "v2", "v1", "f".repeat(64)]);
+  assert.deepEqual([result.ok, result.stage, result.promoted, result.versionId, result.previousVersionId, result.outputSha256, result.site], [true, "promoted", true, "v2", "v1", "f".repeat(64), "source"]);
   assert.deepEqual(cloudflare.calls, ["GET deployments", "POST assets-upload-session", "POST upload", "POST upload", "POST versions", "GET deployments", "POST deployments", 'health spore="v2"', "GET deployments", "POST deployments"]);
   assert.deepEqual(cloudflare.deployments.map(({ versions }) => versions.map(({ version_id: id, percentage }) => `${id}:${percentage}`)), [["v2:100"], ["v1:100", "v2:0"], ["v1:100"]]);
   const { main_module: main, assets, bindings, keep_bindings: kept, compatibility_flags: flags } = cloudflare.metadata;

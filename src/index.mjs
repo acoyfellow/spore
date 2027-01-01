@@ -174,6 +174,7 @@ import { runTriadSwarm } from "./spores/heal-swarm.mjs";
 import { PREVIEW_COMPATIBILITY_DATE, buildBoxPreviewManifest, detectPreviewEntrypoint, loadPreviewObjectWorker, normalizeWorkspace, readWranglerConfig, serveBoxLivePreview } from "./box-preview.mjs";
 import { createPreviewBuckets } from "./preview-bucket.mjs";
 import { readSeedFile } from "./preview-prebuilt.mjs";
+import { selectSiteLoader } from "./preview-build.mjs";
 import { PREVIEW_TEST_PATH, buildRelease, servePreviewTest } from "./preview-tests.mjs";
 import { PREVIEW_TICKET_HEADER, createPreviewObjectHost, previewObjectHostName } from "./preview-objects.mjs";
 import { cspAllowsInlineScript } from "./preview-urls.mjs";
@@ -7014,8 +7015,7 @@ async function handleGitRoutes(request, env, url, ctx = null) {
     const config = readWranglerConfig(workspace);
     let prepared;
     try {
-      if (body?.site !== undefined && body.site !== "source") {throw new Error("site can only be \"source\"");}
-      prepared = await buildRelease({ workspace, config, bucket: env.SPORE_BINS, commit, siteLoader: body?.site === "source" ? env.LOADER : null });
+      prepared = await buildRelease({ workspace, config, bucket: env.SPORE_BINS, commit, siteLoader: await selectSiteLoader({ workspace, config, site: body?.site, loader: env.LOADER }) });
     } catch (error) {
       return refuse("build", String(error?.message || error).slice(0, 1000), 422);
     }
