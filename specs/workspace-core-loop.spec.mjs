@@ -1,5 +1,6 @@
 import {accountHandler} from "../src/mcp-account.mjs";
 import {validReservation} from "../src/spores/fork.mjs";
+import {classifyMcpToolAction} from "../src/mcp.mjs";
 export const spec = {
   id: "workspace-core-loop",
   maxStates: 2500,
@@ -8,18 +9,28 @@ export const spec = {
     wipeOnPrunedRewind: false,
     allowTraversalWrite: false,
     crewCommitGuardsRefs: true,
+    githubPublishRequiresOwner: true,
   },
   brokenConfig: {
     maxSnapshots: 3,
     wipeOnPrunedRewind: true,
     allowTraversalWrite: false,
     crewCommitGuardsRefs: true,
+    githubPublishRequiresOwner: true,
   },
   crewCommitBrokenConfig: {
     maxSnapshots: 3,
     wipeOnPrunedRewind: false,
     allowTraversalWrite: false,
     crewCommitGuardsRefs: false,
+    githubPublishRequiresOwner: true,
+  },
+  githubPublishBrokenConfig: {
+    maxSnapshots: 3,
+    wipeOnPrunedRewind: false,
+    allowTraversalWrite: false,
+    crewCommitGuardsRefs: true,
+    githubPublishRequiresOwner: false,
   },
   expectedBrokenInvariant: "PrunedRewindPreservesWorkspace",
 
@@ -33,6 +44,7 @@ export const spec = {
       wipedByPrunedRewind: false,
       crewCommitMovedProtectedRef: false,
       crewCommitLandedOnTrunk: false,
+      crewPublishedWithoutOwner: false,
     };
   },
 
@@ -88,6 +100,10 @@ export const spec = {
       });
     }
     out.push({
+      action: "crew_github_publish_without_owner",
+      next: cfg.githubPublishRequiresOwner ? { ...s } : { ...s, crewPublishedWithoutOwner: true },
+    });
+    out.push({
       action: "attempt_traversal_path",
       next: cfg.allowTraversalWrite ? { ...s, traversalAccepted: true } : { ...s },
     });
@@ -113,6 +129,9 @@ export const spec = {
     },
     CrewCommitNeverMovesMainOrTrunk(s) {
       return !s.crewCommitMovedProtectedRef && !s.crewCommitLandedOnTrunk;
+    },
+    CrewGithubPublishRequiresOwner(s) {
+      return !s.crewPublishedWithoutOwner && classifyMcpToolAction("github_publish") === "write" && classifyMcpToolAction("github_sync_status") === "read";
     },
     FileCountNonNegative(s) {
       return s.fileCount >= 0;

@@ -318,6 +318,7 @@ import {
   readOriginMetaFromWorkspace,
   syncWorkspaceToGitHub,
 } from "./github-sync.mjs";
+import { createGitHubAppVault, githubSyncStatus, publishToGitHub } from "./github-publish.mjs";
 import {
   TrunkSyncStore,
   buildGithubMirrorWorkflowYaml,
@@ -11037,6 +11038,49 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         identity?.authMode === "crew-passport" && identity?.agent
           ? buildServerStampedActor(identity.agent, { box: mcpBox })
           : null;
+
+      const readBoxJsonFile = async (doName, relPath) => {
+        const stub = env.SPORE.get(env.SPORE.idFromName(doName));
+        const origin = ["https:", "", "spore.internal"].join(String.fromCharCode(47));
+        const encoded = relPath.split(String.fromCharCode(47)).map((seg) => encodeURIComponent(seg)).join(String.fromCharCode(47));
+        const res = await stub.fetch(new Request(`${origin}/files/${encoded}?box=${encodeURIComponent(doName)}`)).catch(() => null);
+        if (!res || !res.ok) {return null;}
+        return res.json().catch(() => null);
+      };
+      const writeBoxJsonFile = async (doName, relPath, value) => {
+        const stub = env.SPORE.get(env.SPORE.idFromName(doName));
+        const origin = ["https:", "", "spore.internal"].join(String.fromCharCode(47));
+        const encoded = relPath.split(String.fromCharCode(47)).map((seg) => encodeURIComponent(seg)).join(String.fromCharCode(47));
+        await stub.fetch(new Request(`${origin}/files/${encoded}?box=${encodeURIComponent(doName)}`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(value, null, 2) + "\n",
+        }));
+      };
+      const githubPublishContext = async (action) => {
+        const target = await resolveMcpTarget(mcpBox, mcpToolTargetOptions(action));
+        if (!target?.ok || !target.box) {
+          return { ok: false, code: target?.code || "FORBIDDEN_NOT_OWNER", error: target?.error || "Not authorized for this box." };
+        }
+        if (target.box !== mcpRoute.doName) {
+          return { ok: false, code: "BOX_ROUTE_MISMATCH", error: "Box resolved to a different workspace." };
+        }
+        const doName = target.box;
+        const record = target.record || {};
+        const gitStatus = await getGitEngineRepoStatus(env, doName);
+        const headOid = readRefOid(gitStatus?.refs, "refs/heads/main") || String(gitStatus?.headOid || "");
+        const link = await readBoxJsonFile(doName, ".spore/github-link.json");
+        const installation = await readBoxJsonFile(doName, ".spore/github-vault.json");
+        return {
+          ok: true,
+          doName,
+          record,
+          headOid,
+          link: link?.githubRepo ? link : null,
+          vault: createGitHubAppVault({ env, installation }),
+          ownerHandle: target.ownerHandle || routeOwner || "",
+        };
+      };
       const authContext = {
         identity,
         actor,
@@ -11129,6 +11173,84 @@ async function handleSporeWorkerFetch(request, env, ctx) {
             }).catch(() => {});
           }
           return result;
+        },
+
+        onGithubSyncStatus: async () => {
+          const ctx = await githubPublishContext("read");
+          if (!ctx.ok) {return ctx;}
+          return githubSyncStatus({
+            boxName: mcpBox,
+            headOid: ctx.headOid,
+            link: ctx.link,
+            vault: ctx.vault,
+          });
+        },
+        onGithubPublish: async ({ args }) => {
+          const mode = ["publish", "sync", "dry-run"].includes(args?.mode) ? args.mode : "publish";
+          const ctx = await githubPublishContext(mode === "dry-run" ? "read" : "write");
+          if (!ctx.ok) {return ctx;}
+          const objects = ctx.headOid ? await readGitEngineObjects(env, ctx.doName, ctx.headOid).catch(() => null) : null;
+          const actorKind = identity?.authMode === "crew-passport" ? "crew" : "owner";
+          let gateGreen = false;
+          if (actorKind === "crew" && ctx.headOid) {
+            const verdicts = await callRegistrySubRoute(
+              env,
+              "GET",
+              `/_registry/crew/verdicts?box=${encodeURIComponent(String(mcpBox).toLowerCase())}&sha=${encodeURIComponent(ctx.headOid)}`
+            ).catch(() => null);
+            gateGreen = verdicts?.data?.mergeGate?.readyForOwner === true;
+          }
+          const effectiveAgent =
+            identity?.authMode === "crew-passport"
+              ? identity.agent
+              : {
+                  agentId: identity?.user?.sub || "owner",
+                  handle: deriveDefaultHandle(identity?.user?.email || "") || "owner",
+                  role: "owner",
+                  keyId: "session",
+                  ownerEmail: identity?.user?.email || "",
+                  parentAgentId: "",
+                  runId: "",
+                };
+          const labelTopics = (Array.isArray(ctx.record.labTags) ? ctx.record.labTags : [])
+            .map((tag) => String(tag).toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, ""))
+            .filter(Boolean);
+          return publishToGitHub({
+            boxName: mcpBox,
+            boxDescription: ctx.record.description || "",
+            boxVisibility: ctx.record.visibility || "private",
+            ownerHandle: ctx.ownerHandle,
+            objects: objects || new Map(),
+            headOid: ctx.headOid,
+            link: ctx.link,
+            vault: ctx.vault,
+            actorKind,
+            gateGreen,
+            target: typeof args?.target === "string" ? args.target : "",
+            visibility: typeof args?.visibility === "string" ? args.visibility : "",
+            description: typeof args?.description === "string" ? args.description : "",
+            topics: Array.isArray(args?.topics) ? args.topics : labelTopics,
+            branch: typeof args?.branch === "string" && args.branch ? args.branch : "main",
+            mode,
+            force: args?.force === true,
+            adopt: args?.adopt === true,
+            confirmVisibility: args?.confirmVisibility === true,
+            saveLink: async (link) => writeBoxJsonFile(ctx.doName, ".spore/github-link.json", link),
+            appendLog: async (entry) => {
+              const note = `github_publish verdict=${entry.verdict} mode=${entry.mode} target=${entry.target || "-"} spore=${entry.sporeSha || "-"} github=${entry.githubSha || "-"} receipt=${entry.receiptHash || "-"}`;
+              const line = formatServerStampedLogEntry({ agent: effectiveAgent, box: mcpBox, runId: "", note });
+              const stub = env.SPORE.get(env.SPORE.idFromName(ctx.doName));
+              const origin = ["https:", "", "spore.internal"].join(String.fromCharCode(47));
+              const prevRes = await stub.fetch(new Request(`${origin}/files/LOG.md?box=${encodeURIComponent(ctx.doName)}`));
+              const prevText = prevRes.ok ? await prevRes.text() : "# Contract Log\n\n";
+              await stub.fetch(new Request(`${origin}/files/LOG.md?box=${encodeURIComponent(mcpBox)}`, {
+                method: "PUT",
+                headers: { "content-type": "text/plain; charset=utf-8" },
+                body: `${prevText.replace(/\s*$/, "")}\n${line}\n`,
+              }));
+              return line;
+            },
+          });
         },
         onAppendLog: async ({ box: b, note, runId }) => {
           const targetBox = sanitizeBoxName(b || mcpBox);

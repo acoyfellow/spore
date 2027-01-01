@@ -17,9 +17,9 @@
     },
     "workspace-core-loop": {
       "spec": "specs/workspace-core-loop.spec.mjs",
-      "specSha256": "df767805ae68b99bb0dd6a5c7e5d0c18f148aa90f9143e14a797214e8a1b7da7",
+      "specSha256": "540eb1e6fc8b7f920aa62e06b67fb48acc961fb63655a5694f0f95a8c8e5cf34",
       "ownerFiles": {
-        "src/mcp.mjs": "83035250feaa1ca4bbe8b2e52da392149f1c55920f44c72e8a7b0a17fd3a383f",
+        "src/mcp.mjs": "b0a340dfb6b69958b07de3c4c25f7e8ae04ca7741b0a078b5e1ba16345c6935d",
         "src/shell.mjs": "933fd124b844f05be5faaa9a572a407543eb0942ec1b20c6fae5bd134f911aa7",
         "src/workspace-store.mjs": "b4912f9a9057dcfc6dfef8344596293859030eac9ee55f43152e1bfae24ba28f"
       }

@@ -114,11 +114,43 @@ export const CREW_MCP_TOOLS = Object.freeze([
   },
 ]);
 
+export const GITHUB_MCP_TOOLS = Object.freeze([
+  {
+    name: "github_sync_status",
+    description:
+      "Read this box's GitHub publish link state: linked repo, last synced Spore/GitHub SHAs, drift (in-sync | spore-ahead | github-ahead | diverged | unlinked | credential-missing), credential kind and expiry (never the secret), and last sync receipt.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+  },
+  {
+    name: "github_publish",
+    description:
+      "Publish or sync this box's git trunk to GitHub as one call from the source: creates the repo if missing, pushes a binary-exact Smart HTTP packfile preserving commit SHAs, syncs description/topics, refuses drift, and receipts every attempt in the contract log. Credential is held by the cell (GitHub App installation) and never reaches agents. Crew passports may dry-run/request; owner executes. mode=dry-run returns the exact plan with no writes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        target: { type: "string", description: "GitHub owner/name (default <github-login>/<box-name>)" },
+        visibility: { type: "string", description: "public | private (default box visibility)" },
+        description: { type: "string", description: "Repo description (default box description; required, fail-closed if empty)" },
+        topics: { type: "array", items: { type: "string" }, description: "GitHub topics (default from box labels)" },
+        branch: { type: "string", description: "Branch to publish (default main)" },
+        mode: { type: "string", description: "publish | sync | dry-run (default publish)" },
+        force: { type: "boolean", description: "Owner-only force past drift (default false)" },
+        adopt: { type: "boolean", description: "Adopt an existing matching repo (default false)" },
+        confirmVisibility: { type: "boolean", description: "Required to publish a non-public box as public" },
+      },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+  },
+]);
+
 export function classifyMcpToolAction(toolName) {
   const name = String(toolName || "").trim().toLowerCase();
   if (!name) {return "read";}
   if (name === "record_verdict") {return "record_verdict";}
   if (name === "append_contract_log") {return "append_log";}
+  if (name === "github_publish") {return "write";}
+  if (name === "github_sync_status") {return "read";}
   if (name.includes("merge")) {return "merge";}
   if (
     name === "exec" ||
@@ -232,7 +264,7 @@ async function listAllBoxTools(env, box) {
       }
     }
   } catch {}
-  return [...MCP_TOOLS, ...PREVIEW_MCP_TOOLS, ...dynamicTools];
+  return [...MCP_TOOLS, ...PREVIEW_MCP_TOOLS, ...GITHUB_MCP_TOOLS, ...dynamicTools];
 }
 
 async function fetchOutOfRealmPreviewSnapshot(env, box, route = "/") {
@@ -528,7 +560,7 @@ export async function handleMcpRequest(request, env, url, authContext = null) {
       return jsonRpcOk(id, { tools: account ? COMPACT_MCP_TOOLS.filter(t=>t.name!=="audit_log") : COMPACT_MCP_TOOLS });
     }
     const allTools = await discover();
-    const tools = authContext?.crewToolsEnabled ? [...allTools, ...CREW_MCP_TOOLS] : allTools;
+    const tools = authContext?.crewToolsEnabled ? [...allTools, ...CREW_MCP_TOOLS] : allTools.filter((t) => !GITHUB_MCP_TOOLS.some((g) => g.name === t.name));
     return jsonRpcOk(id, { tools });
   }
 
@@ -615,6 +647,41 @@ export async function handleMcpRequest(request, env, url, authContext = null) {
           branch: targetArgs.branch ?? "",
           message: targetArgs.message ?? "",
         });
+        return {
+          ok: true,
+          result: {
+            content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
+            structuredContent: res,
+            isError: !res?.ok,
+          },
+        };
+      }
+
+      if (targetToolName === "github_sync_status" || targetToolName === "github_publish") {
+        const callback = targetToolName === "github_publish" ? authContext?.onGithubPublish : authContext?.onGithubSyncStatus;
+        if (typeof callback !== "function") {
+          return {
+            ok: true,
+            result: {
+              content: [{ type: "text", text: JSON.stringify({ ok: false, code: "AUTH_REQUIRED", error: targetToolName + " requires an authenticated session or scoped Crew Passport." }) }],
+              structuredContent: { ok: false, code: "AUTH_REQUIRED", error: targetToolName + " requires an authenticated session or scoped Crew Passport." },
+              isError: true,
+            },
+          };
+        }
+        if (typeof authContext?.authorizeTool === "function") {
+          const action = classifyMcpToolAction(targetToolName);
+          const check = await authContext.authorizeTool(targetToolName, action);
+          if (!check?.allow) {
+            return {
+              ok: false,
+              rpcCode: -32003,
+              httpStatus: check?.status || 403,
+              error: check?.error || `Tool '${targetToolName}' (${action}) is outside agent scope.`,
+            };
+          }
+        }
+        const res = await callback({ box, args: targetArgs });
         return {
           ok: true,
           result: {
