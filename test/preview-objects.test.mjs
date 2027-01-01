@@ -159,10 +159,14 @@ test("visitors and their Durable Objects share one build but never bindings or s
   assert.equal((await visit("bob")).status, 200);
   const host = loadPreviewObjectWorker({ env, target: targets.at(-1), readFileMap: () => assert.fail("a cached build needs no files"), objects: stubFor("bob") });
   await host.getEntrypoint().fetch();
+  const ownStub = { visitor: "bob", secretValues: () => assert.fail("the host must not call itself for secrets") };
+  const readSecrets = (names) => Object.fromEntries(names.map((name) => [name, "secret-own"]));
+  await loadPreviewObjectWorker({ env, target: targets.at(-1), readFileMap: () => assert.fail("a cached build needs no files"), objects: ownStub, readSecrets }).getEntrypoint().fetch();
+  assert.deepEqual([state.codes.at(-1).env.TOKEN, state.codes.pop().env[PREVIEW_OBJECTS_ENV]], ["secret-own", ownStub]);
   assert.equal(state.reads, 2);
   const timing = createPreviewTiming();
   await serveBoxLivePreview({ env, boxName: "share", isolateScope: "share", visitorScope: "cat", fileMap: files, createObjects: (props) => stubFor(props.visitor), timing });
-  assert.deepEqual([Object.keys(timing.stages), timing.usesObjectHost], [["wait", "build", "run"], true]);
+  assert.deepEqual([Object.keys(timing.stages), timing.usesObjectHost], [["wait", "build", "secrets", "run"], true]);
   state.codes.pop();
   const [ann, bob, object] = state.codes;
   const known = targets.at(-1);

@@ -839,6 +839,7 @@ export class LinuxBox extends DurableObject {
         target: next,
         readFileMap: (scope) => readBoxWorkspaceFileMap(this.env, scope),
         timing: this.previewTiming,
+        readSecrets: (names) => this.previewSecretValues(names),
         objects: this.ctx.exports.PreviewObjects({ props: next }),
       }),
     });
@@ -9507,8 +9508,10 @@ export class PreviewObjects extends WorkerEntrypoint {
     return this.host().previewBucketCall(bucket, operation, args);
   }
 
-  secretValues(names) {
-    return this.host().previewSecretValues(names);
+  async secretValues(names) {
+    const values = await this.host().previewSecretValues(names);
+    this.ctx.waitUntil(sendPreviewCode(this.ctx.props, this.host()));
+    return values;
   }
 
   seedFile(sha256, range) {

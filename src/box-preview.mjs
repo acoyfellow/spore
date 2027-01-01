@@ -471,7 +471,7 @@ async function buildSharedPreviewCode({ workspace, entryPath, prebuiltBucket, ha
   return { mainModule, modules, vars: config?.vars, secretNames: hasObjects ? readScratchSecrets(workspace) : [] };
 }
 
-async function buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath, prebuiltBucket, objects, timing = null }) {
+async function buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath, prebuiltBucket, objects, readSecrets = (names) => objects.secretValues(names), timing = null }) {
   timing?.mark("wait");
   let code = PREVIEW_CODE_CACHE.get(codeKey);
   if (!code) {
@@ -481,8 +481,9 @@ async function buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath, prebu
     PREVIEW_CODE_CACHE.set(codeKey, code);
   }
   const { mainModule, modules, vars, secretNames } = code;
-  const secrets = secretNames.length > 0 ? await objects.secretValues(secretNames) : {};
   timing?.mark("build");
+  const secrets = secretNames.length > 0 ? await readSecrets(secretNames) : {};
+  timing?.mark("secrets");
   if (timing) {timing.usesObjectHost = secretNames.length > 0;}
   return {
     compatibilityDate: PREVIEW_COMPATIBILITY_DATE,
@@ -508,7 +509,7 @@ export function storePreviewObjectCode(target, code) {
   if (codeKey) {PREVIEW_CODE_CACHE.set(codeKey, code);}
 }
 
-export function loadPreviewObjectWorker({ env, target, readFileMap, objects, timing = null }) {
+export function loadPreviewObjectWorker({ env, target, readFileMap, objects, readSecrets, timing = null }) {
   const codeKey = readTargetCodeKey(target);
   const readWorkspace = async () => {
     const workspace = normalizeWorkspace(await readFileMap(target.scope));
@@ -517,7 +518,7 @@ export function loadPreviewObjectWorker({ env, target, readFileMap, objects, tim
     }
     return workspace;
   };
-  return env.LOADER.get(target.isolateId, () => buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath: target.entryPath, prebuiltBucket: env.SPORE_BINS, objects, timing }));
+  return env.LOADER.get(target.isolateId, () => buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath: target.entryPath, prebuiltBucket: env.SPORE_BINS, objects, readSecrets, timing }));
 }
 
 function previewCodeKey(scope, entryPath, contentHash, hasObjects) {
