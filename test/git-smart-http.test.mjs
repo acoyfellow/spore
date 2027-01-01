@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import {
   PKT_FLUSH,
   pktLine,
@@ -13,6 +14,7 @@ import {
   zlibDeflate,
   zlibInflate,
   hashGitObject,
+  inflateZlibChunk,
   buildWorkspaceGitObjects,
   buildPackfile,
   handleGitInfoRefs,
@@ -123,6 +125,22 @@ test("zlibDeflate emits a zlib stream that git can inflate", async () => {
   assert.ok(deflated.length < payload.length);
   assert.deepEqual(await zlibInflate(deflated), payload);
   assert.deepEqual(await zlibInflate(await zlibDeflate(new Uint8Array(0))), new Uint8Array(0));
+});
+
+test("an object is inflated from the middle of a pack, and bad ones are refused", async () => {
+  for (const raw of [new Uint8Array(0), new Uint8Array(70).fill(7), new Uint8Array(1024 * 1024).fill(3), new Uint8Array(3_000_000).map((_, index) => (index * index) >> 3)]) {
+    const packed = deflateSync(raw);
+    const pack = Buffer.concat([Buffer.alloc(5, 9), packed, Buffer.alloc(50, 9)]);
+    const { inflated, bytesConsumed } = await inflateZlibChunk(pack, 5, raw.length);
+    assert.deepEqual(inflated, raw);
+    assert.equal(bytesConsumed, packed.length);
+    assert.equal((await inflateZlibChunk(pack, 5, 2 ** 40)).inflated.length, raw.length);
+    await assert.rejects(inflateZlibChunk(pack.subarray(0, packed.length + 2), 5, raw.length), /unexpected end/);
+    const corrupt = Buffer.from(pack);
+    corrupt[packed.length + 4] ^= 1;
+    await assert.rejects(inflateZlibChunk(corrupt, 5, raw.length), /incorrect data check/);
+    if (raw.length > 0) {await assert.rejects(inflateZlibChunk(pack, 5, raw.length - 1), RangeError);}
+  }
 });
 
 test("buildWorkspaceGitObjects builds blobs, nested trees, and a commit", async () => {

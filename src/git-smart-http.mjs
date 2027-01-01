@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { inflateSync } from "node:zlib";
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const HEX_DIGITS = "0123456789abcdef";
@@ -57,42 +60,23 @@ export async function zlibInflate(bytes) {
   return streamThrough(toBytes(bytes), new DecompressionStream("deflate"));
 }
 
-const DEFLATE_LENGTH_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
-const DEFLATE_LENGTH_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
-const DEFLATE_DISTANCE_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12_289, 16_385, 24_577];
-const DEFLATE_DISTANCE_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
-const DEFLATE_CODE_LENGTH_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 const OBJECT_TYPE_NAMES = { 1: "commit", 2: "tree", 3: "blob", 4: "tag" };
 const PACK_OBJECT_OFS_DELTA = 6;
 const PACK_OBJECT_REF_DELTA = 7;
 const PACK_TRAILER_BYTES = 20;
+const INFLATE_CHUNK_BYTES = 1024 * 1024;
+const MAX_INFLATED_BYTES = 1024 * 1024 * 1024;
 const ZERO_BYTE = 0x00;
 const SPACE_BYTE = 0x20;
 
-let fixedLiteralTable = null;
-let fixedDistanceTable = null;
-
-export async function inflateZlibChunk(bytes, startOffset = 0, expectedSize = -1) {
-  const source = toBytes(bytes);
-  const start = Math.max(0, Math.trunc(Number(startOffset) || 0));
-  if (start + 2 > source.length) {throw new Error("zlib stream is truncated");}
-  const cmf = source[start];
-  const flg = source[start + 1];
-  if ((cmf & 0x0f) !== 8) {throw new Error("zlib header does not declare a deflate stream");}
-  if ((cmf * 256 + flg) % 31 !== 0) {throw new Error("zlib header checksum is invalid");}
-  if ((flg & 0x20) !== 0) {throw new Error("zlib preset dictionaries are not supported");}
-  const state = { source, pos: start + 2, bitbuf: 0, bitcnt: 0 };
-  const inflated = inflateDeflateStream(state, expectedSize);
-  const adlerOffset = state.pos;
-  if (adlerOffset + 4 > source.length) {throw new Error("zlib stream is missing the adler32 trailer");}
-  const expected =
-    ((source[adlerOffset] << 24) |
-      (source[adlerOffset + 1] << 16) |
-      (source[adlerOffset + 2] << 8) |
-      source[adlerOffset + 3]) >>>
-    0;
-  if (expected !== adler32(inflated)) {throw new Error("zlib adler32 checksum does not match");}
-  return { inflated, bytesConsumed: adlerOffset + 4 - start };
+export async function inflateZlibChunk(bytes, startOffset, expectedSize) {
+  const source = toBytes(bytes).subarray(startOffset);
+  const { buffer, engine } = inflateSync(source, {
+    info: true,
+    chunkSize: Math.max(64, Math.min(expectedSize + 1, INFLATE_CHUNK_BYTES)),
+    maxOutputLength: Math.max(1, Math.min(expectedSize, MAX_INFLATED_BYTES)),
+  });
+  return { inflated: new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.length), bytesConsumed: engine.bytesWritten };
 }
 
 export function applyGitDelta(baseBytes, deltaBytes) {
@@ -187,7 +171,7 @@ export async function unpackPackfile(packBytes, existingObjectsMap = new Map()) 
       baseOid = bytesToHex(pack.subarray(offset, offset + 20));
       offset += 20;
     }
-    const chunk = await inflateZlibChunk(pack, offset);
+    const chunk = await inflateZlibChunk(pack, offset, size);
     offset += chunk.bytesConsumed;
     if (chunk.inflated.length !== size) {
       throw new Error(`packfile object ${index} inflated to ${chunk.inflated.length} bytes, expected ${size}`);
@@ -238,8 +222,8 @@ export function extractFilesFromCommit(objectsMap, commitOid) {
 export async function hashGitObject(type, contentBytes) {
   const name = String(type);
   const content = toBytes(contentBytes);
-  const header = encoder.encode(`${name} ${content.length}\u0000`);
-  const hashBytes = await sha1Bytes(concatBytes([header, content]));
+  const digest = createHash("sha1").update(`${name} ${content.length}\u0000`).update(content).digest();
+  const hashBytes = new Uint8Array(digest);
   return { type: name, content, hash: bytesToHex(hashBytes), hashBytes };
 }
 
@@ -464,205 +448,6 @@ function walkGitTree(lookup, treeOid, prefix, files) {
     if (!blob) {throw new Error(`blob object ${entryOid} is not present`);}
     files[path] = toBytes(blob.content).slice();
   }
-}
-
-function inflateDeflateStream(state, expectedSize = -1) {
-  const writer = createInflateWriter(expectedSize >= 0 ? expectedSize : Math.max(1024, Math.min(state.source.length * 8, 1 << 22)));
-  for (;;) {
-    const isFinal = readBits(state, 1);
-    const blockType = readBits(state, 2);
-    if (blockType === 0) {inflateStoredBlock(state, writer);}
-    else if (blockType === 1) {inflateHuffmanBlock(state, fixedLiteralHuffman(), fixedDistanceHuffman(), writer);}
-    else if (blockType === 2) {inflateDynamicBlock(state, writer);}
-    else {throw new Error("deflate block type 3 is reserved");}
-    if (isFinal === 1) {break;}
-  }
-  state.bitbuf = 0;
-  state.bitcnt = 0;
-  return writer.finish();
-}
-
-function createInflateWriter(initialCapacity) {
-  let buffer = new Uint8Array(initialCapacity);
-  let length = 0;
-  const reserve = (extra) => {
-    if (length + extra <= buffer.length) {return;}
-    let capacity = buffer.length > 0 ? buffer.length : 1024;
-    while (capacity < length + extra) {capacity *= 2;}
-    const grown = new Uint8Array(capacity);
-    grown.set(buffer.subarray(0, length));
-    buffer = grown;
-  };
-  return {
-    push(byte) {
-      reserve(1);
-      buffer[length++] = byte;
-    },
-    copy(distance, count) {
-      if (distance <= 0 || distance > length) {throw new Error("deflate back-reference is out of range");}
-      reserve(count);
-      let source = length - distance;
-      for (let i = 0; i < count; i++) {buffer[length++] = buffer[source++];}
-    },
-    finish() {
-      return buffer.slice(0, length);
-    },
-  };
-}
-
-function inflateStoredBlock(state, writer) {
-  state.bitbuf = 0;
-  state.bitcnt = 0;
-  const length = readBits(state, 16);
-  const complement = readBits(state, 16);
-  if (((length ^ 0xff_ff) & 0xff_ff) !== complement) {throw new Error("deflate stored block length check failed");}
-  if (state.pos + length > state.source.length) {throw new Error("deflate stored block is truncated");}
-  for (let i = 0; i < length; i++) {writer.push(state.source[state.pos + i]);}
-  state.pos += length;
-}
-
-function inflateDynamicBlock(state, writer) {
-  const literalCount = readBits(state, 5) + 257;
-  const distanceCount = readBits(state, 5) + 1;
-  const codeLengthCount = readBits(state, 4) + 4;
-  const codeLengths = new Uint8Array(19);
-  for (let i = 0; i < codeLengthCount; i++) {
-    codeLengths[DEFLATE_CODE_LENGTH_ORDER[i]] = readBits(state, 3);
-  }
-  const codeLengthTable = buildHuffmanTable(codeLengths);
-  const lengths = new Uint8Array(literalCount + distanceCount);
-  let index = 0;
-  while (index < lengths.length) {
-    const symbol = decodeHuffman(state, codeLengthTable);
-    if (symbol < 16) {
-      lengths[index++] = symbol;
-      continue;
-    }
-    if (symbol === 16) {
-      if (index === 0) {throw new Error("deflate repeat code has no previous length");}
-      const previous = lengths[index - 1];
-      const repeat = 3 + readBits(state, 2);
-      for (let i = 0; i < repeat && index < lengths.length; i++) {lengths[index++] = previous;}
-      continue;
-    }
-    if (symbol === 17) {
-      const repeat = 3 + readBits(state, 3);
-      for (let i = 0; i < repeat && index < lengths.length; i++) {lengths[index++] = 0;}
-      continue;
-    }
-    if (symbol === 18) {
-      const repeat = 11 + readBits(state, 7);
-      for (let i = 0; i < repeat && index < lengths.length; i++) {lengths[index++] = 0;}
-      continue;
-    }
-    throw new Error("deflate code length symbol is out of range");
-  }
-  const literalTable = buildHuffmanTable(lengths.subarray(0, literalCount));
-  const distanceTable = buildHuffmanTable(lengths.subarray(literalCount));
-  inflateHuffmanBlock(state, literalTable, distanceTable, writer);
-}
-
-function inflateHuffmanBlock(state, literalTable, distanceTable, writer) {
-  for (;;) {
-    const symbol = decodeHuffman(state, literalTable);
-    if (symbol < 256) {
-      writer.push(symbol);
-      continue;
-    }
-    if (symbol === 256) {return;}
-    const lengthIndex = symbol - 257;
-    if (lengthIndex < 0 || lengthIndex >= DEFLATE_LENGTH_BASE.length) {
-      throw new Error("deflate length symbol is out of range");
-    }
-    const copyLength = DEFLATE_LENGTH_BASE[lengthIndex] + readBits(state, DEFLATE_LENGTH_EXTRA[lengthIndex]);
-    const distanceSymbol = decodeHuffman(state, distanceTable);
-    if (distanceSymbol < 0 || distanceSymbol >= DEFLATE_DISTANCE_BASE.length) {
-      throw new Error("deflate distance symbol is out of range");
-    }
-    const distance = DEFLATE_DISTANCE_BASE[distanceSymbol] + readBits(state, DEFLATE_DISTANCE_EXTRA[distanceSymbol]);
-    writer.copy(distance, copyLength);
-  }
-}
-
-function readBits(state, need) {
-  let value = state.bitbuf;
-  let count = state.bitcnt;
-  while (count < need) {
-    if (state.pos >= state.source.length) {throw new Error("unexpected end of deflate stream");}
-    value |= state.source[state.pos++] << count;
-    count += 8;
-  }
-  state.bitbuf = value >>> need;
-  state.bitcnt = count - need;
-  return value & ((1 << need) - 1);
-}
-
-function buildHuffmanTable(lengths) {
-  const counts = new Uint16Array(16);
-  for (let i = 0; i < lengths.length; i++) {
-    const length = lengths[i];
-    if (length > 15) {throw new Error("deflate huffman code is too long");}
-    counts[length]++;
-  }
-  counts[0] = 0;
-  const offsets = new Uint16Array(16);
-  for (let length = 1; length < 16; length++) {offsets[length] = offsets[length - 1] + counts[length - 1];}
-  const symbols = new Uint16Array(lengths.length);
-  for (let symbol = 0; symbol < lengths.length; symbol++) {
-    const length = lengths[symbol];
-    if (length !== 0) {symbols[offsets[length]++] = symbol;}
-  }
-  return { counts, symbols };
-}
-
-function decodeHuffman(state, table) {
-  let code = 0;
-  let first = 0;
-  let index = 0;
-  for (let length = 1; length < 16; length++) {
-    code += readBits(state, 1);
-    const count = table.counts[length];
-    if (code - first < count) {return table.symbols[index + (code - first)];}
-    index += count;
-    first = (first + count) << 1;
-    code <<= 1;
-  }
-  throw new Error("invalid deflate huffman code");
-}
-
-function fixedLiteralHuffman() {
-  if (!fixedLiteralTable) {
-    const lengths = new Uint8Array(288);
-    for (let i = 0; i < 144; i++) {lengths[i] = 8;}
-    for (let i = 144; i < 256; i++) {lengths[i] = 9;}
-    for (let i = 256; i < 280; i++) {lengths[i] = 7;}
-    for (let i = 280; i < 288; i++) {lengths[i] = 8;}
-    fixedLiteralTable = buildHuffmanTable(lengths);
-  }
-  return fixedLiteralTable;
-}
-
-function fixedDistanceHuffman() {
-  if (!fixedDistanceTable) {
-    const lengths = new Uint8Array(30);
-    lengths.fill(5);
-    fixedDistanceTable = buildHuffmanTable(lengths);
-  }
-  return fixedDistanceTable;
-}
-
-function adler32(bytes) {
-  let a = 1;
-  let b = 0;
-  for (let i = 0; i < bytes.length; i++) {
-    a += bytes[i];
-    b += a;
-    if ((i & 0x0f_ff) === 0x0f_ff) {
-      a %= 65_521;
-      b %= 65_521;
-    }
-  }
-  return (((b % 65_521) << 16) | (a % 65_521)) >>> 0;
 }
 
 function toBytes(value) {
