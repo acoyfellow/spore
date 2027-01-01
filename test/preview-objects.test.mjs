@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { loadPreviewObjectWorker, serveBoxLivePreview } from "../src/box-preview.mjs";
 import { attachPreviewBindings } from "../src/preview-assets.mjs";
+import { PREBUILT_MANIFEST, sha256Hex } from "../src/preview-prebuilt.mjs";
 import { PREVIEW_OBJECTS_ENV, PREVIEW_TICKET_HEADER, createPreviewObjectHost, previewObjectHostName, readObjectBindings } from "../src/preview-objects.mjs";
 
 const objects = [{ binding: "BOX", className: "Box" }];
@@ -122,9 +123,49 @@ test("previews get only the scratch stub and the host refuses changed code", asy
   const mainModule = seen.code.mainModule;
   loadPreviewObjectWorker({ env: { LOADER }, target, readFileMap: async () => fileMap, objects: "stub" });
   assert.equal((await seen.build()).mainModule, mainModule);
-  loadPreviewObjectWorker({ env: { LOADER }, target, readFileMap: async () => ({ ...fileMap, "new.js": "" }), objects: "stub" });
-  await assert.rejects(seen.build(), /preview code changed/);
+  const unknown = { ...target, isolateId: target.isolateId.replace(/[0-9a-f]{24}/, "0".repeat(24)) };
+  assert.notEqual(unknown.isolateId, target.isolateId);
+  for (const changed of [unknown, { ...target, scope: "other" }, { ...target, entryPath: "other.js" }, { ...target, visitor: "v2" }]) {
+    loadPreviewObjectWorker({ env: { LOADER }, target: changed, readFileMap: async () => fileMap, objects: "stub" });
+    await assert.rejects(seen.build(), /preview code changed/);
+  }
   assert.notEqual(previewObjectHostName("b"), "b");
+});
+
+test("visitors and their Durable Objects share one build but never bindings or secrets", async () => {
+  const source = new TextEncoder().encode("export const pinned = 1;");
+  const sha256 = await sha256Hex(source);
+  const files = {
+    ...fileMap,
+    "src/index.js": 'import { pinned } from "./pinned.mjs"; export class Box {} export default { fetch() {return pinned;} }',
+    [PREBUILT_MANIFEST]: JSON.stringify({ scratchSecrets: ["TOKEN"], files: { "src/pinned.mjs": { sha256, bytes: source.length } } }),
+  };
+  const state = { reads: 0, stored: false, codes: [] };
+  const env = {
+    LOADER: { get: (id, build) => ({ getEntrypoint: () => ({ fetch: async () => {state.codes.push({ id, ...(await build()) }); return new Response("ok");} }) }) },
+    SPORE_BINS: { get: async () => {
+      state.reads += 1;
+      return state.stored ? { size: source.length, arrayBuffer: async () => source.slice().buffer } : null;
+    } },
+  };
+  const targets = [];
+  const stubFor = (visitor) => ({ visitor, secretValues: async () => ({ TOKEN: `secret-${visitor}` }) });
+  const visit = (visitorScope) => serveBoxLivePreview({ env, boxName: "share", isolateScope: "share", visitorScope, fileMap: files, createObjects: (props) => {targets.push(props); return stubFor(props.visitor);} });
+  await visit("ann");
+  assert.equal(state.codes.length, 0);
+  state.stored = true;
+  assert.equal((await visit("ann")).status, 200);
+  assert.equal((await visit("bob")).status, 200);
+  const host = loadPreviewObjectWorker({ env, target: targets.at(-1), readFileMap: () => assert.fail("a cached build needs no files"), objects: stubFor("bob") });
+  await host.getEntrypoint().fetch();
+  assert.equal(state.reads, 2);
+  const [ann, bob, object] = state.codes;
+  assert.notEqual(ann.id, bob.id);
+  assert.equal(object.id, bob.id);
+  assert.equal(ann.modules, bob.modules);
+  assert.deepEqual([ann, bob, object].map((code) => [code.env.TOKEN, code.env[PREVIEW_OBJECTS_ENV].visitor, code.globalOutbound]), [["secret-ann", "ann", null], ["secret-bob", "bob", null], ["secret-bob", "bob", null]]);
+  await serveBoxLivePreview({ env, boxName: "share", isolateScope: "share", fileMap: { ...files, "extra.js": "" }, createObjects: () => stubFor("ann") });
+  assert.equal(state.reads, 3);
 });
 
 test("scratch secrets are random, stable for one host and different between hosts", () => {

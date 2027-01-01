@@ -5,6 +5,7 @@ import { PREVIEW_OBJECTS_ENV, readObjectBindings } from "./preview-objects.mjs";
 import { attachPreviewBindings, readAssetConfig } from "./preview-assets.mjs";
 import { cspAllowsInlineScript, readPreflight, rebasePreviewHtml } from "./preview-urls.mjs";
 import { loadPrebuiltFiles, readBucketSeeds, readScratchSecrets } from "./preview-prebuilt.mjs";
+import { createPreviewCodeCache } from "./preview-code-cache.mjs";
 import { PREVIEW_COMPILER_VERSION, buildPreviewModuleGraph } from "./preview-modules.mjs";
 import {
   basePath,
@@ -15,6 +16,7 @@ import {
   transformViteDevModule,
 } from "./vite-bridge.mjs";
 
+const PREVIEW_CODE_CACHE = createPreviewCodeCache();
 export const PREVIEW_COMPATIBILITY_DATE = "2026-11-01";
 export const CF_PREVIEW_CMD = "npx cf@1.0.0-beta.20 previews deploy";
 
@@ -457,32 +459,49 @@ async function hashPreviewWorkspace(isolateScope, entryPath, workspace) {
   return hex;
 }
 
-async function buildPreviewWorkerCode({ workspace, entryPath, prebuiltBucket, objects }) {
+async function buildSharedPreviewCode({ workspace, entryPath, prebuiltBucket, hasObjects }) {
   const config = readWranglerConfig(workspace);
   const prebuilt = await loadPrebuiltFiles(workspace, prebuiltBucket);
   const graph = await buildPreviewModuleGraph(workspace, entryPath, { rules: config?.rules, prebuilt });
   const seeds = readBucketSeeds(workspace);
-  const secretNames = objects ? readScratchSecrets(workspace) : [];
-  const secrets = secretNames.length > 0 ? await objects.secretValues(secretNames) : {};
-  const bindings = { assets: readAssetConfig(config), objects: objects ? readObjectBindings(config) : [], buckets: objects ? readBucketBindings(config).map((item) => ({ ...item, seeds: seeds.get(item.binding) || [] })) : [] };
+  const bindings = { assets: readAssetConfig(config), objects: hasObjects ? readObjectBindings(config) : [], buckets: hasObjects ? readBucketBindings(config).map((item) => ({ ...item, seeds: seeds.get(item.binding) || [] })) : [] };
   const { mainModule, modules } = attachPreviewBindings(graph, new Map([...prebuilt, ...workspace]), bindings, contentTypeFor);
+  return { mainModule, modules, vars: config?.vars, secretNames: hasObjects ? readScratchSecrets(workspace) : [] };
+}
+
+async function buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath, prebuiltBucket, objects }) {
+  let code = PREVIEW_CODE_CACHE.get(codeKey);
+  if (!code) {
+    code = await buildSharedPreviewCode({ workspace: await readWorkspace(), entryPath, prebuiltBucket, hasObjects: Boolean(objects) });
+    PREVIEW_CODE_CACHE.set(codeKey, code);
+  }
+  const { mainModule, modules, vars, secretNames } = code;
+  const secrets = secretNames.length > 0 ? await objects.secretValues(secretNames) : {};
   return {
     compatibilityDate: PREVIEW_COMPATIBILITY_DATE,
     mainModule,
     modules,
     globalOutbound: null,
-    env: { ...config?.vars, ...secrets, ...(objects ? { [PREVIEW_OBJECTS_ENV]: objects } : {}) },
+    env: { ...vars, ...secrets, ...(objects ? { [PREVIEW_OBJECTS_ENV]: objects } : {}) },
   };
 }
 
 export function loadPreviewObjectWorker({ env, target, readFileMap, objects }) {
-  return env.LOADER.get(target.isolateId, async () => {
+  const suffix = `${previewVisitorSuffix(target.visitor)}-do`;
+  const isExpected = target.isolateId.startsWith(previewIsolatePrefix(target.scope)) && target.isolateId.endsWith(suffix);
+  const codeKey = isExpected ? previewCodeKey(target.scope, target.entryPath, target.isolateId.slice(previewIsolatePrefix(target.scope).length, -suffix.length), true) : "";
+  const readWorkspace = async () => {
     const workspace = normalizeWorkspace(await readFileMap(target.scope));
-    if (`${previewIsolatePrefix(target.scope)}${await hashPreviewWorkspace(target.scope, target.entryPath, workspace)}${previewVisitorSuffix(target.visitor)}-do` !== target.isolateId) {
+    if (!codeKey || previewCodeKey(target.scope, target.entryPath, await hashPreviewWorkspace(target.scope, target.entryPath, workspace), true) !== codeKey) {
       throw new Error("The preview code changed; reload the page");
     }
-    return buildPreviewWorkerCode({ workspace, entryPath: target.entryPath, prebuiltBucket: env.SPORE_BINS, objects });
-  });
+    return workspace;
+  };
+  return env.LOADER.get(target.isolateId, () => buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath: target.entryPath, prebuiltBucket: env.SPORE_BINS, objects }));
+}
+
+function previewCodeKey(scope, entryPath, contentHash, hasObjects) {
+  return JSON.stringify([String(scope || ""), String(entryPath || ""), contentHash, hasObjects]);
 }
 
 function previewIsolatePrefix(scope) {
@@ -550,7 +569,8 @@ async function runWorkerPreviewInLoader({
   const isRoot = normalizeRoute(subpath) === "/";
   try {
     const worker = loader.get(isolateId, () => buildPreviewWorkerCode({
-      workspace,
+      codeKey: previewCodeKey(scopeLabel, entryPath, contentHash, hasObjects),
+      readWorkspace: () => workspace,
       entryPath,
       prebuiltBucket,
       objects: hasObjects ? createObjects({ scope: scopeLabel, visitor: visitorKey, entryPath, isolateId }) : null,
