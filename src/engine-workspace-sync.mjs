@@ -30,17 +30,21 @@ function workspaceFiles(entries) {
 async function applyTree({ store, boxName, index, headOid }) {
   const before = store.captureMap();
   const current = workspaceFiles(before);
-  const plan = await planWorkspaceSync({ index, commitOid: headOid, current, overwrite: isUntouchedBlankScaffold(current) });
-  if (!plan.ok) {return { skipped: plan.skipped };}
+  const plan = await planWorkspaceSync({ index, commitOid: headOid, baseOid: readSealedCommit(store), current, overwrite: isUntouchedBlankScaffold(current) });
+  if (!plan.ok) {return { skipped: plan.skipped, path: plan.path };}
   for (const path of plan.deletes) {store.deletePath(`/${path}`);}
   for (const [path, content] of plan.writes) {
     if (before.get(`/${path}`)?.kind === "dir") {store.deletePath(`/${path}`);}
     store.putFile(`/${path}`, content);
   }
+  const sealed = workspaceFiles(store.captureMap());
+  for (const [path, content] of plan.local) {
+    if (content) {sealed.set(path, content);} else {sealed.delete(path);}
+  }
   const seal = await sealCommitImprint({
     boxName,
     commitOid: headOid,
-    fileMap: workspaceFiles(store.captureMap()),
+    fileMap: sealed,
     withLines: plan.bytes < MAX_LINE_INDEX_BYTES,
   });
   store.putFile(SEAL_PATH, new TextEncoder().encode(JSON.stringify(seal)));
@@ -49,6 +53,7 @@ async function applyTree({ store, boxName, index, headOid }) {
     written: plan.writes.size,
     deleted: plan.deletes.length,
     unchanged: plan.unchanged,
+    kept: plan.local.size,
     oversized: plan.oversized.length,
     sealHash: seal.sealHash,
   };
@@ -56,8 +61,8 @@ async function applyTree({ store, boxName, index, headOid }) {
 
 function describeOutcome(out) {
   const commit = out.headOid ? ` ${out.headOid.slice(0, 12)}` : "";
-  if (out.skipped) {return `${out.skipped}${commit}`;}
-  return `synced${commit} written=${out.written} deleted=${out.deleted} ms=${out.elapsedMs}`;
+  if (out.skipped) {return `${out.skipped}${commit}${out.path ? ` ${out.path}` : ""}`;}
+  return `synced${commit} written=${out.written} deleted=${out.deleted} kept=${out.kept} ms=${out.elapsedMs}`;
 }
 
 export function createEngineWorkspaceSync({ env, boxName, store, enqueue, onChanged }) {

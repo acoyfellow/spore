@@ -94,24 +94,65 @@ test("a push updates, adds and removes workspace files and records the commit", 
   assert.equal(box.engine.changed, 2);
 });
 
-test("stale committed files catch up while unpushed edits are never overwritten", async (t) => {
+test("stale committed files catch up, and edits without a known base are never overwritten", async (t) => {
   const repo = createRepo(t);
   const box = setup(repo);
   repo.commit({ "a.js": "one" });
   box.engine.head = repo.commit({ "a.js": "two" });
   box.store.putFile("/a.js", encode("one"));
-  assert.equal((await box.sync({ onlyNew: true })).written, 1);
-  assert.equal(box.text("a.js"), "two");
   box.store.putFile("/draft.js", encode("not pushed"));
-  box.engine.head = repo.commit({ "a.js": "three" });
-  assert.equal((await box.sync({ onlyNew: true })).skipped, "local_modifications");
-  assert.equal(box.text("a.js"), "two");
-  assert.equal(box.text("draft.js"), "not pushed");
-  assert.match(box.describe(), /^local_modifications [0-9a-f]{12}$/);
+  const out = await box.sync({ onlyNew: true });
+  assert.deepEqual([out.skipped, out.path], ["local_modifications", "draft.js"]);
+  assert.equal(box.text("a.js"), "one");
+  assert.match(box.describe(), /^local_modifications [0-9a-f]{12} draft\.js$/);
   const { packs } = box.engine;
   assert.equal((await box.sync({ onlyNew: true })).skipped, "already_tried");
   assert.equal(box.engine.packs, packs);
-  assert.match(box.describe(), /^local_modifications /);
+  box.store.deletePath("/draft.js");
+  assert.equal((await box.sync()).written, 1);
+  assert.equal(box.text("a.js"), "two");
+});
+
+test("new commits arrive around local files and edits they do not touch", async (t) => {
+  const repo = createRepo(t);
+  const box = setup(repo);
+  box.engine.head = repo.commit({ "a.js": "one", "b.js": "b", "c.js": "c" });
+  await box.sync();
+  box.store.putFile("/LOG.md", encode("written by a tool"));
+  box.store.putFile("/b.js", encode("b edited"));
+  box.engine.head = repo.commit({ "a.js": "two", "src/new.js": "n" }, ["c.js"]);
+  const out = await box.sync({ onlyNew: true });
+  assert.deepEqual([out.written, out.deleted, out.kept], [2, 1, 2]);
+  assert.match(box.describe(), /^synced [0-9a-f]{12} written=2 deleted=1 kept=2 /);
+  assert.deepEqual(["a.js", "b.js", "c.js", "src/new.js", "LOG.md"].map(box.text), ["two", "b edited", null, "n", "written by a tool"]);
+  const seal = JSON.parse(box.text(".spore/imprint-seal.json"));
+  assert.equal(seal.commitOid, box.engine.head);
+  assert.deepEqual(seal.files.map((file) => [file.path, file.bytes]).sort(), [["a.js", 3], ["b.js", 1], ["src/new.js", 1]]);
+  box.engine.head = repo.commit({ "a.js": "three" });
+  assert.equal((await box.sync()).kept, 2);
+});
+
+test("a local file that a new commit touches blocks the whole sync", async (t) => {
+  const cases = [
+    { local: "a.js", next: [{ "a.js": "two", "z.js": "z" }] },
+    { local: "a.js", next: [{ "z.js": "z" }, ["a.js"]] },
+    { local: "new.js", next: [{ "new.js": "theirs", "z.js": "z" }] },
+    { local: "lib", next: [{ "lib/deep/x.js": "x", "z.js": "z" }] },
+    { local: "lib/deep/x.js", next: [{ "lib": "x", "z.js": "z" }] },
+    { local: "big.txt", next: [{ "big.txt": "y".repeat(1_600_000), "z.js": "z" }] },
+  ];
+  for (const { local, next } of cases) {
+    const repo = createRepo(t);
+    const box = setup(repo);
+    box.engine.head = repo.commit({ "a.js": "one" });
+    await box.sync();
+    box.store.putFile(`/${local}`, encode("mine only"));
+    box.engine.head = repo.commit(...next);
+    const out = await box.sync();
+    assert.deepEqual([out.skipped, out.path], ["local_modifications", local]);
+    assert.equal(box.text(local), "mine only");
+    assert.equal(box.text("z.js"), null);
+  }
 });
 
 test("branch overlays and repos without an engine head are skipped, and failures can retry", async (t) => {
