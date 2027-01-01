@@ -1,3 +1,4 @@
+import { acknowledgeFetch, readFetchRequest } from "./git-fetch-negotiation.mjs";
 import { readUploadPackStream } from "./git-pack-reader.mjs";
 
 const SLASH = String.fromCharCode(47);
@@ -54,7 +55,17 @@ export async function proxyGitEngineSmartHttp({ env, boxName, action, request, u
     if (request.method !== "GET" && request.method !== "HEAD") {
       init.body = request.body;
     }
-    const upstream = await env.GIT_ENGINE.fetch(new Request(targetUrl, init));
+    let negotiation = null;
+    if (action === "git-upload-pack" && request.body && /(?:^|:)version=2(?:$|:)/.test(request.headers.get("git-protocol") || "")) {
+      try {
+        negotiation = await readFetchRequest(request);
+      } catch (error) {
+        return { ok: true, response: new Response(`${error?.message || error}\n`, { status: error instanceof RangeError ? 413 : 400, headers: { "cache-control": "no-store" } }) };
+      }
+      init.body = negotiation.body;
+    }
+    const answer = await env.GIT_ENGINE.fetch(new Request(targetUrl, init));
+    const upstream = negotiation ? await acknowledgeFetch(answer, negotiation) : answer;
     if (!isWrite && upstream.status === 404) {
       return { ok: false, fallback: true };
     }
