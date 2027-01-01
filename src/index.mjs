@@ -443,6 +443,7 @@ import {
   resolveAuthenticatedMcpBox,
 } from "./public-mcp-gate.mjs";
 import { createEngineWorkspaceSync } from "./engine-workspace-sync.mjs";
+import { createPreviewTiming, formatPreviewTiming } from "./preview-timing.mjs";
 import { WorkspaceStore } from "./workspace-store.mjs";
 import wardenBin from "./warden/warden_gen1.bin";
 import sqliteDriver from "./preview-sqlite/driver.bin";
@@ -836,6 +837,7 @@ export class LinuxBox extends DurableObject {
         env: this.env,
         target: next,
         readFileMap: (scope) => readBoxWorkspaceFileMap(this.env, scope),
+        timing: this.previewTiming,
         objects: this.ctx.exports.PreviewObjects({ props: next }),
       }),
     });
@@ -868,12 +870,24 @@ export class LinuxBox extends DurableObject {
     return this.getPreviewObjectHost().issueTicket({ target, className, key });
   }
 
+  async timePreviewStart(run) {
+    if (this.previewTiming) {return run();}
+    this.previewTiming = createPreviewTiming();
+    const output = await run();
+    this.previewTiming.mark("run");
+    return output;
+  }
+
+  previewStartStages() {
+    return this.previewTiming?.stages || {};
+  }
+
   previewObjectFetch(target, className, key, request) {
-    return this.getPreviewObject(target, className, key).fetch(request);
+    return this.timePreviewStart(() => this.getPreviewObject(target, className, key).fetch(request));
   }
 
   async previewObjectCall(target, className, key, method, args) {
-    return await this.getPreviewObject(target, className, key)[method](...args);
+    return await this.timePreviewStart(() => this.getPreviewObject(target, className, key)[method](...args));
   }
 
   syncEngineGit(options) {
@@ -8569,11 +8583,13 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
       });
     }
     const visitorScope = await computePreviewVisitorScope(request, target);
-    const options={env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,isolateScope:target.box,visitorScope,
+    const timing = createPreviewTiming();
+    const options={timing,env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,isolateScope:target.box,visitorScope,
       createObjects:ctx?.exports?.PreviewObjects && String(target.record?.ownerSub || "") !== ANON_OWNER_SUB ? (props)=>ctx.exports.PreviewObjects({props}) : null};
     const output=await serveBoxLivePreview(options);
     const tPreview = Date.now() - t0 - tAuth - tFiles;
-    const timingHeader = `auth;dur=${tAuth},files;dur=${tFiles},preview;dur=${tPreview},cache;dur=${cacheHit};desc="${previewEpoch || epochStatus}"`;
+    const objectStages = timing.usesObjectHost ? await env.SPORE.get(env.SPORE.idFromName(previewObjectHostName(target.box, visitorScope))).previewStartStages().catch(() => ({})) : {};
+    const timingHeader = `auth;dur=${tAuth},files;dur=${tFiles},preview;dur=${tPreview},cache;dur=${cacheHit};desc="${previewEpoch || epochStatus}"${formatPreviewTiming("worker", timing.stages)}${formatPreviewTiming("object", objectStages)}`;
     const res=isolatePreview(target.record?.visibility==='private' ? await privateModules(output,{...options,read:async path=>{
       const stub=env.SPORE.get(env.SPORE.idFromName(target.box));
       const rel=path.split('/').map(encodeURIComponent).join('/');

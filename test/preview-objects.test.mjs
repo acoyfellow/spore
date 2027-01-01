@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { loadPreviewObjectWorker, serveBoxLivePreview } from "../src/box-preview.mjs";
 import { attachPreviewBindings } from "../src/preview-assets.mjs";
+import { createPreviewTiming } from "../src/preview-timing.mjs";
 import { PREBUILT_MANIFEST, sha256Hex } from "../src/preview-prebuilt.mjs";
 import { PREVIEW_OBJECTS_ENV, PREVIEW_TICKET_HEADER, createPreviewObjectHost, previewObjectHostName, readObjectBindings } from "../src/preview-objects.mjs";
 
@@ -159,6 +160,10 @@ test("visitors and their Durable Objects share one build but never bindings or s
   const host = loadPreviewObjectWorker({ env, target: targets.at(-1), readFileMap: () => assert.fail("a cached build needs no files"), objects: stubFor("bob") });
   await host.getEntrypoint().fetch();
   assert.equal(state.reads, 2);
+  const timing = createPreviewTiming();
+  await serveBoxLivePreview({ env, boxName: "share", isolateScope: "share", visitorScope: "cat", fileMap: files, createObjects: (props) => stubFor(props.visitor), timing });
+  assert.deepEqual([Object.keys(timing.stages), timing.usesObjectHost], [["wait", "build", "run"], true]);
+  state.codes.pop();
   const [ann, bob, object] = state.codes;
   assert.notEqual(ann.id, bob.id);
   assert.equal(object.id, bob.id);
