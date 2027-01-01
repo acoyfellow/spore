@@ -2,6 +2,7 @@ import { pktLine } from "./git-smart-http.mjs";
 
 const LIMITS = Object.freeze({ bodyBytes: 8 * 1024 * 1024, inflatedBytes: 32 * 1024 * 1024 });
 const READY = `${pktLine("acknowledgments\n")}${pktLine("ready\n")}0001`;
+const FULL_PACK_ONLY = /^(?:wait-for-done|sideband-all|shallow |deepen|filter |want-ref |packfile-uris )/;
 const SECTIONS = ["packfile\n", "shallow-info\n", "wanted-refs\n", "packfile-uris\n"].map((name) => pktLine(name));
 const PEEK_BYTES = Math.max(...SECTIONS.map((line) => line.length));
 
@@ -34,7 +35,12 @@ export async function readFetchRequest(request, limits = LIMITS) {
   const isGzip = /^(?:x-)?gzip$/i.test(request.headers.get("content-encoding") || "");
   const plain = isGzip ? await readBytes(new Blob([body]).stream().pipeThrough(new DecompressionStream("gzip")), limits.inflatedBytes) : body;
   const lines = readLines(plain);
-  return { body, isOpen: lines.has("command=fetch") && !lines.has("done") && !lines.has("wait-for-done") };
+  const isFetch = lines.has("command=fetch");
+  const readOids = (name) => [...lines].flatMap((line) => new RegExp(`^${name} ([0-9a-f]{40})$`).exec(line)?.[1] ?? []);
+  const wants = readOids("want");
+  const haves = readOids("have");
+  const canTrim = isFetch && wants.length > 0 && haves.length > 0 && ![...lines].some((line) => FULL_PACK_ONLY.test(line));
+  return { body, wants, haves, canTrim, isOpen: isFetch && !lines.has("done") && !lines.has("wait-for-done") };
 }
 
 export async function acknowledgeFetch(response, { isOpen }) {

@@ -33,8 +33,8 @@ function createSink(capacity, limit) {
   };
 }
 
-export async function readUploadPackStream(response, limit = PACK_READER_LIMITS.packBytes) {
-  const sink = createSink(Number(response.headers.get("content-length") || 0), limit);
+export async function readUploadPackStream(response, limit = PACK_READER_LIMITS.packBytes, expectedBytes = 0) {
+  const sink = createSink(Number(response.headers.get("content-length") || expectedBytes), limit);
   const reader = response.body.getReader();
   const header = new Uint8Array(4);
   let headerSize = 0;
@@ -203,7 +203,7 @@ export async function indexPack(pack, limits = PACK_READER_LIMITS) {
   };
 }
 
-function parseTree(content) {
+export function parseTree(content) {
   const out = [];
   let at = 0;
   while (at < content.length) {

@@ -1,5 +1,7 @@
 import { acknowledgeFetch, readFetchRequest } from "./git-fetch-negotiation.mjs";
-import { readUploadPackStream } from "./git-pack-reader.mjs";
+import { pktLine } from "./git-smart-http.mjs";
+import { createNewObjectsPack, createPackResponse } from "./git-new-objects.mjs";
+import { PACK_READER_LIMITS, readUploadPackStream } from "./git-pack-reader.mjs";
 
 const SLASH = String.fromCharCode(47);
 const ENGINE_ORIGIN = ["https:", "", "git-engine.internal"].join(SLASH);
@@ -34,6 +36,29 @@ export async function getGitEngineHealth(env) {
   }
 }
 
+const TRIM_TIMEOUT_MS = 30_000;
+let trimmingUntil = 0;
+
+async function fetchNewObjects(env, boxName, negotiation) {
+  if (!negotiation?.canTrim || Date.now() < trimmingUntil) {return null;}
+  const until = Date.now() + TRIM_TIMEOUT_MS;
+  trimmingUntil = until;
+  try {
+    const { exists, packBytes } = await getGitEngineRepoStatus(env, boxName);
+    if (!exists || packBytes > PACK_READER_LIMITS.packBytes) {return null;}
+    const full = await fetchGitEnginePackStream(env, boxName, negotiation.wants, Math.ceil(packBytes * 1.1));
+    const trimmed = await createNewObjectsPack(full, negotiation);
+    if (!trimmed) {return null;}
+    const response = createPackResponse(trimmed, negotiation);
+    response.headers.set("x-spore-git-pack", "new");
+    return response;
+  } catch {
+    return null;
+  } finally {
+    if (trimmingUntil === until) {trimmingUntil = 0;}
+  }
+}
+
 export async function proxyGitEngineSmartHttp({ env, boxName, action, request, url, isWrite }) {
   if (!hasGitEngine(env)) {
     return { ok: false, fallback: true };
@@ -64,8 +89,11 @@ export async function proxyGitEngineSmartHttp({ env, boxName, action, request, u
       }
       init.body = negotiation.body;
     }
-    const answer = await env.GIT_ENGINE.fetch(new Request(targetUrl, init));
-    const upstream = negotiation ? await acknowledgeFetch(answer, negotiation) : answer;
+    let upstream = await fetchNewObjects(env, boxName, negotiation);
+    if (!upstream) {
+      const answer = await env.GIT_ENGINE.fetch(new Request(targetUrl, init));
+      upstream = negotiation ? await acknowledgeFetch(answer, negotiation) : answer;
+    }
     if (!isWrite && upstream.status === 404) {
       return { ok: false, fallback: true };
     }
@@ -227,16 +255,17 @@ export async function fetchGitEngineRepoPack(env, boxName, wantOid) {
   return { ok: true, status: 200, bytes: new Uint8Array(await res.arrayBuffer()) };
 }
 
-export async function fetchGitEnginePackStream(env, boxName, wantOid) {
+export async function fetchGitEnginePackStream(env, boxName, wantOids, expectedBytes = 0) {
+  const wants = [wantOids].flat().map((oid) => pktLine(`want ${oid}\n`)).join("");
   const res = await env.GIT_ENGINE.fetch(
     new Request(encodeRepoPath(boxName, "git-upload-pack"), {
       method: "POST",
       headers: { "content-type": "application/x-git-upload-pack-request" },
-      body: `0032want ${wantOid}\n00000009done\n`,
+      body: `${wants}00000009done\n`,
     })
   );
   if (!res.ok || !res.body) {throw new Error(`git engine upload-pack failed (${res.status})`);}
-  return readUploadPackStream(res);
+  return readUploadPackStream(res, PACK_READER_LIMITS.packBytes, expectedBytes);
 }
 
 export async function pushGitEngineReceivePack(env, boxName, body, origin = ENGINE_ORIGIN) {

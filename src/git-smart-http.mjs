@@ -258,12 +258,20 @@ export async function buildWorkspaceGitObjects(fileMap, opts = {}) {
 
 export async function buildPackfile(objects) {
   const list = Array.isArray(objects) ? objects : [];
-  const parts = [encoder.encode("PACK"), uint32(2), uint32(list.length)];
-  for (const object of list) {
+  return packObjects(list, list.length);
+}
+
+export async function packObjects(objects, count, maxBytes = Infinity) {
+  const parts = [encoder.encode("PACK"), uint32(2), uint32(count)];
+  let size = 0;
+  for await (const object of objects) {
     const typeCode = OBJECT_TYPE_CODES[object.type];
     if (!typeCode) {throw new Error(`unsupported git object type: ${object.type}`);}
     const content = toBytes(object.content);
-    parts.push(encodeObjectHeader(typeCode, content.length), await zlibDeflate(content));
+    const packed = await zlibDeflate(content);
+    size += packed.length;
+    if (size > maxBytes) {return null;}
+    parts.push(encodeObjectHeader(typeCode, content.length), packed);
   }
   const body = concatBytes(parts);
   const trailer = await sha1Bytes(body);
