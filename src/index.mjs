@@ -445,6 +445,7 @@ import {
 import { createEngineWorkspaceSync } from "./engine-workspace-sync.mjs";
 import { createBusyPreviewResponse, readPreviewFiles } from "./preview-file-read.mjs";
 import { createPreviewFilePack, isPublicWorkspace } from "./preview-file-pack.mjs";
+import { createSyncProblemResponse } from "./preview-sync-notice.mjs";
 import { createPreviewSecretReader, readPreviewSecretKey } from "./preview-secrets.mjs";
 import { createPreviewCodeSender } from "./preview-code-sender.mjs";
 import { createPreviewTiming, formatPreviewTiming } from "./preview-timing.mjs";
@@ -8573,15 +8574,17 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
     let packSecret = "";
     let workspaceSync = "unknown";
     const secretKeyRead = previewStub.previewSecretKey().catch(() => "");
-    const epochRes = await previewStub
+    const readEpoch = () => previewStub
       .fetch(new Request(`https:${String.fromCharCode(47, 47)}spore.internal/_workspace/epoch?box=${encodeURIComponent(target.box)}`, { method: "GET" }))
       .catch(() => null);
+    const readSyncState = (data) => String(data?.engineSync || "unknown").replace(/[^\x20-\x7e]/g, " ").slice(0, 200);
+    const epochRes = await readEpoch();
     const epochStatus = epochRes ? String(epochRes.status) : "err";
     if (epochRes?.ok) {
       const epochData = await epochRes.json().catch(() => null);
       previewEpoch = String(epochData?.epochKey || "");
       packSecret = String(epochData?.packSecret || "");
-      workspaceSync = String(epochData?.engineSync || "unknown").replace(/[^\x20-\x7e]/g, " ").slice(0, 200);
+      workspaceSync = readSyncState(epochData);
     }
     let cacheHit = 0;
     let packTiming = "";
@@ -8613,6 +8616,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
         )).catch(() => null);
         if (fileMap.size === 0) {
           await bgCatchUp;
+          workspaceSync = readSyncState(await (await readEpoch())?.json().catch(() => null));
           fileMap = await readBoxWorkspaceFileMap(env, target.box, {
             previewSubpath: isTestRun ? "" : subpath,
             previewMethod: request.method.toUpperCase(),
@@ -8657,7 +8661,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
     } : null;
     const options={timing,readSecrets:createPreviewSecretReader({ key: secretKey, visitor: visitorScope }),startObjects,waitUntil:typeof ctx?.waitUntil === "function" ? (work)=>ctx.waitUntil(work) : null,env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,isolateScope:target.box,visitorScope,
       createObjects:ctx?.exports?.PreviewObjects && String(target.record?.ownerSub || "") !== ANON_OWNER_SUB ? (props)=>ctx.exports.PreviewObjects({props:{...props,secretKey}}) : null};
-    const output=await serveBoxLivePreview(options);
+    const output=createSyncProblemResponse({ state: workspaceSync, fileMap, subpath, method: request.method.toUpperCase() }) || await serveBoxLivePreview(options);
     const tPreview = Date.now() - t0 - tAuth - tFiles;
     const objectStages = timing.usesObjectHost && request.headers.has("x-spore-preview-timing") ? await env.SPORE.get(env.SPORE.idFromName(previewObjectHostName(target.box, visitorScope))).previewStartStages().catch(() => ({})) : {};
     const timingHeader = `auth;dur=${tAuth},files;dur=${tFiles},preview;dur=${tPreview},cache;dur=${cacheHit};desc="${previewEpoch || epochStatus}"${packTiming}${formatPreviewTiming("worker", timing.stages)}${timing.usesObjectHost ? formatPreviewTiming("code", sendPreviewCode.stages(startedTarget)) : ""}${formatPreviewTiming("object", objectStages)}`;

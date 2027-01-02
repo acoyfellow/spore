@@ -10,6 +10,7 @@ import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
+import { explainSyncProblem } from "../../src/preview-sync-notice.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FILES = 5000;
@@ -127,6 +128,6 @@ test("a 5,000-file repo syncs into a workspace in the real Workers runtime, and 
   repo.commit();
   const third = await get("sync");
   assert.match(third.error, /more than 5,000 files/);
-  assert.match(third.state, /^failed: .*more than 5,000 files/);
+  assert.match(explainSyncProblem(third.state).reason, /more than 5,000 files/);
   assert.equal((await get("read")).length, FILES);
 });
