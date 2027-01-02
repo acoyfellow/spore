@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createPreviewFilePack } from "../src/preview-file-pack.mjs";
+import { createPreviewFilePack, isPublicWorkspace } from "../src/preview-file-pack.mjs";
 
 const encode = (text) => new TextEncoder().encode(text);
 const files = new Map([["src/index.js", encode("export default 1;")], ["empty.txt", new Uint8Array(0)], ["wrangler.json", encode("{}")]]);
@@ -37,6 +37,13 @@ test("private workspaces and unknown versions are neither stored nor read", asyn
   assert.equal(packs.size, 0);
   await pack().write(files);
   assert.equal(await pack({ isPublic: false }).read(), null);
+});
+
+test("only a public record or a listed repo without a record counts as public", () => {
+  const publicBoxes = [{ ownerHandle: "ann", name: "site" }];
+  const check = (record, owner = "ann", name = "site") => isPublicWorkspace({ record, owner, name, publicBoxes });
+  assert.deepEqual([check({ visibility: "public" }, "bob", "x"), check(null), check(undefined)], [true, true, true]);
+  assert.deepEqual([check({ visibility: "private" }), check({}), check(null, "bob"), check(null, "ann", "other"), check(null, "", "")], [false, false, false, false, false]);
 });
 
 test("small, oversized and text workspaces are not stored", async () => {

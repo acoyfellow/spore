@@ -444,7 +444,7 @@ import {
 } from "./public-mcp-gate.mjs";
 import { createEngineWorkspaceSync } from "./engine-workspace-sync.mjs";
 import { createBusyPreviewResponse, readPreviewFiles } from "./preview-file-read.mjs";
-import { createPreviewFilePack } from "./preview-file-pack.mjs";
+import { createPreviewFilePack, isPublicWorkspace } from "./preview-file-pack.mjs";
 import { createPreviewCodeSender } from "./preview-code-sender.mjs";
 import { createPreviewTiming, formatPreviewTiming } from "./preview-timing.mjs";
 import { WorkspaceStore } from "./workspace-store.mjs";
@@ -8554,7 +8554,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
     if (fileMap) {
       cacheHit = 1;
     } else {
-      const filePack = createPreviewFilePack({ box: target.box, epoch: previewEpoch, secret: packSecret, isPublic: target.record?.visibility === "public" && !isTestRun });
+      const filePack = createPreviewFilePack({ box: target.box, epoch: previewEpoch, secret: packSecret, isPublic: !isTestRun && !mount.parent && isPublicWorkspace({ record: target.record, owner, name: box, publicBoxes: SHOWCASE_PUBLIC_BOXES }) });
       const packStart = Date.now();
       const packed = await filePack.read();
       if (packed) {packTiming = `,files-pack;dur=${Date.now() - packStart}`;}

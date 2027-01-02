@@ -14,6 +14,11 @@ async function packUrl({ box, epoch, secret }) {
   return `${PACK_URL}${await sha256Hex(new TextEncoder().encode(JSON.stringify([secret, box, epoch])))}`;
 }
 
+export function isPublicWorkspace({ record, owner, name, publicBoxes }) {
+  if (record) {return record.visibility === "public";}
+  return Boolean(owner && name) && publicBoxes.some((entry) => entry.ownerHandle === owner && entry.name === name);
+}
+
 export function createPreviewFilePack({ box, epoch, secret, isPublic, open = openCache, limits = LIMITS }) {
   const isUsable = Boolean(isPublic && box && epoch && secret);
   return {
