@@ -8651,7 +8651,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
       url.hostname.toLowerCase() === "spore.customer0.dev" &&
       request.method === "GET" &&
       request.headers.get("sec-fetch-mode") === "navigate" &&
-      request.headers.get("sec-fetch-dest") === "document" &&
+      (request.headers.get("sec-fetch-dest") === "document" || request.headers.get("sec-fetch-dest") === "iframe") &&
       !url.searchParams.has("stay")
     ) {
       const isolatedOrigin = resolvePublicAppOrigin(owner, box, env);

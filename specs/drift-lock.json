@@ -76,7 +76,7 @@
       "spec": "specs/source-import-claim.spec.mjs",
       "specSha256": "2ab71ab09b69fbb7c9e605719caebd86aaf1cc4f26e753b2b7e6aa39c691f21e",
       "ownerFiles": {
-        "src/player-card.mjs": "019518cffe5cbc021c3f13f65030c47290ded19f982b672509a56ac1051e1218",
+        "src/player-card.mjs": "515f4174496059938b3224c47773fed558560a0c4354096bea20f6a605482a56",
         "src/source-import.mjs": "a12e1b38e70969ea56ee4dd3dc3148973c82ed2d5939ab89bc7206164dbf47d5"
       }
     },

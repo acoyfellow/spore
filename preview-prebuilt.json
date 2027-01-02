@@ -27,7 +27,7 @@
       }
     }
   },
-  "siteSourcesSha256": "cfb510b55ce50a21ef6db2e74a08ea95542237fc99408db67def9bde43d85b4f",
+  "siteSourcesSha256": "68745de245e6b36d26b7e26b1e332b4f327e94349470122b284c6f1a201a7c18",
   "files": {
     "node_modules/effect/chunk-HZ2DE5V3.mjs": {
       "sha256": "9b42b35aafe1cbe940e1d711f6cb6129a048a5777500eeddc3d6792f15259a5d",
@@ -69,8 +69,8 @@
       "sha256": "e023ce06304a1257aff24284ce5223f3a5196855b229e7b822016e380d510df5",
       "bytes": 148459
     },
-    "site/dist/assets/admin-BzvfYGD5.js": {
-      "sha256": "500c135c3dc84f7e1f7cf94509930b73b779e078cb16aca02bceb2698a79ff17",
+    "site/dist/assets/admin-kqKBBFg8.js": {
+      "sha256": "544ebf71740478c310f9a537dcfdb65b1686ca33be78d3fcd22650a186e4f5c2",
       "bytes": 22850
     },
     "site/dist/assets/avatar-upload-BWWSSF-J.js": {
@@ -97,20 +97,20 @@
       "sha256": "c7c82cb8611f0b59476a2ada72e7057d7025d6f66f4c364d599b0ad3f43e6ad0",
       "bytes": 114247
     },
-    "site/dist/assets/docs-D22OXcXh.js": {
-      "sha256": "60c2fbd856dfcbfa88a4de2e7ec1d4b401d87c8e5c053ebac17907508a2e3625",
+    "site/dist/assets/docs-BkMmrq9C.js": {
+      "sha256": "155aaa46e08d608ca6d45f6247df2ca06b8516277670effb5e158b883262f01f",
       "bytes": 58222
     },
-    "site/dist/assets/droplet-BIC_F7AQ.js": {
-      "sha256": "376bf39aa4c1a3b0fd451c5c31e7343231292bb08d9c6815b851d80d6d9106a3",
+    "site/dist/assets/droplet-DLVf_X_Y.js": {
+      "sha256": "f7d9e8d052cc627dfbef1d1d3d3b05915f74c2ca438a29b130244e5338baa73d",
       "bytes": 226227
     },
     "site/dist/assets/featured-repos-sul3xKNC.js": {
       "sha256": "9c98e5f5ed4bdf18e823b6002a5c9434c68171088fc51b80161b5b37bc6ef2b1",
       "bytes": 2015
     },
-    "site/dist/assets/home-CHDX7cC3.js": {
-      "sha256": "14bd8399bdb4c6642fa05cfcae225a375a342c3ca9d654e3c20a4c3ef19b7c7f",
+    "site/dist/assets/home-JSIrPYp_.js": {
+      "sha256": "fd9ed0145cf9d9cd44dd288d1a713faba9c7e655cf937e1435f7421e3aa9c9d0",
       "bytes": 35240
     },
     "site/dist/assets/icons-Bv_lgz2c.js": {
@@ -121,52 +121,52 @@
       "sha256": "0fd8a8749e59ec657054aa782f3a7baa49c2e7e216bb5180002da6da4e9160ba",
       "bytes": 117213
     },
-    "site/dist/assets/index-CmH5Dsr5.js": {
-      "sha256": "0a2746f3371638ee0c09647b26cb55b4d4326dade4b57c4512858036b320539b",
-      "bytes": 370128
+    "site/dist/assets/index-qtYmifnE.js": {
+      "sha256": "b7ff7e874e2d32a9bf7acc89d9dc6f3f9b38a420198def6cc9ea99fcb44f05d3",
+      "bytes": 370140
     },
     "site/dist/assets/language-lab-CITX9Mgr.js": {
       "sha256": "9ee70e370bd37e088ade96f70179f53b17319e54ccc982ba5c17b964b01e1130",
       "bytes": 799
     },
-    "site/dist/assets/repo-meta-rail-BLfOG5_n.js": {
-      "sha256": "e7b19994f02cf137636aee8989558aa57b7a3c49e81834973cbc07fd8a0e06b2",
+    "site/dist/assets/repo-meta-rail-Bw4JthBm.js": {
+      "sha256": "cba47587d87797073c40a1d82564d4d46b91b43cb61cbfbf244ef40fe1ccdc5f",
       "bytes": 36769
     },
     "site/dist/assets/rich-file-view-DOfiiOaK.js": {
       "sha256": "f5b136bea95e618ed647f06065a9576a1f874fdb66110ff106d966de11c3c18d",
       "bytes": 8718
     },
-    "site/dist/assets/sketch-ZHuBf2Bf.js": {
-      "sha256": "1c3e0f064836d30117b3832e0b9205541fe0953a9cb1e1f64686ea47025ec8a6",
+    "site/dist/assets/sketch-C8smlqIP.js": {
+      "sha256": "dc25fde3ca6e18651fa611c44f3608b6b95ba231d05b4a9a2cd470cb1db7399b",
       "bytes": 41161
     },
-    "site/dist/assets/spore-shell-ClJ0_U3f.js": {
-      "sha256": "ef907e6af1474d7bf34a76a6792e827778501d41ea3ce9afcc4b799d58c7514f",
+    "site/dist/assets/spore-shell-C0v1YeI5.js": {
+      "sha256": "1a92cbde0a5138e96019a83c2b0895a6fb0d0ce8e5f011baf4c0cb3c4b9b9b43",
       "bytes": 254361
     },
     "site/dist/assets/stage-account-Bwuv4K-K.js": {
       "sha256": "7efe967c5af72d62dd5ab5ff0952d64feeea092e0f19d0f8ef7cbaddefd35f9d",
       "bytes": 15342
     },
-    "site/dist/assets/stage-community-B7bj6rIY.js": {
-      "sha256": "598e989b2213264142886914df2543e956eb4c6ad79aad96368cd56aa5611a3f",
+    "site/dist/assets/stage-community-CPFphICx.js": {
+      "sha256": "ae1d8ee33ad0f2dd4cfee2daef2d4f818ce9e2f577b4a156730119ea4991f275",
       "bytes": 14399
     },
-    "site/dist/assets/stage-profile-BMtWyHc6.js": {
-      "sha256": "894d690ebe0fbe564706cd7eef5c702f706ad1f9b93b2fa25dbc1b6f752a71c2",
+    "site/dist/assets/stage-profile-D0KpZRw-.js": {
+      "sha256": "d2b57822d51dffca76b6bbcecd5f88a02110f207ad6de26c51861ee19ea25bf6",
       "bytes": 50777
     },
     "site/dist/assets/stage-wave-initial-CP7GUEUH.js": {
       "sha256": "bb1a6a4ea570e0d05b71078699c732cfe1a34333c0bd3d2b46aa6c8e9b7a3810",
       "bytes": 4138
     },
-    "site/dist/assets/stage-wave-render-Zr6-4CQG.js": {
-      "sha256": "c1f8ac79be58926c43399b14c61d9c01034930d0f77e6b75a0a421de630e964d",
+    "site/dist/assets/stage-wave-render-Dnduu7zc.js": {
+      "sha256": "87da5ee7a979086612656b2e91312e472e3b4557510c92070a3803b36806294f",
       "bytes": 95176
     },
-    "site/dist/assets/stage-wave-runner-CPMi8Up4.js": {
-      "sha256": "e03d1e89a7d1bb0b97917c9d6f4a84dcf61709cf04ea0f6d2fc6b5fd09a6317b",
+    "site/dist/assets/stage-wave-runner-D2CFircz.js": {
+      "sha256": "4eb13a63c6440424b12f6bbff42b545f67e221e84f9b67035214becfa3c548db",
       "bytes": 18122
     },
     "site/dist/brand/astronaut-peek.webp": {
@@ -282,7 +282,7 @@
       "bytes": 4230
     },
     "site/dist/index.html": {
-      "sha256": "6041385b7142ac7d37e64091cd5129967936db9e647df3895659a2b3622fdf10",
+      "sha256": "f8c06518ba04b128c794d161fd410c05c01d80919093ff77f9ceea3c86b82690",
       "bytes": 4570
     },
     "site/dist/og.mp4": {
@@ -312,9 +312,9 @@
   },
   "testFiles": {
     "vendor/site-ssr.mjs": {
-      "sha256": "b35c568abe6a18f5dd6b9dc9b1b67610c913549d191d87a39e89fb906f2d5341",
-      "bytes": 1496117,
-      "inputsSha256": "0f1220edad44bbe26e11c294292bc1c8f173e76caf882fd2d453226f6c4c4807",
+      "sha256": "abe19769c21c1953a6958e20a965946ff65df1942595e2e3e9005a3700f0bee0",
+      "bytes": 1496129,
+      "inputsSha256": "d960406ca39ded8f37659342853f918576f150edf5b321ec262fe2ebb3004129",
       "inputs": [
         "package-lock.json",
         "shared/canonical-route.mjs",
