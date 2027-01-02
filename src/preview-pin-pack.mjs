@@ -1,7 +1,7 @@
 import { loadPrebuiltFiles, readPrebuiltEntries, sha256Hex } from "./preview-prebuilt.mjs";
 
 const CACHE_NAME = "preview-pin-packs";
-const PACK_URL = "https://preview-pins.internal/v1/";
+const PACK_URL = "https://spore.customer0.dev/__preview-pins/v1/";
 const PACK_HEADERS = Object.freeze({ "cache-control": "public, max-age=604800", "content-type": "application/octet-stream" });
 
 async function openCache() {

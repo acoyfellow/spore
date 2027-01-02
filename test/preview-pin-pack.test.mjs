@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { loadPinnedFiles } from "../src/preview-pin-pack.mjs";
 import { createPreviewTiming } from "../src/preview-timing.mjs";
@@ -43,6 +44,7 @@ test("pinned files are read once, then come from one cached pack", async () => {
   assert.deepEqual(decode(await load({ timing: hit })), contents);
   assert.deepEqual([miss, hit].map((timing) => Object.keys(timing.stages)), [["pack", "pins"], ["pack"]]);
   assert.equal(state.reads, 0);
+  assert.equal(new URL([...state.packs.keys()][0]).host, JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, "")).routes[0].pattern);
 });
 
 test("a damaged, short or unreadable pack is never used and is replaced", async () => {
