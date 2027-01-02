@@ -1,4 +1,5 @@
 import { parse } from "es-module-lexer/js";
+import { fetchGitHubPackage, parseGitHubPackage } from "./preview-git-package.mjs";
 
 const REGISTRY_HOST = "registry.npmjs.org";
 const CONDITIONS = new Set(["workerd", "worker", "browser", "import", "module", "default"]);
@@ -189,7 +190,7 @@ function checkRegistryUrl(raw) {
     throw new Error("lockfile has no registry tarball URL");
   }
   if (url.protocol !== "https:" || url.host !== REGISTRY_HOST || url.username || url.password || !url.pathname.endsWith(".tgz")) {
-    throw new Error(`only ${REGISTRY_HOST} tarballs are allowed`);
+    throw new Error(`only ${REGISTRY_HOST} tarballs and github.com packages pinned to a full commit are allowed`);
   }
   return `${url.origin}${url.pathname}`;
 }
@@ -243,21 +244,33 @@ export function createPackageResolver({ files, fetchPackage = (url, init) => fet
   let keptBytes = 0;
   let deadline = null;
 
-  const install = async (root) => {
-    if (files.has(`${root}/package.json`)) {return;}
-    const entry = lock[root];
-    if (installs.size >= limits.packages) {throw new Error(`more than ${limits.packages} packages`);}
+  const startDeadline = () => {
+    deadline ||= AbortSignal.timeout(limits.timeoutMs);
+    return deadline;
+  };
+
+  const fetchRegistryPackage = async (entry, remaining) => {
     const url = checkRegistryUrl(entry.resolved);
     if (!String(entry.integrity || "").includes("sha512-")) {throw new Error("lockfile has no sha512 integrity");}
-    deadline ||= AbortSignal.timeout(limits.timeoutMs);
-    const response = await fetchPackage(url, { redirect: "manual", signal: deadline });
+    const response = await fetchPackage(url, { redirect: "manual", signal: startDeadline() });
     if (response.status !== 200 || !response.body) {
       await response.body?.cancel();
       throw new Error(`registry returned HTTP ${response.status}`);
     }
     const tarball = await readLimited(response, limits.tarballBytes);
     await verifyIntegrity(tarball, entry.integrity);
-    const unpacked = await unpackPackageTarball(tarball, { ...limits, keptBytes: limits.keptBytes - keptBytes });
+    return unpackPackageTarball(tarball, remaining);
+  };
+
+  const install = async (root) => {
+    if (files.has(`${root}/package.json`)) {return;}
+    const entry = lock[root];
+    if (installs.size >= limits.packages) {throw new Error(`more than ${limits.packages} packages`);}
+    const github = parseGitHubPackage(entry.resolved);
+    const remaining = { ...limits, keptBytes: limits.keptBytes - keptBytes };
+    const unpacked = github
+      ? await fetchGitHubPackage(github, { fetchPackage, signal: startDeadline(), limits: remaining, keep: KEPT_FILE })
+      : await fetchRegistryPackage(entry, remaining);
     if (!unpacked.files.has("package.json")) {throw new Error("package has no package.json");}
     keptBytes += unpacked.bytes;
     for (const [path, bytes] of unpacked.files) {files.set(`${root}/${path}`, bytes);}

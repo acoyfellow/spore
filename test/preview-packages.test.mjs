@@ -91,7 +91,7 @@ test("packages are refused when the hash, host, format or lock entry is wrong", 
   const fetched = reg.calls.length;
   await assert.rejects(run(swap({ integrity: "sha1-abc" })), /no sha512 integrity/);
   for (const resolved of ["http://registry.npmjs.org/a.tgz", "https://evil.test/a.tgz", "https://registry.npmjs.org@evil.test/a.tgz", "https://registry.npmjs.org:8443/a.tgz"]) {
-    await assert.rejects(run(swap({ resolved })), /only registry\.npmjs\.org tarballs are allowed/);
+    await assert.rejects(run(swap({ resolved })), /only registry\.npmjs\.org tarballs and github\.com packages pinned to a full commit are allowed/);
   }
   await assert.rejects(run({}), /not in package-lock\.json/);
   assert.equal(reg.calls.length, fetched);
