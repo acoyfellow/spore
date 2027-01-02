@@ -14,6 +14,14 @@
     {
       "pattern": "trycosmic.dev",
       "custom_domain": true
+    },
+    {
+      "pattern": "tiny-multimodal.customer0.dev",
+      "custom_domain": true
+    },
+    {
+      "pattern": "spoken-digits-2k.customer0.dev",
+      "custom_domain": true
     }
   ],
   "assets": {

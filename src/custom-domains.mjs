@@ -1,5 +1,7 @@
 const DEFAULT_CUSTOM_DOMAINS = Object.freeze({
   "trycosmic.dev": Object.freeze({ owner: "acoyfellow", name: "cosmic" }),
+  "tiny-multimodal.customer0.dev": Object.freeze({ owner: "acoyfellow", name: "tiny-multimodal" }),
+  "spoken-digits-2k.customer0.dev": Object.freeze({ owner: "acoyfellow", name: "spoken-digits-2k" }),
 });
 
 function parseEnvDomains(raw) {

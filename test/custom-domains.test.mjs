@@ -3,6 +3,25 @@ import assert from "node:assert/strict";
 import { resolveCustomDomainMount, hasStrictScriptCsp } from "../src/custom-domains.mjs";
 import { isolatePreview } from "../src/spores/preview-policy.mjs";
 
+test("resolveCustomDomainMount maps tiny-multimodal and spoken-digits-2k on customer0.dev", () => {
+  assert.deepEqual(resolveCustomDomainMount("tiny-multimodal.customer0.dev", "/"), {
+    kind: "apps",
+    owner: "acoyfellow",
+    name: "tiny-multimodal",
+    subpath: "/",
+    customDomain: true,
+    hostname: "tiny-multimodal.customer0.dev",
+  });
+  assert.deepEqual(resolveCustomDomainMount("spoken-digits-2k.customer0.dev", "/model.bin"), {
+    kind: "apps",
+    owner: "acoyfellow",
+    name: "spoken-digits-2k",
+    subpath: "/model.bin",
+    customDomain: true,
+    hostname: "spoken-digits-2k.customer0.dev",
+  });
+});
+
 test("resolveCustomDomainMount maps trycosmic.dev to acoyfellow/cosmic", () => {
   const m = resolveCustomDomainMount("trycosmic.dev", "/components");
   assert.deepEqual(m, {
