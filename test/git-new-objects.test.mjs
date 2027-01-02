@@ -123,7 +123,7 @@ test("real git still gets the whole pack when trimming is not safe", { timeout: 
   assert.ok(await unknown.pull() > 400_000);
 });
 
-test("two fetches at once both succeed, with one of them trimmed", { timeout: 60000 }, async (t) => {
+test("two fetches at once are both trimmed, and a stuck one does not block for long", { timeout: 60000 }, async (t) => {
   const { git, write, commit, env } = await createRepo(t);
   write("new.txt", "new\n");
   await commit("new");
@@ -135,12 +135,11 @@ test("two fetches at once both succeed, with one of them trimmed", { timeout: 60
     return (await response.arrayBuffer()).byteLength;
   };
   const sizes = (await Promise.all([fetchOnce(), fetchOnce()])).sort((a, b) => a - b);
-  assert.ok(sizes[0] < 2000 && sizes[1] > 400_000, String(sizes));
+  assert.ok(sizes[1] < 2000, String(sizes));
   assert.ok(await fetchOnce() < 2000);
   const stuck = { GIT_ENGINE: { fetch: () => new Promise(() => {}) } };
   fetchOnce(stuck).catch(() => {});
   await new Promise((resolve) => {setTimeout(resolve, 50);});
-  assert.ok(await fetchOnce() > 400_000);
   const now = Date.now();
   t.mock.method(Date, "now", () => now + 31_000);
   assert.ok(await fetchOnce() < 2000);

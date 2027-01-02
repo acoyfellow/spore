@@ -39,8 +39,8 @@ export async function readFetchRequest(request, limits = LIMITS) {
   const readOids = (name) => [...lines].flatMap((line) => new RegExp(`^${name} ([0-9a-f]{40})$`).exec(line)?.[1] ?? []);
   const wants = readOids("want");
   const haves = readOids("have");
-  const canTrim = isFetch && wants.length > 0 && haves.length > 0 && ![...lines].some((line) => FULL_PACK_ONLY.test(line));
-  return { body, wants, haves, canTrim, isOpen: isFetch && !lines.has("done") && !lines.has("wait-for-done") };
+  const canRepack = isFetch && wants.length > 0 && ![...lines].some((line) => FULL_PACK_ONLY.test(line));
+  return { body, wants, haves, canRepack, canTrim: canRepack && haves.length > 0, isOpen: isFetch && !lines.has("done") && !lines.has("wait-for-done") };
 }
 
 export async function acknowledgeFetch(response, { isOpen }) {

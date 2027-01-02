@@ -1,7 +1,8 @@
 import { acknowledgeFetch, readFetchRequest } from "./git-fetch-negotiation.mjs";
 import { pktLine } from "./git-smart-http.mjs";
 import { createNewObjectsPack, createPackResponse } from "./git-new-objects.mjs";
-import { PACK_READER_LIMITS, readUploadPackStream } from "./git-pack-reader.mjs";
+import { removeDuplicateObjects } from "./git-pack-dedupe.mjs";
+import { indexPack, PACK_READER_LIMITS, readUploadPackStream } from "./git-pack-reader.mjs";
 
 const SLASH = String.fromCharCode(47);
 const ENGINE_ORIGIN = ["https:", "", "git-engine.internal"].join(SLASH);
@@ -36,26 +37,61 @@ export async function getGitEngineHealth(env) {
   }
 }
 
-const TRIM_TIMEOUT_MS = 30_000;
-let trimmingUntil = 0;
+const REPACK_TIMEOUT_MS = 30_000;
+const REPACK_WAIT_MS = 60_000;
+const REPACK_POLL_MS = 50;
+const MAX_READY_PACKS = 64;
+const readyPacks = new Set();
+let activeRepack = null;
 
-async function fetchNewObjects(env, boxName, negotiation) {
-  if (!negotiation?.canTrim || Date.now() < trimmingUntil) {return null;}
-  const until = Date.now() + TRIM_TIMEOUT_MS;
-  trimmingUntil = until;
+function rememberReadyPack(key) {
+  readyPacks.add(key);
+  if (readyPacks.size > MAX_READY_PACKS) {readyPacks.delete(readyPacks.values().next().value);}
+}
+
+async function startRepack(key, canTrim) {
+  const giveUpAt = Date.now() + REPACK_WAIT_MS;
+  while (canTrim || !readyPacks.has(key)) {
+    if (!activeRepack || Date.now() >= activeRepack.until) {
+      const repack = { until: Date.now() + REPACK_TIMEOUT_MS };
+      activeRepack = repack;
+      return () => {if (activeRepack === repack) {activeRepack = null;}};
+    }
+    if (Date.now() >= giveUpAt) {return null;}
+    await new Promise((resolve) => {setTimeout(resolve, REPACK_POLL_MS);});
+  }
+  return null;
+}
+
+async function buildFetchPack(full, negotiation) {
+  const index = await indexPack(full);
+  const trimmed = negotiation.canTrim ? await createNewObjectsPack(full, negotiation, undefined, index) : null;
+  if (trimmed) {return { pack: trimmed, kind: "new" };}
+  const pack = removeDuplicateObjects(full, index.entries());
+  return { pack, kind: pack === full ? "full" : "unique" };
+}
+
+async function fetchRepacked(env, boxName, negotiation) {
+  if (!negotiation?.canRepack) {return null;}
+  const { exists, packBytes, objects, headOid, repackCount } = await getGitEngineRepoStatus(env, boxName);
+  if (!exists || packBytes > PACK_READER_LIMITS.packBytes || objects > PACK_READER_LIMITS.objects) {return null;}
+  const key = JSON.stringify([boxName, headOid, objects, packBytes, repackCount, negotiation.wants.toSorted()]);
+  const release = await startRepack(key, negotiation.canTrim);
+  if (!release) {return null;}
   try {
-    const { exists, packBytes } = await getGitEngineRepoStatus(env, boxName);
-    if (!exists || packBytes > PACK_READER_LIMITS.packBytes) {return null;}
     const full = await fetchGitEnginePackStream(env, boxName, negotiation.wants, Math.ceil(packBytes * 1.1));
-    const trimmed = await createNewObjectsPack(full, negotiation);
-    if (!trimmed) {return null;}
-    const response = createPackResponse(trimmed, negotiation);
-    response.headers.set("x-spore-git-pack", "new");
+    const { pack, kind } = await buildFetchPack(full, negotiation).catch((error) => {
+      rememberReadyPack(key);
+      throw error;
+    });
+    if (kind === "full") {rememberReadyPack(key);}
+    if (kind === "new") {release();}
+    const response = createPackResponse(pack, { isOpen: negotiation.isOpen, onEnd: release });
+    response.headers.set("x-spore-git-pack", kind);
     return response;
   } catch {
+    release();
     return null;
-  } finally {
-    if (trimmingUntil === until) {trimmingUntil = 0;}
   }
 }
 
@@ -89,7 +125,7 @@ export async function proxyGitEngineSmartHttp({ env, boxName, action, request, u
       }
       init.body = negotiation.body;
     }
-    let upstream = await fetchNewObjects(env, boxName, negotiation);
+    let upstream = await fetchRepacked(env, boxName, negotiation);
     if (!upstream) {
       const answer = await env.GIT_ENGINE.fetch(new Request(targetUrl, init));
       upstream = negotiation ? await acknowledgeFetch(answer, negotiation) : answer;

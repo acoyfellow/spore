@@ -88,8 +88,8 @@ export async function selectNewObjects(index, { wants, haves }) {
   return [...selected];
 }
 
-export async function createNewObjectsPack(pack, request, maxBytes = Math.min(MAX_PACK_BYTES, pack.length / 2)) {
-  const index = await indexPack(pack);
+export async function createNewObjectsPack(pack, request, maxBytes = Math.min(MAX_PACK_BYTES, pack.length / 2), known = null) {
+  const index = known || await indexPack(pack);
   const oids = await selectNewObjects(index, request);
   if (!oids) {return null;}
   const objects = async function* readAll() {
@@ -98,7 +98,7 @@ export async function createNewObjectsPack(pack, request, maxBytes = Math.min(MA
   return packObjects(objects(), oids.length, maxBytes);
 }
 
-export function createPackResponse(pack, { isOpen }) {
+export function createPackResponse(pack, { isOpen, onEnd = () => {} }) {
   const acknowledged = isOpen ? `${pktLine("acknowledgments\n")}${pktLine("ready\n")}0001` : "";
   const start = encoder.encode(`${acknowledged}${pktLine("packfile\n")}`);
   let offset = -1;
@@ -112,6 +112,7 @@ export function createPackResponse(pack, { isOpen }) {
       if (offset >= pack.length) {
         controller.enqueue(encoder.encode(PKT_FLUSH));
         controller.close();
+        onEnd();
         return;
       }
       const part = pack.subarray(offset, offset + FRAME_BYTES);
@@ -122,5 +123,6 @@ export function createPackResponse(pack, { isOpen }) {
       controller.enqueue(frame);
       offset += part.length;
     },
+    cancel: () => onEnd(),
   }), { headers: { "content-type": "application/x-git-upload-pack-result" } });
 }

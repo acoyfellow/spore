@@ -185,10 +185,15 @@ export async function indexPack(pack, limits = PACK_READER_LIMITS) {
     entry.length = content.length;
     cache.set(at, content);
     entries.set(at, entry);
-    offsets.set((await hashGitObject(entry.type, content)).hash, at);
-    at = header.dataStart + chunk.bytesConsumed;
+    const { hash } = await hashGitObject(entry.type, content);
+    entry.at = at;
+    entry.end = header.dataStart + chunk.bytesConsumed;
+    entry.sameAs = offsets.get(hash) ?? -1;
+    if (entry.sameAs === -1) {offsets.set(hash, at);}
+    at = entry.end;
   }
   return {
+    entries: () => [...entries.values()],
     has: (oid) => offsets.has(oid),
     async read(oid) {
       const offset = offsets.get(oid);
