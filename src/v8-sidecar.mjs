@@ -1,3 +1,6 @@
+import { runInCfLoaderRoom } from "cap-os/cf-loader-room";
+import { sporeCapBrokerRegistry } from "./cap-os-runtime.mjs";
+
 export const V8_PRESETS = {
   sieve: {
     id: "sieve",
@@ -59,7 +62,7 @@ ${userCode}
 };`;
 }
 
-export async function evalInV8Loader({ env, code, isolateId = "" }) {
+export async function evalInV8Loader({ env, code, isolateId = "", zeroAmbient = false, capabilities = {}, makeCapBrokerStub = null }) {
   const loader = env?.LOADER;
   const cleanCode = String(code || "").trim();
   if (!cleanCode) {return { ok: false, error: "Code cannot be empty." };}
@@ -67,6 +70,24 @@ export async function evalInV8Loader({ env, code, isolateId = "" }) {
 
   if (!loader || typeof loader.get !== "function") {
     return { ok: false, loaderBound: false, error: "env.LOADER (worker_loaders) is not bound in this environment." };
+  }
+
+  if (zeroAmbient || Object.keys(capabilities || {}).length > 0) {
+    const t0 = Date.now();
+    const res = await runInCfLoaderRoom({
+      loader,
+      artifactSource: cleanCode,
+      capabilities,
+      capRegistry: sporeCapBrokerRegistry,
+      makeCapBrokerStub,
+      isolateId,
+    });
+    return {
+      ...res,
+      value: res.result,
+      loaderBound: true,
+      hostWallMs: Date.now() - t0,
+    };
   }
 
   const id = isolateId || `spore-v8-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;

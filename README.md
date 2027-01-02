@@ -225,6 +225,11 @@ node scripts/verify-doors.mjs https://spore.customer0.dev
 - **`/mnt/typecheck`:** Plan 9 TypeScript 7.1 type-checker delegating to `env.TSRS` (`tsc-rs-worker` / `@tsrs/wasm@7.1.0`) with **`0 B` Wasm** in the main Worker. Write TS to `/mnt/typecheck/check` or `'workspace'` to `/mnt/typecheck/run`, then read `/mnt/typecheck/summary` and `/mnt/typecheck/diagnostics.json`.
 - **`/mnt/tts`:** Zero-egress MIT `snt_tiny` speech synthesis (`53 KB` f16 weights pinned by SHA-256 in R2).
 - **`/mnt/adapter`:** Zero-diff `PTE1` / `QRP1` hot-swap weight/steering cartridges.
+- **`cap-os` Runtime Integration (`src/cap-os-runtime.mjs`, `github:acoyfellow/cap-os`):**
+  - **Bound Keyring (`/mnt/keyring`):** Mounted in `LinuxBox` and exposed at `GET/POST /api/keyring`. Non-extractable WebCrypto Ed25519 keys (`/mnt/keyring/private` always refuses with `-EPERM`), domain-separated `/mnt/keyring/sign` & `/mnt/keyring/mint`, SHA-256 hash-chained receipts, and sticky egress taint wired directly into `/mnt/net` (`NetVfs` refuses `/dgram` and `/stream` writes with `-EPERM` once tainted).
+  - **Warden + Tarpit Admission Gate (`cap-os/warden-slot` + `cap-os/tarpit-warden`):** Active on `LinuxBox` `POST /exec` before guest execution. Blocks destructive commands and trips on repeated tarpit loops/token burn, latching abort and emitting SHA-256 hash-chained receipts at `GET /api/cap-os/receipts`.
+  - **Zero-Ambient `env.LOADER` Room (`cap-os/cf-loader-room` + `CapOsBrokerEntrypoint`):** Exposed at `POST /api/cap-os/room` and via `evalInV8Loader({ zeroAmbient: true })`. Runs untrusted user/agent code inside a real Cloudflare V8 isolate with `globalOutbound: null` (blocking ambient `fetch()` and `process.env`) and passes single-use, target-attenuated capabilities exclusively over a narrow `WorkerEntrypoint` RPC stub (`env.CAP_BROKER`).
+  - Verify all boundaries locally (including real `workerd` `env.LOADER` tests): `node --test test/cap-os-integration.test.mjs`.
 
 ---
 

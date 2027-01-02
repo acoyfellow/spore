@@ -1,0 +1,8 @@
+{
+  "name": "spore-cap-os-integration-test",
+  "main": "cap-os-spore-worker.mjs",
+  "compatibility_date": "2026-04-01",
+  "worker_loaders": [
+    { "binding": "LOADER" }
+  ]
+}

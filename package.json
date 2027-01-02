@@ -58,6 +58,7 @@
   },
   "dependencies": {
     "@cloudflare/artifacts": "^0.1.0",
+    "cap-os": "github:acoyfellow/cap-os#eedf1a1eb17a962398a1708619ee88f86a68114c",
     "effect": "^4.2.1",
     "es-module-lexer": "3.0.6",
     "sucrase": "3.35.1",

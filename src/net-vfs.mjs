@@ -16,9 +16,10 @@ const ENC = new TextEncoder();
 const DEC = new TextDecoder();
 
 export class NetVfs {
-  constructor({ room, getRoom = null } = {}) {
+  constructor({ room, getRoom = null, isEgressTainted = null } = {}) {
     this.roomRef = room || null;
     this.getRoom = typeof getRoom === "function" ? getRoom : () => this.roomRef;
+    this.isEgressTainted = typeof isEgressTainted === "function" ? isEgressTainted : () => false;
     this.version = 1;
   }
 
@@ -103,6 +104,9 @@ export class NetVfs {
     if (p === "/") {throw fsErr("EISDIR", p);}
 
     if (p === "/dgram" || p === "/stream") {
+      if (flags.write && this.isEgressTainted()) {
+        throw fsErr("EPERM", `Sticky keyring taint blocks /mnt/net${p} egress (-EPERM)`);
+      }
       const room = this.activeRoom();
       const drained = flags.write
         ? []

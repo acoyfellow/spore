@@ -153,6 +153,13 @@ import { gitPage, readGitView } from "./spores/git-view.mjs";
 import { BoxTracer, TRACE_SCHEMA_V2, classifyErrno } from "./trace.mjs";
 import { buildTraceAnalyticsReport, runTraceToolsShowcase } from "./trace-tools.mjs";
 import { evalInV8Loader, runV8SidecarLab } from "./v8-sidecar.mjs";
+import {
+  CapOsKeyringVfs,
+  createLinearCapability,
+  createSporeCapOsGuard,
+  runInSporeZeroAmbientRoom,
+  sporeCapBrokerRegistry,
+} from "./cap-os-runtime.mjs";
 import { runSynthLab } from "./spores/synth.mjs";
 import { runKpatchLab } from "./spores/kpatch.mjs";
 import { runSaveTreeLab } from "./spores/savetree.mjs";
@@ -769,10 +776,33 @@ export class LinuxBox extends DurableObject {
     return this.sporeNetRoom;
   }
 
+  getKeyringFs() {
+    if (!this.keyringFs) {
+      this.keyringFs = new CapOsKeyringVfs({
+        boxName: this.boxName || "default",
+      });
+    }
+    return this.keyringFs;
+  }
+
+  isKeyringTainted() {
+    return Boolean(this.keyringFs && this.keyringFs.isTainted());
+  }
+
+  getCapOsGuard() {
+    if (!this.capOsGuard) {
+      this.capOsGuard = createSporeCapOsGuard({
+        boxName: this.boxName || "default",
+      });
+    }
+    return this.capOsGuard;
+  }
+
   getNetFs() {
     if (!this.netFs) {
       this.netFs = new NetVfs({
         getRoom: () => this.getSporeNetRoom(),
+        isEgressTainted: () => this.isKeyringTainted(),
       });
     }
     return this.netFs;
@@ -1038,6 +1068,7 @@ export class LinuxBox extends DurableObject {
             "/mnt/typecheck": this.getTypecheckFs(),
             "/mnt/llm": this.getLlmFs(),
             "/mnt/net": this.getNetFs(),
+            "/mnt/keyring": this.getKeyringFs(),
             "/mnt/libcf": this.getLibcfFs(),
             "/mnt/ai": this.getAiFs(),
             "/mnt/chat": this.getChatFs(),
@@ -5010,6 +5041,51 @@ export class LinuxBox extends DurableObject {
       return Response.json(out, { status: out.ok ? 200 : 422 });
     }
 
+    if (url.pathname === "/api/keyring" && request.method === "GET") {
+      const keyringFs = this.getKeyringFs();
+      const kr = await keyringFs.ensureKeyring();
+      return Response.json({
+        ok: true,
+        keyId: kr.keyId,
+        fingerprint: kr.fingerprint,
+        publicKeyHex: kr.publicKeyHex,
+        tainted: kr.isTainted(),
+        receipts: kr.getReceipts(),
+      });
+    }
+
+    if (url.pathname === "/api/keyring" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const node = String(body.node || "/mnt/keyring/pub");
+      const keyringFs = this.getKeyringFs();
+      const out = await keyringFs.callNode(node, body.payload);
+      return Response.json(
+        {
+          ok: Boolean(out.ok),
+          errno: out.errno || null,
+          hex: out.hex || null,
+          signatureHex: out.signatureHex || null,
+          subject: out.subject || null,
+          domain: out.domain || null,
+          tainted: keyringFs.isTainted(),
+          receipt: out.receipt || null,
+        },
+        { status: out.ok ? 200 : out.errno === "-EPERM" ? 403 : 400 }
+      );
+    }
+
+    if (url.pathname === "/api/cap-os/receipts" && request.method === "GET") {
+      const guard = this.getCapOsGuard();
+      const keyringFs = this.getKeyringFs();
+      return Response.json({
+        ok: true,
+        tainted: keyringFs.isTainted(),
+        tarpitTripped: guard.isTripped(),
+        admissionReceipts: guard.getReceipts(),
+        keyringReceipts: keyringFs.keyring ? keyringFs.keyring.getReceipts() : [],
+      });
+    }
+
     if (url.pathname === "/exec" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const cmd = typeof body.cmd === "string" ? body.cmd.trim() : "";
@@ -5022,6 +5098,36 @@ export class LinuxBox extends DurableObject {
         return Response.json(
           { ok: false, blocked: true, errno: "EPERM", warden: verdict, error: `Blocked by Sundog Warden (-EPERM): ${verdict.action}` },
           { status: 403, headers: { "x-warden-action": verdict.action, "x-warden-gen": String(verdict.generation) } }
+        );
+      }
+      const capOsAdmission = await this.getCapOsGuard().admitCommand({
+        command: cmd,
+        cwd: typeof body.cwd === "string" ? body.cwd : "/workspace",
+        env: body.env && typeof body.env === "object" ? body.env : {},
+        action: body.tarpit?.action ?? null,
+        state: body.tarpit?.state ?? null,
+        tokens: body.tarpit?.tokens ?? 0,
+        progress: body.tarpit?.progress ?? null,
+        gate: body.tarpit?.gate ?? null,
+        wait: Boolean(body.tarpit?.wait),
+      });
+      if (capOsAdmission.blocked) {
+        return Response.json(
+          {
+            ok: false,
+            blocked: true,
+            errno: "EPERM",
+            blockSource: capOsAdmission.source,
+            capOs: capOsAdmission,
+            error: `Blocked by ${capOsAdmission.source} (-EPERM): ${capOsAdmission.codes.join(", ")}`,
+          },
+          {
+            status: 403,
+            headers: {
+              "x-cap-os-verdict": capOsAdmission.receipt.verdict,
+              "x-cap-os-receipt": capOsAdmission.receipt.entryHash,
+            },
+          }
         );
       }
       try {
@@ -9507,6 +9613,17 @@ async function computePreviewVisitorScope(request, target) {
 const getPreviewHost = (env, target) => env.SPORE.get(env.SPORE.idFromName(previewObjectHostName(target.scope, target.visitor)));
 const sendPreviewCode = createPreviewCodeSender({ find: findPreviewObjectCode });
 
+export class CapOsBrokerEntrypoint extends WorkerEntrypoint {
+  async invoke(capName, arg) {
+    return sporeCapBrokerRegistry.invoke({
+      roomId: this.ctx?.props?.roomId,
+      token: this.ctx?.props?.token,
+      capName,
+      arg,
+    });
+  }
+}
+
 export class PreviewObjects extends WorkerEntrypoint {
   host() {
     return getPreviewHost(this.env, this.ctx.props);
@@ -12701,9 +12818,46 @@ async function handleSporeWorkerFetch(request, env, ctx) {
       });
       return Response.json(data);
     }
+    if (url.pathname === "/api/cap-os/room" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const artifactSource = typeof body.artifactSource === "string" ? body.artifactSource : String(body.code || "");
+      const target = typeof body.target === "string" ? body.target : null;
+      const ownerNamedTargets = Array.isArray(body.ownerNamedTargets) ? body.ownerNamedTargets : target ? [target] : [];
+      const capabilities = {};
+      if (Array.isArray(body.grantEchoCaps)) {
+        for (const capName of body.grantEchoCaps) {
+          const clean = String(capName || "").trim();
+          if (clean) {
+            capabilities[clean] = createLinearCapability(clean, target || "spore:room", async (arg) => ({
+              ok: true,
+              cap: clean,
+              target: target || "spore:room",
+              arg,
+            }));
+          }
+        }
+      }
+      const data = await runInSporeZeroAmbientRoom({
+        env,
+        ctx,
+        artifactSource,
+        target,
+        ownerNamedTargets,
+        capabilities,
+        verifySnippet: typeof body.verifySnippet === "string" ? body.verifySnippet : null,
+      });
+      return Response.json(data, { status: data.ok ? 200 : data.errno === "TargetNotNamed" || data.errno === "AmbientBlocked" ? 403 : 400 });
+    }
     if (url.pathname === "/api/v8/eval" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
-      const data = await evalInV8Loader({ env, code: body.code });
+      const data = await evalInV8Loader({
+        env,
+        code: body.code,
+        zeroAmbient: Boolean(body.zeroAmbient),
+        makeCapBrokerStub: ctx?.exports?.CapOsBrokerEntrypoint
+          ? ({ roomId, token }) => ctx.exports.CapOsBrokerEntrypoint({ props: { roomId, token } })
+          : null,
+      });
       recordSporeEvent(env, {
         event: "v8_eval",
         target: sanitizeBoxName(url.searchParams.get("box") || "v8-sidecar"),
