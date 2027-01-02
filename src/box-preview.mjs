@@ -228,6 +228,8 @@ export async function serveBoxLivePreview({
   isolateScope = "",
   visitorScope = "",
   createObjects = null,
+  readSecrets,
+  startObjects = null,
   waitUntil = null,
   timing = null,
 }) {
@@ -276,6 +278,8 @@ export async function serveBoxLivePreview({
       appBase,
       isolateScope,
       visitorScope,
+      readSecrets,
+      startObjects,
       waitUntil,
       timing,
     });
@@ -474,7 +478,7 @@ async function buildSharedPreviewCode({ workspace, entryPath, prebuiltBucket, ha
   return { mainModule, modules, vars: config?.vars, secretNames: hasObjects ? readScratchSecrets(workspace) : [] };
 }
 
-async function buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath, prebuiltBucket, objects, readSecrets = (names) => objects.secretValues(names), waitUntil = null, timing = null }) {
+async function buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath, prebuiltBucket, objects, readSecrets = (names) => objects.secretValues(names), startObjects = null, waitUntil = null, timing = null }) {
   timing?.mark("wait");
   let code = PREVIEW_CODE_CACHE.get(codeKey);
   if (!code) {
@@ -485,6 +489,7 @@ async function buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath, prebu
   }
   const { mainModule, modules, vars, secretNames } = code;
   timing?.mark("build");
+  if (secretNames.length > 0) {startObjects?.();}
   const secrets = secretNames.length > 0 ? await readSecrets(secretNames) : {};
   timing?.mark("secrets");
   if (timing) {timing.usesObjectHost = secretNames.length > 0;}
@@ -553,6 +558,8 @@ async function runWorkerPreviewInLoader({
   appBase = "",
   isolateScope = "",
   visitorScope = "",
+  readSecrets,
+  startObjects = null,
   waitUntil = null,
   timing = null,
 }) {
@@ -594,6 +601,7 @@ async function runWorkerPreviewInLoader({
   const hasDocument = STATIC_ENTRY_CANDIDATES.some((candidate) => workspace.has(candidate)) || workspace.has("README.md");
   const isRoot = normalizeRoute(subpath) === "/";
   try {
+    const target = { scope: scopeLabel, visitor: visitorKey, entryPath, isolateId };
     const worker = loader.get(isolateId, () => buildPreviewWorkerCode({
       codeKey: previewCodeKey(scopeLabel, entryPath, contentHash, hasObjects),
       readWorkspace: () => workspace,
@@ -601,7 +609,9 @@ async function runWorkerPreviewInLoader({
       prebuiltBucket,
       waitUntil,
       timing,
-      objects: hasObjects ? createObjects({ scope: scopeLabel, visitor: visitorKey, entryPath, isolateId }) : null,
+      readSecrets,
+      startObjects: startObjects && (() => startObjects(target)),
+      objects: hasObjects ? createObjects(target) : null,
     }));
     const entrypoint = worker.getEntrypoint();
     const headers = new Headers();

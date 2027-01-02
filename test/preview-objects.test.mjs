@@ -5,6 +5,7 @@ import { findPreviewObjectCode, storePreviewObjectCode, loadPreviewObjectWorker,
 import { attachPreviewBindings } from "../src/preview-assets.mjs";
 import { createPreviewTiming } from "../src/preview-timing.mjs";
 import { PREBUILT_MANIFEST, sha256Hex } from "../src/preview-prebuilt.mjs";
+import { createPreviewSecretReader } from "../src/preview-secrets.mjs";
 import { PREVIEW_OBJECTS_ENV, PREVIEW_TICKET_HEADER, createPreviewObjectHost, previewObjectHostName, readObjectBindings } from "../src/preview-objects.mjs";
 
 const objects = [{ binding: "BOX", className: "Box" }];
@@ -168,6 +169,15 @@ test("visitors and their Durable Objects share one build but never bindings or s
   await serveBoxLivePreview({ env, boxName: "share", isolateScope: "share", visitorScope: "cat", fileMap: files, createObjects: (props) => stubFor(props.visitor), timing });
   assert.deepEqual([Object.keys(timing.stages), timing.usesObjectHost], [["wait", "build", "secrets", "run"], true]);
   state.codes.pop();
+  const started = [];
+  const derived = createPreviewSecretReader({ key: "a".repeat(64), visitor: "dan" });
+  const noStored = { secretValues: () => assert.fail("derived secrets need no stored ones") };
+  const response = await serveBoxLivePreview({ env, boxName: "share", isolateScope: "share", visitorScope: "dan", fileMap: files, createObjects: () => noStored, readSecrets: derived, startObjects: (target) => {started.push(target); return new Promise(() => {});} });
+  const page = state.codes.pop();
+  assert.deepEqual([response.status, started.length, started[0].visitor, started[0].isolateId, page.env.TOKEN], [200, 1, "dan", page.id, (await derived(["TOKEN"])).TOKEN]);
+  assert.equal(JSON.stringify(page.env).includes("a".repeat(64)), false);
+  await loadPreviewObjectWorker({ env, target: started[0], readFileMap: () => assert.fail("a cached build needs no files"), objects: noStored, readSecrets: derived }).getEntrypoint().fetch();
+  assert.equal(state.codes.pop().env.TOKEN, page.env.TOKEN);
   const [ann, bob, object] = state.codes;
   const known = targets.at(-1);
   const code = findPreviewObjectCode(known);
