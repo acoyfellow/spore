@@ -251,7 +251,7 @@ export function renderSporeEmbedPlayerHtml({
 </head>
 <body>
 <main>
-<iframe src="${escapeHtml(fullAppUrl)}" title="${safeTitle}" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation allow-downloads allow-modals allow-pointer-lock" allow="fullscreen; autoplay" referrerpolicy="no-referrer"></iframe>
+<iframe src="${escapeHtml(fullAppUrl)}" title="${safeTitle}" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation allow-downloads allow-modals allow-pointer-lock" allow="microphone; camera; fullscreen; autoplay; clipboard-read; clipboard-write" referrerpolicy="no-referrer"></iframe>
 <a class="pill" href="${escapeHtml(fullRepoUrl)}" target="_blank" rel="noopener noreferrer">
   <span class="dot"></span>
   <span>${safeTitle}</span>

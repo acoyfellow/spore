@@ -80,3 +80,18 @@ test("resolveCustomDomainMount maps wildcard <box>--<owner>-spore.customer0.dev"
   assert.equal(resolvePublicAppOrigin("acoyfellow", "tiny-multimodal"), "https://tiny-multimodal.customer0.dev");
   assert.equal(resolvePublicAppOrigin("acoyfellow", "a".repeat(60)), null);
 });
+
+test("isolatePreview strips frame-ancestors from app CSP so /preview iframe never breaks", () => {
+  const res = isolatePreview(
+    new Response("<h1>hi</h1>", {
+      headers: {
+        "content-type": "text/html",
+        "content-security-policy": "default-src 'self'; frame-ancestors 'none'; script-src 'self'",
+      },
+    })
+  );
+  const csp = res.headers.get("content-security-policy") || "";
+  assert.equal(/frame-ancestors/i.test(csp), false);
+  assert.match(csp, /default-src 'self'/);
+  assert.match(csp, /sandbox allow-scripts/);
+});

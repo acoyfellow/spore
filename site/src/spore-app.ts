@@ -3594,6 +3594,7 @@ export const SporeApp = Html.component({
                           .key(`app-${activeBox}-${typed.shell.displayRev}`)
                           .attr("src", `${typed.branchParent ? previewPath(displayOwner, typed.branchParent, activeBox) : mountPath(displayOwner, displayRepo)}?rev=${typed.shell.displayRev}&scout=1`)
                           .attr("title", `Live app for ${activeBox}`)
+                          .attr("allow", "microphone; camera; fullscreen; autoplay; clipboard-read; clipboard-write")
                           .class("h-full w-full border-0 bg-[var(--sp-base)] block")
                           .children(""),
                     onShellAction: (action, arg = "") => AppMessage.ShellActionTriggered({ action, arg }),
