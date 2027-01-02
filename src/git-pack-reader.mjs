@@ -9,7 +9,7 @@ export const PACK_READER_LIMITS = Object.freeze({
   objects: 50_000,
   objectBytes: 24 * 1024 * 1024,
   cacheBytes: 8 * 1024 * 1024,
-  files: 1000,
+  files: 5000,
   fileBytes: 1500 * 1024,
   totalBytes: 24 * 1024 * 1024,
 });
@@ -249,7 +249,8 @@ export async function readCommitTree(index, commitOid, limits = PACK_READER_LIMI
         continue;
       }
       total += blob.length;
-      if (files.size >= limits.files || total > limits.totalBytes) {throw new Error("Git tree is too large for a workspace");}
+      if (files.size >= limits.files) {throw new Error(`This repo has more than ${limits.files.toLocaleString("en-US")} files, the most a workspace holds`);}
+      if (total > limits.totalBytes) {throw new Error(`This repo has more than ${Math.floor(limits.totalBytes / 1024 / 1024)} MB of files, the most a workspace holds`);}
       files.set(path, entry.oid);
     }
   }
