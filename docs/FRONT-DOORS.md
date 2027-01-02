@@ -9,14 +9,14 @@ That keeps speed, safety (`kw_warden` + Sundog Warden), lazy 9p mounts (`/repo` 
 ```text
 src/core/
   schema.mjs   — Effect v4 Schema definitions + SporeError (Data.TaggedError)
-  service.mjs  — SporeBox Context.Service + 26 canonical operations + runSporeOperation
+  service.mjs  — SporeBox Context.Service + 34 canonical operations + runSporeOperation
   live.mjs     — Single Effect Layer wired to LinuxBox Durable Object + R2 + SQLite
   openapi.mjs  — Effect v4 HttpApi + OpenApi.fromApi() -> live OpenAPI 3.1 + /api discovery
 
 Thin front doors on top:
   Browser      — site/ (effect/ui + cloudterm) at /
   REST API     — /api/* + /api discovery + /openapi.json
-  MCP          — /mcp (Streamable HTTP JSON-RPC, all 26 tools generated from Schema)
+  MCP          — /mcp (Streamable HTTP JSON-RPC, core tools generated from Schema + Crew/Preview/GitHub tools)
   WebSocket    — /ws?box=NAME (JSON frames or format=raw interactive terminal)
   CLI / SSH    — bin/spore.mjs (exec, semguard, ssh, mount, diff, bins, rewind, fork, race, receipts)
 ```
@@ -24,7 +24,7 @@ Thin front doors on top:
 ## The 5 Front Doors
 
 ### 1. Browser (`/`)
-Open `https://spore.customer0.dev/`, pick any of the 11 spores, and run commands inside `cloudterm`. Click any starter command or type `exit` to return to the picker.
+Open `https://spore.customer0.dev/`, pick any public Spore, and run commands inside `cloudterm`. Click any starter command or type `exit` to return to the picker.
 
 ### 2. HTTP REST API (`/api` & `/openapi.json`)
 Inspect all doors and operations:
@@ -42,7 +42,7 @@ curl -sS -X POST "https://spore.customer0.dev/api/exec?box=demo" \
   -d '{"cmd":"micropython -c \"print(sum(x*x for x in range(10)))\""}'
 ```
 
-### 3. Complete MCP (`/mcp`, 26 tools)
+### 3. Complete MCP (`/mcp`, 34 core + Crew/Preview/GitHub tools)
 Point Claude Code, Pi, Cursor, or any Streamable HTTP MCP client at:
 
 ```json
@@ -55,8 +55,8 @@ Point Claude Code, Pi, Cursor, or any Streamable HTTP MCP client at:
 }
 ```
 
-All 26 tools are generated directly from `src/core/schema.mjs`:
-`exec` (with optional `shadow` and `semguardGate`), `eval_js`, `read_file`, `write_file`, `list_files`, `mount_repo`, `repo_diff`, `list_spores`, `bins_status`, `history`, `rewind`, `fork`, `race`, `receipts`, `amber`, `reset`, `net_policy`, `net_fetch`, `warm_bins`, `r2_status`, `snapshot_save`, `snapshot_restore`, `swarm`, `mcpfs_status`, `mcpfs_mount`, `semguard_check`.
+All 34 core tools are generated directly from `src/core/schema.mjs`:
+`exec` (with optional `shadow` and `semguardGate`), `eval_js`, `read_file`, `write_file`, `list_files`, `mount_repo`, `repo_diff`, `list_spores`, `bins_status`, `history`, `rewind`, `fork`, `race`, `receipts`, `amber`, `reset`, `net_policy`, `net_fetch`, `warm_bins`, `r2_status`, `snapshot_save`, `snapshot_restore`, `swarm`, `mcpfs_status`, `mcpfs_mount`, `semguard_check`, `write_files`, `spore_graph`, `git_status`, `git_log`, `language_exec`, `mcpfs_mint_passport`, `scout_check`, `browser_action`.
 
 ### Whole-Program Datalog Commit Gate (`semguard`)
 Spore bundles [`semguard`](https://semguard.leostera.dev/) ([`leostera/semguard`](https://github.com/leostera/semguard)) lazily at `/opt/spore/semguard` and exposes it through every front door:

@@ -49,7 +49,7 @@ When you create a blank Linux 7.3 Spore, `/workspace` is seeded with four starte
 
 - **To run `main.sh` (or any command):** open the terminal (`⌃\``) and run `sh main.sh` (or call `POST /api/exec?box=<name>` / MCP `exec`).
 - **Live Vite HMR & instant Display (no dev-server container):**
-  - Save a file in the browser editor, `git push`, write from the terminal, or let an agent edit over MCP — Spore broadcasts changes over WebSocket and hot-reloads modules in the live Display (`/preview/<name>`) without running a container or waiting on a build queue.
+  - Save a file in the browser editor, `git push`, write from the terminal, or let an agent edit over MCP — Spore broadcasts changes over WebSocket and hot-reloads modules in the live Display (`/apps/<handle>/<name>/`) without running a container or waiting on a build queue.
   - **Vite / TypeScript ESM apps** (`vite.config.*`, `index.html` + `src/*.ts|tsx`) resolve and transform on the fly straight from DO SQLite with live HMR.
   - **`index.html`** renders directly in Display; **`worker.js`** executes live inside an isolated Cloudflare Worker (`env.LOADER`).
 
@@ -59,7 +59,7 @@ When you create a blank Linux 7.3 Spore, `/workspace` is seeded with four starte
 
 | Path | Backing store | Persistence |
 | --- | --- | --- |
-| `/workspace` | Durable Object SQLite (also the Git repo at `/git/<name>.git`) | Persistent per Spore, shown in the file explorer |
+| `/workspace` | Durable Object SQLite (also the Git repo at `/<handle>/<name>.git`) | Persistent per Spore, shown in the file explorer |
 | `/repo` | Lazy 9p GitHub mount (`POST /api/repo/mount`) | On-demand reads + copy-on-write overlay (`GET /api/repo/diff`) |
 | `/mnt/r2` | Read/write 9p mount backed by the Spore's R2 prefix | Persistent across resets/reboots |
 | `/mnt/mcp/<name>` | Plan 9 MCP filesystem mount (e.g. `/mnt/mcp/cfdocs`) | Live remote MCP tools/resources as files |
@@ -88,7 +88,7 @@ ls -la /mnt/r2
 Push or pull `/workspace` over standard Git Smart HTTP:
 
 ```sh
-git clone https://spore.customer0.dev/git/<spore-name>.git
+git clone https://spore.customer0.dev/<handle>/<spore-name>.git
 ```
 
 Connect an AI agent over Streamable HTTP MCP:
@@ -96,3 +96,10 @@ Connect an AI agent over Streamable HTTP MCP:
 ```text
 https://spore.customer0.dev/mcp?box=<spore-name>
 ```
+
+---
+
+## 6. Crew Passports & Isolated App Origins
+
+- **Crew Passports:** Enroll scoped agent tokens (`spk_...`) via `POST /api/crew/enroll` and issue time-bounded grants via `POST /api/crew/agents/:id/grants`. Both support `allowPaths` / `denyPaths` globs (deny-over-allow, `..` traversal rejected) and `shellless: true` (blocks `exec` with `403 FORBIDDEN_SHELLLESS_PASSPORT` while keeping `read_file`, `write_file`, `write_files`, and `git_commit`).
+- **Isolated App Origins:** `/apps/<handle>/<name>/` runs inside a `sandbox` CSP so untrusted previews share no origin with `spore.customer0.dev`. Custom domains (e.g. `trycosmic.dev`, `code-vad-wasm.customer0.dev`) drop the `sandbox` CSP so `getUserMedia()`, `localStorage`, and `ServiceWorker` work normally.

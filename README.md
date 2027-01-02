@@ -20,9 +20,10 @@ Spore collapses the entire stack into **one primitive**:
 
 > **Spore = Repo = Box** — one URL (`/<handle>/<name>`), backed by one Durable Object.
 
-- **Push code, get a living machine.** `git clone` and `git push` read and write `/workspace` directly in DO SQLite. Every commit updates the live filesystem, triggers WebSocket push events (`/ws/events`), and can promote through a gated live preview (`/preview/<name>`, `/live/<name>`).
-- **Fork a workspace.** Sign in and choose **Fork** to copy the current files into a new private spore. Commit history and running processes are not copied. Existing names are rejected.
-- **Built for humans and agents on the exact same state.** Open the browser workbench, attach a streaming `/dev/pts/0` terminal, push over Git, hit the OpenAPI HTTP endpoints, or connect any MCP client to `/mcp?box=<name>`. Every door mutates the same transactional Durable Object.
+- **Push code, get a living machine.** `git clone` and `git push` read and write `/workspace` directly in DO SQLite (`spore-git`). Every commit updates the live filesystem, pushes WebSocket events (`/ws/events`), and updates the live app preview (`/apps/<handle>/<name>/`).
+- **Fork a workspace.** Sign in and choose **Fork** to copy the current files into a new private Spore. Existing names are rejected.
+- **Built for humans and agents on the exact same state.** Open the browser workbench, attach a streaming `/dev/pts/0` terminal, push over Git, hit the OpenAPI HTTP endpoints, or connect any MCP client to `/mcp?box=<handle>/<name>`. Every door mutates the same transactional Durable Object.
+- **Scoped agent autonomy.** Issue Ed25519 **Crew Passports** with role ceilings, box patterns, path-glob `allowPaths`/`denyPaths` + TTL grants, and `shellless` mode (read/write/diff/commit without `exec`), plus double-agreement merge gates and GitHub App publishing.
 - **Proof at the kernel boundary.** Every execution can be dry-run (`shadow: true`), rewound (`rewind`), gated by whole-program Datalog rules (`semguard`), enforced synchronously at real Linux syscalls (`openat`, `execve`, `connect` via `kw_warden` + 8-byte temporal bitboard), and sealed into an Ed25519 hash-chained receipt.
 - **Yours to run anywhere.** Deploy a standalone private cell for yourself or your company with zero dependency on a central hub (`SPORE_PRIVATE_MODE`, `SPORE_ALLOWED_DOMAINS`, `SPORE_ALLOWED_EMAILS`, or Cloudflare Access).
 
@@ -35,7 +36,7 @@ Pick the runtime when creating a Spore at [`/new`](https://spore.customer0.dev/n
 | Runtime | What boots inside your Spore |
 | --- | --- |
 | **Linux 7.3 DO** | Full Linux 7.3 `aarch64` Wasm guest (`unkernel`), `/dev/pts/0` PTY, DO SQLite `/workspace`, static `jq` / `qjs` / `sqlite3`, plus lazy R2 `/opt/spore` toolchain (`tcc`, `semguard`, `micropython`, `lua`, `janet`, `esbuild`, `rg`, `valkey`, `nats`, `typst`, `cadical`, `opa`, `spored`, `atomvm`). |
-| **V8 Worker Loader** | Zero-egress JavaScript/TypeScript dynamic isolate via `env.LOADER` with instant `/preview/<name>` execution. |
+| **V8 Worker Loader** | Zero-egress JavaScript/TypeScript dynamic isolate via `env.LOADER` with instant `/apps/<handle>/<name>/` execution. |
 | **Mario Bytecode VM** | Zero-JIT, gas-metered, freeze-and-resume bytecode VM compiled live with `tcc` inside Linux 7.3. |
 | **Circuit Box** | Deterministic fixed-shape neural & policy circuits with bit-exact rewind and first-divergence verification. |
 | **Darwin / XNU Edge** | Browser-tethered Darwin 25.6 (`xnu-edge`) dual-kernel workspace paired with a deterministic Linux DO. |
@@ -46,21 +47,23 @@ Pick the runtime when creating a Spore at [`/new`](https://spore.customer0.dev/n
 
 Every Spore exposes the same Effect v4 core (`src/core/`) over five thin doors:
 
-1. **Web Workbench (`/<handle>/<name>`)** — Pure `effect/ui` + Tailwind v4. Toggle the nested File Explorer (`⌘B`), read/edit/create files, open split Code + Display (`◫`), stream a multi-tab live `/dev/pts/0` terminal (`⌃\``), and manage Git, collaborators, history, RAM snapshots, and traces inside one unified `Settings ⌘K` modal. Live changes push automatically over `/ws/events` — zero refresh buttons.
-2. **Two-Way Git Smart HTTP (`/git/<name>.git`)** — Standard `git clone` and `git push` directly against DO SQLite.
-3. **Streamable HTTP MCP (`/mcp?box=<name>`)** — 27 typed tools with generated JSON schemas for coding agents.
-4. **HTTP REST + OpenAPI 3.1 (`/api/*`, `/openapi.json`)** — Execute commands, read/write files, fork sibling DOs, rewind history, inspect traces, and verify receipts.
+1. **Web Workbench (`/<handle>/<name>`)** — Pure `effect/ui` + Tailwind v4. Toggle the nested File Explorer (`⌘B`), read/edit/create files, open split Code + Display (`◫`), stream a multi-tab live `/dev/pts/0` terminal (`⌃\``), and manage Git, collaborators, history, RAM snapshots, and traces inside `Settings ⌘K`. Live changes push automatically over `/ws/events`.
+2. **Two-Way Git Smart HTTP (`/<handle>/<name>.git`)** — Standard `git clone` and `git push` backed by `spore-git` persistent DO packs.
+3. **Streamable HTTP MCP (`/mcp?box=<handle>/<name>`)** — 34 core workspace operations generated from Effect v4 schemas, plus preview, Crew Passport, and GitHub publish tools (with compact 4-tool discovery mode).
+4. **HTTP REST + OpenAPI 3.1 (`/api/*`, `/openapi.json`)** — Execute commands, read/write files, fork sibling DOs, rewind history, inspect traces, manage Crew Passports, and verify receipts.
 5. **WebSocket PTY & CLI (`/ws/pty`, `/ws`, `bin/spore.mjs`)** — Real interactive terminal streaming, shared rooms (`?session=<room>`), and terminal CLI access.
 
 ---
 
 ## Try It in 30 Seconds
 
+Set `SPORE_TOKEN` to your Git/API bearer token or Crew Passport (`spk_...`) when mutating your own Spores:
+
 ### Push and pull a live Spore over Git
 
 ```bash
-git clone https://spore.customer0.dev/git/demo.git
-cd demo
+git clone https://spore.customer0.dev/<handle>/<name>.git
+cd <name>
 echo "hello from a Durable Object" > hello.txt
 git add hello.txt
 git commit -m "seed workspace"
@@ -71,24 +74,25 @@ git push origin main
 
 ```bash
 URL="https://spore.customer0.dev"
+AUTH="Authorization: Bearer $SPORE_TOKEN"
 
 # Write a file into /workspace before the VM even boots
-curl -sS -X PUT "$URL/api/files/data.json?box=demo" \
-  -d '{"nums":[10,20,12]}'
+curl -sS -X PUT "$URL/api/files/data.json?box=<name>" \
+  -H "$AUTH" -d '{"nums":[10,20,12]}'
 
 # Execute inside Linux 7.3 aarch64
-curl -sS -X POST "$URL/api/exec?box=demo" \
-  -H 'content-type: application/json' \
+curl -sS -X POST "$URL/api/exec?box=<name>" \
+  -H "$AUTH" -H 'content-type: application/json' \
   -d '{"cmd":"uname -srm && jq \".nums | add\" /workspace/data.json"}'
 
-# From an authenticated client, replace OWNER with the source profile handle
-curl -sS -X POST "$URL/api/fork?box=demo&owner=OWNER" \
-  -H 'content-type: application/json' \
-  -d '{"to":"demo-experiment"}'
+# Fork into a sibling private Spore
+curl -sS -X POST "$URL/api/fork?box=<name>&owner=<handle>" \
+  -H "$AUTH" -H 'content-type: application/json' \
+  -d '{"to":"<name>-experiment"}'
 
 # Run whole-program Datalog checks via /opt/spore/semguard
-curl -sS -X POST "$URL/api/semguard/check?box=demo" \
-  -H 'content-type: application/json' \
+curl -sS -X POST "$URL/api/semguard/check?box=<name>" \
+  -H "$AUTH" -H 'content-type: application/json' \
   -d '{"root":"/workspace"}'
 ```
 
@@ -97,14 +101,22 @@ curl -sS -X POST "$URL/api/semguard/check?box=demo" \
 Point any Streamable HTTP MCP client at:
 
 ```text
-https://spore.customer0.dev/mcp?box=demo
+https://spore.customer0.dev/mcp?box=<handle>/<name>
 ```
 
 Inspect every available door and schema at [`/openapi.json`](https://spore.customer0.dev/openapi.json) and [docs/FRONT-DOORS.md](./docs/FRONT-DOORS.md).
 
 ---
 
-## Product Surface (7 Clean Routes)
+## Agent Governance, Custom Origins & Publishing
+
+- **Crew Passports (`src/crew-passports.mjs`):** Enroll Ed25519 agent passports (`builder`, `reviewer`, `redteam`, `scout`, `seat`) with box pattern scopes, path-glob `allowPaths`/`denyPaths` + TTL grants (`403 FORBIDDEN_PATH_SCOPE` on out-of-lane reads/writes or `..` traversal), `shellless` mode (`403 FORBIDDEN_SHELLLESS_PASSPORT` on `exec`), signed `record_verdict` attestations, and a double-agreement merge gate.
+- **Isolated App Origins (`src/custom-domains.mjs`):** Public previews under `/apps/<handle>/<name>/` run in a `sandbox` CSP so untrusted apps share no origin with `spore.customer0.dev`. Attaching a custom domain (or `*-spore.customer0.dev`) serves the app on its own non-opaque origin without `sandbox` CSP, enabling `getUserMedia()`, `localStorage`, and `ServiceWorker`.
+- **GitHub App Publishing (`src/github-publish.mjs`):** Check sync status (`github_sync_status`) and publish clean commits to GitHub (`github_publish`) using per-box App installation metadata.
+
+---
+
+## Product Surface
 
 | Route | Purpose |
 | --- | --- |
@@ -112,7 +124,8 @@ Inspect every available door and schema at [`/openapi.json`](https://spore.custo
 | `/explore` | Public community feed — search, sort, star, and fork live Spores |
 | `/<handle>` | Public profile — pinned Spores, repositories, starred Spores, clone URLs |
 | `/<handle>/<name>` | Unified Spore Workbench — Display, File Tree, Code Editor, Split View, PTY, `Settings ⌘K` |
-| `/new` | Create a private or public Spore across all 5 runtimes |
+| `/apps/<handle>/<name>/` | Live app / preview (`index.html`, Vite ESM HMR, or `worker.js` via `env.LOADER`) |
+| `/new` | Create a private or public Spore across all 5 runtimes or import from GitHub |
 | `/account` | Profile settings, Light/Dark appearance, and Private Cell configuration |
 | `/docs` | Front doors, Plan 9 mounts, bindings, Git Smart HTTP, and self-hosting guide |
 
@@ -131,7 +144,9 @@ npm install
 npm run deploy
 ```
 
-`npm install` runs `scripts/prepare.mjs` to stage `vendor/unkernel.wasm`, `vendor/amber/dq.wasm`, and SHA-256-verified static `aarch64` `jq`, `qjs`, and `sqlite3` binaries (`~8.1 MiB` gzipped total — fits comfortably under the Workers Paid 10 MiB limit).
+`npm install` runs `scripts/prepare.mjs` to stage `vendor/unkernel.wasm`, `vendor/amber/dq.wasm`, and SHA-256-verified static `aarch64` `jq`, `qjs`, and `sqlite3` binaries. The compiled Worker bundle is **`~3.5 MiB` gzipped** (comfortably under the Workers Paid 10 MiB limit).
+
+Production deploys of `spore.customer0.dev` run exclusively from canonical Spore Git via `node scripts/deploy-from-spore.mjs` (plus `workers/site-ssr/wrangler.jsonc` when `site/` changes).
 
 ### Lock down your cell
 
@@ -181,7 +196,7 @@ LinuxBox Durable Object
 ```bash
 npm run dev       # Local Worker + Vite frontend
 npm run verify    # Full gate: oxlint, ADR guards, formal model specs, drift lock,
-                  # semguard (4 Datalog rules), 562 unit tests, 17 golden E2E/fuzz tests,
+                  # semguard (Datalog rules), unit tests, golden E2E/fuzz tests,
                   # site TypeScript check, and Vite production build
 ```
 
@@ -190,6 +205,17 @@ End-to-end 5-door parity check against any deployed cell:
 ```bash
 node scripts/verify-doors.mjs https://spore.customer0.dev
 ```
+
+---
+
+## Documentation
+
+- [docs/USING-SPORE.md](./docs/USING-SPORE.md) — Creating Spores, GitHub import vs. lazy `/repo` mount, previews, and filesystem layout
+- [docs/FRONT-DOORS.md](./docs/FRONT-DOORS.md) — Effect v4 core, REST/OpenAPI, MCP, WebSocket PTY, and CLI reference
+- [docs/POLYGLOT-FIELD-NOTE.md](./docs/POLYGLOT-FIELD-NOTE.md) — Running polyglot toolchains inside Linux 7.3 Wasm
+- [docs/cross-cell-branch-pr.md](./docs/cross-cell-branch-pr.md) — Branch Spores, Crew Passports, and merge gates
+- [docs/hibernate-design.md](./docs/hibernate-design.md) — Kernel RAM snapshot & hibernation design
+- [docs/adr/](./docs/adr/) — Architecture Decision Records (`ADR-001` through `ADR-008`)
 
 ---
 
@@ -204,7 +230,7 @@ node scripts/verify-doors.mjs https://spore.customer0.dev
 
 ## Honest Limits
 
-- **Cloudflare Workers Paid plan** is required for SQLite Durable Objects and the `~4.96 MiB` gzipped Worker bundle (10 MiB limit).
+- **Cloudflare Workers Paid plan** is required for SQLite Durable Objects and the `~3.5 MiB` gzipped Worker bundle (10 MiB limit).
 - **64 MiB guest RAM & `jit: false`:** Binaries inside the Linux Wasm guest (`/opt/spore`) must be static `aarch64-linux-musl` executables without JIT. Heavy native/JIT workloads belong on dedicated compute or Spore's local `gvx` bridge (`scripts/gvx-spore-bridge.mjs`).
 - **Persistence boundary:** `/workspace`, commit history, and saved RAM page-delta snapshots persist in DO SQLite; `/tmp` and ephemeral rootfs changes reset on VM reboot or DO eviction.
 - **Airgapped by default:** Outbound guest network is denied unless explicitly allowlisted through the host HTTP proxy (`src/net-proxy.mjs`), which cuts off automatically on secret taint.
