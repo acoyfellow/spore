@@ -8,7 +8,7 @@ const SEAL_PATH = "/.spore/imprint-seal.json";
 const COW_PATH = "/.spore/cow-base.json";
 const MAX_LINE_INDEX_BYTES = 512 * 1024;
 
-function readSealedCommit(store) {
+export function readSealedCommit(store) {
   const bytes = store.readFile(SEAL_PATH);
   if (!bytes) {return "";}
   try {
@@ -18,7 +18,7 @@ function readSealedCommit(store) {
   }
 }
 
-function workspaceFiles(entries) {
+export function workspaceFiles(entries) {
   const files = new Map();
   for (const [path, entry] of entries) {
     const clean = String(path || "").replace(/^\/+/, "");
@@ -31,6 +31,10 @@ async function applyTree({ store, boxName, index, headOid }) {
   const before = store.captureMap();
   const current = workspaceFiles(before);
   const plan = await planWorkspaceSync({ index, commitOid: headOid, baseOid: readSealedCommit(store), current, overwrite: isUntouchedBlankScaffold(current) });
+  return applySyncPlan({ store, boxName, headOid, before, plan });
+}
+
+export async function applySyncPlan({ store, boxName, headOid, before, plan, branch = "main" }) {
   if (!plan.ok) {return { skipped: plan.skipped, path: plan.path };}
   for (const path of plan.deletes) {store.deletePath(`/${path}`);}
   for (const [path, content] of plan.writes) {
@@ -48,7 +52,7 @@ async function applyTree({ store, boxName, index, headOid }) {
     withLines: plan.bytes < MAX_LINE_INDEX_BYTES,
   });
   store.putFile(SEAL_PATH, new TextEncoder().encode(JSON.stringify(seal)));
-  store.commitStep("git_sync", "main", "ALLOW", before);
+  store.commitStep("git_sync", branch, "ALLOW", before);
   return {
     written: plan.writes.size,
     deleted: plan.deletes.length,

@@ -258,10 +258,10 @@ export async function readCommitTree(index, commitOid, limits = PACK_READER_LIMI
   return { files, skipped, bytes: total };
 }
 
-async function findConflict({ index, baseOid, next, local, limits }) {
+async function findConflict({ readBase, next, local }) {
   if (local.length === 0) {return "";}
-  if (index.stat(baseOid)?.type !== "commit") {return local[0];}
-  const base = await readCommitTree(index, baseOid, limits);
+  const base = await readBase();
+  if (!base) {return local[0];}
   const folders = new Set();
   for (const path of [...next.files.keys(), ...next.skipped]) {
     for (let at = path.indexOf("/"); at > 0; at = path.indexOf("/", at + 1)) {folders.add(path.slice(0, at));}
@@ -272,7 +272,17 @@ async function findConflict({ index, baseOid, next, local, limits }) {
 }
 
 export async function planWorkspaceSync({ index, commitOid, baseOid = "", current, overwrite = false, limits = PACK_READER_LIMITS }) {
-  const next = await readCommitTree(index, commitOid, limits);
+  return planTreeSync({
+    current,
+    overwrite,
+    next: await readCommitTree(index, commitOid, limits),
+    readBase: () => (index.stat(baseOid)?.type === "commit" ? readCommitTree(index, baseOid, limits) : null),
+    isCommitted: (hash) => index.has(hash),
+    readBlob: async (oid) => (await index.read(oid)).content,
+  });
+}
+
+export async function planTreeSync({ next, readBase, isCommitted, readBlob, current, overwrite = false }) {
   const { files, skipped, bytes: total } = next;
   const kept = new Set(skipped);
   const deletes = [];
@@ -281,15 +291,15 @@ export async function planWorkspaceSync({ index, commitOid, baseOid = "", curren
   for (const [path, bytes] of current) {
     const { hash } = await hashGitObject("blob", bytes ?? EMPTY);
     if (files.get(path) === hash) {unchanged.add(path);}
-    else if (!overwrite && !index.has(hash)) {
+    else if (!overwrite && !(await isCommitted(hash))) {
       local.push(path);
       continue;
     }
     if (!files.has(path) && !kept.has(path)) {deletes.push(path);}
   }
-  const conflict = await findConflict({ index, baseOid, next, local, limits });
+  const conflict = await findConflict({ readBase, next, local });
   if (conflict) {return { ok: false, skipped: "local_modifications", path: conflict };}
-  const readCommitted = async (path) => (files.has(path) ? (await index.read(files.get(path))).content : null);
+  const readCommitted = async (path) => (files.has(path) ? readBlob(files.get(path)) : null);
   const committed = new Map();
   for (const path of local) {committed.set(path, await readCommitted(path));}
   const writes = new Map();

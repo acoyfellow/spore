@@ -443,6 +443,7 @@ import {
   PUBLIC_READONLY_MCP_TOOLS,
   resolveAuthenticatedMcpBox,
 } from "./public-mcp-gate.mjs";
+import { syncArtifactsWorkspace } from "./artifacts-workspace-sync.mjs";
 import { createEngineWorkspaceSync } from "./engine-workspace-sync.mjs";
 import { createBusyPreviewResponse, readPreviewFiles } from "./preview-file-read.mjs";
 import { createPreviewFilePack, isPublicWorkspace } from "./preview-file-pack.mjs";
@@ -911,6 +912,11 @@ export class LinuxBox extends DurableObject {
 
   async previewObjectCall(target, className, key, method, args) {
     return await this.timePreviewStart(() => this.getPreviewObject(target, className, key)[method](...args));
+  }
+
+  describeSync() {
+    const engine = this.engineSync?.describe() || "idle";
+    return this.artifactsSyncState && /^(?:idle|no_engine_head)$/.test(engine) ? this.artifactsSyncState : engine;
   }
 
   syncEngineGit(options) {
@@ -4418,7 +4424,7 @@ export class LinuxBox extends DurableObject {
       const epoch = Number(this.workspaceStore.mutationEpoch || 0);
       if (!this.workspaceBootNonce) {this.workspaceBootNonce = crypto.randomUUID().slice(0, 8);}
       this.workspacePackSecret ||= crypto.randomUUID();
-      return Response.json({ ok: true, epochKey: `${step}-${epoch}-${this.workspaceBootNonce}`, packSecret: this.workspacePackSecret, engineSync: this.engineSync?.describe() || "idle" });
+      return Response.json({ ok: true, epochKey: `${step}-${epoch}-${this.workspaceBootNonce}`, packSecret: this.workspacePackSecret, engineSync: this.describeSync() });
     }
 
     if (url.pathname === "/files" && request.method === "GET") {
@@ -4559,77 +4565,28 @@ export class LinuxBox extends DurableObject {
         return Response.json({ ok: false, error: ensured.error || "Artifacts repo unavailable." }, { status: 404 });
       }
       const defaultBranch = String(body?.ref || ensured.info?.defaultBranch || "main");
-      let synced;
       try {
-        synced = await readArtifactsTreeFiles({
+        const out = await syncArtifactsWorkspace({
           repo: ensured.repo,
-          ref: defaultBranch,
-          maxFiles: 1000,
-          maxFileBytes: 1500 * 1024,
-          skipOversized: true,
-          concurrency: 16,
-        });
-      } catch (err) {
-        return Response.json({ ok: false, stage: "readArtifactsTreeFiles", error: String(err?.message || err) }, { status: 500 });
-      }
-      if (!synced?.ok || !synced.headOid) {
-        return Response.json({ ok: true, skipped: "empty_repo" });
-      }
-      const files = synced.files || {};
-      const out = await this.enqueue(async () => {
-        const currentMap = this.workspaceStore.captureMap();
-        const currentEntries = Object.create(null);
-        for (const [k, v] of currentMap.entries()) {
-          const clean = String(k || "").replace(/^\/+/, "");
-          if (clean && !clean.startsWith(".spore/")) {
-            currentEntries[clean] = v;
-          }
-        }
-        if (existingSealBytes && Object.keys(currentEntries).length > 0 && !isUntouchedBlankScaffold(currentEntries)) {
-          try {
-            const parsedSeal = JSON.parse(new TextDecoder().decode(existingSealBytes));
-            if (parsedSeal?.commitOid && parsedSeal?.sealHash) {
-              const currentSeal = await sealCommitImprint({
-                boxName: this.boxName,
-                commitOid: parsedSeal.commitOid,
-                fileMap: currentEntries,
-              });
-              if (currentSeal.sealHash !== parsedSeal.sealHash) {
-                return { skipped: "local_modifications", written: 0, deleted: 0 };
-              }
-            }
-          } catch {}
-        }
-        const nextSet = new Set(Object.keys(files));
-        let deleted = 0;
-        for (const oldPath of Object.keys(currentEntries)) {
-          if (!nextSet.has(oldPath)) {
-            this.workspaceStore.deletePath("/" + oldPath);
-            deleted += 1;
-          }
-        }
-        let written = 0;
-        for (const [relPath, content] of Object.entries(files)) {
-          const bytes = content instanceof Uint8Array ? content : new TextEncoder().encode(String(content ?? ""));
-          this.workspaceStore.putFile("/" + relPath, bytes);
-          written += 1;
-        }
-        const seal = await sealCommitImprint({
+          branch: defaultBranch,
           boxName: this.boxName,
-          commitOid: synced.headOid,
-          fileMap: files,
+          store: this.workspaceStore,
+          enqueue: (task) => this.enqueue(task),
+          skipHead: ifUnsealed ? this.artifactsBlockedHead : "",
         });
-        let sealJson = JSON.stringify(seal);
-        if (sealJson.length > 1500000) {
-          sealJson = JSON.stringify({ ...seal, lineIndex: [], lineIndexOmitted: true });
+        if (out.headOid) {
+          this.artifactsBlockedHead = out.skipped === "local_modifications" ? out.headOid : "";
+          this.artifactsSyncState = `${out.skipped || "synced"} ${out.headOid.slice(0, 12)}${out.path ? ` ${out.path}` : ""}`;
         }
-        this.workspaceStore.putFile("/.spore/imprint-seal.json", new TextEncoder().encode(sealJson));
-        this.workspaceStore.commitStep("git_sync", defaultBranch, "ALLOW", currentMap);
-        await this.flushGuestFsCache();
-        return { written, deleted, headOid: synced.headOid };
-      });
-      this.eventsHub.broadcast({ type: "files_changed", box: this.boxName, path: "/", step: this.workspaceStore.currentStep() });
-      return Response.json({ ok: true, box: this.boxName, branch: defaultBranch, ...out });
+        if (!out.skipped) {
+          await this.flushGuestFsCache();
+          this.eventsHub.broadcast({ type: "files_changed", box: this.boxName, path: "/", step: this.workspaceStore.currentStep() });
+        }
+        return Response.json({ ok: true, box: this.boxName, branch: defaultBranch, ...out });
+      } catch (error) {
+        this.artifactsSyncState = `failed: ${String(error?.message || error)}`;
+        return Response.json({ ok: false, error: String(error?.message || error) }, { status: 502 });
+      }
     }
 
     if (url.pathname === WORKSPACE_BUNDLE_ROUTE && request.method === "POST") {
