@@ -58,7 +58,7 @@ function walkFiles(dir, exts, out = []) {
     return out;
   }
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === "dist" || entry.name === ".cache") {
+    if (entry.name === "node_modules" || entry.name === "dist" || entry.name === ".cache" || entry.name === ".wrangler") {
       continue;
     }
     const full = path.join(dir, entry.name);

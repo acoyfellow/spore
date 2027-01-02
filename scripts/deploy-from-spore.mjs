@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runCasPreflight } from "./cas-deploy.mjs";
+import { verifySelfPreview } from "./check-self-preview.mjs";
 import { verifyReleaseCheckout } from "./verify-release-receipt.mjs";
 
 const SLASH = String.fromCharCode(47);
@@ -125,6 +126,7 @@ async function main() {
     } else {
       run("npm", ["run", "build"], { cwd: tmpDir, env });
     }
+    run("node", ["scripts/check-self-preview.mjs"], { cwd: tmpDir, env });
 
     if (dryRun) {
       const preflight = await runCasPreflight({ repoRoot: tmpDir, origin: CANONICAL_SPORE_ORIGIN });
@@ -140,8 +142,16 @@ async function main() {
     if (!preflight.ok) {
       throw new Error(`CAS preflight rejected (${preflight.code || preflight.status}): ${preflight.error}`);
     }
+    const previous = await fetch(`${CANONICAL_SPORE_ORIGIN}/health`).then((response) => response.json()).catch(() => null);
     run("npx", ["wrangler", "deploy"], { cwd: tmpDir, env });
-    const verified = await verifyProdHealth(CANONICAL_SPORE_ORIGIN, 3);
+    let verified;
+    let preview;
+    try {
+      preview = await verifySelfPreview({ origin: CANONICAL_SPORE_ORIGIN, commit: commitSha, isMain: ref === "main" });
+      verified = await verifyProdHealth(CANONICAL_SPORE_ORIGIN, 3);
+    } catch (error) {
+      throw new Error(`${commitSha} is live but failed its checks. ${String(error?.message || error)}. To roll back: npx wrangler rollback ${previous?.versionId || "<previous version>"}`, { cause: error });
+    }
     console.log(
       JSON.stringify(
         {
@@ -151,6 +161,7 @@ async function main() {
           commitSha,
           accountId,
           verified,
+          preview,
         },
         null,
         2

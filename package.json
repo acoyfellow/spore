@@ -40,6 +40,7 @@
     "predev": "npm run build",
     "dev": "wrangler dev",
     "deploy": "node scripts/deploy-from-spore.mjs",
+    "preview:self": "node scripts/check-self-preview.mjs",
     "deploy:cas": "node scripts/cas-deploy.mjs",
     "deploy:dry": "DRY_RUN=1 node scripts/deploy-from-spore.mjs",
     "verify:scroll": "node scripts/verify-scroll-claim.mjs",

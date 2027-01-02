@@ -53,6 +53,10 @@ function findMissingImport(files) {
   return "";
 }
 
+export function findUnresolvedImport({ modules }) {
+  return findMissingImport(new Map(Object.entries(modules).map(([path, value]) => [`${WORKER_FOLDER}/${path}`, toModule(value)])));
+}
+
 async function createImprint({ workspace, config, prebuilt, assetRoot, commit, isSource }) {
   const site = await hashSiteSources(workspace);
   if (!isSource && site.sourceImprintSha !== readSiteSourcesHash(workspace)) {throw new Error(`${assetRoot || "The site"} was built from different source files. Rebuild it and update the pinned copy`);}
