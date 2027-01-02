@@ -4,7 +4,8 @@ import { readBucketBindings } from "./preview-bucket.mjs";
 import { PREVIEW_OBJECTS_ENV, readObjectBindings } from "./preview-objects.mjs";
 import { attachPreviewBindings, readAssetConfig } from "./preview-assets.mjs";
 import { cspAllowsInlineScript, readPreflight, rebasePreviewHtml } from "./preview-urls.mjs";
-import { loadPrebuiltFiles, readBucketSeeds, readScratchSecrets } from "./preview-prebuilt.mjs";
+import { loadPinnedFiles } from "./preview-pin-pack.mjs";
+import { readBucketSeeds, readScratchSecrets } from "./preview-prebuilt.mjs";
 import { createPreviewCodeCache } from "./preview-code-cache.mjs";
 import { PREVIEW_COMPILER_VERSION, buildPreviewModuleGraph } from "./preview-modules.mjs";
 import {
@@ -227,6 +228,7 @@ export async function serveBoxLivePreview({
   isolateScope = "",
   visitorScope = "",
   createObjects = null,
+  waitUntil = null,
   timing = null,
 }) {
   const workspace = normalizeWorkspace(fileMap);
@@ -274,6 +276,7 @@ export async function serveBoxLivePreview({
       appBase,
       isolateScope,
       visitorScope,
+      waitUntil,
       timing,
     });
   }
@@ -461,9 +464,10 @@ async function hashPreviewWorkspace(isolateScope, entryPath, workspace) {
   return hex;
 }
 
-async function buildSharedPreviewCode({ workspace, entryPath, prebuiltBucket, hasObjects }) {
+async function buildSharedPreviewCode({ workspace, entryPath, prebuiltBucket, hasObjects, waitUntil, timing }) {
   const config = readWranglerConfig(workspace);
-  const prebuilt = await loadPrebuiltFiles(workspace, prebuiltBucket);
+  const prebuilt = await loadPinnedFiles(workspace, prebuiltBucket, { waitUntil });
+  timing?.mark("pins");
   const graph = await buildPreviewModuleGraph(workspace, entryPath, { rules: config?.rules, prebuilt });
   const seeds = readBucketSeeds(workspace);
   const bindings = { assets: readAssetConfig(config), objects: hasObjects ? readObjectBindings(config) : [], buckets: hasObjects ? readBucketBindings(config).map((item) => ({ ...item, seeds: seeds.get(item.binding) || [] })) : [] };
@@ -471,13 +475,13 @@ async function buildSharedPreviewCode({ workspace, entryPath, prebuiltBucket, ha
   return { mainModule, modules, vars: config?.vars, secretNames: hasObjects ? readScratchSecrets(workspace) : [] };
 }
 
-async function buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath, prebuiltBucket, objects, readSecrets = (names) => objects.secretValues(names), timing = null }) {
+async function buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath, prebuiltBucket, objects, readSecrets = (names) => objects.secretValues(names), waitUntil = null, timing = null }) {
   timing?.mark("wait");
   let code = PREVIEW_CODE_CACHE.get(codeKey);
   if (!code) {
     const workspace = await readWorkspace();
     timing?.mark("files");
-    code = await buildSharedPreviewCode({ workspace, entryPath, prebuiltBucket, hasObjects: Boolean(objects) });
+    code = await buildSharedPreviewCode({ workspace, entryPath, prebuiltBucket, hasObjects: Boolean(objects), waitUntil, timing });
     PREVIEW_CODE_CACHE.set(codeKey, code);
   }
   const { mainModule, modules, vars, secretNames } = code;
@@ -509,7 +513,7 @@ export function storePreviewObjectCode(target, code) {
   if (codeKey) {PREVIEW_CODE_CACHE.set(codeKey, code);}
 }
 
-export function loadPreviewObjectWorker({ env, target, readFileMap, objects, readSecrets, timing = null }) {
+export function loadPreviewObjectWorker({ env, target, readFileMap, objects, readSecrets, waitUntil = null, timing = null }) {
   const codeKey = readTargetCodeKey(target);
   const readWorkspace = async () => {
     const workspace = normalizeWorkspace(await readFileMap(target.scope));
@@ -518,7 +522,7 @@ export function loadPreviewObjectWorker({ env, target, readFileMap, objects, rea
     }
     return workspace;
   };
-  return env.LOADER.get(target.isolateId, () => buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath: target.entryPath, prebuiltBucket: env.SPORE_BINS, objects, readSecrets, timing }));
+  return env.LOADER.get(target.isolateId, () => buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath: target.entryPath, prebuiltBucket: env.SPORE_BINS, objects, readSecrets, waitUntil, timing }));
 }
 
 function previewCodeKey(scope, entryPath, contentHash, hasObjects) {
@@ -550,6 +554,7 @@ async function runWorkerPreviewInLoader({
   appBase = "",
   isolateScope = "",
   visitorScope = "",
+  waitUntil = null,
   timing = null,
 }) {
   const scopeLabel = isolateScope || box;
@@ -595,6 +600,7 @@ async function runWorkerPreviewInLoader({
       readWorkspace: () => workspace,
       entryPath,
       prebuiltBucket,
+      waitUntil,
       timing,
       objects: hasObjects ? createObjects({ scope: scopeLabel, visitor: visitorKey, entryPath, isolateId }) : null,
     }));

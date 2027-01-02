@@ -840,6 +840,7 @@ export class LinuxBox extends DurableObject {
         readFileMap: (scope) => readBoxWorkspaceFileMap(this.env, scope),
         timing: this.previewTiming,
         readSecrets: (names) => this.previewSecretValues(names),
+        waitUntil: (work) => this.ctx.waitUntil(work),
         objects: this.ctx.exports.PreviewObjects({ props: next }),
       }),
     });
@@ -8594,7 +8595,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
     }
     const visitorScope = await computePreviewVisitorScope(request, target);
     const timing = createPreviewTiming();
-    const options={timing,env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,isolateScope:target.box,visitorScope,
+    const options={timing,waitUntil:typeof ctx?.waitUntil === "function" ? (work)=>ctx.waitUntil(work) : null,env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,isolateScope:target.box,visitorScope,
       createObjects:ctx?.exports?.PreviewObjects && String(target.record?.ownerSub || "") !== ANON_OWNER_SUB ? (props)=>ctx.exports.PreviewObjects({props}) : null};
     const output=await serveBoxLivePreview(options);
     const tPreview = Date.now() - t0 - tAuth - tFiles;
