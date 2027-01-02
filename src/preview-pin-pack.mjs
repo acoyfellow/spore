@@ -27,14 +27,16 @@ function writePack(cache, url, entries, files) {
   return cache.put(url, new Response(body, { headers: PACK_HEADERS }));
 }
 
-export async function loadPinnedFiles(workspace, bucket, { waitUntil, open = openCache } = {}) {
+export async function loadPinnedFiles(workspace, bucket, { waitUntil, timing, open = openCache } = {}) {
   const entries = readPrebuiltEntries(workspace);
   const cache = waitUntil && entries.length > 1 ? await open().catch(() => null) : null;
   if (!cache) {return loadPrebuiltFiles(workspace, bucket);}
   const url = `${PACK_URL}${await sha256Hex(new TextEncoder().encode(JSON.stringify(entries.map(({ sha256, bytes }) => [sha256, bytes]))))}`;
   const packed = await readPack(cache, url, entries).catch(() => null);
+  timing?.mark("pack");
   if (packed) {return packed;}
   const files = await loadPrebuiltFiles(workspace, bucket);
+  timing?.mark("pins");
   waitUntil(writePack(cache, url, entries, files).catch(() => null));
   return files;
 }

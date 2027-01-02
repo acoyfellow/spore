@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loadPinnedFiles } from "../src/preview-pin-pack.mjs";
+import { createPreviewTiming } from "../src/preview-timing.mjs";
 import { PREBUILT_MANIFEST, PREBUILT_PREFIX, sha256Hex } from "../src/preview-prebuilt.mjs";
 
 const encode = (text) => new TextEncoder().encode(text);
@@ -36,9 +37,11 @@ async function setup(contents = { "a.mjs": "first", "b.wasm": "", "c/d.mjs": "th
 
 test("pinned files are read once, then come from one cached pack", async () => {
   const { contents, state, load } = await setup();
-  assert.deepEqual(decode(await load()), contents);
+  const [miss, hit] = [createPreviewTiming(), createPreviewTiming()];
+  assert.deepEqual(decode(await load({ timing: miss })), contents);
   assert.deepEqual([state.reads, state.packs.size], [3, 1]);
-  assert.deepEqual(decode(await load()), contents);
+  assert.deepEqual(decode(await load({ timing: hit })), contents);
+  assert.deepEqual([miss, hit].map((timing) => Object.keys(timing.stages)), [["pack", "pins"], ["pack"]]);
   assert.equal(state.reads, 0);
 });
 

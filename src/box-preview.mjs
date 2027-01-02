@@ -466,8 +466,7 @@ async function hashPreviewWorkspace(isolateScope, entryPath, workspace) {
 
 async function buildSharedPreviewCode({ workspace, entryPath, prebuiltBucket, hasObjects, waitUntil, timing }) {
   const config = readWranglerConfig(workspace);
-  const prebuilt = await loadPinnedFiles(workspace, prebuiltBucket, { waitUntil });
-  timing?.mark("pins");
+  const prebuilt = await loadPinnedFiles(workspace, prebuiltBucket, { waitUntil, timing });
   const graph = await buildPreviewModuleGraph(workspace, entryPath, { rules: config?.rules, prebuilt });
   const seeds = readBucketSeeds(workspace);
   const bindings = { assets: readAssetConfig(config), objects: hasObjects ? readObjectBindings(config) : [], buckets: hasObjects ? readBucketBindings(config).map((item) => ({ ...item, seeds: seeds.get(item.binding) || [] })) : [] };
