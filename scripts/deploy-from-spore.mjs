@@ -99,7 +99,12 @@ async function main() {
 
   try {
     console.log(`[deploy-from-spore] cloning ${check.url} (ref=${ref}) into ${tmpDir}`);
-    run("git", ["clone", "--branch", ref, "--single-branch", check.url, tmpDir], { env });
+    const cloneArgs = ["clone", "--branch", ref, "--single-branch"];
+  if (process.env.SPORE_CLONE_REFERENCE) {
+    cloneArgs.push("--reference", process.env.SPORE_CLONE_REFERENCE);
+  }
+  cloneArgs.push(check.url, tmpDir);
+  run("git", cloneArgs, { env });
     const commitSha = runCapture("git", ["rev-parse", "HEAD"], { cwd: tmpDir, env });
     console.log(`[deploy-from-spore] checked out Spore commit ${commitSha}`);
 

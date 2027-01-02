@@ -17,7 +17,7 @@ import {checkExecutionGate} from "./spores/exec-gate.mjs";
 import {readTraceHistory} from "./spores/trace-history.mjs";
 import { privateModules } from "./spores/private-modules.mjs";
 import { isolatePreview } from "./spores/preview-policy.mjs";
-import { resolveCustomDomainMount } from "./custom-domains.mjs";
+import { resolveCustomDomainMount, resolvePublicAppOrigin } from "./custom-domains.mjs";
 import { readRepoProof } from "./spores/repo-proofs.mjs";
 import { readRunHistory } from "./spores/run-history.mjs";
 import { DurableObject, WorkerEntrypoint, WorkflowEntrypoint } from "cloudflare:workers";
@@ -8536,6 +8536,23 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
         { ok: false, code: "OWNER_REQUIRED", error: "Only signed-in box owners can run or inspect /__spore/test." },
         { status: 403, headers: { "cache-control": "no-store" } },
       );
+    }
+    if (
+      !mount.customDomain &&
+      !isTestRun &&
+      !mount.parent &&
+      mount.kind === "apps" &&
+      target.record?.visibility === "public" &&
+      url.hostname.toLowerCase() === "spore.customer0.dev" &&
+      request.method === "GET" &&
+      request.headers.get("sec-fetch-mode") === "navigate" &&
+      request.headers.get("sec-fetch-dest") === "document" &&
+      !url.searchParams.has("stay")
+    ) {
+      const isolatedOrigin = resolvePublicAppOrigin(owner, box, env);
+      if (isolatedOrigin) {
+        return Response.redirect(`${isolatedOrigin}${subpath}${url.search}`, 302);
+      }
     }
     if (subpath === "/@vite/ws") {
       const socketUrl = new URL(request.url);

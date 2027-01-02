@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveCustomDomainMount, hasStrictScriptCsp } from "../src/custom-domains.mjs";
+import { resolveCustomDomainMount, hasStrictScriptCsp , resolvePublicAppOrigin } from "../src/custom-domains.mjs";
 import { isolatePreview } from "../src/spores/preview-policy.mjs";
 
 test("resolveCustomDomainMount maps tiny-multimodal and spoken-digits-2k on customer0.dev", () => {
@@ -62,4 +62,19 @@ test("hasStrictScriptCsp detects strict script-src without unsafe-inline", () =>
   assert.equal(hasStrictScriptCsp(new Headers({ "content-security-policy": "default-src 'self'; script-src 'self' https://cosmic.customer0.dev" })), true);
   assert.equal(hasStrictScriptCsp(new Headers({ "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'" })), false);
   assert.equal(hasStrictScriptCsp(new Headers()), false);
+});
+
+test("resolveCustomDomainMount maps wildcard <box>--<owner>-spore.customer0.dev", () => {
+  assert.deepEqual(resolveCustomDomainMount("code-vad-wasm--acoyfellow-spore.customer0.dev", "/app.wasm"), {
+    kind: "apps",
+    owner: "acoyfellow",
+    name: "code-vad-wasm",
+    subpath: "/app.wasm",
+    customDomain: true,
+    hostname: "code-vad-wasm--acoyfellow-spore.customer0.dev",
+  });
+  assert.equal(resolveCustomDomainMount("lobe.customer0.dev", "/"), null);
+  assert.equal(resolvePublicAppOrigin("acoyfellow", "code-vad-wasm"), "https://code-vad-wasm--acoyfellow-spore.customer0.dev");
+  assert.equal(resolvePublicAppOrigin("acoyfellow", "tiny-multimodal"), "https://tiny-multimodal.customer0.dev");
+  assert.equal(resolvePublicAppOrigin("acoyfellow", "a".repeat(60)), null);
 });
