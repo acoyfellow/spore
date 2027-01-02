@@ -96,7 +96,7 @@ async function readBatch(stub, box, paths) {
   return entries;
 }
 
-export async function readWorkspaceFiles({ stub, box, files, strict = false }) {
+export async function readWorkspaceFiles({ stub, box, files, strict = false, problems = [] }) {
   const batches = planWorkspaceBundles(files);
   const results = [];
   for (let i = 0; i < batches.length; i += BUNDLE_CONCURRENCY) {
@@ -109,6 +109,8 @@ export async function readWorkspaceFiles({ stub, box, files, strict = false }) {
       out.set(entry.path.replace(/^\/+/, ""), entry.bytes);
     } else if (strict) {
       throw new Error(`Workspace read failed for ${entry.path} (${entry.status})`);
+    } else {
+      problems.push({ kind: "file", path: entry.path });
     }
   }
   return out;

@@ -443,6 +443,7 @@ import {
   resolveAuthenticatedMcpBox,
 } from "./public-mcp-gate.mjs";
 import { createEngineWorkspaceSync } from "./engine-workspace-sync.mjs";
+import { createBusyPreviewResponse, readPreviewFiles } from "./preview-file-read.mjs";
 import { createPreviewFilePack } from "./preview-file-pack.mjs";
 import { createPreviewCodeSender } from "./preview-code-sender.mjs";
 import { createPreviewTiming, formatPreviewTiming } from "./preview-timing.mjs";
@@ -5394,6 +5395,7 @@ async function readBoxWorkspaceFileMap(env, box, opts = {}) {
   const query = `?box=${encodeURIComponent(box)}`;
   const internalOrigin = ["https:", "", "spore.internal"].join("/");
   const strict = Boolean(opts?.strict);
+  const problems = opts?.problems || [];
   const listRes = await stub
     .fetch(new Request(`${internalOrigin}/files${query}&overlayOnly=1`, { method: "GET" }))
     .catch((err) => {
@@ -5410,6 +5412,7 @@ async function readBoxWorkspaceFileMap(env, box, opts = {}) {
   if (strict && !Array.isArray(listing.files)) {
     throw new Error("Workspace listing missing files array");
   }
+  if (!Array.isArray(listing.files)) {problems.push({ kind: "listing" });}
   const entries = Array.isArray(listing.files) ? listing.files : [];
   if (opts.namesOnly) {
     const namesOnlyMap = buildNamesOnlyWorkspaceMap(entries);
@@ -5430,8 +5433,9 @@ async function readBoxWorkspaceFileMap(env, box, opts = {}) {
     if (!includeSporeMeta && isMeta && !isCowMeta) {continue;}
     files.push({ path: path.startsWith("/") ? path : `/${path}`, size: entry.size });
   }
-  const rawFileMap = await readWorkspaceFiles({ stub, box, files, strict });
+  const rawFileMap = await readWorkspaceFiles({ stub, box, files, strict, problems });
   const merged = await mergeCowBaseWithOverlay(env, rawFileMap);
+  if (merged === rawFileMap && rawFileMap.has(".spore/cow-base.json")) {problems.push({ kind: "base" });}
   if (!includeSporeMeta) {
     merged.delete(".spore/cow-base.json");
   }
@@ -8554,11 +8558,15 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
       const packStart = Date.now();
       const packed = await filePack.read();
       if (packed) {packTiming = `,files-pack;dur=${Date.now() - packStart}`;}
-      fileMap = packed || await readBoxWorkspaceFileMap(env, target.box, {
+      const read = packed ? { fileMap: packed, problems: [] } : await readPreviewFiles((problems) => readBoxWorkspaceFileMap(env, target.box, {
         previewSubpath: isTestRun ? "" : subpath,
         previewMethod: request.method.toUpperCase(),
-      });
-      if (!packed && typeof ctx?.waitUntil === "function" && detectPreviewEntrypoint(fileMap).mode === "worker-js") {ctx.waitUntil(filePack.write(fileMap));}
+        problems,
+      }));
+      if (read.unavailable) {return isolatePreview(createBusyPreviewResponse(), { isPublic: target.record?.visibility === "public", customDomain: Boolean(mount.customDomain) });}
+      fileMap = read.fileMap;
+      const isComplete = read.problems.length === 0;
+      if (!packed && isComplete && typeof ctx?.waitUntil === "function" && detectPreviewEntrypoint(fileMap).mode === "worker-js") {ctx.waitUntil(filePack.write(fileMap));}
       const canSyncArtifacts = isArtifactsBound(env) && target.record;
       if (canSyncArtifacts || hasGitEngine(env)) {
         const bgCatchUp = requestEngineWorkspaceSync(env, target.box, { onlyNew: true }).then(() => canSyncArtifacts && previewStub.fetch(
@@ -8578,7 +8586,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
           ctx.waitUntil(bgCatchUp);
         }
       }
-      if (previewEpoch && fileMap.size > 0) {
+      if (previewEpoch && isComplete && fileMap.size > 0) {
         setCachedPreviewFileMap(target.box, previewEpoch, subpath, fileMap);
       }
     }
