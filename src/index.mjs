@@ -443,6 +443,7 @@ import {
   resolveAuthenticatedMcpBox,
 } from "./public-mcp-gate.mjs";
 import { createEngineWorkspaceSync } from "./engine-workspace-sync.mjs";
+import { createPreviewFilePack } from "./preview-file-pack.mjs";
 import { createPreviewCodeSender } from "./preview-code-sender.mjs";
 import { createPreviewTiming, formatPreviewTiming } from "./preview-timing.mjs";
 import { WorkspaceStore } from "./workspace-store.mjs";
@@ -4405,7 +4406,8 @@ export class LinuxBox extends DurableObject {
       const step = this.workspaceStore.currentStep();
       const epoch = Number(this.workspaceStore.mutationEpoch || 0);
       if (!this.workspaceBootNonce) {this.workspaceBootNonce = crypto.randomUUID().slice(0, 8);}
-      return Response.json({ ok: true, epochKey: `${step}-${epoch}-${this.workspaceBootNonce}`, engineSync: this.engineSync?.describe() || "idle" });
+      this.workspacePackSecret ||= crypto.randomUUID();
+      return Response.json({ ok: true, epochKey: `${step}-${epoch}-${this.workspaceBootNonce}`, packSecret: this.workspacePackSecret, engineSync: this.engineSync?.describe() || "idle" });
     }
 
     if (url.pathname === "/files" && request.method === "GET") {
@@ -8530,6 +8532,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
     }
     const previewStub = env.SPORE.get(env.SPORE.idFromName(target.box));
     let previewEpoch = "";
+    let packSecret = "";
     let workspaceSync = "unknown";
     const epochRes = await previewStub
       .fetch(new Request(`https:${String.fromCharCode(47, 47)}spore.internal/_workspace/epoch?box=${encodeURIComponent(target.box)}`, { method: "GET" }))
@@ -8538,17 +8541,24 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
     if (epochRes?.ok) {
       const epochData = await epochRes.json().catch(() => null);
       previewEpoch = String(epochData?.epochKey || "");
+      packSecret = String(epochData?.packSecret || "");
       workspaceSync = String(epochData?.engineSync || "unknown").replace(/[^\x20-\x7e]/g, " ").slice(0, 200);
     }
     let cacheHit = 0;
+    let packTiming = "";
     let fileMap = getCachedPreviewFileMap(target.box, previewEpoch, subpath);
     if (fileMap) {
       cacheHit = 1;
     } else {
-      fileMap = await readBoxWorkspaceFileMap(env, target.box, {
+      const filePack = createPreviewFilePack({ box: target.box, epoch: previewEpoch, secret: packSecret, isPublic: target.record?.visibility === "public" && !isTestRun });
+      const packStart = Date.now();
+      const packed = await filePack.read();
+      if (packed) {packTiming = `,files-pack;dur=${Date.now() - packStart}`;}
+      fileMap = packed || await readBoxWorkspaceFileMap(env, target.box, {
         previewSubpath: isTestRun ? "" : subpath,
         previewMethod: request.method.toUpperCase(),
       });
+      if (!packed && typeof ctx?.waitUntil === "function" && detectPreviewEntrypoint(fileMap).mode === "worker-js") {ctx.waitUntil(filePack.write(fileMap));}
       const canSyncArtifacts = isArtifactsBound(env) && target.record;
       if (canSyncArtifacts || hasGitEngine(env)) {
         const bgCatchUp = requestEngineWorkspaceSync(env, target.box, { onlyNew: true }).then(() => canSyncArtifacts && previewStub.fetch(
@@ -8600,7 +8610,7 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
     const output=await serveBoxLivePreview(options);
     const tPreview = Date.now() - t0 - tAuth - tFiles;
     const objectStages = timing.usesObjectHost ? await env.SPORE.get(env.SPORE.idFromName(previewObjectHostName(target.box, visitorScope))).previewStartStages().catch(() => ({})) : {};
-    const timingHeader = `auth;dur=${tAuth},files;dur=${tFiles},preview;dur=${tPreview},cache;dur=${cacheHit};desc="${previewEpoch || epochStatus}"${formatPreviewTiming("worker", timing.stages)}${formatPreviewTiming("object", objectStages)}`;
+    const timingHeader = `auth;dur=${tAuth},files;dur=${tFiles},preview;dur=${tPreview},cache;dur=${cacheHit};desc="${previewEpoch || epochStatus}"${packTiming}${formatPreviewTiming("worker", timing.stages)}${formatPreviewTiming("object", objectStages)}`;
     const res=isolatePreview(target.record?.visibility==='private' ? await privateModules(output,{...options,read:async path=>{
       const stub=env.SPORE.get(env.SPORE.idFromName(target.box));
       const rel=path.split('/').map(encodeURIComponent).join('/');
