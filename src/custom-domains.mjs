@@ -2,6 +2,7 @@ const DEFAULT_CUSTOM_DOMAINS = Object.freeze({
   "trycosmic.dev": Object.freeze({ owner: "acoyfellow", name: "cosmic" }),
   "tiny-multimodal.customer0.dev": Object.freeze({ owner: "acoyfellow", name: "tiny-multimodal" }),
   "spoken-digits-2k.customer0.dev": Object.freeze({ owner: "acoyfellow", name: "spoken-digits-2k" }),
+  "code-vad-wasm.customer0.dev": Object.freeze({ owner: "acoyfellow", name: "code-vad-wasm" }),
 });
 
 const WILDCARD_APP_SUFFIX = "-spore.customer0.dev";
@@ -50,7 +51,7 @@ export function resolveCustomDomainMount(hostname, pathname, env = null) {
   return null;
 }
 
-export function resolvePublicAppOrigin(owner, box, env = null) {
+export function resolvePublicAppOrigin(owner, box, env = null, { allowWildcard = false } = {}) {
   const cleanOwner = String(owner || "").trim().toLowerCase();
   const cleanBox = String(box || "").trim().toLowerCase();
   if (!cleanOwner || !cleanBox) return null;
@@ -65,6 +66,7 @@ export function resolvePublicAppOrigin(owner, box, env = null) {
       return `https:${String.fromCharCode(47, 47)}${host}`;
     }
   }
+  if (!allowWildcard && String(env?.SPORE_WILDCARD_APP_REDIRECT || "") !== "1") return null;
   if (!DNS_PART_RE.test(cleanBox) || !DNS_PART_RE.test(cleanOwner)) return null;
   const label = `${cleanBox}--${cleanOwner}-spore`;
   if (label.length > 63) return null;

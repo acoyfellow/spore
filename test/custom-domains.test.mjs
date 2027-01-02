@@ -74,7 +74,9 @@ test("resolveCustomDomainMount maps wildcard <box>--<owner>-spore.customer0.dev"
     hostname: "code-vad-wasm--acoyfellow-spore.customer0.dev",
   });
   assert.equal(resolveCustomDomainMount("lobe.customer0.dev", "/"), null);
-  assert.equal(resolvePublicAppOrigin("acoyfellow", "code-vad-wasm"), "https://code-vad-wasm--acoyfellow-spore.customer0.dev");
+  assert.equal(resolvePublicAppOrigin("acoyfellow", "code-vad-wasm"), "https://code-vad-wasm.customer0.dev");
+  assert.equal(resolvePublicAppOrigin("acoyfellow", "other-app"), null);
+  assert.equal(resolvePublicAppOrigin("acoyfellow", "other-app", null, { allowWildcard: true }), "https://other-app--acoyfellow-spore.customer0.dev");
   assert.equal(resolvePublicAppOrigin("acoyfellow", "tiny-multimodal"), "https://tiny-multimodal.customer0.dev");
   assert.equal(resolvePublicAppOrigin("acoyfellow", "a".repeat(60)), null);
 });

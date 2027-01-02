@@ -24,6 +24,10 @@
       "custom_domain": true
     },
     {
+      "pattern": "code-vad-wasm.customer0.dev",
+      "custom_domain": true
+    },
+    {
       "pattern": "*-spore.customer0.dev/*",
       "zone_name": "customer0.dev"
     }
