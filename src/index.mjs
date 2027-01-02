@@ -8625,7 +8625,11 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
     const timing = createPreviewTiming();
     const secretKey = await secretKeyRead;
     let startedTarget = null;
-    const startObjects = typeof ctx?.waitUntil === "function" ? (next) => {startedTarget = next; ctx.waitUntil(sendPreviewCode(next, getPreviewHost(env, next)));} : null;
+    const startObjects = typeof ctx?.waitUntil === "function" ? (next, { isBuilt }) => {
+      startedTarget = next;
+      const host = getPreviewHost(env, next);
+      ctx.waitUntil(isBuilt ? sendPreviewCode(next, host) : host.needsPreviewCode(next).catch(() => null));
+    } : null;
     const options={timing,readSecrets:createPreviewSecretReader({ key: secretKey, visitor: visitorScope }),startObjects,waitUntil:typeof ctx?.waitUntil === "function" ? (work)=>ctx.waitUntil(work) : null,env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,isolateScope:target.box,visitorScope,
       createObjects:ctx?.exports?.PreviewObjects && String(target.record?.ownerSub || "") !== ANON_OWNER_SUB ? (props)=>ctx.exports.PreviewObjects({props:{...props,secretKey}}) : null};
     const output=await serveBoxLivePreview(options);

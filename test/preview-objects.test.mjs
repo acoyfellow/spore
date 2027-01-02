@@ -172,8 +172,9 @@ test("visitors and their Durable Objects share one build but never bindings or s
   const started = [];
   const derived = createPreviewSecretReader({ key: "a".repeat(64), visitor: "dan" });
   const noStored = { secretValues: () => assert.fail("derived secrets need no stored ones") };
-  const response = await serveBoxLivePreview({ env, boxName: "share", isolateScope: "share", visitorScope: "dan", fileMap: files, createObjects: () => noStored, readSecrets: derived, startObjects: (target) => {started.push(target); return new Promise(() => {});} });
+  const response = await serveBoxLivePreview({ env, boxName: "share", isolateScope: "share", visitorScope: "dan", fileMap: files, createObjects: () => noStored, readSecrets: derived, startObjects: (target, { isBuilt }) => {started.push({ ...target, isBuilt }); return new Promise(() => {});} });
   const page = state.codes.pop();
+  assert.equal(started[0].isBuilt, true);
   assert.deepEqual([response.status, started.length, started[0].visitor, started[0].isolateId, page.env.TOKEN], [200, 1, "dan", page.id, (await derived(["TOKEN"])).TOKEN]);
   assert.equal(JSON.stringify(page.env).includes("a".repeat(64)), false);
   await loadPreviewObjectWorker({ env, target: started[0], readFileMap: () => assert.fail("a cached build needs no files"), objects: noStored, readSecrets: derived }).getEntrypoint().fetch();
@@ -194,8 +195,10 @@ test("visitors and their Durable Objects share one build but never bindings or s
   assert.equal(object.id, bob.id);
   assert.equal(ann.modules, bob.modules);
   assert.deepEqual([ann, bob, object].map((code) => [code.env.TOKEN, code.env[PREVIEW_OBJECTS_ENV].visitor, code.globalOutbound]), [["secret-ann", "ann", null], ["secret-bob", "bob", null], ["secret-bob", "bob", null]]);
-  await serveBoxLivePreview({ env, boxName: "share", isolateScope: "share", fileMap: { ...files, "extra.js": "" }, createObjects: () => stubFor("ann") });
+  const order = [];
+  await serveBoxLivePreview({ env, boxName: "share", isolateScope: "share", fileMap: { ...files, "extra.js": "" }, createObjects: () => stubFor("ann"), startObjects: (_target, { isBuilt }) => {order.push([isBuilt, state.reads]);} });
   assert.equal(state.reads, 3);
+  assert.deepEqual(order, [[false, 2], [true, 3]]);
 });
 
 test("scratch secrets are random, stable for one host and different between hosts", () => {

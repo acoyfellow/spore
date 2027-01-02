@@ -54,9 +54,55 @@ test("a failed send is ignored, and later calls stop waiting for a stuck one and
 test("opening the object and sending the code are timed apart", async () => {
   let at = 0;
   const host = { needsPreviewCode: async () => {at += 400; return true;}, receivePreviewCode: async () => {at += 90;} };
-  const send = createPreviewCodeSender({ find: () => ({}), now: () => at });
+  const send = createPreviewCodeSender({ find: () => ({}), now: () => at, wait: () => new Promise(() => {}) });
   const target = { isolateId: "timed" };
   assert.deepEqual(send.stages(target), {});
   await send(target, host);
   assert.deepEqual([send.stages(target), send.stages(null)], [{ open: 400, send: 90 }, {}]);
+});
+
+function setupSlow() {
+  const state = { sent: 0, answer: null, arrive: null, timeUp: null };
+  const host = {
+    needsPreviewCode: () => new Promise((resolve, reject) => {state.answer = resolve; state.fail = reject;}),
+    receivePreviewCode: () => {state.sent += 1; return new Promise((resolve) => {state.arrive = resolve;});},
+  };
+  const send = createPreviewCodeSender({ find: () => "code", wait: () => new Promise((resolve) => {state.timeUp = resolve;}) });
+  const result = { done: false };
+  result.promise = send(target, host).then(() => {result.done = true;});
+  return { state, send, result };
+}
+const settle = () => new Promise(setImmediate);
+
+test("an object that is still starting gets the code without being waited for", async () => {
+  const { state, result } = setupSlow();
+  await settle();
+  assert.equal(state.sent, 0);
+  state.timeUp();
+  await settle();
+  assert.equal(state.sent, 1);
+  state.answer(true);
+  await settle();
+  assert.equal(result.done, false);
+  state.arrive();
+  await result.promise;
+  assert.equal(state.sent, 1);
+});
+
+test("a slow object that turns out to have the code is not held up by the transfer", async () => {
+  const { state, result } = setupSlow();
+  state.timeUp();
+  await settle();
+  state.answer(false);
+  await result.promise;
+  assert.equal(result.done, true);
+});
+
+test("an object that fails while starting leaves the code to be sent again", async () => {
+  const { state, send, result } = setupSlow();
+  state.timeUp();
+  await settle();
+  state.fail(new Error("object gone"));
+  await result.promise;
+  assert.deepEqual(send.stages(target), {});
 });

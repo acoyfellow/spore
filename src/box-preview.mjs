@@ -484,12 +484,13 @@ async function buildPreviewWorkerCode({ codeKey, readWorkspace, entryPath, prebu
   if (!code) {
     const workspace = await readWorkspace();
     timing?.mark("files");
+    if (objects && readScratchSecrets(workspace).length > 0) {startObjects?.({ isBuilt: false });}
     code = await buildSharedPreviewCode({ workspace, entryPath, prebuiltBucket, hasObjects: Boolean(objects), waitUntil, timing });
     PREVIEW_CODE_CACHE.set(codeKey, code);
   }
   const { mainModule, modules, vars, secretNames } = code;
   timing?.mark("build");
-  if (secretNames.length > 0) {startObjects?.();}
+  if (secretNames.length > 0) {startObjects?.({ isBuilt: true });}
   const secrets = secretNames.length > 0 ? await readSecrets(secretNames) : {};
   timing?.mark("secrets");
   if (timing) {timing.usesObjectHost = secretNames.length > 0;}
@@ -610,7 +611,7 @@ async function runWorkerPreviewInLoader({
       waitUntil,
       timing,
       readSecrets,
-      startObjects: startObjects && (() => startObjects(target)),
+      startObjects: startObjects && ((state) => startObjects(target, state)),
       objects: hasObjects ? createObjects(target) : null,
     }));
     const entrypoint = worker.getEntrypoint();
