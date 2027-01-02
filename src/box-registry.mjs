@@ -1037,6 +1037,8 @@ export async function handleRegistryCrewAndPushRoute({ pathname, request, url, s
     const check = crew.authorizeAction(agent, {
       box: body.box,
       action: body.action,
+      path: body.path || "",
+      paths: Array.isArray(body.paths) ? body.paths : [],
       nowMs: body.nowMs || Date.now(),
     });
     return registryJson({ ok: check.allow, ...check }, check.status || (check.allow ? 200 : 403));

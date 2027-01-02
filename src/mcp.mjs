@@ -144,6 +144,23 @@ export const GITHUB_MCP_TOOLS = Object.freeze([
   },
 ]);
 
+export function extractMcpToolPaths(toolName, args) {
+  const name = String(toolName || "").trim().toLowerCase();
+  if (!args || typeof args !== "object") {return [];}
+  if (name === "read_file" || name === "write_file" || name === "delete_file" || name === "list_files") {
+    return typeof args.path === "string" && args.path.trim() ? [args.path.trim()] : [];
+  }
+  if (name === "write_files") {
+    if (Array.isArray(args.files)) {
+      return args.files.map((item) => (item && typeof item.path === "string" ? item.path.trim() : "")).filter(Boolean);
+    }
+    if (args.files && typeof args.files === "object") {
+      return Object.keys(args.files).map((k) => String(k || "").trim()).filter(Boolean);
+    }
+  }
+  return [];
+}
+
 export function classifyMcpToolAction(toolName) {
   const name = String(toolName || "").trim().toLowerCase();
   if (!name) {return "read";}
@@ -671,7 +688,7 @@ export async function handleMcpRequest(request, env, url, authContext = null) {
         }
         if (typeof authContext?.authorizeTool === "function") {
           const action = classifyMcpToolAction(targetToolName);
-          const check = await authContext.authorizeTool(targetToolName, action);
+          const check = await authContext.authorizeTool(targetToolName, action, targetArgs);
           if (!check?.allow) {
             return {
               ok: false,
@@ -693,7 +710,7 @@ export async function handleMcpRequest(request, env, url, authContext = null) {
       }
       if (typeof authContext?.authorizeTool === "function") {
         const action = classifyMcpToolAction(targetToolName);
-        const check = await authContext.authorizeTool(targetToolName, action);
+        const check = await authContext.authorizeTool(targetToolName, action, targetArgs);
         if (!check?.allow) {
           return {
             ok: false,

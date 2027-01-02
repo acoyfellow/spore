@@ -407,7 +407,7 @@ import { TCC_WRAPPER_SH } from "./tcc-wrapper.mjs";
 import { parseSemguardJson, runSemguardGateLab } from "./semguard.mjs";
 import { runGroundingGateLab, verifyGroundingClaims } from "./grounding-gate.mjs";
 import { runSpeculativeBranchingLab, runTaintPipeLab } from "./spikes-5-6.mjs";
-import { forkWorkspace, handleMcpRequest } from "./mcp.mjs";
+import { extractMcpToolPaths, forkWorkspace, handleMcpRequest } from "./mcp.mjs";
 import {
   applyDynamicSeoToHtml,
   buildLlmsTxt,
@@ -5763,7 +5763,7 @@ async function resolveAuthorizedBoxTarget(
   rawBox,
   request,
   env,
-  { requireManage = false, requireWrite = false, action = "", routeOwner = "" } = {},
+  { requireManage = false, requireWrite = false, action = "", routeOwner = "", path = "", paths = [] } = {},
 ) {
   const cleanRaw = String(rawBox || "").trim();
   const identity = await resolveIdentityWithCrew(request, env);
@@ -5777,6 +5777,8 @@ async function resolveAuthorizedBoxTarget(
       agentId: identity.agent.agentId,
       box: cleanRaw || "default",
       action: effectiveAction,
+      path,
+      paths,
     });
     if (!check.data?.allow) {
       return {
@@ -7132,6 +7134,9 @@ async function handleGitRoutes(request, env, url, ctx = null) {
       publicKeyJwk: body.publicKeyJwk || null,
       boxes: body.boxes || [],
       tools: body.tools || [],
+      allowPaths: body.allowPaths || body.allow || [],
+      denyPaths: body.denyPaths || body.deny || [],
+      shellless: Boolean(body.shellless),
       parentAgentId: body.parentAgentId || "",
       runId: body.runId || "",
       expiresAt: body.expiresAt || 0,
@@ -7176,6 +7181,9 @@ async function handleGitRoutes(request, env, url, ctx = null) {
       agentId,
       box: body.box,
       tools: body.tools || [],
+      allowPaths: body.allowPaths || body.allow || [],
+      denyPaths: body.denyPaths || body.deny || [],
+      shellless: Boolean(body.shellless),
       ownerEmail: identity.user.email,
       runId: body.runId || "",
       ttlMs: body.ttlMs || 3_600_000,
@@ -11174,8 +11182,9 @@ async function handleSporeWorkerFetch(request, env, ctx) {
         crewToolsEnabled: true,
         onFork:routeOwner && identity?.authenticated && identity.authMode!=='crew-passport'
           ? input=>registeredFork(request,env,url,input,mcpRoute.doName) : undefined,
-        authorizeTool: async (_toolName, action) => {
-          const toolTarget = await resolveMcpTarget(mcpBox, mcpToolTargetOptions(action));
+        authorizeTool: async (toolName, action, toolArgs) => {
+          const toolPaths = extractMcpToolPaths(toolName, toolArgs);
+          const toolTarget = await resolveMcpTarget(mcpBox, { ...mcpToolTargetOptions(action), paths: toolPaths });
           if (!toolTarget?.ok) {
             return {
               allow: false,
@@ -12909,11 +12918,13 @@ async function handleSporeWorkerFetch(request, env, ctx) {
           : requireWrite || requireManage
             ? "write"
             : "read";
+      const scopedFilePath = innerPath.startsWith("/files/") ? decodeURIComponent(innerPath.slice("/files/".length)) : "";
       const target = await resolveAuthorizedBoxTarget(url.searchParams.get("box"), request, env, {
         requireManage,
         requireWrite,
         action: proxyAction,
         routeOwner: routeOwner?.toLowerCase() || "",
+        path: scopedFilePath,
       });
       if (routeOwner && target.ok && !target.record && !target.showcaseOwner) {return new Response("Not found", {status:404});}
       if (!target.ok) {

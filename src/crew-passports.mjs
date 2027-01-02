@@ -99,6 +99,104 @@ export function normalizeToolList(raw, role) {
   return out;
 }
 
+export function normalizeScopedPath(raw) {
+  const value = String(raw || "").trim().replaceAll("\\", String.fromCharCode(47));
+  if (!value || value.includes("\0")) {return "";}
+  const trimmed = value.replace(/^(\.\/)+/, "").replace(/^\/+/, "").replace(/\/+$/, "").replace(/\/+/g, String.fromCharCode(47));
+  if (!trimmed) {return "";}
+  const parts = trimmed.split(String.fromCharCode(47));
+  if (parts.some((seg) => seg === "..")) {return null;}
+  return trimmed;
+}
+
+export function normalizePathPatternList(raw) {
+  if (!Array.isArray(raw)) {return [];}
+  const out = [];
+  for (const item of raw) {
+    const clean = normalizeScopedPath(item);
+    if (clean && !out.includes(clean)) {out.push(clean);}
+  }
+  return out;
+}
+
+function globToRegExp(pattern) {
+  const slash = String.fromCharCode(47);
+  let out = "^";
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i];
+    if (ch === "*" && pattern[i + 1] === "*") {
+      if (pattern[i + 2] === slash) {
+        out += "(?:.*" + slash + ")?";
+        i += 2;
+      } else {
+        out += ".*";
+        i += 1;
+      }
+    } else if (ch === "*") {
+      out += "[^" + slash + "]*";
+    } else if (ch === "?") {
+      out += "[^" + slash + "]";
+    } else if (/[.+^$()|[\]{}\\]/.test(ch)) {
+      out += "\\" + ch;
+    } else {
+      out += ch;
+    }
+  }
+  return new RegExp(out + "$");
+}
+
+export function matchPathGlob(pattern, rawPath) {
+  const cleanPattern = normalizeScopedPath(pattern);
+  const cleanPath = normalizeScopedPath(rawPath);
+  if (!cleanPattern || !cleanPath) {return false;}
+  return globToRegExp(cleanPattern).test(cleanPath);
+}
+
+export function evaluatePathScope({ path = "", paths = [], allowPaths = [], denyPaths = [] } = {}) {
+  const list = [];
+  if (typeof path === "string" && path.trim()) {list.push(path);}
+  if (Array.isArray(paths)) {
+    for (const item of paths) {
+      if (typeof item === "string" && item.trim()) {list.push(item);}
+    }
+  }
+  if (list.length === 0) {return { allow: true, status: 200, code: "OK" };}
+  const allow = normalizePathPatternList(allowPaths);
+  const deny = normalizePathPatternList(denyPaths);
+  for (const raw of list) {
+    const normalized = normalizeScopedPath(raw);
+    if (normalized === null) {
+      return {
+        allow: false,
+        status: 403,
+        code: "FORBIDDEN_PATH_SCOPE",
+        path: String(raw),
+        error: `Path '${raw}' is outside allowed scope.`,
+      };
+    }
+    if (!normalized) {continue;}
+    if (deny.some((pattern) => matchPathGlob(pattern, normalized))) {
+      return {
+        allow: false,
+        status: 403,
+        code: "FORBIDDEN_PATH_SCOPE",
+        path: normalized,
+        error: `Path '${normalized}' is denied by passport scope.`,
+      };
+    }
+    if (allow.length > 0 && !allow.some((pattern) => matchPathGlob(pattern, normalized))) {
+      return {
+        allow: false,
+        status: 403,
+        code: "FORBIDDEN_PATH_SCOPE",
+        path: normalized,
+        error: `Path '${normalized}' is outside passport allowPaths.`,
+      };
+    }
+  }
+  return { allow: true, status: 200, code: "OK" };
+}
+
 export function matchBoxPattern(pattern, boxName) {
   const p = String(pattern || "").trim().toLowerCase();
   const b = String(boxName || "").trim().toLowerCase();
@@ -284,6 +382,9 @@ function serializeAgentRow(row) {
     scopes: {
       boxes: Array.isArray(scopes.boxes) ? scopes.boxes : [],
       tools: Array.isArray(scopes.tools) ? scopes.tools : [],
+      allowPaths: normalizePathPatternList(scopes.allowPaths || scopes.allow || []),
+      denyPaths: normalizePathPatternList(scopes.denyPaths || scopes.deny || []),
+      shellless: Boolean(scopes.shellless),
     },
     runId: String(row.run_id ?? row.runId ?? ""),
     expiresAt: Number(row.expires_at ?? row.expiresAt ?? 0),
@@ -346,6 +447,7 @@ export class CrewPassportStore {
           agent_id TEXT NOT NULL,
           box TEXT NOT NULL,
           tools_json TEXT NOT NULL,
+          path_rules_json TEXT NOT NULL DEFAULT '',
           owner_email TEXT NOT NULL,
           run_id TEXT NOT NULL DEFAULT '',
           expires_at INTEGER NOT NULL DEFAULT 0,
@@ -391,6 +493,9 @@ export class CrewPassportStore {
           created_at TEXT NOT NULL
         );
       `);
+      try {
+        this.sql.exec("ALTER TABLE crew_grants ADD COLUMN path_rules_json TEXT NOT NULL DEFAULT ''");
+      } catch {}
     }
   }
 
@@ -442,6 +547,11 @@ export class CrewPassportStore {
     publicKeyJwk = null,
     boxes = [],
     tools = [],
+    allowPaths = [],
+    allow = [],
+    denyPaths = [],
+    deny = [],
+    shellless = false,
     parentAgentId = "",
     runId = "",
     expiresAt = 0,
@@ -500,9 +610,14 @@ export class CrewPassportStore {
     const agentId = `agt_${cleanHandle}_${randomBase64Url(6)}`;
     const rawToken = `${CREW_TOKEN_PREFIX}${randomBase64Url(24)}`;
     const tokenHash = await sha256Hex(rawToken);
+    const isShellless = Boolean(shellless);
+    const normalizedTools = normalizeToolList(tools, cleanRole);
     const scopes = {
       boxes: normalizeBoxPatternList(boxes),
-      tools: normalizeToolList(tools, cleanRole),
+      tools: isShellless ? normalizedTools.filter((t) => t !== "exec") : normalizedTools,
+      allowPaths: normalizePathPatternList([...(Array.isArray(allowPaths) ? allowPaths : []), ...(Array.isArray(allow) ? allow : [])]),
+      denyPaths: normalizePathPatternList([...(Array.isArray(denyPaths) ? denyPaths : []), ...(Array.isArray(deny) ? deny : [])]),
+      shellless: isShellless,
     };
     const expNum = Number(expiresAt || 0);
     const effectiveExpiresAt =
@@ -559,7 +674,7 @@ export class CrewPassportStore {
     };
   }
 
-  issueBoxGrant({ agentId, box, tools = [], ownerEmail, runId = "", ttlMs = 3_600_000, nowMs = Date.now() } = {}) {
+  issueBoxGrant({ agentId, box, tools = [], allowPaths = [], allow = [], denyPaths = [], deny = [], shellless = false, ownerEmail, runId = "", ttlMs = 3_600_000, nowMs = Date.now() } = {}) {
     const agent = this.getAgentById(agentId);
     if (!agent) {
       return { ok: false, status: 404, code: "AGENT_NOT_FOUND", error: "Agent not found." };
@@ -571,7 +686,11 @@ export class CrewPassportStore {
     if (!cleanBox || !/^[a-z0-9._-]+(\*)?$/.test(cleanBox)) {
       return { ok: false, status: 400, code: "INVALID_BOX", error: "Valid box name is required for grant." };
     }
-    const cleanTools = normalizeToolList(tools, agent.role);
+    const isShellless = Boolean(shellless || agent.scopes?.shellless);
+    const rawGrantTools = normalizeToolList(tools, agent.role);
+    const cleanTools = isShellless ? rawGrantTools.filter((t) => t !== "exec") : rawGrantTools;
+    const cleanAllowPaths = normalizePathPatternList([...(Array.isArray(allowPaths) ? allowPaths : []), ...(Array.isArray(allow) ? allow : [])]);
+    const cleanDenyPaths = normalizePathPatternList([...(Array.isArray(denyPaths) ? denyPaths : []), ...(Array.isArray(deny) ? deny : [])]);
     const grantId = `grt_${randomBase64Url(8)}`;
     const boundedTtl = Math.max(60_000, Math.min(30 * 86_400_000, Number(ttlMs) || 3_600_000));
     const expiresAt = nowMs + boundedTtl;
@@ -581,6 +700,9 @@ export class CrewPassportStore {
       agentId: agent.agentId,
       box: cleanBox,
       tools: cleanTools,
+      allowPaths: cleanAllowPaths,
+      denyPaths: cleanDenyPaths,
+      shellless: isShellless,
       ownerEmail: String(ownerEmail || agent.ownerEmail).trim().toLowerCase(),
       runId: String(runId || agent.runId || "").trim().slice(0, 80),
       expiresAt,
@@ -589,12 +711,13 @@ export class CrewPassportStore {
     };
     if (this.sql) {
       this.sql.exec(
-        `INSERT INTO crew_grants (grant_id, agent_id, box, tools_json, owner_email, run_id, expires_at, revoked_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+        `INSERT INTO crew_grants (grant_id, agent_id, box, tools_json, path_rules_json, owner_email, run_id, expires_at, revoked_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
         grant.grantId,
         grant.agentId,
         grant.box,
         JSON.stringify(grant.tools),
+        JSON.stringify({ allowPaths: grant.allowPaths, denyPaths: grant.denyPaths, shellless: grant.shellless }),
         grant.ownerEmail,
         grant.runId,
         grant.expiresAt,
@@ -614,17 +737,23 @@ export class CrewPassportStore {
     let rows;
     if (this.sql) {
       rows = this.sql.exec("SELECT * FROM crew_grants WHERE agent_id = ? AND revoked_at = 0", id).toArray();
-      rows = rows.map((r) => ({
-        grantId: String(r.grant_id),
-        agentId: String(r.agent_id),
-        box: String(r.box),
-        tools: parseJsonSafe(r.tools_json, []),
-        ownerEmail: String(r.owner_email),
+      rows = rows.map((r) => {
+        const pr = parseJsonSafe(r.path_rules_json, {});
+        return {
+          grantId: String(r.grant_id),
+          agentId: String(r.agent_id),
+          box: String(r.box),
+          tools: parseJsonSafe(r.tools_json, []),
+          allowPaths: normalizePathPatternList(pr?.allowPaths || []),
+          denyPaths: normalizePathPatternList(pr?.denyPaths || []),
+          shellless: Boolean(pr?.shellless),
+          ownerEmail: String(r.owner_email),
         runId: String(r.run_id || ""),
         expiresAt: Number(r.expires_at || 0),
         revokedAt: Number(r.revoked_at || 0),
-        createdAt: String(r.created_at),
-      }));
+          createdAt: String(r.created_at),
+        };
+      });
     } else {
       rows = (this.grantsMem.get(id) || []).filter((g) => !g.revokedAt);
     }
@@ -699,7 +828,7 @@ export class CrewPassportStore {
     return { ok: true, status: 200, agent };
   }
 
-  authorizeAction(agent, { box = "", action = "read", nowMs = Date.now() } = {}) {
+  authorizeAction(agent, { box = "", action = "read", path = "", paths = [], nowMs = Date.now() } = {}) {
     if (!agent) {
       return { allow: false, status: 401, code: "AUTH_REQUIRED", error: "Authentication required." };
     }
@@ -728,16 +857,45 @@ export class CrewPassportStore {
         error: `Role '${agent.role}' (${agent.displayName}) is not permitted to perform '${cleanAction}'.`,
       };
     }
+    if (cleanAction === "exec" && agent.scopes?.shellless) {
+      return {
+        allow: false,
+        status: 403,
+        code: "FORBIDDEN_SHELLLESS_PASSPORT",
+        error: `${agent.displayName} is a shell-less passport and cannot run 'exec'.`,
+      };
+    }
+    const agentAllowPaths = Array.isArray(agent.scopes?.allowPaths) ? agent.scopes.allowPaths : [];
+    const agentDenyPaths = Array.isArray(agent.scopes?.denyPaths) ? agent.scopes.denyPaths : [];
     const activeGrants = this.listGrantsForAgent(agent.agentId, nowMs);
-    const matchingGrant = cleanBox
-      ? activeGrants.find((g) => matchBoxPattern(g.box, cleanBox) && g.tools.includes(cleanAction))
-      : null;
-    if (matchingGrant) {
-      return { allow: true, status: 200, code: "OK", grantId: matchingGrant.grantId };
+    const boxGrants = cleanBox
+      ? activeGrants.filter((g) => matchBoxPattern(g.box, cleanBox) && g.tools.includes(cleanAction))
+      : [];
+    let lastGrantPathDenial = null;
+    for (const grant of boxGrants) {
+      if (cleanAction === "exec" && grant.shellless) {
+        return {
+          allow: false,
+          status: 403,
+          code: "FORBIDDEN_SHELLLESS_PASSPORT",
+          error: `Grant ${grant.grantId} is shell-less and cannot run 'exec'.`,
+        };
+      }
+      const grantPathCheck = evaluatePathScope({
+        path,
+        paths,
+        allowPaths: Array.isArray(grant.allowPaths) && grant.allowPaths.length > 0 ? grant.allowPaths : agentAllowPaths,
+        denyPaths: [...agentDenyPaths, ...(Array.isArray(grant.denyPaths) ? grant.denyPaths : [])],
+      });
+      if (grantPathCheck.allow) {
+        return { allow: true, status: 200, code: "OK", grantId: grant.grantId };
+      }
+      lastGrantPathDenial = grantPathCheck;
     }
     const boxPatterns = Array.isArray(agent.scopes?.boxes) ? agent.scopes.boxes : [];
     const toolScopes = Array.isArray(agent.scopes?.tools) ? agent.scopes.tools : [];
     if (!toolScopes.includes(cleanAction)) {
+      if (lastGrantPathDenial) {return lastGrantPathDenial;}
       return {
         allow: false,
         status: 403,
@@ -746,12 +904,22 @@ export class CrewPassportStore {
       };
     }
     if (cleanBox && !boxPatterns.some((pattern) => matchBoxPattern(pattern, cleanBox))) {
+      if (lastGrantPathDenial) {return lastGrantPathDenial;}
       return {
         allow: false,
         status: 403,
         code: "FORBIDDEN_BOX_SCOPE",
         error: `${agent.displayName} is not authorized for box '${cleanBox}'.`,
       };
+    }
+    const basePathCheck = evaluatePathScope({
+      path,
+      paths,
+      allowPaths: agentAllowPaths,
+      denyPaths: agentDenyPaths,
+    });
+    if (!basePathCheck.allow) {
+      return basePathCheck;
     }
     return { allow: true, status: 200, code: "OK", grantId: "" };
   }

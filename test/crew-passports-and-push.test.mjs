@@ -7,11 +7,13 @@ import {
   formatServerStampedLogEntry,
   generateAgentEd25519KeyPair,
   signAgentEd25519Payload,
+  matchPathGlob,
+  evaluatePathScope,
 } from "../src/crew-passports.mjs";
 import { PushSubscriptionStore, dispatchRepoPush } from "../src/push-notifications.mjs";
 import { parseCanonicalRepoBlobRoute } from "../shared/canonical-route.mjs";
 import { buildLabSeedFiles } from "../src/spores/lab-seed-files.mjs";
-import { classifyMcpToolAction, handleMcpRequest } from "../src/mcp.mjs";
+import { classifyMcpToolAction, extractMcpToolPaths, handleMcpRequest } from "../src/mcp.mjs";
 
 const SHA_A = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 
@@ -330,5 +332,99 @@ describe("Repo Push Notifications & File Deep-Linking", () => {
     assert.equal(sampleLines.length, 2000);
     const csvLines = files["data.csv"].trim().split("\n");
     assert.equal(csvLines.length, 2001);
+  });
+});
+
+describe("Crew Passport Path-Glob Grants & Shell-less Mode", () => {
+  it("matches globs, blocks path traversal, and enforces deny-over-allow", () => {
+    assert.equal(matchPathGlob("docs/**", "docs/guide/intro.md"), true);
+    assert.equal(matchPathGlob("docs/**", "README.md"), false);
+    assert.equal(matchPathGlob("site/src/*.ts", "site/src/footer.ts"), true);
+    assert.equal(matchPathGlob("site/src/*.ts", "site/src/app/routing.ts"), false);
+
+    const traversal = evaluatePathScope({ path: "docs/../secret.txt", allowPaths: ["docs/**"] });
+    assert.equal(traversal.allow, false);
+    assert.equal(traversal.code, "FORBIDDEN_PATH_SCOPE");
+
+    const denied = evaluatePathScope({
+      path: "docs/private.md",
+      allowPaths: ["docs/**"],
+      denyPaths: ["docs/private.md"],
+    });
+    assert.equal(denied.allow, false);
+    assert.equal(denied.code, "FORBIDDEN_PATH_SCOPE");
+  });
+
+  it("enforces shell-less passports and path-scoped TTL grants", async () => {
+    const store = new CrewPassportStore();
+    const keys = await generateAgentEd25519KeyPair();
+    const now = 1_700_000_000_000;
+
+    const enrolled = await store.enrollAgent({
+      handle: "docs-bot",
+      role: "builder",
+      ownerEmail: "acoyfellow@customer0.dev",
+      publicKeyJwk: keys.publicKeyJwk,
+      boxes: ["spore"],
+      allowPaths: ["docs/**"],
+      denyPaths: ["docs/secrets/**"],
+      shellless: true,
+      nowMs: now,
+    });
+    assert.equal(enrolled.ok, true);
+    assert.equal(enrolled.agent.scopes.shellless, true);
+    assert.equal(enrolled.agent.scopes.tools.includes("exec"), false);
+    assert.deepEqual(enrolled.agent.scopes.allowPaths, ["docs/**"]);
+
+    const execCheck = store.authorizeAction(enrolled.agent, { box: "spore", action: "exec", nowMs: now });
+    assert.equal(execCheck.allow, false);
+    assert.equal(execCheck.code, "FORBIDDEN_SHELLLESS_PASSPORT");
+
+    const okDoc = store.authorizeAction(enrolled.agent, { box: "spore", action: "write", path: "docs/note.md", nowMs: now });
+    assert.equal(okDoc.allow, true);
+
+    const badRoot = store.authorizeAction(enrolled.agent, { box: "spore", action: "write", path: "README.md", nowMs: now });
+    assert.equal(badRoot.allow, false);
+    assert.equal(badRoot.code, "FORBIDDEN_PATH_SCOPE");
+
+    const badDenied = store.authorizeAction(enrolled.agent, { box: "spore", action: "write", path: "docs/secrets/key.txt", nowMs: now });
+    assert.equal(badDenied.allow, false);
+    assert.equal(badDenied.code, "FORBIDDEN_PATH_SCOPE");
+
+    const grantRes = store.issueBoxGrant({
+      agentId: enrolled.agent.agentId,
+      box: "other-box",
+      tools: ["read", "write", "exec"],
+      allowPaths: ["site/src/**"],
+      denyPaths: ["site/src/auth.ts"],
+      ttlMs: 120_000,
+      nowMs: now,
+    });
+    assert.equal(grantRes.ok, true);
+    assert.equal(grantRes.grant.tools.includes("exec"), false);
+
+    assert.equal(
+      store.authorizeAction(enrolled.agent, { box: "other-box", action: "write", path: "site/src/footer.ts", nowMs: now + 1000 }).allow,
+      true
+    );
+    assert.equal(
+      store.authorizeAction(enrolled.agent, { box: "other-box", action: "write", path: "site/src/auth.ts", nowMs: now + 1000 }).code,
+      "FORBIDDEN_PATH_SCOPE"
+    );
+    assert.equal(
+      store.authorizeAction(enrolled.agent, { box: "other-box", action: "write", path: "wrangler.jsonc", nowMs: now + 1000 }).code,
+      "FORBIDDEN_PATH_SCOPE"
+    );
+    assert.equal(
+      store.authorizeAction(enrolled.agent, { box: "other-box", action: "write", path: "site/src/footer.ts", nowMs: now + 200_000 }).allow,
+      false
+    );
+  });
+
+  it("extracts file paths from MCP write/read tool arguments", () => {
+    assert.deepEqual(extractMcpToolPaths("write_file", { path: "docs/a.md", content: "hi" }), ["docs/a.md"]);
+    assert.deepEqual(extractMcpToolPaths("write_files", { files: { "docs/a.md": "1", "README.md": "2" } }), ["docs/a.md", "README.md"]);
+    assert.deepEqual(extractMcpToolPaths("write_files", { files: [{ path: "a.js" }, { path: "b.js" }] }), ["a.js", "b.js"]);
+    assert.deepEqual(extractMcpToolPaths("exec", { cmd: "ls" }), []);
   });
 });
