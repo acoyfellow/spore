@@ -14,6 +14,7 @@ import {
   readRefOid,
   runCrewGitCommit,
 } from "../src/git-commit.mjs";
+import { createObjectReader } from "../src/git-commit-tree.mjs";
 import { CREW_MCP_TOOLS, handleMcpRequest } from "../src/mcp.mjs";
 import { buildWorkspaceGitObjects, pktLine, PKT_FLUSH } from "../src/git-smart-http.mjs";
 
@@ -125,7 +126,7 @@ describe("git_commit: identity is stamped from the passport", () => {
 });
 
 describe("git_commit: end-to-end flow against a fake engine", () => {
-  function deps({ branchRefs = [], files, trunk, pushOk = true, existingIds = [] }) {
+  function deps({ branchRefs = [], files, trunk, pushOk = true, existing = [] }) {
     const calls = { pushes: [] };
     return {
       calls,
@@ -133,7 +134,7 @@ describe("git_commit: end-to-end flow against a fake engine", () => {
         displayBox: "rig--br-step-1",
         readRepoStatus: async () => ({ refs: branchRefs }),
         readWorkspaceFiles: async () => files,
-        readRepoObjectIds: async () => new Set(existingIds),
+        readRepoObjects: async () => createObjectReader(existing),
         readTrunkBase: async () => trunk,
         pushReceivePack: async (box, body) => {
           calls.pushes.push({ box, body });
@@ -171,8 +172,10 @@ describe("git_commit: end-to-end flow against a fake engine", () => {
   });
 
   it("existing branch: parent is the current branch head and old oid is CAS-checked", async () => {
-    const prev = "a".repeat(40);
+    const prior = await buildWorkspaceGitObjects({ "a.txt": "0" }, { timestamp: 1 });
+    const prev = prior.commitOid;
     const { deps: d, calls } = deps({
+      existing: prior.objects,
       branchRefs: [{ refname: "refs/heads/rig/step-1", oid: prev }],
       files: { "a.txt": "1" },
       trunk: { ok: false },
@@ -187,7 +190,7 @@ describe("git_commit: end-to-end flow against a fake engine", () => {
     const { deps: d, calls } = deps({
       branchRefs: [{ refname: "refs/heads/rig/step-1", oid: prior.commitOid }],
       files: { "README.md": "# rig\n", "new.txt": "n\n" },
-      existingIds: prior.objects.map((o) => o.hash),
+      existing: prior.objects,
     });
     const res = await runCrewGitCommit({ agent: AGENT, box: "b", branch: "rig/step-1", message: "m", isBranchBox: true, deps: d });
     assert.equal(res.ok, true);
@@ -199,7 +202,7 @@ describe("git_commit: end-to-end flow against a fake engine", () => {
 
   it("refuses to push when existing objects cannot be read", async () => {
     const { deps: d } = deps({ branchRefs: [{ refname: "refs/heads/x", oid: "b".repeat(40) }], files: { a: "1" } });
-    d.readRepoObjectIds = async () => null;
+    d.readRepoObjects = async () => null;
     const res = await runCrewGitCommit({ agent: AGENT, box: "b", branch: "x", message: "m", isBranchBox: true, deps: d });
     assert.equal(res.code, "GIT_ENGINE_READ_FAILED");
   });
@@ -215,7 +218,8 @@ describe("git_commit: end-to-end flow against a fake engine", () => {
   });
 
   it("surfaces engine rejections and empty workspaces", async () => {
-    const rejected = deps({ branchRefs: [{ refname: "refs/heads/x", oid: "b".repeat(40) }], files: { a: "1" }, pushOk: false });
+    const prior = await buildWorkspaceGitObjects({ a: "0" }, { timestamp: 1 });
+    const rejected = deps({ branchRefs: [{ refname: "refs/heads/x", oid: prior.commitOid }], existing: prior.objects, files: { a: "1" }, pushOk: false });
     const r1 = await runCrewGitCommit({ agent: AGENT, box: "b", branch: "x", message: "m", isBranchBox: true, deps: rejected.deps });
     assert.equal(r1.code, "GIT_ENGINE_PUSH_FAILED");
     const empty = deps({ branchRefs: [{ refname: "refs/heads/x", oid: "b".repeat(40) }], files: {} });

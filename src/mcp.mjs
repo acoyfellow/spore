@@ -102,7 +102,7 @@ export const CREW_MCP_TOOLS = Object.freeze([
   {
     name: "git_commit",
     description:
-      "Commit this branch box's current /workspace onto refs/heads/<branch> in the box's git repo. Author and trailers are stamped from the authenticated Crew Passport. Parent is the branch head, or the parent trunk's main head when the branch is new. Never main/master, never a trunk box.",
+      "Commit this branch box's current /workspace onto refs/heads/<branch> in the box's git repo. Author and trailers are stamped from the authenticated Crew Passport. Parent is the branch head, or the parent trunk's main head when the branch is new. Files the workspace can't hold (very large files, symlinks, submodules, .spore/) are carried over from the parent and listed in filesKept; check filesRemoved for files this commit deletes. Never main/master, never a trunk box.",
     inputSchema: {
       type: "object",
       properties: {

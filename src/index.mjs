@@ -50,6 +50,7 @@ import {
   fetchGitEngineRepoPack,
   getGitEngineRepoStatus,
   hasGitEngine,
+  fetchGitEnginePackStream,
   pushGitEngineReceivePack,
   proxyGitEngineSmartHttp,
   repackGitEngineRepo,
@@ -300,6 +301,7 @@ import {
   unpackPackfile,
 } from "./git-smart-http.mjs";
 import { extractPackFromUploadPackResponse, readRefOid, runCrewGitCommit } from "./git-commit.mjs";
+import { indexPack } from "./git-pack-reader.mjs";
 import {
   forkArtifactsRepo,
   getArtifactsGitStatus,
@@ -374,7 +376,6 @@ import {
 import {
   computeKernelSnapshotKey,
   createGoldenBootSnapshotCache,
-  createHeadOidCache,
   PINNED_KERNEL_SHA256,
 } from "./boot-snapshot.mjs";
 import {
@@ -522,7 +523,6 @@ async function loadExternalUnkernelInitrd(env) {
 }
 
 const GOLDEN_BOOT_SNAPSHOT_CACHE = createGoldenBootSnapshotCache({ kernelSha256: PINNED_KERNEL_SHA256 });
-const GIT_ENGINE_OID_CACHE = createHeadOidCache({ maxEntries: 64 });
 
 export class LinuxBox extends DurableObject {
   constructor(ctx, env) {
@@ -5361,21 +5361,12 @@ async function readGitEngineObjects(env, doName, wantOid) {
   return unpackPackfile(pack);
 }
 
-async function readGitEngineObjectIds(env, doName) {
-  const status = await getGitEngineRepoStatus(env, doName);
-  if (!status?.exists) {return new Set();}
-  const anyRef = String(status.headOid || status.refs?.[0]?.oid || "");
-  if (anyRef) {
-    const cached = GIT_ENGINE_OID_CACHE.get(doName, anyRef);
-    if (cached) {return cached;}
+async function readGitEngineIndex(env, doName, wantOids) {
+  try {
+    return await indexPack(await fetchGitEnginePackStream(env, doName, wantOids));
+  } catch {
+    return null;
   }
-  const objects = await readGitEngineObjects(env, doName, anyRef).catch(() => null);
-  if (!objects) {return null;}
-  const ids = new Set(objects.keys());
-  if (anyRef) {
-    GIT_ENGINE_OID_CACHE.set(doName, anyRef, ids);
-  }
-  return ids;
 }
 
 async function readTrunkBaseForCommit(env, request, parentName) {
@@ -11255,14 +11246,13 @@ async function handleSporeWorkerFetch(request, env, ctx) {
             deps: {
               displayBox: mcpBox,
               readRepoStatus: (doName) => getGitEngineRepoStatus(env, doName),
-              readWorkspaceFiles: (doName) => readBoxWorkspaceFileMap(env, doName),
-              readRepoObjectIds: (doName) => readGitEngineObjectIds(env, doName),
+              readWorkspaceFiles: (doName, problems) => readBoxWorkspaceFileMap(env, doName, { problems }),
+              readRepoObjects: (doName, wantOids) => readGitEngineIndex(env, doName, wantOids),
               pushReceivePack: (doName, body) => pushGitEngineReceivePack(env, doName, body, url.origin),
               readTrunkBase: () => readTrunkBaseForCommit(env, request, parentName),
             },
           });
           if (result.ok) {
-            GIT_ENGINE_OID_CACHE.recordCommit(commitTarget.box, result.parentSha, result.sha, result.pushedOids || []);
             await callRegistrySubRoute(env, "POST", "/_registry/crew/audit", {
               box: mcpBox.toLowerCase(),
               agentId: identity.agent.agentId,

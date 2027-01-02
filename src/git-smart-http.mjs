@@ -231,7 +231,10 @@ export async function buildWorkspaceGitObjects(fileMap, opts = {}) {
   const entries = normalizeFileMap(fileMap);
   const root = createTreeNode();
   for (const entry of entries) {
-    insertFile(root, entry.path, entry.content, entry.mode);
+    insertFile(root, entry.path, { content: entry.content, mode: opts.modes?.get(entry.path) || entry.mode });
+  }
+  for (const [path, { mode, oid }] of opts.kept || []) {
+    insertFile(root, path, { mode, hashBytes: hexToBytes(oid) });
   }
   const objects = [];
   const treeOid = await buildTreeObject(root, objects);
@@ -524,7 +527,7 @@ function createTreeNode() {
   return { files: new Map(), dirs: new Map() };
 }
 
-function insertFile(root, path, content, mode) {
+function insertFile(root, path, file) {
   const segments = splitPath(path);
   const name = segments.at(-1);
   let node = root;
@@ -533,15 +536,15 @@ function insertFile(root, path, content, mode) {
     node = node.dirs.get(segment);
   }
   if (node.dirs.has(name)) {throw new Error(`path is both a file and a directory: ${path}`);}
-  node.files.set(name, { content, mode });
+  node.files.set(name, file);
 }
 
 async function buildTreeObject(node, objects) {
   const entries = [];
   for (const [name, file] of node.files) {
-    const blob = await hashGitObject("blob", file.content);
-    objects.push(blob);
-    entries.push({ mode: file.mode, name, isDir: false, hashBytes: blob.hashBytes });
+    const blob = file.hashBytes ? null : await hashGitObject("blob", file.content);
+    if (blob) {objects.push(blob);}
+    entries.push({ mode: file.mode, name, isDir: false, hashBytes: file.hashBytes || blob.hashBytes });
   }
   for (const [name, child] of node.dirs) {
     const childOid = await buildTreeObject(child, objects);

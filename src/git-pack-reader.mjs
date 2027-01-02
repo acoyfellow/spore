@@ -195,6 +195,7 @@ export async function indexPack(pack, limits = PACK_READER_LIMITS) {
   return {
     entries: () => [...entries.values()],
     has: (oid) => offsets.has(oid),
+    oids: () => [...offsets.keys()],
     async read(oid) {
       const offset = offsets.get(oid);
       if (offset === undefined) {return null;}

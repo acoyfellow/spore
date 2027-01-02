@@ -19,7 +19,7 @@
       "spec": "specs/workspace-core-loop.spec.mjs",
       "specSha256": "540eb1e6fc8b7f920aa62e06b67fb48acc961fb63655a5694f0f95a8c8e5cf34",
       "ownerFiles": {
-        "src/mcp.mjs": "a29ede61ccbb043a47859bcd7e867ef194894087521ba3d42b29559d165363c4",
+        "src/mcp.mjs": "006937edf9c9fabb6b7dc6d8fdebfb704365d902a2d359788d592aa6c045c728",
         "src/shell.mjs": "933fd124b844f05be5faaa9a572a407543eb0942ec1b20c6fae5bd134f911aa7",
         "src/workspace-store.mjs": "b4912f9a9057dcfc6dfef8344596293859030eac9ee55f43152e1bfae24ba28f"
       }
@@ -28,7 +28,7 @@
       "spec": "specs/git-smart-http.spec.mjs",
       "specSha256": "8058b77b69449b33f9b8a08fa08cbcfc70eb86e7a45afc2d1bf75aef6b79327a",
       "ownerFiles": {
-        "src/git-smart-http.mjs": "4bd216a3fe44d95d9d73fe778d67d1ce92d48dfedbb484c0514a43565ce4c736"
+        "src/git-smart-http.mjs": "43687dcb38da45c7a2beaf0fc314d3733124b57e2256ce8a5ea15bebc0f3dd81"
       }
     },
     "security-ifc-verified-run": {

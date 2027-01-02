@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createGoldenBootSnapshotCache,
-  createHeadOidCache,
   GOLDEN_BOOT_R2_KEY,
   gunzipSnapshotMemory,
   gzipSnapshotMemory,
@@ -55,27 +54,6 @@ test("createGoldenBootSnapshotCache captures once, hydrates independent copies, 
 
   cache.clear();
   assert.equal(cache.has(), false);
-});
-
-test("createHeadOidCache hits on exact head, invalidates on external head change, and advances on recordCommit", () => {
-  const cache = createHeadOidCache({ maxEntries: 2 });
-  const head1 = "1".repeat(40);
-  const head2 = "2".repeat(40);
-  const head3 = "3".repeat(40);
-
-  cache.set("rig--br-1", head1, new Set(["aaa", "bbb"]));
-  const sortStr = (list) => list.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  const hit1 = cache.get("rig--br-1", head1);
-  assert.deepEqual(sortStr([...hit1]), ["aaa", "bbb"]);
-  hit1.add("mutated-locally");
-  assert.equal(cache.get("rig--br-1", head1).has("mutated-locally"), false);
-
-  assert.equal(cache.get("rig--br-1", head2), null);
-  assert.equal(cache.recordCommit("rig--br-1", head1, head2, ["ccc", head2]), true);
-  assert.deepEqual(sortStr([...cache.get("rig--br-1", head2)]), [head2, "aaa", "bbb", "ccc"]);
-
-  cache.set("rig--br-2", head3, new Set(["zzz"]));
-  assert.equal(cache.size(), 2);
 });
 
 test("selectPreviewEntries narrows subpath requests to the exact file and falls back for COW or dynamic apps", () => {

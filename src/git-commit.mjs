@@ -1,5 +1,6 @@
 import { buildPackfile, buildWorkspaceGitObjects, hashGitObject, pktLine, PKT_FLUSH } from "./git-smart-http.mjs";
 import { evaluateCrewGitPush } from "./crew-passports.mjs";
+import { compareWithParent, createObjectReader } from "./git-commit-tree.mjs";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -89,11 +90,11 @@ export function buildCrewCommitMessage({ message, agent, box }) {
   return `${body}\n\n${trailers.join("\n")}\n`;
 }
 
-export async function buildCrewCommit({ fileMap, parentSha, agent, box, message, timestamp }) {
+export async function buildCrewCommit({ fileMap, parentSha, agent, box, message, timestamp, modes, kept }) {
   if (parentSha && !isGitOid(parentSha)) {
     throw new Error(`invalid parent sha: ${parentSha}`);
   }
-  const snapshot = await buildWorkspaceGitObjects(fileMap);
+  const snapshot = await buildWorkspaceGitObjects(fileMap, { modes, kept });
   const treeAndBlobs = snapshot.objects.filter((object) => object.type !== "commit");
   const identity = buildCrewCommitIdentity(agent);
   const seconds = Math.floor(Number.isFinite(Number(timestamp)) ? Number(timestamp) : Date.now() / 1000);
@@ -225,22 +226,33 @@ export async function runCrewGitCommit({ agent, box, branch, message, isBranchBo
     const branchHasParent = Boolean(readRefOidByValue(branchStatus?.refs, parentSha));
     baseObjects = branchHasParent ? [] : trunk.objects || [];
   }
-  const fileMap = await deps.readWorkspaceFiles(box);
+  const problems = [];
+  const fileMap = await deps.readWorkspaceFiles(box, problems);
+  if (problems.length > 0) {
+    return { ok: false, status: 503, code: "WORKSPACE_READ_FAILED", error: "Some workspace files could not be read, so nothing was committed. Try again." };
+  }
   const filesCommitted = [...(fileMap instanceof Map ? fileMap.keys() : Object.keys(fileMap || {}))].sort(compareCodeUnits);
   if (filesCommitted.length === 0) {
     return { ok: false, status: 409, code: "EMPTY_WORKSPACE", error: "The box workspace has no files to commit." };
   }
-  const built = await buildCrewCommit({ fileMap, parentSha, agent, box: deps.displayBox || box, message, timestamp: deps.now?.() });
-  const existingIds = branchStatus?.exists === false ? new Set() : await deps.readRepoObjectIds(box);
-  if (!existingIds) {
+  const wants = [...new Set([branchHead, String(branchStatus?.headOid || "").toLowerCase()])].filter(isGitOid);
+  const repo = wants.length > 0 ? await deps.readRepoObjects(box, wants) : createObjectReader([]);
+  if (!repo) {
     return {
       ok: false,
       status: 502,
       code: "GIT_ENGINE_READ_FAILED",
-      error: "Could not read the branch repo's existing objects; refusing to push a pack that may duplicate them.",
+      error: "Could not read the branch repo's existing objects, so nothing was committed.",
     };
   }
-  const seen = new Set(existingIds);
+  const reader = repo.stat(parentSha) ? repo : createObjectReader(baseObjects);
+  const parent = await compareWithParent({ reader, parentSha, paths: filesCommitted }).catch((error) => ({ error }));
+  if (parent.error) {
+    return { ok: false, status: 409, code: "PARENT_COMPARE_FAILED", error: `Nothing was committed: ${parent.error.message}.` };
+  }
+  const { modes, kept, removed } = parent;
+  const built = await buildCrewCommit({ fileMap, parentSha, agent, box: deps.displayBox || box, message, timestamp: deps.now?.(), modes, kept });
+  const seen = new Set(repo.oids());
   const objects = [];
   for (const object of [...baseObjects, ...built.objects]) {
     if (seen.has(object.hash)) {continue;}
@@ -269,6 +281,8 @@ export async function runCrewGitCommit({ agent, box, branch, message, isBranchBo
     branch: decision.ref,
     parentSha,
     filesCommitted,
+    filesKept: [...kept.keys()],
+    filesRemoved: removed,
     treeSha: built.treeSha,
     author: built.author,
     pushedOids: objects.map((object) => object.hash),
