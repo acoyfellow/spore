@@ -7,7 +7,7 @@ export function createPreviewCodeSender({ find, now = Date.now, wait = pause, li
     const entry = sent.get(id);
     return Boolean(entry) && !entry.done && now() - entry.at < limits.sendMs;
   };
-  return async (target, host) => {
+  const send = async (target, host) => {
     const id = target.isolateId;
     while (isSending(id)) {await wait(limits.pollMs);}
     if (sent.get(id)?.done) {return;}
@@ -18,10 +18,14 @@ export function createPreviewCodeSender({ find, now = Date.now, wait = pause, li
     if (sent.size >= limits.isolates) {sent.delete(sent.keys().next().value);}
     sent.set(id, entry);
     try {
-      if (await host.needsPreviewCode(target)) {await host.receivePreviewCode(target, code);}
+      const isNeeded = await host.needsPreviewCode(target);
+      const openedAt = now();
+      if (isNeeded) {await host.receivePreviewCode(target, code);}
+      entry.stages = { open: openedAt - entry.at, send: now() - openedAt };
       entry.done = true;
     } catch {
       if (sent.get(id) === entry) {sent.delete(id);}
     }
   };
+  return Object.assign(send, { stages: (target) => sent.get(target?.isolateId)?.stages || {} });
 }

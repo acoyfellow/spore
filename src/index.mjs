@@ -8624,13 +8624,14 @@ async function handlePreviewRoutes(request, env, url, ctx = null) {
     const visitorScope = await computePreviewVisitorScope(request, target);
     const timing = createPreviewTiming();
     const secretKey = await secretKeyRead;
-    const startObjects = typeof ctx?.waitUntil === "function" ? (next) => ctx.waitUntil(sendPreviewCode(next, getPreviewHost(env, next))) : null;
+    let startedTarget = null;
+    const startObjects = typeof ctx?.waitUntil === "function" ? (next) => {startedTarget = next; ctx.waitUntil(sendPreviewCode(next, getPreviewHost(env, next)));} : null;
     const options={timing,readSecrets:createPreviewSecretReader({ key: secretKey, visitor: visitorScope }),startObjects,waitUntil:typeof ctx?.waitUntil === "function" ? (work)=>ctx.waitUntil(work) : null,env,owner,origin:url.origin,boxName:box,fileMap,request,subpath,appBase,isolateScope:target.box,visitorScope,
       createObjects:ctx?.exports?.PreviewObjects && String(target.record?.ownerSub || "") !== ANON_OWNER_SUB ? (props)=>ctx.exports.PreviewObjects({props:{...props,secretKey}}) : null};
     const output=await serveBoxLivePreview(options);
     const tPreview = Date.now() - t0 - tAuth - tFiles;
     const objectStages = timing.usesObjectHost && request.headers.has("x-spore-preview-timing") ? await env.SPORE.get(env.SPORE.idFromName(previewObjectHostName(target.box, visitorScope))).previewStartStages().catch(() => ({})) : {};
-    const timingHeader = `auth;dur=${tAuth},files;dur=${tFiles},preview;dur=${tPreview},cache;dur=${cacheHit};desc="${previewEpoch || epochStatus}"${packTiming}${formatPreviewTiming("worker", timing.stages)}${formatPreviewTiming("object", objectStages)}`;
+    const timingHeader = `auth;dur=${tAuth},files;dur=${tFiles},preview;dur=${tPreview},cache;dur=${cacheHit};desc="${previewEpoch || epochStatus}"${packTiming}${formatPreviewTiming("worker", timing.stages)}${timing.usesObjectHost ? formatPreviewTiming("code", sendPreviewCode.stages(startedTarget)) : ""}${formatPreviewTiming("object", objectStages)}`;
     const res=isolatePreview(target.record?.visibility==='private' ? await privateModules(output,{...options,read:async path=>{
       const stub=env.SPORE.get(env.SPORE.idFromName(target.box));
       const rel=path.split('/').map(encodeURIComponent).join('/');

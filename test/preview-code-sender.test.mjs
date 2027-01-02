@@ -50,3 +50,13 @@ test("a failed send is ignored, and later calls stop waiting for a stuck one and
   await retry;
   assert.equal(state.received.length, 1);
 });
+
+test("opening the object and sending the code are timed apart", async () => {
+  let at = 0;
+  const host = { needsPreviewCode: async () => {at += 400; return true;}, receivePreviewCode: async () => {at += 90;} };
+  const send = createPreviewCodeSender({ find: () => ({}), now: () => at });
+  const target = { isolateId: "timed" };
+  assert.deepEqual(send.stages(target), {});
+  await send(target, host);
+  assert.deepEqual([send.stages(target), send.stages(null)], [{ open: 400, send: 90 }, {}]);
+});
