@@ -11,6 +11,7 @@ import { GitHubSyncMount, TrunkMirrorMount } from "./github-sync-ui";
 import { RepoMarkdownMount, renderEffectMarkdown } from "./markdown-view";
 import { renderRichFileView, richFileKind } from "./rich-file-view";
 import { LatestCommitBarMount, RepoMetaRailMount, StarButtonMount } from "./repo-meta-rail";
+import { SyncNoticeMount } from "./sync-notice";
 import { ConnectPopoverMount, WatchPopoverMount } from "./connect-and-claim";
 import { attachEmbeddedPty, sendEmbeddedPtyInput } from "../pty-embed";
 import {
@@ -1301,6 +1302,14 @@ export function renderSporeShellView<M>(
                   .on("click", opts.onShellAction("open-new-file"))
                   .children(plusIcon(h, "w-4 h-4"), h.span.children("New file"))
               ),
+          canManage
+            ? h.div
+                .key(`sync-notice-${meta.ownerHandle}-${meta.boxName}-${repo.currentStep}`)
+                .attr("role", "status")
+                .class("empty:hidden")
+                .onMount(SyncNoticeMount({ boxName: meta.boxName, ownerHandle: meta.ownerHandle }))
+                .children("")
+            : h.span.class("hidden").children(""),
           h.section.class("rounded-xl border border-[var(--sp-hairline)] bg-[var(--sp-base)] overflow-hidden").children(
             h.div
               .key(`commit-bar-${meta.boxName}-${repo.currentStep}-${entries.length}`)

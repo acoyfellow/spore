@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { explainWorkspaceSync } from "../src/workspace-sync-notice.mjs";
 import { createEngineWorkspaceSync } from "../src/engine-workspace-sync.mjs";
 import { indexPack, readUploadPackStream } from "../src/git-pack-reader.mjs";
 import { MemoryFs } from "../vendor/web.mjs";
@@ -188,4 +189,24 @@ test("packs with either delta form resolve with a tiny cache, and bad packs are 
   await assert.rejects(indexPack(pack, { ...limits, objects: 2 }), /too many objects/);
   await assert.rejects(readUploadPackStream(new Response(frame(pack)), 100), /too large/);
   await assert.rejects(readUploadPackStream(new Response(frame(pack).subarray(0, 400))), /truncated/);
+});
+
+test("following the advice for a blocked push brings in the pushed version", async (t) => {
+  const repo = createRepo(t);
+  const box = setup(repo);
+  box.engine.head = repo.commit({ "a.js": "one", "gone.js": "g" });
+  await box.sync();
+  box.store.putFile("/a.js", encode("mine"));
+  box.store.putFile("/gone.js", encode("mine too"));
+  box.engine.head = repo.commit({ "a.js": "two" }, ["gone.js"]);
+  const named = [];
+  for (let tries = 0; tries < 3; tries += 1) {
+    await box.sync();
+    const problem = explainWorkspaceSync(box.describe());
+    if (!problem) {break;}
+    named.push(problem.path);
+    box.store.deletePath(`/${problem.path}`);
+  }
+  assert.deepEqual(named.sort(), ["a.js", "gone.js"]);
+  assert.deepEqual([box.text("a.js"), box.text("gone.js")], ["two", null]);
 });

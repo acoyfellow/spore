@@ -450,6 +450,7 @@ import {
   PUBLIC_READONLY_MCP_TOOLS,
   resolveAuthenticatedMcpBox,
 } from "./public-mcp-gate.mjs";
+import { readSyncProblem, saveSyncProblem } from "./workspace-sync-notice.mjs";
 import { syncArtifactsWorkspace } from "./artifacts-workspace-sync.mjs";
 import { createEngineWorkspaceSync } from "./engine-workspace-sync.mjs";
 import { createBusyPreviewResponse, readPreviewFiles } from "./preview-file-read.mjs";
@@ -960,7 +961,15 @@ export class LinuxBox extends DurableObject {
         this.eventsHub.broadcast({ type: "files_changed", box: this.boxName, path: "/", step: this.workspaceStore.currentStep() });
       },
     });
-    return this.engineSync.sync(options);
+    return this.engineSync.sync(options).finally(() => this.saveSyncProblem());
+  }
+
+  async saveSyncProblem() {
+    await saveSyncProblem(this.ctx.storage, this.describeSync()).catch(() => null);
+  }
+
+  workspaceSyncProblem() {
+    return readSyncProblem(this.ctx.storage);
   }
 
   getTrunkSyncStore() {
@@ -4608,6 +4617,7 @@ export class LinuxBox extends DurableObject {
         if (out.headOid) {
           this.artifactsBlockedHead = out.skipped === "local_modifications" ? out.headOid : "";
           this.artifactsSyncState = `${out.skipped || "synced"} ${out.headOid.slice(0, 12)}${out.path ? ` ${out.path}` : ""}`;
+          await this.saveSyncProblem();
         }
         if (!out.skipped) {
           await this.flushGuestFsCache();
@@ -4616,6 +4626,7 @@ export class LinuxBox extends DurableObject {
         return Response.json({ ok: true, box: this.boxName, branch: defaultBranch, ...out });
       } catch (error) {
         this.artifactsSyncState = `failed: ${String(error?.message || error)}`;
+        await this.saveSyncProblem();
         return Response.json({ ok: false, error: String(error?.message || error) }, { status: 502 });
       }
     }
@@ -6801,6 +6812,16 @@ function notifyWhenBodyEnds(response) {
   return { response: new Response(body, response), ended };
 }
 
+function requestArtifactsWorkspaceSync(env, box, options) {
+  return env.SPORE.get(env.SPORE.idFromName(box)).fetch(
+    new Request(`https:${String.fromCharCode(47, 47)}spore.internal/sync-artifacts-git?box=${encodeURIComponent(box)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(options),
+    }),
+  ).catch(() => null);
+}
+
 function requestEngineWorkspaceSync(env, box, { onlyNew = false } = {}) {
   if (!hasGitEngine(env)) {return Promise.resolve(null);}
   return env.SPORE.get(env.SPORE.idFromName(box)).fetch(
@@ -7018,6 +7039,27 @@ async function handleGitRoutes(request, env, url, ctx = null) {
       status: repacked.status || (repacked.ok ? 200 : 500),
       headers: { "cache-control": "no-store" },
     });
+  }
+  const gitWorkspaceMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/git\/workspace$/);
+  if (gitWorkspaceMatch && (request.method === "GET" || request.method === "POST")) {
+    const rawBox = splitBoxRef(decodeURIComponent(gitWorkspaceMatch[1]));
+    if (!rawBox) {return Response.json({ ok: false, error: "box is required" }, { status: 400 });}
+    const target = await resolveAuthorizedBoxTarget(rawBox, request, env, { requireManage: true, routeOwner: url.searchParams.get("owner") || "" });
+    if (!target.ok || !target.record) {
+      return gitAuthErrorResponse({
+        status: target.status || 401,
+        code: target.code || "AUTH_REQUIRED",
+        error: target.error || "Owner access required to update the workspace.",
+      });
+    }
+    if (request.method === "POST") {
+      const engine = await (await requestEngineWorkspaceSync(env, target.box))?.json().catch(() => null);
+      if (isArtifactsBound(env) && (!engine || engine.skipped === "no_engine_head")) {
+        await requestArtifactsWorkspaceSync(env, target.box, { repoId: target.record.artifactsRepoId || "" });
+      }
+    }
+    const problem = await env.SPORE.get(env.SPORE.idFromName(target.box)).workspaceSyncProblem();
+    return Response.json({ ok: true, problem }, { headers: { "cache-control": "no-store" } });
   }
   const gitTokenMatch = url.pathname.match(/^\/api\/boxes\/([^/]+)\/git\/token$/);
   if (gitTokenMatch && request.method === "POST") {
